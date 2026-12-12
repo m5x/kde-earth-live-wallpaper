@@ -22,11 +22,19 @@ motion, and rendering pauses fully when nothing is visible.
 
 NixOS unstable, Plasma 6.8 or higher, Wayland, AMD and Nvidia GPUs.
 
+The look and the power use are checked on two 3840×2160 screens, one in landscape and one in
+portrait. Plasma runs one wallpaper instance per screen, so memory budgets are per screen.
+
 ## Rendering
 
 One fragment shader on a `ShaderEffect` intersects the view ray with the sphere and composes
 surface, clouds and atmosphere in a single pass. The item is sized to the globe's bounding box.
 Whether a mesh renderer is used for the 3D ISS model is decided at the ISS milestone.
+
+The Earth's size is defined relative to half of the shorter screen side, and the field of view
+applies to the shorter side, so a view shows the same globe with the same perspective on landscape
+and portrait screens. On a landscape screen the framing is identical to upstream's, which sizes the
+Earth by the screen height. Both orientations are first-class.
 
 ## Shaders
 
@@ -63,7 +71,8 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 ## Your place
 
 A bundled offline city list (GeoNames, CC BY 4.0, credited) with search, plus manual coordinates
-and quick places. No network and no location service.
+and quick places. No network and no location service. The default place follows
+[Defaults](#defaults).
 
 ## Frame pacing
 
@@ -108,6 +117,33 @@ Sunlight and twilight, city lights, atmosphere, live clouds with offline fallbac
 (Whole Earth, Close-up, Horizon, Side View, Far Out), your place, the motion modes (orbit, stay
 above place, follow the sun), adaptive frame rate with pause, and a settings page showing the
 EUMETSAT notice. The Moon's eclipse shadow belongs to the Planets & Moon milestone.
+
+v1 also includes:
+
+- an optional info line on the wallpaper showing the time and the sun's position;
+- a "maximum quality" switch: 60 frames per second during motion;
+- fine-tuning controls for zoom, pitch, heading, tilt, field of view and framing;
+- use as the lock-screen wallpaper, supported and tested; the lock screen runs the wallpaper in its
+  own process.
+
+Saved custom views with names come after v1.
+
+## Defaults
+
+A fresh install starts with:
+
+- Motion: stay above your place.
+- View: Whole Earth.
+- Place: derived offline from the system's region or time zone, with no network and no location
+  service. When neither can be read, the place is Prague Castle, Czechia (50.09° N, 14.40° E).
+- Clouds: live clouds on.
+- Maximum frame rate: 30 frames per second, with the "maximum quality" switch off.
+- Info line: off.
+
+## Languages
+
+v1 ships in English only. Every user-visible text is translatable, so translations are added
+without code changes.
 
 ## Milestones after v1
 

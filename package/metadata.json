@@ -1,0 +1,17 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "m5x"
+            }
+        ],
+        "Description": "The real Earth as it looks right now, with sunlight, city lights and clouds.",
+        "Id": "io.github.m5x.earthlive",
+        "License": "MIT",
+        "Name": "Earth Live",
+        "Version": "0.1.0",
+        "Website": "https://github.com/m5x/kde-earth-live-wallpaper"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

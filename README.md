@@ -8,5 +8,7 @@ lights and live clouds.
 
 **Target:** Plasma 6.8 or higher on Wayland.
 
+**Developers:** see [`docs/development.md`](docs/development.md).
+
 **Licence:** MIT, see [`LICENSE`](LICENSE). Credits for Earth Now and for the images and data are
 in [`CREDITS.md`](CREDITS.md).

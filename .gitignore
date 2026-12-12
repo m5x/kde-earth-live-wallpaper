@@ -5,3 +5,7 @@ fusion.db
 fusion.db-wal
 fusion.db-shm
 /.scratch/
+/build/
+/result
+/result-*
+*.qsb

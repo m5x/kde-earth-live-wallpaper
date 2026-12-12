@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# The verification gate. Run it in the dev shell:
+#
+#     nix develop --command tools/verify.sh
+#
+# `nix flake check` runs this same script in the Nix sandbox (checks.gate).
+# It reads the working tree directly (no git), needs no network once the dev shell
+# is realised, and writes only below build/.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+start=$(date +%s)
+plugin_id=io.github.m5x.earthlive
+
+. tools/scratch-env.sh
+earthlive_scratch_env build/scratch/gate
+
+step() {
+    echo
+    echo "==> $*"
+}
+
+fail() {
+    echo "gate: FAIL: $*" >&2
+    exit 1
+}
+
+step "(a) compile shaders with qsb and assemble build/package"
+tools/build.sh
+
+step "(b) qmllint on the package"
+mapfile -d '' qml_files < <(find package -name '*.qml' -type f -print0 | sort -z)
+[ "${#qml_files[@]}" -gt 0 ] || fail "no QML files found under package/"
+printf '    %s\n' "${qml_files[@]}"
+qmllint -E -W 0 "${qml_files[@]}"
+echo "qmllint: no warnings"
+
+step "(c) metadata and kpackagetool6 install into a scratch data directory"
+node tools/check-metadata.mjs
+kpackagetool6 --type Plasma/Wallpaper --install build/package
+listed=$(kpackagetool6 --type Plasma/Wallpaper --list)
+grep -qx "$plugin_id" <<<"$listed" ||
+    fail "kpackagetool6 --list does not show $plugin_id"
+installed="$XDG_DATA_HOME/plasma/wallpapers/$plugin_id"
+for file in metadata.json contents/ui/main.qml contents/ui/EarthView.qml; do
+    [ -f "$installed/$file" ] || fail "installed package lacks $file"
+done
+shopt -s nullglob
+for src in shaders/*.frag shaders/*.vert; do
+    name=$(basename "$src")
+    [ -f "$installed/contents/shaders/$name.qsb" ] ||
+        fail "installed package lacks contents/shaders/$name.qsb"
+done
+shopt -u nullglob
+echo "kpackagetool6: $plugin_id installed with all files"
+
+step "(d) headless render test"
+tools/render-test.sh
+
+step "(e) Node tests"
+node --test 'tests/node/**/*.test.mjs'
+
+end=$(date +%s)
+echo
+echo "gate: PASS ($((end - start))s)"

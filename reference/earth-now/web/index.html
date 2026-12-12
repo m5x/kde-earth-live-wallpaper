@@ -1,0 +1,2074 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Earth Now</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #iss-label {
+    position: fixed; left: 0; top: 0; color: rgba(255,232,190,.9); pointer-events: none; display: none;
+    font: 600 11px/1 -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: .08em;
+    text-shadow: 0 1px 3px rgba(0,0,0,.9); white-space: nowrap;
+  }
+  #hud {
+    position: fixed; left: 32px; bottom: 28px; color: rgba(255,255,255,.55);
+    font: 500 13px/1.5 -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: .02em;
+    pointer-events: none; display: none;
+  }
+</style>
+</head>
+<body>
+<div id="hud"></div>
+<div id="iss-label">ISS</div>
+<script type="module">
+import * as THREE from './lib/three.module.min.js';
+import { bodyState, BODIES, rotationDegPerDay, moonFromEarth, subsolarOfDate, gmstDegOfDate } from './planets.js';
+import { ISS } from './iss.js';
+
+// ---------------------------------------------------------------------------
+// Konfiguration. Die macOS-App setzt window.__initialConfig und ruft bei
+// Änderungen window.applyConfig({...}) auf. Im Browser gehen URL-Parameter,
+// z. B. index.html?motion=fixed&lat=52.5&lon=13.4&zoom=2.4&pitch=30
+//
+//   body     sun | earth | moon | mercury | venus | mars | jupiter | saturn | uranus | neptune
+//   motion   orbit | fixed | sun | earth   Umkreisen / steht über dem Ort / folgt der Sonne /
+//            so, wie man den Körper gerade von der Erde aus sieht (echte Phase; nicht für body=earth)
+//   speed    Umlaufgeschwindigkeit im orbit-Modus, Grad pro Sekunde
+//   lat,lon  Ort, über dem die Kamera steht
+//   zoom     Erdradius relativ zur halben Bildschirmhöhe (bei pitch 0)
+//   pitch    Kameraneigung: 0 = senkrecht auf den Ort, 70+ = Blick zum Horizont
+//   heading  Blickrichtung bei geneigter Kamera (0 = Norden)
+//   tilt     Drehung des Bildes in Grad
+//   fov      Brennweite (vertikaler Blickwinkel)
+//   x,y      Verschiebung des Bildausschnitts (-1..1)
+//   fps, hud (0/1), clouds (live|static|off), warp (Zeitraffer-Faktor)
+//   fx       Polarlichter & Sturm-Animationen (0/1); kp=0..9 legt die Polarlicht-Aktivität fest (Tests)
+//   aurora3d Erde: Polarlichter als 3D-Vorhänge (1, mehr GPU) statt flach (0, sparsam)
+//   detail   standard | high | ultra: high = Nachtlichter und Wolken in 8K; ultra = dazu volle
+//            NASA-Auflösung rund um den Blickpunkt (Kacheln aus ultraBase, z. B. ultraBase=ultra/)
+//   iss      ISS mit Live-Position einblenden (0/1), issPath: ihre Flugbahn (0/1)
+//            motion=iss-chase: Kamera fliegt hinter der ISS her, Horizont voraus
+//            motion=iss-above: Kamera schwebt über der ISS und folgt ihr
+//            motion=earth-moon: Erde und Mond zusammen, aus großer Entfernung (echte Größen und Abstände)
+//   skyLabels  Sternbilder (Linien und Namen) und Deep-Sky-Objekte beschriften (0/1)
+//   transparent=1  ohne Sterne und Hintergrund (für die Website, die Erde liegt über der Seitenfarbe)
+//   sunoff   im sun-Modus: Kamera so viele Grad östlich des Sonnenpunkts (-90 = Tag/Nacht-Grenze in der Mitte)
+//   dpr      maximale Pixeldichte (0 = automatisch)
+//   time     Startzeitpunkt statt jetzt, ISO 8601, z. B. time=2026-06-21T18:00:00Z (für Tests/Screenshots)
+// ---------------------------------------------------------------------------
+const P = new URLSearchParams(location.search);
+const cfg = {
+  body: 'earth', motion: 'orbit', speed: 0.4, lat: 28, lon: 10, place: '',
+  zoom: 0.62, pitch: 0, heading: 0, tilt: 18, fov: 30, x: 0, y: 0,
+  fps: 30, hud: false, clouds: 'live', warp: 1, fx: true, aurora3d: false, detail: 'standard', ultraBase: '', iss: true, issPath: true, skyLabels: false, sunoff: -55, dpr: 0,
+  ...(window.__initialConfig || {}),
+};
+for (const [k, v] of P) {
+  if (!(k in cfg)) continue;
+  cfg[k] = typeof cfg[k] === 'number' ? +v : typeof cfg[k] === 'boolean' ? v === '1' : v;
+}
+
+const DEG = Math.PI / 180;
+const TRANSPARENT = P.get('transparent') === '1';
+const startReal = Date.now();
+const startSim = Date.parse(P.get('time') || window.__startTime || '') || startReal;
+let offsetMs = 0;  // von der Website gesetzt (setTimeOffset), die App nutzt es nicht
+const now = () => capture ? new Date(capture.time) : new Date(startSim + (Date.now() - startReal) * cfg.warp + offsetMs);
+// Capture-only hook for the launch videos (design/launch/capture.mjs). Only active with ?capture=1;
+// the app never sets it. Then nothing renders on its own: each frame is drawn by __captureFrame
+// with an exact simulation time and an exact camera (no smoothing).
+let capture = null;
+window.__captureFrame = P.has('capture') ? (time, sec, view) => {
+  capture = { time, sec };
+  Object.assign(cfg, view);
+  Object.assign(cam, view);
+  frame();
+} : undefined;
+
+// --- Sonnenstand (Subsolarpunkt): planets.js, Genauigkeit ~0.01° ---
+const subsolarPoint = subsolarOfDate;
+
+// Geografische Koordinaten -> Richtungsvektor im Erd-Koordinatensystem
+// (passend zur UV-Abwicklung von THREE.SphereGeometry).
+function latLonToVec(lat, lon, out = new THREE.Vector3()) {
+  const la = lat * DEG, lo = lon * DEG;
+  return out.set(Math.cos(la) * Math.cos(lo), Math.sin(la), -Math.cos(la) * Math.sin(lo));
+}
+
+// --- Renderer / Szene --------------------------------------------------------
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'low-power', alpha: TRANSPARENT });
+if (TRANSPARENT) {
+  renderer.setClearColor(0x000000, 0);
+  document.documentElement.style.background = document.body.style.background = 'transparent';
+}
+// 1.5-fache Auflösung reicht für die weichen Erdtexturen und spart ~45 % GPU-Arbeit.
+// Im „Flüssig“-Modus (60 fps) volle Retina-Auflösung.
+const applyPixelRatio = () => renderer.setPixelRatio(Math.min(window.devicePixelRatio, cfg.dpr || (cfg.fps >= 60 ? 2 : 1.5)));
+applyPixelRatio();
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 1000);
+
+const loader = new THREE.TextureLoader();
+// Sobald eine Textur fertig geladen ist, neu zeichnen (sonst bei niedriger Bildrate erst Sekunden später)
+THREE.DefaultLoadingManager.onProgress = () => requestRender();
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+function tex(url, srgb = true) {
+  const t = loader.load(url);
+  t.anisotropy = maxAniso;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Capture-only (launch videos, ?capture=1&detail=<folder>): higher-resolution NASA textures from
+// design/launch/textures: whole-globe night lights and clouds at 8K, plus full-resolution crops
+// over Europe that are blended in. The app never sets this; its shaders stay as they are.
+const DETAIL = P.has('capture') && P.get('detail') ? P.get('detail') : '';
+const DETAIL_RECT = [-32, 22, 48, 74];   // lon0, lat0, lon1, lat1 of the *-europe.jpg crops
+
+const dayTex = tex('textures/day.jpg');
+const nightFile = () => DETAIL ? DETAIL + 'night-8k.jpg' : cfg.detail !== 'standard' ? 'textures/night-8k.jpg' : 'textures/night.jpg';
+let nightTex = tex(nightFile()), nightFileLoaded = nightFile();
+const specTex = tex('textures/specular.jpg', false);
+const normalTex = tex('textures/normal.jpg', false);
+// Statische Wolken, erst bei Bedarf geladen: 2K mit Deckung im Alphakanal, oder (Detail „Hoch“)
+// 8K als Graustufen-JPEG (Deckung im Grauwert)
+const staticCloudTex = {};
+function staticClouds() {
+  const grey = !!DETAIL || cfg.detail !== 'standard';
+  const file = DETAIL ? DETAIL + 'clouds-8k.jpg' : grey ? 'textures/clouds-8k.jpg' : 'textures/clouds.png';
+  if (!staticCloudTex[file]) {
+    const t = tex(file, false); t.wrapS = THREE.RepeatWrapping; t.userData.grey = grey;
+    staticCloudTex[file] = t;
+  }
+  return staticCloudTex[file];
+}
+// Detailstufe gewechselt: Nachtlichter tauschen (die Wolken folgen über applyCloudMode)
+function applyDetail() {
+  if (nightFile() === nightFileLoaded) return;
+  const old = nightTex;
+  nightTex = tex(nightFile()); nightFileLoaded = nightFile();
+  earthMat.uniforms.nightMap.value = nightTex;
+  old.dispose();
+  for (const [f, t] of Object.entries(staticCloudTex)) if (t !== staticClouds()) { t.dispose(); delete staticCloudTex[f]; }
+}
+// Detailkarten, die über die Weltkarte geblendet werden (Mitte und Spannweite in Grad):
+//  – Aufnahmen (?capture=1&detail=…): feste Ausschnitte über Europa (Tag, Nacht, Wolken)
+//  – Texturdetail „Ultra“: Kacheln in voller NASA-Auflösung rund um den Blickpunkt (siehe Ultra unten)
+// Ohne beides wird der Code gar nicht erst kompiliert (USE_DETAIL).
+const detailUniforms = {
+  dayDetail: { value: DETAIL ? tex(DETAIL + 'day-europe.jpg') : null },
+  nightDetail: { value: DETAIL ? tex(DETAIL + 'night-europe.jpg') : null },
+  cloudDetail: { value: DETAIL ? tex(DETAIL + 'clouds-europe.jpg', false) : null },
+  detailRect: { value: new THREE.Vector4((DETAIL_RECT[0] + DETAIL_RECT[2]) / 2, (DETAIL_RECT[1] + DETAIL_RECT[3]) / 2,
+                                         DETAIL_RECT[2] - DETAIL_RECT[0], DETAIL_RECT[3] - DETAIL_RECT[1]) },
+  detailAmt: { value: DETAIL ? 1 : 0 },
+  cloudDetailOn: { value: DETAIL ? 1 : 0 },
+};
+const DETAIL_GLSL = `
+    uniform float cloudGrey;   // 1: Deckung im Grauwert (8K-JPEG), 0: im Alphakanal
+    #ifdef USE_DETAIL
+    uniform sampler2D dayDetail, nightDetail, cloudDetail; uniform vec4 detailRect; uniform float detailAmt, cloudDetailOn;
+    // Position in der Detailkarte (xy) und Gewicht (z), das zum Rand hin ausblendet
+    vec3 detailAt(vec2 uv) {
+      float lon = uv.x * 360.0 - 180.0, lat = uv.y * 180.0 - 90.0;
+      vec2 d = vec2((mod(lon - detailRect.x + 540.0, 360.0) - 180.0) / detailRect.z, (lat - detailRect.y) / detailRect.w) + 0.5;
+      float w = smoothstep(0.0, 0.06, d.x) * smoothstep(0.0, 0.06, 1.0 - d.x) * smoothstep(0.0, 0.06, d.y) * smoothstep(0.0, 0.06, 1.0 - d.y);
+      return vec3(clamp(d, 0.0, 1.0), w * detailAmt);
+    }
+    #endif
+    float cloudAt(sampler2D base, vec2 uv) {
+      vec4 t = texture2D(base, uv);
+      float c = cloudGrey > 0.5 ? t.r : t.a;
+      #ifdef USE_DETAIL
+      if (cloudDetailOn > 0.5) { vec3 dt = detailAt(uv); c = mix(c, texture2D(cloudDetail, dt.xy).r, dt.z); }
+      #endif
+      return c;
+    }`;
+
+// --- Ultra: volle NASA-Auflösung rund um den Blickpunkt --------------------------------------
+// Das Paket (von der App geladen, siehe design/ultra) enthält Kacheln von 10°×10°:
+// day/<Spalte>_<Zeile>.jpg (600 px, 60 px/°) und night/… (375 px), Spalte 0 ab 180° W, Zeile 0 ab 90° N.
+// Bei nahen Ansichten werden 8×8 Kacheln (80°×80°) um den Blickpunkt zu einer Detailkarte
+// zusammengesetzt und weich über die 8K-Weltkarte geblendet; weit weg genügt die Weltkarte.
+const ULTRA_SPAN = 80, ULTRA_TILES = ULTRA_SPAN / 10;
+const ultra = { center: null, loading: false, dayTex: null, nightTex: null, failed: 0 };
+const ultraActive = () => !DETAIL && cfg.detail === 'ultra' && !!cfg.ultraBase;
+function setDetailDefine(on) {
+  for (const m of [earthMat, cloudMat]) {
+    const has = 'USE_DETAIL' in m.defines;
+    if (on && !has) { m.defines.USE_DETAIL = ''; m.needsUpdate = true; }
+    if (!on && has) { delete m.defines.USE_DETAIL; m.needsUpdate = true; }
+  }
+}
+// Punkt auf der Erde in Bildmitte (oder unter der Kamera, falls die Bildmitte am Himmel liegt)
+const _vd = new THREE.Vector3(), _vp = new THREE.Vector3();
+function viewTarget() {
+  camera.getWorldDirection(_vd);
+  const o = camera.position, b = o.dot(_vd), c = o.lengthSq() - 1, h = b * b - c;
+  _vp.copy(o);
+  if (h > 0 && -b - Math.sqrt(h) > 0) _vp.addScaledVector(_vd, -b - Math.sqrt(h));
+  _vp.normalize();
+  return { lat: Math.asin(_vp.y) / DEG, lon: Math.atan2(-_vp.z, _vp.x) / DEG };
+}
+function loadImage(src) {
+  return new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = src; });
+}
+async function loadUltraWindow(cLat, cLon) {
+  ultra.loading = true;
+  const mk = (px) => { const c = document.createElement('canvas'); c.width = c.height = px * ULTRA_TILES; return c; };
+  const day = mk(600), night = mk(375), dctx = day.getContext('2d'), nctx = night.getContext('2d');
+  const jobs = [];
+  for (let j = 0; j < ULTRA_TILES; j++) for (let i = 0; i < ULTRA_TILES; i++) {
+    const lon0 = cLon - ULTRA_SPAN / 2 + i * 10, latTop = cLat + ULTRA_SPAN / 2 - j * 10;
+    const col = ((Math.round((lon0 + 180) / 10) % 36) + 36) % 36, row = Math.round((90 - latTop) / 10);
+    if (row < 0 || row > 17) continue;
+    jobs.push(loadImage(`${cfg.ultraBase}day/${col}_${row}.jpg`).then((im) => dctx.drawImage(im, i * 600, j * 600)));
+    jobs.push(loadImage(`${cfg.ultraBase}night/${col}_${row}.jpg`).then((im) => nctx.drawImage(im, i * 375, j * 375)));
+  }
+  const res = await Promise.allSettled(jobs);
+  ultra.loading = false;
+  if (res.some((r) => r.status === 'rejected')) { ultra.failed++; return; }   // Paket fehlt/kaputt: Weltkarte bleibt
+  const swap = (key, canvas, uniform) => {
+    const t = new THREE.CanvasTexture(canvas);
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso;
+    ultra[key]?.dispose(); ultra[key] = t; detailUniforms[uniform].value = t;
+  };
+  swap('dayTex', day, 'dayDetail'); swap('nightTex', night, 'nightDetail');
+  detailUniforms.detailRect.value.set(cLon, cLat, ULTRA_SPAN, ULTRA_SPAN);
+  detailUniforms.cloudDetailOn.value = 0;
+  ultra.center = { lat: cLat, lon: cLon };
+  requestRender();
+}
+function updateUltra() {
+  if (DETAIL) return;
+  const on = ultraActive() && shownBody === 'earth' && ultra.failed < 3;
+  setDetailDefine(on);
+  if (!on) { detailUniforms.detailAmt.value = 0; return; }
+  // erst ab näheren Ansichten (ganze Erde: die 8K-Weltkarte ist scharf genug)
+  const near = cam.zoom * bodyFit() >= 1.1 || issMode();
+  detailUniforms.detailAmt.value = near && ultra.dayTex ? 1 : 0;
+  if (!near || ultra.loading) return;
+  const t = viewTarget();
+  const cLon = Math.round(t.lon / 10) * 10, cLat = Math.max(-50, Math.min(50, Math.round(t.lat / 10) * 10));
+  const c = ultra.center;
+  if (c && Math.abs(((t.lon - c.lon + 540) % 360) - 180) < 22 && Math.abs(t.lat - c.lat) < 22) return;
+  loadUltraWindow(cLat, cLon);
+}
+
+// live clouds (alpha) also work with DETAIL: they are only used without it
+
+const emptyTex = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+emptyTex.needsUpdate = true;
+for (const k of ['dayDetail', 'nightDetail', 'cloudDetail']) detailUniforms[k].value ||= emptyTex;
+
+const sunDir = new THREE.Vector3(1, 0, 0);
+
+// --- Erde --------------------------------------------------------------------
+const earthMat = new THREE.ShaderMaterial({
+  defines: DETAIL ? { USE_DETAIL: '' } : {},
+  uniforms: {
+    dayMap: { value: dayTex },
+    nightMap: { value: nightTex },
+    specMap: { value: specTex },
+    normalMap: { value: normalTex },
+    cloudMap: { value: emptyTex },
+    cloudAmt: { value: 1 },
+    moonPos: { value: new THREE.Vector3(60, 0, 0) },
+    sunDir: { value: sunDir },
+    camPos: { value: camera.position },
+    cloudGrey: { value: 0 },
+    ...detailUniforms,
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    varying vec3 vNormal;
+    varying vec3 vPos;
+    void main() {
+      vUv = uv;
+      vNormal = normalize(normal);
+      vPos = position;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D dayMap, nightMap, specMap, normalMap, cloudMap;
+    uniform vec3 sunDir, camPos;
+    uniform float cloudAmt;
+    uniform vec3 moonPos;   // Erdradien, erdfest
+    varying vec2 vUv;
+    varying vec3 vNormal;
+    varying vec3 vPos;
+    ${DETAIL_GLSL}
+
+    // Anteil der Sonnenscheibe, den eine Kugel verdeckt (Winkelradien und Abstand in Radiant)
+    float occult(float ab, float as, float sep) {
+      if (sep >= ab + as) return 0.0;
+      float total = min(1.0, (ab * ab) / (as * as));
+      float t = clamp((ab + as - sep) / max(ab + as - abs(ab - as), 1e-6), 0.0, 1.0);
+      return total * t * t * (3.0 - 2.0 * t);
+    }
+
+    float moonShadow(vec3 P) {
+      vec3 toM = moonPos - P; float dm = length(toM);
+      float sep = acos(clamp(dot(toM / dm, sunDir), -1.0, 1.0));
+      return 1.0 - 0.985 * pow(occult(asin(clamp(0.2727 / dm, 0.0, 1.0)), 0.004653, sep), 0.6);
+    }
+
+    void main() {
+      vec3 N = normalize(vNormal);
+      // Leichtes Relief über die Normal-Map (Tangentenraum auf der Kugel)
+      vec3 T = normalize(vec3(-N.z, 0.0, N.x) + 1e-5);
+      vec3 B = cross(N, T);
+      vec3 nm = texture2D(normalMap, vUv).xyz * 2.0 - 1.0;
+      // Detailkarte (Ultra/Aufnahmen): dort das grobe 2K-Relief zurücknehmen, es passt nicht zu
+      // den scharfen Küsten und wirkt sonst wie versetzt
+      float reliefAmt = 0.35;
+      #ifdef USE_DETAIL
+      vec3 dt = detailAt(vUv);
+      reliefAmt *= 1.0 - 0.85 * dt.z;
+      #endif
+      vec3 Nb = normalize(N + reliefAmt * (nm.x * T + nm.y * B));
+
+      vec3 V = normalize(camPos - vPos);
+      float sunN = dot(N, sunDir);
+      float lit = dot(Nb, sunDir);
+
+      // Tag/Nacht-Übergang mit weicher Dämmerungszone
+      float dayAmt = smoothstep(-0.06, 0.14, sunN);
+      float twilight = smoothstep(-0.18, 0.0, sunN) * (1.0 - smoothstep(0.0, 0.22, sunN));
+
+      vec3 dayTexel = texture2D(dayMap, vUv).rgb;
+      vec3 night = texture2D(nightMap, vUv).rgb;
+      float ocean = texture2D(specMap, vUv).r;
+      #ifdef USE_DETAIL
+      vec3 dd = texture2D(dayDetail, dt.xy).rgb;
+      dayTexel = mix(dayTexel, dd, dt.z);
+      night = mix(night, texture2D(nightDetail, dt.xy).rgb, dt.z);
+      // Wasser direkt aus der scharfen Karte (dunkles Blau), statt aus der groben 2K-Ozeanmaske
+      float water = smoothstep(0.02, 0.07, dd.b - dd.r) * (1.0 - smoothstep(0.3, 0.5, dot(dd, vec3(0.3, 0.5, 0.2))));
+      ocean = mix(ocean, water, dt.z);
+      #endif
+      vec3 day = pow(dayTexel, vec3(1.12)) * 0.92;
+
+      // Wolkenschatten: Wolkentextur leicht Richtung Sonne versetzt
+      float cloud = cloudAt(cloudMap, vUv) * cloudAmt;
+      float shadow = cloudAt(cloudMap, vUv + vec2(sunDir.x, sunDir.y) * 0.0015) * cloudAmt;
+
+      float ecl = moonShadow(vPos);   // Sonnenfinsternis: Kern- und Halbschatten des Mondes
+      vec3 color = day * (0.04 + 0.95 * max(lit, 0.0)) * (1.0 - 0.35 * shadow) * ecl;
+
+      // Spiegelung der Sonne auf den Ozeanen
+      vec3 H = normalize(sunDir + V);
+      float spec = pow(max(dot(N, H), 0.0), 60.0) * ocean * (1.0 - cloud);
+      color += vec3(1.0, 0.92, 0.78) * spec * 0.55 * dayAmt * ecl;
+
+      // Dämmerungsfärbung
+      color = mix(color, color * vec3(1.25, 0.75, 0.5) + vec3(0.06, 0.02, 0.0), twilight * 0.6);
+
+      // Nachtseite: Stadtlichter, unter Wolken gedämpft
+      // Black Marble enthält schwach sichtbares Gelände -> nur echte Lichter durchlassen
+      float nl = dot(night, vec3(0.3, 0.5, 0.2));
+      vec3 lights = night * smoothstep(0.12, 0.45, nl) * vec3(1.0, 0.8, 0.5) * 2.2 * (1.0 - 0.75 * cloud);
+      color = mix(color, day * 0.012, 1.0 - dayAmt);
+      color += lights * (1.0 - dayAmt);
+
+      // Atmosphärischer Dunst am Rand (nur auf der beleuchteten Seite)
+      float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+      color += vec3(0.30, 0.55, 1.0) * fres * 0.6 * smoothstep(-0.05, 0.4, sunN);
+
+      gl_FragColor = vec4(color, 1.0);
+      #include <colorspace_fragment>
+    }`,
+});
+
+const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 192, 96), earthMat);
+scene.add(earth);
+
+// --- Wolken ------------------------------------------------------------------
+const cloudMat = new THREE.ShaderMaterial({
+  defines: DETAIL ? { USE_DETAIL: '' } : {},
+  uniforms: { cloudMap: { value: emptyTex }, sunDir: { value: sunDir }, drift: { value: 0 }, moonPos: { value: new THREE.Vector3(60, 0, 0) }, cloudGrey: { value: 0 }, ...detailUniforms },
+  transparent: true,
+  depthWrite: false,
+  vertexShader: /* glsl */`
+    varying vec2 vUv; varying vec3 vNormal;
+    void main() {
+      vUv = uv; vNormal = normalize(normal);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D cloudMap; uniform vec3 sunDir, moonPos; uniform float drift;
+    varying vec2 vUv; varying vec3 vNormal;
+    ${DETAIL_GLSL}
+    // Anteil der Sonnenscheibe, den eine Kugel verdeckt (Winkelradien und Abstand in Radiant)
+    float occult(float ab, float as, float sep) {
+      if (sep >= ab + as) return 0.0;
+      float total = min(1.0, (ab * ab) / (as * as));
+      float t = clamp((ab + as - sep) / max(ab + as - abs(ab - as), 1e-6), 0.0, 1.0);
+      return total * t * t * (3.0 - 2.0 * t);
+    }
+
+    void main() {
+      float a = cloudAt(cloudMap, vUv + vec2(drift, 0.0));
+      float sunN = dot(normalize(vNormal), sunDir);
+      vec3 toM = moonPos - normalize(vNormal); float dm = length(toM);
+      float light = smoothstep(-0.12, 0.25, sunN) *
+        (1.0 - 0.985 * occult(asin(clamp(0.2727 / dm, 0.0, 1.0)), 0.004653, acos(clamp(dot(toM / dm, sunDir), -1.0, 1.0))));
+      vec3 col = mix(vec3(0.02, 0.025, 0.04), vec3(1.0), light);
+      // Wolken an der Terminatorlinie warm anleuchten
+      float tw = smoothstep(-0.12, 0.02, sunN) * (1.0 - smoothstep(0.02, 0.2, sunN));
+      col = mix(col, vec3(1.0, 0.62, 0.38), tw * 0.7);
+      gl_FragColor = vec4(col, a * mix(0.25, 0.95, light));
+      #include <colorspace_fragment>
+    }`,
+});
+const clouds = new THREE.Mesh(new THREE.SphereGeometry(1.006, 256, 128), cloudMat);
+scene.add(clouds);
+
+// Live-Wolkenbild (alle ~3 h aktualisiert, Quelle: github.com/matteason/live-cloud-maps).
+// 8K nur für nahe Ansichten – spart sonst ~200 MB Grafikspeicher.
+const liveCloudsUrl = (res) => `https://clouds.matteason.co.uk/images/${res}/clouds-alpha.png`;
+const wantedCloudRes = () => (cfg.detail !== 'standard' || cfg.zoom > 1.5 || String(cfg.motion).startsWith('iss') ? '8192x4096' : '4096x2048');
+let liveCloudTex = null, liveCloudRes = null, liveCloudLoading = false;
+function setCloudTex(t) {
+  cloudMat.uniforms.cloudMap.value = t;
+  earthMat.uniforms.cloudMap.value = t;
+  cloudMat.uniforms.cloudGrey.value = earthMat.uniforms.cloudGrey.value = t?.userData?.grey ? 1 : 0;
+  requestRender();
+}
+// Nach einem Fehlschlag (offline, Server nicht erreichbar) statische Wolken zeigen und
+// erst nach einer Wartezeit erneut versuchen: 1, 2, 4 … höchstens 60 Minuten.
+let liveCloudRetryAt = 0, liveCloudFailures = 0;
+function loadLiveClouds() {
+  if (cfg.clouds !== 'live' || liveCloudLoading || Date.now() < liveCloudRetryAt) return;
+  if ((BODIES[cfg.body] ? cfg.body : 'earth') !== 'earth') return;  // Wolken gibt es nur auf der Erde
+  const res = wantedCloudRes();
+  liveCloudLoading = true;
+  loader.setCrossOrigin('anonymous');
+  // Die Karten werden alle 3 h aktualisiert: gleicher Parameter innerhalb von 3 h,
+  // damit der stündliche Check aus dem Browser-Cache kommt und den Server nicht belastet.
+  loader.load(`${liveCloudsUrl(res)}?t=${Math.floor(Date.now() / 1.08e7)}`, (t) => {
+    liveCloudLoading = false;
+    liveCloudFailures = 0;
+    liveCloudRetryAt = 0;
+    t.anisotropy = maxAniso;
+    t.wrapS = THREE.RepeatWrapping;
+    liveCloudTex?.dispose();
+    liveCloudTex = t;
+    liveCloudRes = res;
+    applyCloudMode();
+  }, undefined, () => {
+    liveCloudLoading = false;
+    liveCloudFailures++;
+    liveCloudRetryAt = Date.now() + Math.min(60, 2 ** (liveCloudFailures - 1)) * 60 * 1000;
+    applyCloudMode();  // zeigt statische Wolken; neuer Versuch erst nach liveCloudRetryAt
+  });
+}
+function applyCloudMode() {
+  clouds.visible = cfg.clouds !== 'off';
+  earthMat.uniforms.cloudAmt.value = cfg.clouds === 'off' ? 0 : 1;
+  if (cfg.clouds === 'live' && (!liveCloudTex || liveCloudRes !== wantedCloudRes())) loadLiveClouds();
+  if (cfg.clouds === 'off') setCloudTex(emptyTex);
+  else setCloudTex(cfg.clouds === 'live' && liveCloudTex ? liveCloudTex : staticClouds());
+}
+const liveCloudsActive = () => cfg.clouds === 'live' && !!liveCloudTex;
+setInterval(loadLiveClouds, 60 * 60 * 1000);
+
+// --- Atmosphäre (Glow um die Erde) ---------------------------------------
+const ATMO = 1.03;
+const atmoMat = new THREE.ShaderMaterial({
+  uniforms: { sunDir: { value: sunDir }, camPos: { value: camera.position } },
+  side: THREE.BackSide,
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  vertexShader: /* glsl */`
+    varying vec3 vPos;
+    void main() {
+      vPos = position;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: /* glsl */`
+    uniform vec3 sunDir, camPos;
+    varying vec3 vPos;
+    void main() {
+      // Tiefster Punkt des Sichtstrahls über der Erdoberfläche
+      vec3 D = normalize(vPos - camPos);
+      float t = max(-dot(camPos, D), 0.0);
+      vec3 closest = camPos + D * t;
+      float h = (length(closest) - 1.0) / ${(ATMO - 1).toFixed(3)};
+      float glow = pow(clamp(1.0 - h, 0.0, 1.0), 3.0);
+      // Kamera innerhalb der Lufthülle: Strahlen nach oben (t = 0) leuchten nicht
+      glow *= smoothstep(0.0, 0.08, t);
+      float sunN = dot(normalize(closest), sunDir);
+      float lit = smoothstep(-0.2, 0.25, sunN);
+      vec3 col = mix(vec3(1.0, 0.42, 0.18), vec3(0.32, 0.6, 1.0), smoothstep(-0.06, 0.18, sunN));
+      vec3 c = col * glow * lit * 1.5;
+      gl_FragColor = vec4(c, ${TRANSPARENT ? 'clamp(max(c.r, max(c.g, c.b)), 0.0, 1.0)' : '1.0'});
+      #include <colorspace_fragment>
+    }`,
+});
+if (TRANSPARENT) atmoMat.premultipliedAlpha = true;  // additiv: Licht über der Seitenfarbe
+const atmo = new THREE.Mesh(new THREE.SphereGeometry(ATMO, 160, 80), atmoMat);
+scene.add(atmo);
+
+// --- Planeten & Mond -----------------------------------------------------------
+// Ein gemeinsamer Shader für alle anderen Körper: Textur, echte Beleuchtung (Sonne aus
+// planets.js), weiche Randverdunkelung, Dunst am Rand, bei Saturn Ringe mit Schatten.
+const planetMat = new THREE.ShaderMaterial({
+  uniforms: {
+    map: { value: emptyTex }, sunDir: { value: sunDir }, camPos: { value: camera.position },
+    ambient: { value: new THREE.Color(0, 0, 0) }, rough: { value: 0.7 },
+    haloColor: { value: new THREE.Color(0, 0, 0) }, haloAmt: { value: 0 },
+    ringMap: { value: emptyTex }, ringInner: { value: 0 }, ringOuter: { value: 0 },
+    flowAmt: { value: 0 }, flowTime: { value: 0 }, vortex: { value: new THREE.Vector3(0, 0, 0.001) },
+    shadowPos: { value: new THREE.Vector3() }, shadowR: { value: 0 },
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv; varying vec3 vNormal; varying vec3 vPos;
+    void main() {
+      vUv = uv; vNormal = normalize(normal); vPos = position;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D map, ringMap;
+    uniform vec3 sunDir, camPos, ambient, haloColor;
+    uniform float rough, haloAmt, ringInner, ringOuter;
+    uniform float flowAmt, flowTime;
+    uniform vec3 vortex;  // u, v, radius (uv units) – e.g. Jupiter's Great Red Spot
+    uniform vec3 shadowPos; uniform float shadowR;   // Mond: Erde (in Mondradien) – Mondfinsternis
+    varying vec2 vUv; varying vec3 vNormal; varying vec3 vPos;
+
+    // Anteil der Sonnenscheibe, den eine Kugel verdeckt (Winkelradien und Abstand in Radiant)
+    float occult(float ab, float as, float sep) {
+      if (sep >= ab + as) return 0.0;
+      float total = min(1.0, (ab * ab) / (as * as));
+      float t = clamp((ab + as - sep) / max(ab + as - abs(ab - as), 1e-6), 0.0, 1.0);
+      return total * t * t * (3.0 - 2.0 * t);
+    }
+
+    // Gasplaneten: Wolkenbänder strömen gegeneinander, ein Wirbel dreht sich.
+    // Zwei zeitversetzte Phasen werden überblendet, damit sich nichts aufschaukelt.
+    vec3 albedoAt(vec2 uv) {
+      if (flowAmt <= 0.0) return texture2D(map, uv).rgb;
+      float lat = (uv.y - 0.5) * 3.14159265;
+      vec2 flow = vec2((sin(lat * 13.0) * 0.65 + sin(lat * 6.0 + 1.3) * 0.35) * 0.0035, 0.0);
+      vec2 d = (uv - vortex.xy) * vec2(2.0, 1.0);
+      float w = exp(-dot(d, d) / (vortex.z * vortex.z));
+      flow += vec2(d.y, -d.x * 0.5) * w * 0.35;
+      flow *= flowAmt;
+      float p0 = fract(flowTime), p1 = fract(flowTime + 0.5);
+      vec3 a = texture2D(map, uv + flow * (p0 - 0.5)).rgb;
+      vec3 b = texture2D(map, uv + flow * (p1 - 0.5)).rgb;
+      return mix(a, b, abs(p0 - 0.5) * 2.0);
+    }
+
+    void main() {
+      vec3 N = normalize(vNormal);
+      vec3 V = normalize(camPos - vPos);
+      float mu0 = dot(N, sunDir), mu = max(dot(N, V), 0.0);
+      // Minnaert-Beleuchtung: rough ~0.5 = Mondgestein (hell bis zum Rand), ~0.9 = Wolkenplanet
+      float light = mu0 > 0.0 ? pow(mu0, rough) * pow(max(mu, 0.05), rough - 1.0) : 0.0;
+      light = min(light * smoothstep(-0.02, 0.06, mu0) * 1.08, 1.4);
+      // Schatten der Saturnringe auf dem Planeten
+      if (ringOuter > 0.0 && abs(sunDir.y) > 1e-4) {
+        float t = -vPos.y / sunDir.y;
+        if (t > 0.0) {
+          float r = length((vPos + sunDir * t).xz);
+          if (r > ringInner && r < ringOuter)
+            light *= 1.0 - 0.8 * texture2D(ringMap, vec2((r - ringInner) / (ringOuter - ringInner), 0.5)).a;
+        }
+      }
+      vec3 albedo = albedoAt(vUv);
+      vec3 eclipseGlow = vec3(0.0);
+      if (shadowR > 0.0) {
+        vec3 toE = shadowPos - vPos; float de = length(toE);
+        float sep = acos(clamp(dot(toE / de, sunDir), -1.0, 1.0));
+        float hidden = occult(asin(clamp(shadowR / de, 0.0, 1.0)), 0.004653, sep);
+        // In der Totalität leuchtet der Mond rötlich: Sonnenlicht, das die Erdatmosphäre bricht
+        eclipseGlow = vec3(0.55, 0.16, 0.06) * smoothstep(0.85, 1.0, hidden) * max(mu0 + 0.15, 0.0) * 0.22;
+        light *= 1.0 - hidden;
+      }
+      vec3 color = albedo * (light + ambient * 2.5 * (1.0 - smoothstep(0.0, 0.2, mu0)) + eclipseGlow);
+      // Dunst am Rand der Tagseite
+      float fres = pow(1.0 - mu, 3.0);
+      color += haloColor * fres * haloAmt * 0.6 * smoothstep(-0.1, 0.35, mu0);
+      gl_FragColor = vec4(color, 1.0);
+      #include <colorspace_fragment>
+    }`,
+});
+const planet = new THREE.Mesh(new THREE.SphereGeometry(1, 192, 96), planetMat);
+
+// Leuchtsaum außerhalb des Planetenrands (dünne Atmosphäre: Mars, Venus, Gasplaneten)
+const haloMat = new THREE.ShaderMaterial({
+  uniforms: { sunDir: { value: sunDir }, camPos: { value: camera.position },
+              color: { value: new THREE.Color(0, 0, 0) }, amount: { value: 0 } },
+  side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: atmoMat.vertexShader,
+  fragmentShader: /* glsl */`
+    uniform vec3 sunDir, camPos, color; uniform float amount;
+    varying vec3 vPos;
+    void main() {
+      vec3 D = normalize(vPos - camPos);
+      float t = max(-dot(camPos, D), 0.0);
+      vec3 closest = camPos + D * t;
+      float h = (length(closest) - 1.0) / 0.025;
+      float glow = pow(clamp(1.0 - h, 0.0, 1.0), 2.5) * smoothstep(0.0, 0.08, t);
+      float lit = smoothstep(-0.15, 0.3, dot(normalize(closest), sunDir));
+      gl_FragColor = vec4(color * glow * lit * amount, 1.0);
+      #include <colorspace_fragment>
+    }`,
+});
+const halo = new THREE.Mesh(new THREE.SphereGeometry(1.025, 128, 64), haloMat);
+
+// Saturnringe: flach in der Äquatorebene (y = 0), beidseitig, mit Planetenschatten
+const ringMat = new THREE.ShaderMaterial({
+  uniforms: { ringMap: { value: emptyTex }, sunDir: { value: sunDir }, camPos: { value: camera.position },
+              ringInner: { value: 1.22 }, ringOuter: { value: 2.32 } },
+  side: THREE.DoubleSide, transparent: true, depthWrite: false,
+  vertexShader: /* glsl */`
+    varying vec3 vPos;
+    void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D ringMap; uniform vec3 sunDir, camPos; uniform float ringInner, ringOuter;
+    varying vec3 vPos;
+    void main() {
+      float r = length(vPos.xz);
+      vec4 tx = texture2D(ringMap, vec2((r - ringInner) / (ringOuter - ringInner), 0.5));
+      // Schatten des Planeten auf den Ringen
+      float b = dot(vPos, sunDir), c = dot(vPos, vPos) - 1.0, disc = b * b - c;
+      float shadow = (disc > 0.0 && -b - sqrt(disc) > 0.0) ? 0.04 : 1.0;
+      // Von der unbeleuchteten Seite gesehen scheint nur Licht durch die Ringe
+      bool sameSide = sign(camPos.y) == sign(sunDir.y);
+      float lit = sameSide ? 0.25 + 0.95 * abs(sunDir.y) / (abs(sunDir.y) + 0.05) : 0.35 * (1.0 - 0.6 * tx.a);
+      gl_FragColor = vec4(tx.rgb * lit * shadow, tx.a);
+      #include <colorspace_fragment>
+    }`,
+});
+const ringGeo = new THREE.RingGeometry(1.22, 2.32, 256, 1);
+ringGeo.rotateX(-Math.PI / 2);
+const ring = new THREE.Mesh(ringGeo, ringMat);
+
+// --- Polarlichter -------------------------------------------------------------
+// Leuchtende Ovale um die magnetischen Pole: auf der Erde grün mit rotem Saum, nur auf der
+// Nachtseite; auf Jupiter und Saturn (dort im UV) bläulich wie auf Hubble-Bildern.
+const auroraMat = new THREE.ShaderMaterial({
+  uniforms: {
+    sunDir: { value: sunDir }, camPos: { value: camera.position }, time: { value: 0 },
+    poleN: { value: new THREE.Vector3(0, 1, 0) }, poleS: { value: new THREE.Vector3(0, -1, 0) },
+    colat: { value: 0.4 }, width: { value: 0.06 }, strength: { value: 0 },
+    colorLow: { value: new THREE.Color(0.15, 1.0, 0.45) }, colorHigh: { value: new THREE.Color(0.9, 0.2, 0.45) },
+    nightOnly: { value: 1 }, rayAmt: { value: 0.55 }, layer: { value: 0 },
+    ovMap: { value: null }, ridgeMap: { value: null }, useOv: { value: 0 }, ovMax: { value: 0.1 },   // Erde: Stärke und Ort aus NOAA OVATION
+  },
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: /* glsl */`
+    varying vec3 vPos;
+    void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform vec3 sunDir, camPos, poleN, poleS, colorLow, colorHigh;
+    uniform float time, colat, width, strength, nightOnly, rayAmt, layer, useOv, ovMax;
+    uniform sampler2D ovMap, ridgeMap;
+    varying vec3 vPos;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    }
+    float oval(vec3 P, vec3 pole, float seed) {
+      float c = acos(clamp(dot(P, pole), -1.0, 1.0));
+      if (useOv < 0.5 && abs(c - colat) > colat * 0.2 + width * 4.0) return 0.0;  // weit weg vom Oval: nichts zu tun
+      vec3 r1 = normalize(cross(pole, abs(pole.y) < 0.99 ? vec3(0, 1, 0) : vec3(1, 0, 0)));
+      vec3 r2 = cross(pole, r1);
+      float phi = atan(dot(P, r2), dot(P, r1));
+      float n1 = noise(vec2(phi * 2.5 + seed, time * 0.035));
+      float n2 = noise(vec2(phi * 9.0 - time * 0.06, seed + time * 0.05));
+      // Oval leicht zur Nachtseite verschoben und wellig
+      float center = colat * (1.0 + 0.12 * dot(normalize(P - pole * dot(P, pole)), -sunDir)) + width * (n1 - 0.5) * 1.6;
+      float d = (c - center) / width;
+      float band = exp(-d * d * 1.8);
+      float rays = 1.0 - rayAmt + rayAmt * pow(noise(vec2(phi * 60.0 + n1 * 8.0, time * 0.25 + seed)), 1.5);
+      // Helle Bögen und dunkle Lücken entlang des Ovals
+      float arcs = smoothstep(0.25, 0.75, noise(vec2(phi * 4.0 + seed * 3.0, time * 0.02)));
+      return (useOv > 0.5 ? 1.0 : band) * rays * (0.15 + 0.85 * arcs) * (0.35 + 0.9 * n2);
+    }
+    float ovAt(vec3 P) {
+      float lat = asin(clamp(P.y, -1.0, 1.0)), lon = atan(-P.z, P.x);
+      return texture2D(ovMap, vec2(fract(lon / 6.2831853), (lat / 3.1415927 + 0.5) * (180.0 / 181.0) + 0.5 / 181.0)).r;
+    }
+    void main() {
+      vec3 P = normalize(vPos);
+      vec3 V = normalize(camPos - vPos);
+      float dark = 1.0 - smoothstep(-0.24, 0.06, dot(P, sunDir));
+      if (nightOnly > 0.5 && dark <= 0.0) discard;
+      float a;
+      if (useOv > 0.5) {   // Erde: nur wo die NOAA Polarlichter sieht; weicher Schein mit sanften Bögen
+        float ovv = ovAt(P);
+        float I = smoothstep(0.04, 0.45, ovv);
+        if (I < 0.002) discard;
+        bool north = dot(P, poleN) > 0.0;
+        vec3 pole = north ? poleN : poleS;
+        float c = acos(clamp(dot(P, pole), -1.0, 1.0));
+        vec3 q1 = normalize(cross(pole, abs(pole.y) < 0.99 ? vec3(0, 1, 0) : vec3(1, 0, 0)));
+        float phi = atan(dot(P, cross(pole, q1)), dot(P, q1));
+        vec4 rg = texture2D(ridgeMap, vec2(fract(phi / 6.2831853), north ? 0.25 : 0.75));
+        float mid = rg.r, w = max(rg.g, 0.012);
+        float ph = phi + time * 0.004;
+        float fold = (noise(vec2(ph * 4.0 + time * 0.04, 3.1)) - 0.5) * 0.08
+                   + (noise(vec2(ph * 11.0 - time * 0.10, 7.7)) - 0.5) * 0.014;
+        float x = c + fold - mid;
+        // ein heller, gefalteter Hauptbogen, stückweise ein zweiter polwärts, dazu ein glatter Schein
+        float g1 = smoothstep(0.15, 0.45, noise(vec2(ph * 2.5 + 1.7, time * 0.03)));
+        float k1 = 0.45 + 1.2 * pow(noise(vec2(ph * 20.0 - time * 0.25, time * 0.4)), 2.0);
+        float g2 = smoothstep(0.55, 0.8, noise(vec2(ph * 2.0 + 5.3, time * 0.025)));
+        float th = 0.0016;
+        float arc = exp(-pow((x + 0.25 * w) / th, 2.0)) * g1 * k1 + exp(-pow((x + 1.0 * w) / th, 2.0)) * g2 * 0.7;
+        float diffuse = exp(-pow((x - 0.2 * w) / (1.1 * w), 2.0));
+        a = pow(I, 0.7) * (diffuse * 0.12 + 1.7 * arc);
+      } else a = oval(P, poleN, 0.0) + oval(P, poleS, 17.0);
+      if (a <= 0.0) discard;
+      a *= mix(1.0, dark, nightOnly);
+      // Schräg gesehen wirkt der Vorhang dichter
+      a *= 1.0 + 0.8 * pow(1.0 - max(dot(P, V), 0.0), 3.0);
+      vec3 col = mix(colorLow, colorHigh, layer);
+      gl_FragColor = vec4(col * a * strength, 1.0);
+      #include <colorspace_fragment>
+    }`,
+});
+// Drei gestaffelte Schichten: unten grün, oben rot/violett – am Horizont wirkt das wie hohe Vorhänge
+const auroraLayers = [[1.010, 0, 1], [1.018, 0.12, 0.5], [1.028, 1, 0.22]].map(([r, layer, k]) => {
+  const m = auroraMat.clone();
+  m.uniforms = THREE.UniformsUtils.clone(auroraMat.uniforms);
+  m.uniforms.sunDir.value = sunDir; m.uniforms.camPos.value = camera.position;
+  m.uniforms.layer.value = layer;
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 192, 96), m);
+  mesh.userData.k = k; mesh.visible = false; scene.add(mesh);
+  return mesh;
+});
+const aurora = { get visible() { return auroraLayers[0].visible; },
+                 set visible(v) { auroraLayers.forEach((m) => { m.visible = v; }); } };
+
+// Erde: Polarlichter als Volumen zwischen 90 und 300 km Höhe, per Raymarching. Wo und wie stark:
+// NOAA OVATION (Wahrscheinlichkeit sichtbarer Polarlichter im 1°-Raster; geladen alle 30 min).
+// Form: dünne, gefaltete Vorhänge entlang der magnetischen Breitenkreise mit senkrechten Strahlen,
+// unten ein scharfer grüner Saum (~100 km), darüber ausklingend und oben rötlich.
+const ovationData = new Uint8Array(360 * 181);
+const ovationTex = new THREE.DataTexture(ovationData, 360, 181, THREE.RedFormat, THREE.UnsignedByteType);
+ovationTex.wrapS = THREE.RepeatWrapping; ovationTex.magFilter = ovationTex.minFilter = THREE.LinearFilter;
+ovationTex.needsUpdate = true;
+// Lage des Ovals je magnetischer Länge (256 Spalten, Zeile 0 Nord, 1 Süd): R = Mitte (Kolatitude,
+// 0..50°), G = Breite (0..10°), B = Stärke. Daraus setzt der Shader wenige Bögen an die richtige
+// Stelle, statt viele parallele Bänder über die ganze Fläche zu legen.
+const RIDGE_N = 256;
+// Halbe Gleitkommazahlen: 8 Bit (0,2°-Schritte) waren gröber als der Bogen dick ist, er lief in Treppen.
+const ridgeData = new Uint16Array(RIDGE_N * 2 * 4);
+const ridgeTex = new THREE.DataTexture(ridgeData, RIDGE_N, 2, THREE.RGBAFormat, THREE.HalfFloatType);
+ridgeTex.wrapS = THREE.RepeatWrapping; ridgeTex.magFilter = ridgeTex.minFilter = THREE.LinearFilter;
+ridgeTex.needsUpdate = true;
+// Muster der Polarlichter (Bögen, Wirbel, Bänder) in Oval-Koordinaten. Wird nicht mehr für jeden
+// Abtastpunkt des 3D-Vorhangs neu gerechnet (56–96 Mal pro Bildpunkt, das ließ die GPU pfeifen),
+// sondern etwa 15 Mal pro Sekunde in eine Textur: Spalten = magnetische Länge, Zeilen = Abstand zur
+// Ovalmitte (±XR), obere Hälfte Nord, untere Süd. Der Vorhang liest dort nur noch ab.
+const AURORA_MAP_W = 2048, AURORA_MAP_ROWS = 768, AURORA_XR = 0.18;
+const AURORA_RES = +(P.get('aurorares') || 0.5);   // Abtastungen je CSS-Punkt (je Achse) für den 3D-Vorhang: weich genug für halbe Auflösung
+const AURORA_GLSL = /* glsl */`
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    }
+    float visI(float ov) { return smoothstep(0.04, 0.45, ov); }
+    float arcLine(float x, float th) { return exp(-x * x / (th * th)); }
+    float h1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+    // Wirbel entlang des Ovals: drehen die Umgebung um einen Punkt, nahe der Mitte stärker. So rollt
+    // sich der Bogen zu Schleifen und Spiralen auf (wie auf den ISS-Videos), statt nur zu wellen.
+    // p.x = entlang des Ovals, p.y = quer dazu (rad).
+    vec2 swirl(vec2 p, float w) {
+      const float L = 0.09;                                   // ein möglicher Wirbel je ~570 km
+      float cell = floor(p.x / L);
+      for (int k = -1; k <= 1; k++) {
+        float id = cell + float(k);
+        float on = smoothstep(0.5, 0.75, noise(vec2(id * 1.37, time * 0.008)));
+        if (on <= 0.0) continue;
+        vec2 cen = vec2((id + 0.25 + 0.5 * h1(id)) * L, -0.25 * w + (h1(id + 7.0) - 0.5) * 0.8 * w);
+        float R = L * (0.25 + 0.25 * h1(id + 3.0));
+        float sgn = h1(id + 5.0) > 0.5 ? 1.0 : -1.0;
+        float a = sgn * (2.5 + 4.5 * h1(id + 9.0)) * on;
+        vec2 d = p - cen;
+        a *= exp(-dot(d, d) / (R * R));
+        float ca = cos(a), sa = sin(a);
+        p = cen + vec2(ca * d.x - sa * d.y, sa * d.x + ca * d.y);
+      }
+      return p;
+    }
+    vec2 curtainAt(float c, float phi0, float mid, float w, float act) {
+      vec2 sw = swirl(vec2(phi0 * 0.35, c - mid), w);
+      float phi = sw.x / 0.35;
+      c = sw.y + mid;
+      float ph = phi + time * 0.004;
+      // große S-Falten, stellenweise kräftige Schleifen und Wirbel, darauf kleinere Wellen
+      float curl = smoothstep(0.45, 0.85, noise(vec2(ph * 1.6 + 4.0, time * 0.012)));
+      float fold = (noise(vec2(ph * 3.0 + time * 0.04, 3.1)) - 0.5) * 0.05
+                 + (noise(vec2(ph * 7.0 - time * 0.07, 5.2)) - 0.5) * 0.09 * curl
+                 + (noise(vec2(ph * 11.0 - time * 0.10, 7.7)) - 0.5) * 0.014
+                 + (noise(vec2(ph * 45.0 + time * 0.3, 1.3)) - 0.5) * 0.003;
+      float x = c + fold - mid;                               // + = äquatorwärts
+      float th = 0.0010 + 0.0006 * noise(vec2(ph * 8.0, time * 0.05));   // Bogen ~6-10 km dick
+      // Hauptbogen knapp polwärts der Mitte: fast durchgehend, mit hellen, wandernden Knoten
+      float g1 = smoothstep(0.15, 0.45, noise(vec2(ph * 2.5 + 1.7, time * 0.03)));
+      float k1 = 0.45 + 1.2 * pow(noise(vec2(ph * 20.0 - time * 0.25, time * 0.4)), 2.0);
+      float a1 = arcLine(x + 0.25 * w, th) * g1 * k1;
+      // zweiter Bogen weiter polwärts, mit eigener Faltung; nur stückweise
+      float f2 = (noise(vec2(ph * 6.0 + time * 0.06, 9.4)) - 0.5) * 0.02;
+      float g2 = smoothstep(0.55, 0.8, noise(vec2(ph * 2.0 + 5.3, time * 0.025)));
+      float a2 = arcLine(x + f2 + 1.0 * w, th * 0.8) * g2 * 0.5;
+      // schwacher Bogen am äquatorwärtigen Rand
+      float g3 = smoothstep(0.6, 0.85, noise(vec2(ph * 2.2 + 11.0, time * 0.02)));
+      float a3 = arcLine(x - f2 - 0.8 * w, th * 1.3) * g3 * 0.35;
+      float arcs = a1 + a2 + a3;
+      float glowArc = arcLine(x + 0.25 * w, th * 8.0) * g1 * 0.14;   // Schein dicht am Hauptbogen
+      // glatter Schein über das Oval, äquatorwärts etwas breiter
+      // Schein nicht gleichmäßig: weiche, breite Bänder (~0,7 Ovalbreiten Abstand), die sich unabhängig
+      // vom Hauptbogen biegen und stückweise abreißen; dazwischen nur ein Hauch.
+      float env = exp(-pow((x - 0.3 * w) / (1.0 * w), 2.0));
+      float bf = (noise(vec2(ph * 5.0 + time * 0.03, 2.2)) - 0.5) * 0.04
+               + (noise(vec2(ph * 13.0 - time * 0.05, 4.4)) - 0.5) * 0.006;
+      float bk = (x + bf) / (0.7 * w);
+      float stripe = pow(0.5 + 0.5 * cos(6.2831853 * bk), 3.0);
+      float gate = smoothstep(0.3, 0.7, noise(vec2(ph * 6.0 + floor(bk + 0.5) * 3.7, time * 0.02 + floor(bk + 0.5))));
+      float diffuse = env * (0.2 + 1.0 * stripe * gate);
+      float ray = pow(noise(vec2(phi * 300.0 + fold * 600.0, time * 1.2)), 2.0) * smoothstep(0.7, 1.3, k1);
+      float onArc = min(1.0, a1 + a2);
+      return vec2(act * (arcs * (0.6 + 0.6 * ray) * 3.2 + glowArc + diffuse * 0.09), ray * onArc);
+    }
+`;
+const AURORA_R0 = 1 + 90 / 6371, AURORA_R1 = 1 + 300 / 6371;
+const earthAuroraMat = new THREE.ShaderMaterial({
+  uniforms: {
+    ovMap: { value: ovationTex }, ridgeMap: { value: ridgeTex }, ovMax: { value: 0.1 }, sunDir: { value: sunDir }, camPos: { value: camera.position }, time: { value: 0 },
+    poleN: { value: new THREE.Vector3(0, 1, 0) }, poleS: { value: new THREE.Vector3(0, -1, 0) }, strength: { value: 1 },
+    auroraTex: { value: null }, mapScale: { value: 1 },
+    steps: { value: 56 },   // Abtastschritte: 96 mit „Maximale Qualität“, sonst 56 (schont ältere Macs)
+  },
+  side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,   // Rückseite: liegt nie vor der Nahebene der Kamera (sonst fehlt bei tiefem Blick unten das Polarlicht)
+  vertexShader: /* glsl */`
+    varying vec3 vPos;
+    void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D ovMap, ridgeMap, auroraTex; uniform vec3 sunDir, camPos, poleN, poleS; uniform float time, strength, steps, ovMax, mapScale;
+    varying vec3 vPos;
+    const float XR = ${AURORA_XR.toFixed(3)}, MAP_ROWS = ${AURORA_MAP_ROWS.toFixed(1)};
+    float visI(float ov) { return smoothstep(0.04, 0.45, ov); }
+    const float R0 = ${AURORA_R0.toFixed(6)}, R1 = ${AURORA_R1.toFixed(6)}, KM = 6371.0;
+    vec2 sphere(vec3 ro, vec3 rd, float r) {
+      float b = dot(ro, rd), c = dot(ro, ro) - r * r, h = b * b - c;
+      if (h < 0.0) return vec2(-1.0);
+      h = sqrt(h); return vec2(-b - h, -b + h);
+    }
+    // OVATION-Wahrscheinlichkeit (0..1) an einer Richtung P (Längengrad 0..359 Ost, Breite -90..90)
+    float ovAt(vec3 P) {
+      float lat = asin(clamp(P.y, -1.0, 1.0)), lon = atan(-P.z, P.x);
+      return texture2D(ovMap, vec2(fract(lon / 6.2831853), (lat / 3.1415927 + 0.5) * (180.0 / 181.0) + 0.5 / 181.0)).r;
+    }
+    float dark(vec3 P) { return 1.0 - smoothstep(-0.24, 0.06, dot(P, sunDir)); }
+    // Sichtbarkeit aus der OVATION-Wahrscheinlichkeit: ab ~10 % möglich, ab ~50 % kräftig (visI)
+    // Wie auf Fotos von der ISS: ein heller, gefalteter Hauptbogen entlang des Ovals, manchmal ein
+    // zweiter weiter polwärts und ein schwacher äquatorwärts; dazwischen ein glatter, grüner Schein,
+    // der dem Oval folgt (keine Flecken). x = Dichte, y = Strahlen 0..1 (wie hoch es hinaufreicht).
+    // Pol-Achsen und Oval an P: x = Kolatitude, y = magn. Länge, z = Mitte, w = Breite (rad)
+    vec4 ovalAt(vec3 P, out float act) {
+      bool north = dot(P, poleN) > 0.0;
+      vec3 pole = north ? poleN : poleS;
+      float c = acos(clamp(dot(P, pole), -1.0, 1.0));
+      vec3 r1 = normalize(cross(pole, abs(pole.y) < 0.99 ? vec3(0, 1, 0) : vec3(1, 0, 0)));
+      float phi = atan(dot(P, cross(pole, r1)), dot(P, r1));
+      vec4 rg = texture2D(ridgeMap, vec2(fract(phi / 6.2831853), north ? 0.25 : 0.75));
+      act = visI(rg.b);                                       // Stärke entlang des Ovals, ohne Rasterkanten
+      return vec4(c, phi, rg.r, max(rg.g, 0.012));
+    }
+    // Grobe Helligkeit ohne Feinstruktur (zum Überspringen leerer Strecken)
+    float roughAt(vec3 P) {
+      float act; vec4 o = ovalAt(P, act);
+      float x = (o.x - o.z) / o.w;
+      return act * exp(-x * x / 9.0);
+    }
+    // Muster aus der vorberechneten Textur: x = Abstand zur Ovalmitte (rad)
+    vec2 auroraMap(float phi, float x, bool north) {
+      float vr = clamp(x / XR * 0.5 + 0.5, 0.5 / MAP_ROWS, 1.0 - 0.5 / MAP_ROWS);
+      return texture2D(auroraTex, vec2(fract(phi / 6.2831853), (vr + (north ? 0.0 : 1.0)) * 0.5)).rg / mapScale;
+    }
+    void main() {
+      vec3 ro = camPos, rd = normalize(vPos - camPos);
+      vec2 outer = sphere(ro, rd, R1);
+      if (outer.y <= 0.0) discard;
+      float t0 = max(outer.x, 0.0), t1 = outer.y;
+      vec2 ground = sphere(ro, rd, 1.0);
+      if (ground.x > 0.0) t1 = min(t1, ground.x);           // hinter der Erde ist nichts
+      vec2 inner = sphere(ro, rd, R0);
+      // Grobe Vorprüfung: Polarlicht und Dunkelheit an Ein-, Mittel- und Austrittspunkt
+      if (inner.x > t0 && ground.x > 0.0) t1 = min(t1, inner.x);   // unter 90 km leuchtet nichts: dort keine Schritte
+      // Grobe Vorprüfung an neun Punkten der Strecke: Polarlicht und Dunkelheit. Sie sagt auch, auf
+      // welchem Teil der Strecke überhaupt etwas leuchtet; nur der wird danach fein abgetastet.
+      float maxOv = 0.0, jA = 9.0, jB = -1.0;
+      for (int j = 0; j <= 8; j++) {
+        vec3 Q = normalize(ro + rd * mix(t0, t1, float(j) / 8.0));
+        float q = roughAt(Q) * dark(Q);
+        maxOv = max(maxOv, q);
+        if (q >= 0.002) { jA = min(jA, float(j)); jB = max(jB, float(j)); }
+      }
+      if (maxOv < 0.002) discard;
+      float tA = mix(t0, t1, max(jA - 1.0, 0.0) / 8.0), tB = mix(t0, t1, min(jB + 1.0, 8.0) / 8.0);
+      t0 = tA; t1 = tB;
+      const int N = 96;
+      // gleichmäßig verteilter Versatz je Pixel (weniger Körnung als Zufallsrauschen)
+      float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      float dt = (t1 - t0) / steps;
+      vec3 col = vec3(0.0);
+      for (int i = 0; i < N; i++) {
+        if (float(i) >= steps) break;
+        float t = t0 + (float(i) + jitter) * dt;
+        vec3 X = ro + rd * t;
+        float r = length(X);
+        if (r < R0) continue;                               // unter 90 km: kein Polarlicht
+        vec3 P = X / r;
+        float dk = dark(P);
+        if (dk <= 0.0) continue;
+        float act; vec4 o = ovalAt(P, act);
+        float x = o.x - o.z, xw = x / o.w;
+        if (abs(x) > XR) continue;
+        float I = act * exp(-xw * xw / 9.0) * dk;
+        if (I < 0.002) continue;
+        float h = (r - 1.0) * KM;
+        vec2 cr = auroraMap(o.y, x, dot(P, poleN) > 0.0);
+        // Grün (557,7 nm) mit scharfer Unterkante bei ~100 km; in Strahlen reicht es höher hinauf,
+        // darüber federartiges Rot (630 nm); bei Stürmen ein violetter Saum unten
+        float green = smoothstep(94.0, 104.0, h) * exp(-max(h - 104.0, 0.0) / (22.0 + 70.0 * cr.y));
+        float red = smoothstep(150.0, 210.0, h) * exp(-max(h - 210.0, 0.0) / 70.0) * (0.15 + 1.6 * cr.y);
+        float fringe = smoothstep(90.0, 96.0, h) * (1.0 - smoothstep(96.0, 102.0, h)) * smoothstep(0.5, 0.9, I);
+        float d = dk * cr.x * dt * KM;   // Helligkeit nach Aktivität steckt schon in cr.x
+        col += d * (green * vec3(0.12, 1.0, 0.42) * 0.02 + red * vec3(0.85, 0.14, 0.30) * 0.0035 * I + fringe * vec3(0.6, 0.15, 0.65) * 0.006);
+      }
+      if (max(col.r, max(col.g, col.b)) < 0.00015) discard;   // tiefer, sonst harte Kante (0,002 linear ≈ 6/255 in sRGB)
+      gl_FragColor = vec4(col * strength, 1.0);
+      #include <colorspace_fragment>
+    }`,
+});
+const auroraMapHalf = renderer.capabilities.isWebGL2 &&
+  (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
+const auroraMapRT = new THREE.WebGLRenderTarget(AURORA_MAP_W, AURORA_MAP_ROWS * 2, {
+  type: auroraMapHalf ? THREE.HalfFloatType : THREE.UnsignedByteType, depthBuffer: false,
+  minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, generateMipmaps: false,
+});
+const auroraMapMat = new THREE.ShaderMaterial({
+  uniforms: { ridgeMap: { value: ridgeTex }, time: { value: 0 }, mapScale: { value: auroraMapHalf ? 1 : 0.125 } },
+  depthTest: false, depthWrite: false,
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D ridgeMap; uniform float time, mapScale;
+    varying vec2 vUv;
+    ${AURORA_GLSL}
+    void main() {
+      bool north = vUv.y < 0.5;
+      float v = fract(vUv.y * 2.0);
+      float phi = vUv.x * 6.2831853;
+      if (phi > 3.1415927) phi -= 6.2831853;
+      vec4 rg = texture2D(ridgeMap, vec2(vUv.x, north ? 0.25 : 0.75));
+      float mid = rg.r, w = max(rg.g, 0.012), act = visI(rg.b);
+      float c = mid + (v * 2.0 - 1.0) * ${AURORA_XR.toFixed(3)};
+      vec2 a = curtainAt(c, phi, mid, w, act);
+      // einmal rund um den Pol stoßen Anfang und Ende der Muster aneinander: dort weich überblenden
+      float edge = smoothstep(2.84, 3.1416, abs(phi));
+      if (edge > 0.0) a = mix(a, curtainAt(c, phi - sign(phi) * 6.2831853, mid, w, act), 0.5 * edge);
+      gl_FragColor = vec4(a * mapScale, 0.0, 1.0);
+    }`,
+});
+const auroraMapScene = new THREE.Scene(), auroraMapCam = new THREE.Camera();
+auroraMapScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), auroraMapMat));
+let auroraMapAt = -1;
+let auroraMapHemis = 0;   // welche Hälften der Mustertextur aktuell sind: 1 = Nord, 2 = Süd, 3 = beide
+function updateAuroraMap(sec, hemis = 3) {   // ~15 Mal pro Sekunde genügt: das Muster bewegt sich langsam
+  // Kommt ein Pol neu ins Bild, sofort rechnen, sonst stünde dort kurz ein altes Muster.
+  if (auroraMapAt >= 0 && sec - auroraMapAt < 1 / 15 && sec >= auroraMapAt && (hemis & ~auroraMapHemis) === 0) return;
+  auroraMapAt = sec;
+  auroraMapHemis = hemis;
+  auroraMapMat.uniforms.time.value = sec;
+  const prev = renderer.getRenderTarget();
+  // Die Textur ist der teuerste Teil der 3D-Polarlichter. Meist ist nur ein Pol im Bild: dann nur dessen Hälfte rechnen
+  // (Nord liegt in der unteren Hälfte, Süd in der oberen; 2 Zeilen Zugabe für den Filter an der Naht).
+  auroraMapRT.scissorTest = hemis !== 3;
+  if (hemis === 1) auroraMapRT.scissor.set(0, 0, AURORA_MAP_W, AURORA_MAP_ROWS + 2);
+  if (hemis === 2) auroraMapRT.scissor.set(0, AURORA_MAP_ROWS - 2, AURORA_MAP_W, AURORA_MAP_ROWS + 2);
+  renderer.setRenderTarget(auroraMapRT);
+  renderer.render(auroraMapScene, auroraMapCam);
+  renderer.setRenderTarget(prev);
+}
+earthAuroraMat.uniforms.auroraTex.value = auroraMapRT.texture;
+earthAuroraMat.uniforms.mapScale.value = auroraMapMat.uniforms.mapScale.value;
+const earthAurora = new THREE.Mesh(new THREE.SphereGeometry(AURORA_R1 + 0.0005, 160, 80), earthAuroraMat);
+earthAurora.visible = false;
+// Der Vorhang wird in eigener Szene mit wenigen Abtastungen pro Bildschirmpunkt
+// gezeichnet (halbe Auflösung je Achse, AURORA_RES) und danach additiv darübergelegt: auf Retina 1/16 der Abtastungen.
+const auroraScene = new THREE.Scene(); auroraScene.add(earthAurora);
+const auroraRT = new THREE.WebGLRenderTarget(1, 1, {
+  type: auroraMapHalf ? THREE.HalfFloatType : THREE.UnsignedByteType, depthBuffer: false,
+  minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
+});
+const auroraCompMat = new THREE.ShaderMaterial({
+  uniforms: { tex: { value: auroraRT.texture }, px: { value: new THREE.Vector2(1, 1) } },
+  transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tex; uniform vec2 px; varying vec2 vUv;
+    void main() {
+      // Der Vorhang ist je Bildpunkt mit versetztem Start abgetastet. Das Mittel über 3×3 Punkte
+      // gleicht die Versätze aus, sonst zeichnet sich an dünnen Bögen ein Karomuster ab.
+      vec3 c = vec3(0.0);
+      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) c += texture2D(tex, vUv + vec2(float(i), float(j)) * px).rgb;
+      c /= 9.0;
+      if (max(c.r, max(c.g, c.b)) < 0.00015) discard;
+      gl_FragColor = vec4(c, 1.0);
+      #include <colorspace_fragment>
+    }`,
+});
+const auroraCompScene = new THREE.Scene();
+auroraCompScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), auroraCompMat));
+// Bildausschnitt, in dem gerade Polarlicht liegen kann (NDC, -1..1), oder null, wenn keines im Bild ist.
+// Der Raymarch kostet je Bildpunkt viel; so läuft er nur dort, wo es etwas zu sehen gibt.
+const AURORA_BOX = P.get('aurorabox') !== '0';
+const _bq = new THREE.Vector3(), _bc = new THREE.Vector3(), auroraBox = { x0: 0, y0: 0, x1: 0, y1: 0, hemis: 3 };
+const AURORA_FULL = { x0: -1, y0: -1, x1: 1, y1: 1, hemis: 3 };
+function auroraScreenBox() {
+  let x0 = 2, y0 = 2, x1 = -2, y1 = -2, hemis = 0;
+  const poleN = earthAuroraMat.uniforms.poleN.value;
+  camera.updateMatrixWorld();   // die Kamera wurde in diesem Bild schon bewegt, gezeichnet ist aber noch nicht
+  _bc.copy(camera.position).normalize();
+  for (const q of ovationSpots) {
+    if (q.dot(_bc) < -0.25 || q.dot(sunDir) > 0.12) continue;   // Rückseite (bis knapp hinter den Rand) und Tagseite
+    for (const r of [1, AURORA_R1]) {
+      _bq.copy(q).multiplyScalar(r).project(camera);
+      if (_bq.z > 1) continue;
+      if (_bq.x < x0) x0 = _bq.x; if (_bq.x > x1) x1 = _bq.x;
+      if (_bq.y < y0) y0 = _bq.y; if (_bq.y > y1) y1 = _bq.y;
+      if (Math.abs(_bq.x) < 1.25 && Math.abs(_bq.y) < 1.25) hemis |= q.dot(poleN) > 0 ? 1 : 2;
+    }
+  }
+  const m = 0.12;   // Rand: die Vorhänge sind gegenüber den Rohdaten etwas verwirbelt, dazu der weiche Schein
+  x0 = Math.max(-1, x0 - m); y0 = Math.max(-1, y0 - m); x1 = Math.min(1, x1 + m); y1 = Math.min(1, y1 + m);
+  if (x1 <= x0 || y1 <= y0 || !hemis) return null;
+  auroraBox.hemis = hemis;
+  auroraBox.x0 = x0; auroraBox.y0 = y0; auroraBox.x1 = x1; auroraBox.y1 = y1;
+  return auroraBox;
+}
+function renderAurora3d(box) {
+  const w = Math.max(1, Math.round(innerWidth * AURORA_RES)), h = Math.max(1, Math.round(innerHeight * AURORA_RES));
+  if (auroraRT.width !== w || auroraRT.height !== h) auroraRT.setSize(w, h);
+  auroraCompMat.uniforms.px.value.set(1 / w, 1 / h);
+  const prevColor = renderer.getClearColor(new THREE.Color()), prevAlpha = renderer.getClearAlpha();
+  auroraRT.scissorTest = false;
+  renderer.setRenderTarget(auroraRT);
+  renderer.setClearColor(0x000000, 0); renderer.clear(true, false, false);
+  if (box !== AURORA_FULL) {
+    const sx = Math.floor((box.x0 + 1) / 2 * w), sy = Math.floor((box.y0 + 1) / 2 * h);
+    auroraRT.scissor.set(sx - 1, sy - 1, Math.ceil((box.x1 + 1) / 2 * w) - sx + 2, Math.ceil((box.y1 + 1) / 2 * h) - sy + 2);   // je 1 Punkt Zugabe gegen Rundung
+    auroraRT.scissorTest = true;
+    renderer.setRenderTarget(auroraRT);
+  }
+  renderer.render(auroraScene, camera);
+  renderer.setRenderTarget(null);
+  renderer.setClearColor(prevColor, prevAlpha);
+  renderer.autoClear = false;
+  if (box !== AURORA_FULL) {   // auch das Einblenden nur in diesem Ausschnitt (CSS-Punkte, Ursprung unten links)
+    const cx = Math.floor((box.x0 + 1) / 2 * innerWidth), cy = Math.floor((box.y0 + 1) / 2 * innerHeight);
+    renderer.setScissor(cx - 1, cy - 1, Math.ceil((box.x1 + 1) / 2 * innerWidth) - cx + 2, Math.ceil((box.y1 + 1) / 2 * innerHeight) - cy + 2);
+    renderer.setScissorTest(true);
+  }
+  renderer.render(auroraCompScene, auroraMapCam);
+  renderer.setScissorTest(false);
+  renderer.autoClear = true;
+}
+
+// OVATION laden: [Länge, Breite, Wahrscheinlichkeit in %] für ein 360×181-Raster
+let ovationLive = false, ovationLoading = false, ovationRetryAt = 0, ovationFailures = 0, ovationTime = '';
+let ovationSpots = [];   // Orte mit sichtbaren Polarlichtern (für die Bildrate: ist gerade welches im Bild?)
+function setOvation(getValue) {   // getValue(lonIndex 0..359, latIndex 0..180 for -90..90) -> 0..100
+  ovationSpots = [];
+  let max = 0;
+  for (let la = 0; la <= 180; la++) for (let lo = 0; lo < 360; lo++) {
+    const v = Math.max(0, Math.min(100, getValue(lo, la)));
+    ovationData[la * 360 + lo] = Math.round(v * 2.55);
+    max = Math.max(max, v);
+    // sichtbar ab ~4 % (wie im Shader): dann läuft die Animation mit flüssiger Bildrate
+    if (v >= 4 && lo % 2 === 0) ovationSpots.push(latLonToVec(la - 90, lo, new THREE.Vector3()));
+  }
+  ovationTex.needsUpdate = true;
+  // Stärkster Wert: die scharfen Bögen zeigen sich nur am Kamm der aktuellen Aktivität
+  for (const m of [earthAuroraMat, auroraMat, ...auroraLayers.map((l) => l.material)]) m.uniforms.ovMax.value = max / 100;
+  computeRidge(getValue);
+}
+// Für jede magnetische Länge: wo liegt das Oval (gewichtete Mitte), wie breit ist es, wie stark?
+// Gleiche Pol-Achsen wie im Shader; danach entlang des Ovals geglättet, damit es keine Sprünge gibt.
+function computeRidge(getValue) {
+  const sample = (q) => {   // bilinear im 1°-Raster, wie die Textur im Shader
+    const lon = ((Math.atan2(-q.z, q.x) / (2 * Math.PI)) % 1 + 1) % 1 * 360;
+    const lat = Math.asin(Math.max(-1, Math.min(1, q.y))) / DEG + 90;
+    const lo0 = Math.floor(lon), la0 = Math.min(179, Math.max(0, Math.floor(lat)));
+    const fx = lon - lo0, fy = Math.min(1, Math.max(0, lat - la0)), lo1 = (lo0 + 1) % 360;
+    const v = (lo, la) => Math.max(0, Math.min(100, getValue(lo % 360, la)));
+    return (v(lo0, la0) * (1 - fx) + v(lo1, la0) * fx) * (1 - fy) + (v(lo0, la0 + 1) * (1 - fx) + v(lo1, la0 + 1) * fx) * fy;
+  };
+  const q = new THREE.Vector3(), r1 = new THREE.Vector3(), r2 = new THREE.Vector3();
+  [AURORA.earth.n, AURORA.earth.s].forEach((ll, row) => {
+    const pole = latLonToVec(...ll, new THREE.Vector3());
+    r1.crossVectors(pole, Math.abs(pole.y) < 0.99 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0)).normalize();
+    r2.crossVectors(pole, r1);
+    const mid = new Float32Array(RIDGE_N), wid = new Float32Array(RIDGE_N), pk = new Float32Array(RIDGE_N);
+    for (let i = 0; i < RIDGE_N; i++) {
+      const phi = (i + 0.5) / RIDGE_N * 2 * Math.PI, cp = Math.cos(phi), sp = Math.sin(phi);
+      let sw = 0, sc = 0, sc2 = 0, peak = 0;
+      for (let cd = 4; cd <= 50; cd += 0.5) {
+        const c = cd * DEG, sc_ = Math.sin(c);
+        q.copy(pole).multiplyScalar(Math.cos(c)).addScaledVector(r1, sc_ * cp).addScaledVector(r2, sc_ * sp);
+        const v = sample(q), wgt = v * v;
+        sw += wgt; sc += wgt * cd; sc2 += wgt * cd * cd; peak = Math.max(peak, v);
+      }
+      const m = sw > 0 ? sc / sw : 22;
+      mid[i] = m; wid[i] = sw > 0 ? Math.sqrt(Math.max(0, sc2 / sw - m * m)) : 3; pk[i] = peak;
+    }
+    // entlang des Ovals glätten (±8 Spalten), gewichtet nach Stärke
+    for (let i = 0; i < RIDGE_N; i++) {
+      let sw = 0, sm = 0, sd = 0, sp = 0, sg = 0;
+      for (let j = -8; j <= 8; j++) {
+        const k = (i + j + RIDGE_N) % RIDGE_N, g = Math.exp(-(j * j) / 24), wgt = g * (pk[k] + 1);
+        sw += wgt; sm += wgt * mid[k]; sd += wgt * wid[k]; sp += g * pk[k]; sg += g;
+      }
+      const o = (row * RIDGE_N + i) * 4;
+      const h = THREE.DataUtils.toHalfFloat;
+      ridgeData[o] = h(sm / sw * DEG);                         // Mitte (rad)
+      ridgeData[o + 1] = h(Math.min(10, sd / sw) * DEG);       // Breite (rad)
+      ridgeData[o + 2] = h(Math.min(1, sp / sg / 100));        // Stärke 0..1
+      ridgeData[o + 3] = h(1);
+    }
+  });
+  ridgeTex.needsUpdate = true;
+  auroraMapAt = -1;
+}
+function loadOvation() {
+  if (!cfg.fx || shownBody !== 'earth' || ovationLoading || Date.now() < ovationRetryAt || P.has('kp')) return;
+  ovationLoading = true;
+  // Tests: ?ovation=<lokale Datei, auch .gz>&ovscale=<Faktor> statt der NOAA
+  const ovUrl = P.get('ovation') || 'https://services.swpc.noaa.gov/json/ovation_aurora_latest.json';
+  const ovScale = P.has('ovation') ? +(P.get('ovscale') || 1) : 1;
+  fetch(ovUrl)
+    .then((r) => ovUrl.endsWith('.gz') ? new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json() : r.json())
+    .then((j) => {
+      const grid = new Float32Array(360 * 181);
+      for (const [lon, lat, v] of j.coordinates) {
+        const lo = ((Math.round(lon) % 360) + 360) % 360, la = Math.round(lat) + 90;
+        if (la >= 0 && la <= 180) grid[la * 360 + lo] = v * ovScale;
+      }
+      setOvation((lo, la) => grid[la * 360 + lo]);
+      ovationLive = true; ovationFailures = 0; ovationTime = j['Observation Time'] || '';
+      ovationRetryAt = Date.now() + 30 * 60 * 1000;   // NOAA rechnet alle paar Minuten neu; alle 30 min genügt
+      applyAurora();
+    })
+    .catch(() => { ovationFailures++; ovationRetryAt = Date.now() + Math.min(60, 2 ** (ovationFailures - 1)) * 60 * 1000; })
+    .finally(() => { ovationLoading = false; });
+}
+setInterval(loadOvation, 10 * 60 * 1000);
+
+// Magnetische Pole und Ovale. Erde: geomagnetische Pole (IGRF 2025), Größe und Helligkeit
+// je nach aktuellem Kp-Index der NOAA. Jupiter: Magnetfeld ~10° gekippt.
+const AURORA = {
+  earth:   { n: [80.8, -72.6], s: [-80.8, 107.4], nightOnly: 1, low: [0.08, 1.0, 0.32], high: [0.75, 0.12, 0.55] },
+  jupiter: { n: [80.4, 160], s: [-80.4, -20], colat: 16, width: 3.2, strength: 0.3, nightOnly: 0, rays: 0.25, low: [0.5, 0.55, 1.0], high: [0.75, 0.5, 1.0] },
+  saturn:  { n: [90, 0], s: [-90, 0], colat: 15, width: 3.0, strength: 0.24, nightOnly: 0, rays: 0.25, low: [0.5, 0.55, 1.0], high: [0.75, 0.5, 1.0] },
+};
+// Test/Screenshots: ?kp=6 legt die Aktivität fest, statt sie bei der NOAA abzufragen
+let kp = P.has('kp') ? +P.get('kp') : 2.5, kpLoading = false, kpRetryAt = 0, kpFailures = 0, kpLive = P.has('kp');
+// ?kp=… (Tests/Screenshots): statt der NOAA-Daten ein Oval aus dem Kp-Index als OVATION-Raster
+function synthOvation(k) {
+  const pn = latLonToVec(...AURORA.earth.n, new THREE.Vector3()), ps = latLonToVec(...AURORA.earth.s, new THREE.Vector3());
+  const colat0 = (20 + 1.7 * k) * DEG, w = (1.8 + 0.22 * k) * DEG, q = new THREE.Vector3();
+  setOvation((lo, la) => {
+    latLonToVec(la - 90, lo, q);
+    const c = Math.acos(Math.max(-1, Math.min(1, Math.max(q.dot(pn), q.dot(ps)))));
+    const d = (c - colat0) / w;
+    return 100 * Math.min(1, k / 5) * Math.exp(-d * d * 1.8);
+  });
+}
+if (P.has('kp')) synthOvation(kp);
+function loadKp() {
+  if (!cfg.fx || shownBody !== 'earth' || kpLoading || Date.now() < kpRetryAt || P.has('kp')) return;
+  kpLoading = true;
+  fetch('https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json')
+    .then((r) => r.json())
+    .then((rows) => {
+      const last = rows[rows.length - 1];
+      const v = parseFloat(Array.isArray(last) ? last[1] : last.Kp ?? last.kp_index);
+      if (!Number.isFinite(v)) throw new Error('no Kp');
+      kp = Math.max(0, Math.min(9, v)); kpLive = true; kpFailures = 0;
+      kpRetryAt = Date.now() + 3 * 3600 * 1000;  // neuer Wert alle 3 h
+      applyAurora();
+    })
+    .catch(() => { kpFailures++; kpRetryAt = Date.now() + Math.min(60, 2 ** (kpFailures - 1)) * 60 * 1000; })
+    .finally(() => { kpLoading = false; });
+}
+setInterval(loadKp, 15 * 60 * 1000);
+
+function applyAurora() {
+  const a = AURORA[shownBody];
+  const isEarth = shownBody === 'earth';
+  // Erde: nur echte Polarlichter (NOAA OVATION, oder ?kp im Test); ohne Daten keine.
+  // aurora3d: als 3D-Vorhänge (Raymarching, mehr GPU), sonst flach auf drei Schalen (sparsam).
+  const earthOn = !!(isEarth && cfg.fx && (ovationLive || P.has('kp')));
+  earthAurora.visible = earthOn && !!cfg.aurora3d;
+  earthAuroraMat.uniforms.steps.value = cfg.fps >= 60 || P.has('capture') ? 96 : 56;
+  if (isEarth) {
+    latLonToVec(...a.n, earthAuroraMat.uniforms.poleN.value);
+    latLonToVec(...a.s, earthAuroraMat.uniforms.poleS.value);
+    if (cfg.fx) { loadOvation(); loadKp(); }
+  }
+  aurora.visible = isEarth ? earthOn && !cfg.aurora3d : !!(a && cfg.fx);
+  if (!aurora.visible) { requestRender(); return; }
+  for (const m of [auroraMat, ...auroraLayers.map((l) => l.material)]) {
+    const u = m.uniforms;
+    latLonToVec(a.n[0], a.n[1], u.poleN.value);
+    latLonToVec(a.s[0], a.s[1], u.poleS.value);
+    u.colat.value = (isEarth ? 20 + 1.7 * kp : a.colat) * DEG;
+    u.width.value = (isEarth ? 1.8 + 0.22 * kp : a.width) * DEG;
+    u.nightOnly.value = a.nightOnly;
+    u.rayAmt.value = a.rays ?? 0.55;
+    u.colorLow.value.setRGB(...a.low); u.colorHigh.value.setRGB(...a.high);
+    u.useOv.value = isEarth ? 1 : 0;
+    u.ovMap.value = ovationTex;
+    u.ridgeMap.value = ridgeTex;
+  }
+  // Gasplaneten: nur die unterste Schicht (ihre Polarlichter sehen wir von außen als Ring)
+  auroraLayers.forEach((l, i) => {
+    l.visible = i === 0;   // Erde (flach) und Gasplaneten: eine Schicht
+    l.material.uniforms.strength.value = (isEarth ? 0.55 : a.strength) * l.userData.k;
+  });
+  requestRender();
+}
+
+// Ist gerade ein Teil der Polarlicht-Ovale zu sehen (Kamera zugewandt und, auf der Erde, im Dunkeln)?
+const _q = new THREE.Vector3(), _r1 = new THREE.Vector3(), _r2 = new THREE.Vector3(), _cn = new THREE.Vector3();
+function auroraInView() {
+  if (earthAurora.visible || (aurora.visible && shownBody === 'earth')) {
+    _cn.copy(camera.position).normalize();
+    // … und liegt es wirklich im Bildausschnitt? (Bei versetzter oder herangezoomter Erde ist das Oval oft außerhalb.)
+    return ovationSpots.some((q) => q.dot(_cn) > 0.12 && q.dot(sunDir) < 0.05 &&
+      (_q.copy(q).multiplyScalar(1.03).project(camera), Math.abs(_q.x) < 1.1 && Math.abs(_q.y) < 1.1));
+  }
+  if (!aurora.visible) return false;
+  const u = auroraMat.uniforms;
+  _cn.copy(camera.position).normalize();
+  for (const pole of [u.poleN.value, u.poleS.value]) {
+    _r1.set(0, 1, 0).cross(pole); if (_r1.lengthSq() < 1e-6) _r1.set(1, 0, 0);
+    _r1.normalize(); _r2.crossVectors(pole, _r1);
+    for (let i = 0; i < 24; i++) {
+      const phi = (i / 24) * Math.PI * 2, c = u.colat.value;
+      _q.copy(pole).multiplyScalar(Math.cos(c))
+        .addScaledVector(_r1, Math.sin(c) * Math.cos(phi)).addScaledVector(_r2, Math.sin(c) * Math.sin(phi));
+      if (_q.dot(_cn) > 0.12 && (!u.nightOnly.value || _q.dot(sunDir) < 0.05)) return true;
+    }
+  }
+  return false;
+}
+
+// --- Mond neben der Erde (Ansicht „Erde & Mond“) und Finsternisse ----------------
+const moonMat = planetMat.clone();
+moonMat.uniforms.camPos.value = new THREE.Vector3();
+moonMat.uniforms.rough.value = 0.55;
+moonMat.uniforms.ambient.value.setRGB(0.0045, 0.006, 0.009);
+moonMat.uniforms.shadowR.value = 6378.137 / 1737.4;
+const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 64), moonMat);
+moonMesh.scale.setScalar(1737.4 / 6378.137);
+moonMesh.visible = false;
+scene.add(moonMesh);
+let moonTexLoaded = false;
+const moonNow = new THREE.Vector3(60, 0, 0);   // erdfest, Erdradien
+let eclipse = '';                              // 'solar' | 'lunar' | ''
+const _qInv = new THREE.Quaternion(), _m = new THREE.Vector3();
+
+function updateMoon(date, st) {
+  const m = moonFromEarth(date);
+  latLonToVec(m.lat, m.lon, moonNow).multiplyScalar(m.distance);
+  earthMat.uniforms.moonPos.value.copy(moonNow);
+  cloudMat.uniforms.moonPos.value.copy(moonNow);
+  // Finsternis gerade im Gange?
+  _m.copy(moonNow).normalize();
+  const s = moonNow.dot(sunDir), off = Math.sqrt(Math.max(0, moonNow.lengthSq() - s * s));
+  eclipse = s > 0 && off < 1.0 + 0.56 ? 'solar' : s < 0 && off < 1.0 ? 'lunar' : '';
+  if (shownBody === 'moon' && st.earth) {
+    latLonToVec(st.earth.lat, st.earth.lon, planetMat.uniforms.shadowPos.value)
+      .multiplyScalar(st.earthDistance * 149597870.7 / 1737.4);
+  }
+  // Mond in der Szene: Vorderseite zur Erde, Beleuchtung in seinem eigenen Koordinatensystem
+  if (moonMesh.visible) {
+    if (!moonTexLoaded) { moonMat.uniforms.map.value = tex('textures/planets/moon.jpg'); moonTexLoaded = true; }
+    moonMesh.position.copy(moonNow);
+    const ms = bodyState('moon', date);
+    const a = latLonToVec(ms.earth.lat, ms.earth.lon, new THREE.Vector3());
+    moonMesh.quaternion.setFromUnitVectors(a, _m.clone().negate());
+    _qInv.copy(moonMesh.quaternion).invert();
+    moonMat.uniforms.sunDir.value.copy(sunDir).applyQuaternion(_qInv);
+    moonMat.uniforms.camPos.value.copy(camera.position).sub(moonNow).applyQuaternion(_qInv).divideScalar(moonMesh.scale.x);
+    moonMat.uniforms.shadowPos.value.copy(moonNow).negate().applyQuaternion(_qInv).divideScalar(moonMesh.scale.x);
+  }
+}
+
+// Erde und Mond aus der Ferne: Kamera hinter der Erde, zur Sonnenseite versetzt
+function updateEarthMoonCamera() {
+  const M = moonNow, mh = M.clone().normalize();
+  const side = sunDir.clone().addScaledVector(mh, -sunDir.dot(mh));
+  if (side.lengthSq() < 1e-6) side.set(0, 1, 0);
+  side.normalize();
+  const phi = 8 * DEG, dist = 160;
+  camera.position.copy(mh).multiplyScalar(-Math.cos(phi) * dist).addScaledVector(side, Math.sin(phi) * dist);
+  const target = M.clone().multiplyScalar(0.5);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(target);
+  // Bildwinkel so, dass Erde und Mond mit etwas Rand nebeneinander passen
+  const dir = target.clone().sub(camera.position).normalize();
+  const angTo = (p, r) => p.clone().sub(camera.position).normalize().angleTo(dir) + Math.asin(Math.min(1, r / p.distanceTo(camera.position)));
+  const halfH = Math.max(angTo(new THREE.Vector3(), 1), angTo(M, 0.2727)) * 1.35;
+  camera.fov = Math.min(40, 2 * Math.atan(Math.tan(halfH) / camera.aspect) / DEG);
+  camera.near = 1; camera.far = 2000;
+  camera.clearViewOffset();
+  camera.updateProjectionMatrix();
+}
+
+// --- ISS ---------------------------------------------------------------------
+const iss = new ISS(() => requestRender());
+scene.add(iss.marker, iss.path);
+const issLabel = document.getElementById('iss-label');
+const issMode = () => shownBody === 'earth' && (cfg.motion === 'iss-chase' || cfg.motion === 'iss-above') && iss.ready;
+const issWanted = () => shownBody === 'earth' && (cfg.iss || cfg.motion === 'iss-chase' || cfg.motion === 'iss-above');
+function applyISS() {
+  const on = issWanted();
+  if (on) iss.load();
+  iss.marker.visible = on && !issMode();
+  iss.path.visible = on && cfg.issPath && cfg.motion !== 'iss-chase';
+  if (!on) issLabel.style.display = 'none';
+}
+setInterval(() => { if (issWanted()) iss.load(); }, 30 * 60 * 1000);
+
+const M_TO_R = 1 / 6378137;
+let issScale = 1;
+const _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3(), _look = new THREE.Vector3();
+function updateIssCamera() {
+  iss.frame(_f, _u, _r);
+  if (cfg.motion === 'iss-chase') {
+    // hinter und etwas über der Station, Blick entlang der Flugbahn leicht nach unten
+    // Hinter und ~900 km über der Station: aus der Höhe ist die Erde deutlich schärfer als
+    // aus 400 km. Die Station wird dafür vergrößert gezeigt (nicht maßstäblich), aber nur so
+    // groß, dass sie gut ein Drittel der Bildbreite einnimmt.
+    camera.position.copy(iss.pos).addScaledVector(_f, -1150e3 * M_TO_R).addScaledVector(_u, 900e3 * M_TO_R).addScaledVector(_r, 160e3 * M_TO_R);
+    _look.subVectors(iss.pos, camera.position).normalize().addScaledVector(_f, 0.32).addScaledVector(_u, 0.1).normalize();
+    camera.up.copy(_u);
+    camera.fov = 50;
+    issScale = 4300;
+  } else {
+    // Hoch über der Station (~2500 km), Flugrichtung zeigt im Bild nach oben. Aus der Nähe
+    // wäre die Erdtextur zu grob – die Station wird dafür vergrößert gezeigt (nicht maßstäblich).
+    camera.position.copy(iss.pos).addScaledVector(_u, 2500e3 * M_TO_R).addScaledVector(_f, -300e3 * M_TO_R);
+    _look.copy(_u).negate().addScaledVector(_f, 0.12).normalize();
+    camera.up.copy(_f);
+    camera.fov = 40;
+    issScale = 3800;
+  }
+  camera.near = 0.0004; camera.far = 1000;
+  camera.lookAt(camera.position.x + _look.x, camera.position.y + _look.y, camera.position.z + _look.z);
+  camera.clearViewOffset();
+  camera.updateProjectionMatrix();
+  // Modell-Kamera: gleiche Blickrichtung, Station im Ursprung, Meter
+  iss.camera.position.subVectors(camera.position, iss.pos).divideScalar(M_TO_R * issScale);
+  iss.camera.quaternion.copy(camera.quaternion);
+  iss.camera.fov = camera.fov; iss.camera.aspect = camera.aspect; iss.camera.updateProjectionMatrix();
+  iss.pose(sunDir, _f, _u, _r);
+  // Kamerawerte merken, damit der Rückweg in eine normale Ansicht ein weicher Flug wird
+  cam.lat = iss.lat; cam.lon = iss.lon; cam.fov = camera.fov;
+}
+
+// Nächster mit bloßem Auge sichtbarer Überflug über dem gewählten Ort (alle 5 min neu)
+let nextPass = null, nextPassAt = 0, nextPassKey = '';
+function updateNextPass(date) {
+  const key = `${cfg.lat.toFixed(2)},${cfg.lon.toFixed(2)}`;
+  if (!iss.ready || (key === nextPassKey && Math.abs(date - nextPassAt) < 300000)) return;
+  nextPassKey = key; nextPassAt = date.getTime();
+  nextPass = iss.nextVisiblePass(cfg.lat, cfg.lon, date, (t, out) => { const s = subsolarPoint(t); return latLonToVec(s.lat, s.lon, out); });
+}
+function passText(date, de) {
+  if (!nextPass) return '';
+  const mins = Math.round((nextPass.start - date) / 60000);
+  const when = mins <= 0 ? (de ? 'jetzt' : 'now')
+    : mins < 60 ? (de ? `in ${mins} min` : `in ${mins} min`)
+    : nextPass.start.toLocaleString(de ? 'de-DE' : 'en-GB', nextPass.start.toDateString() === date.toDateString()
+        ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  return de ? `  ·  ISS sichtbar über ${cfg.place || 'deinem Ort'}: ${when}, bis ${Math.round(nextPass.maxElevation)}° hoch`
+            : `  ·  ISS visible from ${cfg.place || 'your place'}: ${when}, up to ${Math.round(nextPass.maxElevation)}° high`;
+}
+
+const _toIss = new THREE.Vector3();
+function placeIssLabel() {
+  if (!iss.marker.visible) { issLabel.style.display = 'none'; return; }
+  // verdeckt, wenn die Sichtlinie die Erde schneidet
+  _toIss.subVectors(iss.pos, camera.position);
+  const len = _toIss.length(); _toIss.divideScalar(len);
+  const b = camera.position.dot(_toIss), c = camera.position.lengthSq() - 1, disc = b * b - c;
+  const hidden = disc > 0 && -b - Math.sqrt(disc) > 0 && -b - Math.sqrt(disc) < len;
+  const v = iss.pos.clone().project(camera);
+  if (hidden || v.z > 1) { issLabel.style.display = 'none'; return; }
+  issLabel.style.display = 'block';
+  issLabel.style.transform = `translate(${(v.x + 1) / 2 * innerWidth + 11}px, ${(1 - v.y) / 2 * innerHeight - 5}px)`;
+}
+
+// Sturm-Animation der Gasplaneten (Werte in UV-Einheiten der Textur)
+const STORMS = {
+  jupiter: { amount: 1, vortex: [0.369, 0.389, 0.035] },
+  saturn: { amount: 0.6, vortex: [0, 0, 0.001] },
+};
+const stormsActive = () => cfg.fx && !!STORMS[shownBody];
+
+// --- Sonne -----------------------------------------------------------------------
+// Eine zur Kamera gedrehte Fläche: Sonnenscheibe mit Randverdunkelung und Korona. In der App
+// liegt darauf das aktuelle Bild des NASA Solar Dynamics Observatory (über earth://app/remote/…,
+// die App lädt es, weil der NASA-Server keine Browser-Zugriffe von anderen Seiten erlaubt).
+const SUN_EXTENT = 3.2;   // Fläche reicht bis 3,2 Sonnenradien (Korona)
+const sunMat = new THREE.ShaderMaterial({
+  uniforms: { time: { value: 0 }, sdo: { value: emptyTex }, hasSdo: { value: 0 }, sdoCenter: { value: new THREE.Vector2(0.5, 0.5) }, sdoRadius: { value: 0.45 } },
+  transparent: true, depthWrite: false,
+  vertexShader: /* glsl */`
+    varying vec2 vP;
+    void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform float time, hasSdo, sdoRadius; uniform vec2 sdoCenter; uniform sampler2D sdo;
+    varying vec2 vP;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    }
+    void main() {
+      float r = length(vP);
+      vec3 col; float a = 1.0;
+      if (r < 1.0) {
+        float mu = sqrt(1.0 - r * r);
+        float limb = 1.0 - 0.78 * (1.0 - mu) - 0.12 * (1.0 - mu) * (1.0 - mu);  // Randverdunkelung
+        if (hasSdo > 0.5) {
+          col = texture2D(sdo, sdoCenter + vec2(vP.x, -vP.y) * sdoRadius).rgb * 1.08;
+        } else {
+          vec2 q = vP / max(mu, 0.15) * 60.0;
+          float gran = noise(q + time * 0.02) * 0.6 + noise(q * 2.1 - time * 0.015) * 0.4;   // Granulation
+          // Farben im linearen Raum: Mitte gelbweiß, Rand tief orange (wie mit Sonnenfilter fotografiert)
+          col = mix(vec3(0.62, 0.09, 0.004), vec3(1.0, 0.66, 0.24), pow(limb, 0.75)) * (0.93 + 0.12 * gran);
+        }
+      } else {
+        // Korona: weicher Schein mit feinen Strahlen
+        float ang = atan(vP.y, vP.x);
+        float streak = 0.55 + 0.45 * noise(vec2(ang * 7.0, 1.0)) * noise(vec2(ang * 23.0, 3.0));
+        float glow = exp(-(r - 1.0) * 9.0) * 0.45 + exp(-(r - 1.0) * 2.2) * 0.13 * streak;
+        col = vec3(1.0, 0.45, 0.14) * glow;
+        a = clamp(glow * 1.4, 0.0, 1.0) * (1.0 - smoothstep(${(SUN_EXTENT * 0.75).toFixed(2)}, ${SUN_EXTENT.toFixed(2)}, r));
+      }
+      gl_FragColor = vec4(col, a);
+      #include <colorspace_fragment>
+    }`,
+});
+const sunMesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * SUN_EXTENT, 2 * SUN_EXTENT), sunMat);
+sunMesh.visible = false;
+sunMesh.renderOrder = 5;   // nach den Sternen zeichnen, sonst liegen sie als dunkle Punkte auf der Scheibe
+scene.add(sunMesh);
+let sdoState = 'none';   // none | loading | ok | failed
+function loadSdo() {
+  if (sdoState !== 'none' || location.protocol !== 'earth:') return;
+  sdoState = 'loading';
+  const img = new Image();
+  img.onload = () => {
+    // Sonnenscheibe im Bild finden (Rand, wo die Helligkeit einbricht)
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const row = g.getImageData(0, img.height >> 1, img.width, 1).data;
+    let l = 0, rr = img.width - 1;
+    while (l < img.width / 2 && row[l * 4] + row[l * 4 + 1] < 60) l++;
+    while (rr > img.width / 2 && row[rr * 4] + row[rr * 4 + 1] < 60) rr--;
+    const t = new THREE.Texture(img); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
+    sunMat.uniforms.sdo.value = t;
+    sunMat.uniforms.sdoCenter.value.set((l + rr) / 2 / img.width, 0.5);
+    sunMat.uniforms.sdoRadius.value = (rr - l) / 2 / img.width;
+    sunMat.uniforms.hasSdo.value = rr - l > img.width * 0.4 ? 1 : 0;
+    sdoState = 'ok'; requestRender();
+  };
+  img.onerror = () => { sdoState = 'failed'; setTimeout(() => { sdoState = 'none'; }, 30 * 60 * 1000); };
+  img.src = `remote/sdo/latest_1024_HMIIC.jpg?t=${Math.floor(Date.now() / 3.6e6)}`;
+}
+setInterval(() => { if (shownBody === 'sun' && sdoState === 'ok') { sdoState = 'none'; loadSdo(); } }, 60 * 60 * 1000);
+
+const earthParts = [earth, clouds, atmo];
+const planetParts = [planet, halo, ring];
+planetParts.forEach((o) => { o.visible = false; scene.add(o); });
+const bodyTextures = {};
+function bodyTex(file, srgb = true) {
+  return (bodyTextures[file] ||= tex(`textures/planets/${file}`, srgb));
+}
+
+// Zeigt den gewählten Körper. Texturen anderer Planeten werden freigegeben (Grafikspeicher).
+let shownBody = null;
+let litFromEarth = 1;   // beleuchteter Anteil, von der Erde aus gesehen (für „Von der Erde aus“)
+function applyBody() {
+  const id = BODIES[cfg.body] ? cfg.body : 'earth';
+  if (id === shownBody) return;
+  shownBody = id;
+  const isEarth = id === 'earth', isSun = id === 'sun';
+  earthParts.forEach((o) => { o.visible = isEarth; });
+  if (isEarth) applyCloudMode();
+  planet.visible = !isEarth && !isSun;
+  sunMesh.visible = isSun;
+  if (isSun) loadSdo();
+  const b = BODIES[id];
+  for (const [file, t] of Object.entries(bodyTextures)) {
+    if (file !== b.map && file !== b.ring?.map) { t.dispose(); delete bodyTextures[file]; }
+  }
+  if (isSun) { halo.visible = false; ring.visible = false; }
+  if (!isEarth && !isSun) {
+    planetMat.uniforms.map.value = bodyTex(b.map);
+    planetMat.uniforms.ambient.value.setRGB(...b.ambient);
+    planetMat.uniforms.rough.value = b.rough;
+    planetMat.uniforms.shadowR.value = id === 'moon' ? 6378.137 / 1737.4 : 0;   // Erdschatten → Mondfinsternis
+    halo.visible = !!b.halo;
+    if (b.halo) { haloMat.uniforms.color.value.setRGB(...b.halo); haloMat.uniforms.amount.value = b.haloAmt; }
+    planetMat.uniforms.haloColor.value.setRGB(...(b.halo || [0, 0, 0]));
+    planetMat.uniforms.haloAmt.value = b.haloAmt || 0;
+    ring.visible = !!b.ring;
+    planetMat.uniforms.ringOuter.value = b.ring ? b.ring.outer : 0;
+    if (b.ring) {
+      const rt = bodyTex(b.ring.map);
+      planetMat.uniforms.ringMap.value = rt; ringMat.uniforms.ringMap.value = rt;
+      planetMat.uniforms.ringInner.value = b.ring.inner;
+      ringMat.uniforms.ringInner.value = b.ring.inner; ringMat.uniforms.ringOuter.value = b.ring.outer;
+    }
+  }
+  applyEffects();
+  requestRender();
+}
+const bodyFit = () => BODIES[shownBody]?.fit || 1;
+function applyEffects() {
+  const st = STORMS[shownBody];
+  planetMat.uniforms.flowAmt.value = cfg.fx && st ? st.amount : 0;
+  applyISS();
+  if (st) planetMat.uniforms.vortex.value.set(...st.vortex);
+  applyAurora();
+}
+
+// Sonne (und Erde) vom gewählten Körper aus gesehen
+function bodySun(date) {
+  if (shownBody === 'earth') return { sun: subsolarPoint(date), earth: null };
+  if (shownBody === 'sun') return { sun: { lat: 0, lon: 0 }, earth: null, earthDistance: 1 };
+  return bodyState(shownBody, date);
+}
+
+// --- Sterne ------------------------------------------------------------------
+// Der echte Himmel: die 9096 Sterne des Yale Bright Star Catalogue (bis etwa 6,5 mag, die Grenze
+// des bloßen Auges) als Punkte und das Leuchten der Milchstraße aus NASAs Deep Star Maps 2020
+// (siehe design/stars). Beides liegt in Himmelskoordinaten (J2000) vor und dreht sich mit der
+// Sternzeit gegen die erdfeste Szene, so stehen die Sternbilder richtig über der Erde. Bei den
+// anderen Himmelskörpern stimmt nur der Himmel selbst, nicht seine Lage zum Planeten.
+//
+// Wie viel man davon sieht, hängt wie bei einer Kamera an der Belichtung: Über der Tagseite
+// überstrahlt die Erde fast alles, es bleiben die hellsten Sterne. Tief über der Nachtseite
+// (Sonne hinter dem Planeten) kommen die schwachen Sterne und die Milchstraße heraus.
+const sky = new THREE.Group();
+const starMat = new THREE.ShaderMaterial({
+  uniforms: { exposure: { value: 1 }, px: { value: 1 } },
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `
+    attribute vec2 star;            // x = Helligkeit in mag, y = Farbindex B-V
+    uniform float exposure, px;
+    varying vec3 vCol; varying float vLum;
+    void main() {
+      float lum = exposure * pow(10.0, -0.4 * star.x);        // Lichtstrom mal Belichtung
+      vLum = lum;
+      float t = clamp((star.y + 0.3) / 2.0, 0.0, 1.0);        // blauweiß (B-V -0.3) bis orangerot (1.7)
+      vCol = mix(mix(vec3(0.70, 0.80, 1.0), vec3(1.0, 0.97, 0.92), smoothstep(0.0, 0.45, t)), vec3(1.0, 0.72, 0.45), smoothstep(0.45, 1.0, t));
+      gl_PointSize = px * (1.7 + 1.0 * log2(1.0 + max(lum - 0.6, 0.0)));   // überbelichtete Sterne werden größer statt heller
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    varying vec3 vCol; varying float vLum;
+    void main() {
+      float d = length(gl_PointCoord - 0.5) * 2.0;
+      float a = (1.0 - smoothstep(0.35, 1.0, d)) * clamp(pow(vLum, 0.7), 0.0, 1.0);
+      if (a < 0.012) discard;
+      gl_FragColor = vec4(vCol * a, 1.0);
+      #include <colorspace_fragment>
+    }`,
+});
+const milkyMat = new THREE.ShaderMaterial({
+  uniforms: { map: { value: null }, wide: { value: null }, tint: { value: null }, strength: { value: 0 } },
+  // nicht transparent: so wird sie vor allem anderen gezeichnet und die Erde verdeckt sie
+  side: THREE.BackSide, depthWrite: false, depthTest: false,
+  vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D map, wide, tint; uniform float strength; varying vec2 vUv;
+    void main() {
+      // Die Karte hat die Rektaszension nach links wachsend (Blick von innen), die Kugel die Länge nach rechts: spiegeln.
+      // Feine Helligkeit (ein Kanal) mal grobe Farbe (1024x512). Fein gespeichert ist nur das Band der Milchstraße in
+      // galaktischen Koordinaten (Breite −52° bis +23.9375°, 8192x1728); außerhalb liegen nur wenige kleine Objekte,
+      // für die eine grobe Karte des ganzen Himmels reicht. Zusammen ein Zehntel des Grafikspeichers einer feinen Farbkarte.
+      vec2 uv = vec2(1.0 - vUv.x, vUv.y);
+      float ra = (0.5 - uv.x) * 6.28318531, de = (uv.y - 0.5) * 3.14159265;
+      vec3 e = vec3(cos(de) * cos(ra), cos(de) * sin(ra), sin(de));
+      vec3 g = vec3(dot(e, vec3(-0.0548755604, -0.8734370902, -0.4838350155)),     // äquatorial (J2000) -> galaktisch
+                    dot(e, vec3(0.4941094279, -0.4448296300, 0.7469822445)),
+                    dot(e, vec3(-0.8676661490, -0.1980763734, 0.4559837762)));
+      vec2 gu = vec2(atan(g.y, g.x) / 6.28318531 + 0.5, (degrees(asin(clamp(g.z, -1.0, 1.0))) + 52.0) / 75.9375);
+      float inBand = smoothstep(0.0, 0.013, gu.y) * (1.0 - smoothstep(0.987, 1.0, gu.y));   // Rand über etwa 1° einblenden
+      vec3 k = texture2D(tint, uv).rgb;
+      vec3 c = mix(texture2D(wide, uv).r, texture2D(map, gu).r, inBand) * k;
+      c = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));   // sRGB -> linear
+      c = pow(max(c - 0.20, 0.0) / 0.80, vec3(1.5));                           // Grundrauschen der Karte abziehen: abseits der Milchstraße bleibt der Himmel schwarz
+      // Den hellen Teil der Milchstraße rund um ihr Zentrum stark dämpfen (als helle Fläche wirkt er wie Bewölkung;
+      // mit bloßem Auge ist er ein schwacher Schimmer). Das ohnehin dunkle Band weiter außen bleibt, wie es ist.
+      float warm = smoothstep(0.0, 0.2588, g.x / max(length(g.xy), 1e-4));   // nur im Umkreis von 90° Länge um das Zentrum, voll ab 75°
+      float m = max(c.r, max(c.g, c.b));
+      // Außen nur die hellsten Flecken sanft auf das Niveau der gedämpften Mitte deckeln; alles Dunklere bleibt unverändert.
+      c *= mix(pow(1.0 + pow(m / 0.095, 4.0), -0.25), 0.1294 / (m + 0.3), warm);
+      gl_FragColor = vec4(c * strength, 1.0);
+      #include <colorspace_fragment>
+    }`,
+});
+const milky = new THREE.Mesh(new THREE.SphereGeometry(420, 64, 32), milkyMat);
+milky.renderOrder = -10; milky.frustumCulled = false; milky.visible = false;
+const starPoints = new THREE.Points(new THREE.BufferGeometry(), starMat);
+starPoints.frustumCulled = false; starPoints.visible = false;
+sky.add(milky, starPoints);
+if (!TRANSPARENT) {
+  scene.add(sky);
+  fetch('data/stars.bin').then((r) => r.arrayBuffer()).then((buf) => {
+    const d = new Float32Array(buf), n = d.length / 4, pos = new Float32Array(n * 3), st = new Float32Array(n * 2), v = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      latLonToVec(d[i * 4 + 1], d[i * 4], v).multiplyScalar(400);     // Deklination wie Breite, Rektaszension wie Länge
+      pos.set([v.x, v.y, v.z], i * 3); st.set([d[i * 4 + 2], d[i * 4 + 3]], i * 2);
+    }
+    starPoints.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    starPoints.geometry.setAttribute('star', new THREE.BufferAttribute(st, 2));
+    starPoints.visible = true;
+    requestRender();
+  }).catch(() => { /* ohne Sterne geht es auch */ });
+}
+
+// --- Himmelsbeschriftung ------------------------------------------------------
+// Sternbilder (Linien von Stern zu Stern, Namen) und Deep-Sky-Objekte (Zeichen und Name) aus data/sky.json
+// (design/stars/labels.py). Die Linien liegen wie die Sterne auf der Himmelskugel; die Schrift ist ein einziges
+// Netz aus Rechtecken mit fester Größe am Bildschirm, alle Texte stehen in einer gemeinsamen Textur.
+const skyLines = new THREE.LineSegments(new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({ color: 0x7f9bd0, transparent: true, opacity: 0, depthWrite: false }));
+skyLines.frustumCulled = false; skyLines.visible = false;
+const labelMat = new THREE.ShaderMaterial({
+  uniforms: { atlas: { value: null }, viewport: { value: new THREE.Vector2(1, 1) }, opacity: { value: 0 } },
+  transparent: true, depthWrite: false,
+  vertexShader: `
+    attribute vec3 dir; attribute vec4 rect, box, tint;       // Ort am Himmel, Ausschnitt der Textur, Rechteck in Bildschirmpunkten, Farbe
+    uniform vec2 viewport; varying vec2 vUv; varying vec4 vTint;
+    void main() {
+      vUv = rect.xy + position.xy * rect.zw; vTint = tint;
+      vec4 p = projectionMatrix * modelViewMatrix * vec4(dir, 1.0);
+      p.xy += (box.xy + position.xy * box.zw) * 2.0 / viewport * p.w;
+      gl_Position = p;
+    }`,
+  fragmentShader: `
+    uniform sampler2D atlas; uniform float opacity; varying vec2 vUv; varying vec4 vTint;
+    void main() {
+      float a = texture2D(atlas, vUv).r * vTint.a * opacity;
+      if (a < 0.004) discard;
+      gl_FragColor = vec4(vTint.rgb, a);
+    }`,
+});
+const skyLabels = new THREE.Mesh(new THREE.InstancedBufferGeometry(), labelMat);
+skyLabels.frustumCulled = false; skyLabels.visible = false; skyLabels.renderOrder = 5;
+sky.add(skyLines, skyLabels);
+let skyAsked = false, skyTexts = null;                             // skyTexts: die Schriften in der Reihenfolge ihres Vorrangs
+function buildSkyLabels(data) {
+  const lang = navigator.language.toLowerCase(), zh = lang.startsWith('zh'), de = !zh && lang.startsWith('de');
+  const R = 400, v = new THREE.Vector3();
+  const seg = [];
+  for (const [, c] of data.lines) for (let i = 0; i + 3 < c.length; i += 2) {
+    latLonToVec(c[i + 1], c[i], v).multiplyScalar(R); seg.push(v.x, v.y, v.z);
+    latLonToVec(c[i + 3], c[i + 2], v).multiplyScalar(R); seg.push(v.x, v.y, v.z);
+  }
+  skyLines.geometry.setAttribute('position', new THREE.Float32BufferAttribute(seg, 3));
+
+  // Was beschriftet wird: Namen der Sternbilder (mittig), je Objekt ein Zeichen und rechts daneben sein Name
+  const S = 2, FONT = '-apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", sans-serif';
+  const items = [];
+  for (const [ra, dec, rank, la, deName, zhName] of data.names) {
+    items.push({ ra, dec, text: zh ? zhName : (de ? deName : la).toUpperCase(), font: `600 ${(zh ? 11 : 9.5) * S}px ${FONT}`, track: zh ? 0.1 : 0.16,
+      centre: true, tint: [0.56, 0.68, 0.92, [0, 0.95, 0.8, 0.62][rank]], order: rank * 10 });
+  }
+  for (const [ra, dec, kind, mag, desig, en, deName] of data.dso) {
+    const name = zh ? (desig ? '' : en) : de ? deName : en;
+    items.push({ ra, dec, mark: kind, tint: [0.9, 0.82, 0.66, 0.85] });
+    const text = [desig, name].filter(Boolean).join(' ');
+    if (text) items.push({ ra, dec, text, font: `500 ${9.5 * S}px ${FONT}`, track: 0.03, tint: [0.9, 0.82, 0.66, name ? 0.85 : 0.6], order: (name ? 15 : 35) + mag * 0.1 });
+  }
+  // Textur: weiße Schrift auf Schwarz, nur ein Kanal
+  const cv = document.createElement('canvas'), g = cv.getContext('2d'), W = 2048, PAD = 3, MARK = 15 * S;
+  const widthOf = (it) => { g.font = it.font; let w = 0; for (const ch of it.text) w += g.measureText(ch).width + it.track * parseFloat(it.font.split(' ')[1]); return Math.ceil(w); };
+  let x = PAD, y = PAD, rowH = 0;
+  const marks = {};
+  for (const it of items) {
+    if (it.mark && marks[it.mark]) { Object.assign(it, marks[it.mark]); continue; }
+    it.w = it.mark ? MARK : widthOf(it) + 2; it.h = it.mark ? MARK : Math.ceil(parseFloat(it.font.split(' ')[1]) * 1.5);
+    if (x + it.w + PAD > W) { x = PAD; y += rowH + PAD; rowH = 0; }
+    it.x = x; it.y = y; x += it.w + PAD; rowH = Math.max(rowH, it.h);
+    if (it.mark) marks[it.mark] = { x: it.x, y: it.y, w: it.w, h: it.h, drawn: true };
+  }
+  cv.width = W; cv.height = y + rowH + PAD;
+  g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = g.strokeStyle = '#fff'; g.textBaseline = 'middle'; g.lineWidth = 1.1 * S;
+  for (const it of items) {
+    if (it.drawn) continue;
+    const cx = it.x + it.w / 2, cy = it.y + it.h / 2, r = 4.2 * S;
+    if (it.mark === 'oc') { g.setLineDash([2.2 * S, 1.6 * S]); g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke(); g.setLineDash([]); }      // offener Sternhaufen: gestrichelter Kreis
+    else if (it.mark === 'gc') { g.beginPath(); g.arc(cx, cy, r, 0, 7); g.moveTo(cx - r, cy); g.lineTo(cx + r, cy); g.moveTo(cx, cy - r); g.lineTo(cx, cy + r); g.stroke(); }   // Kugelsternhaufen: Kreis mit Kreuz
+    else if (it.mark === 'gal') { g.beginPath(); g.ellipse(cx, cy, r * 1.25, r * 0.6, -0.5, 0, 7); g.stroke(); }                            // Galaxie: Ellipse
+    else if (it.mark === 'neb') { g.strokeRect(cx - r * 0.85, cy - r * 0.85, r * 1.7, r * 1.7); }                                           // Nebel: Quadrat
+    else if (it.mark === 'pos') { g.beginPath(); g.moveTo(cx - r, cy); g.lineTo(cx + r, cy); g.moveTo(cx, cy - r); g.lineTo(cx, cy + r); g.stroke(); }
+    else { g.font = it.font; let tx = it.x + 1; for (const ch of it.text) { g.fillText(ch, tx, cy); tx += g.measureText(ch).width + it.track * parseFloat(it.font.split(' ')[1]); } }
+  }
+  for (const k in marks) for (const it of items) if (it.mark === k) Object.assign(it, { x: marks[k].x, y: marks[k].y, w: marks[k].w, h: marks[k].h });
+  const t = new THREE.CanvasTexture(cv);
+  t.format = THREE.RedFormat; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+  labelMat.uniforms.atlas.value = t;
+
+  const n = items.length, dir = new Float32Array(n * 3), rect = new Float32Array(n * 4), box = new Float32Array(n * 4), tint = new Float32Array(n * 4);
+  items.forEach((it, i) => {
+    it.i = i; it.dir = latLonToVec(it.dec, it.ra).multiplyScalar(R);
+    dir.set([it.dir.x, it.dir.y, it.dir.z], i * 3);
+    rect.set([it.x / W, 1 - (it.y + it.h) / cv.height, it.w / W, it.h / cv.height], i * 4);
+    it.box = [it.mark || it.centre ? -it.w / S / 2 : 8, -it.h / S / 2, it.w / S, it.h / S];
+    box.set(it.box, i * 4); tint.set(it.tint, i * 4);
+  });
+  const geo = skyLabels.geometry;
+  geo.setIndex([0, 1, 2, 0, 2, 3]);
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 3));
+  for (const [k, a, sz] of [['dir', dir, 3], ['rect', rect, 4], ['box', box, 4], ['tint', tint, 4]]) geo.setAttribute(k, new THREE.InstancedBufferAttribute(a, sz));
+  geo.instanceCount = n;
+  skyTexts = items.filter((it) => it.text).sort((a, b) => a.order - b.order);
+  requestRender();
+}
+const _skyM = new THREE.Matrix4(), _skyV = new THREE.Vector4(), _skyP = new THREE.Vector3();
+function updateSkyLabels(dark) {
+  const wanted = cfg.skyLabels && shownBody === 'earth' && !TRANSPARENT;
+  if (wanted && !skyAsked) {
+    skyAsked = true;
+    fetch('data/sky.json').then((r) => r.json()).then(buildSkyLabels).catch(() => { skyAsked = false; });
+  }
+  const on = wanted && !!skyTexts;
+  skyLines.visible = skyLabels.visible = on;
+  if (!on) return;
+  const k = 0.5 + 0.5 * dark;                                     // über der Tagseite zurückhaltender: dort sind auch nur die hellsten Sterne zu sehen
+  skyLines.material.opacity = 0.34 * k;
+  labelMat.uniforms.opacity.value = k;
+  labelMat.uniforms.viewport.value.set(innerWidth, innerHeight);
+  // Schriften, die sich überdecken würden, weichen der wichtigeren. Verdeckt die Erde den Ort, zählt die Schrift nicht mit.
+  sky.updateMatrixWorld(); camera.updateMatrixWorld();
+  _skyM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(sky.matrixWorld);
+  // Eine Schrift, die der Erdrand anschneiden würde, entfällt ganz: geprüft an Anfang, Mitte und Ende.
+  const tint = skyLabels.geometry.attributes.tint, taken = [], c = camera.position, cc = c.lengthSq() - 1.03;
+  const behindEarth = (x, y) => {
+    _skyP.set(x / (innerWidth / 2), y / (innerHeight / 2), 0.5).unproject(camera).sub(c).normalize();
+    const b = c.dot(_skyP);
+    return b < 0 && b * b - cc > 0;
+  };
+  for (const it of skyTexts) {
+    let show = false;
+    _skyV.set(it.dir.x, it.dir.y, it.dir.z, 1).applyMatrix4(_skyM);
+    if (_skyV.w > 0) {
+      const px = (_skyV.x / _skyV.w) * innerWidth / 2 + it.box[0], py = (_skyV.y / _skyV.w) * innerHeight / 2 + it.box[1];
+      const x0 = px - 4, y0 = py - 2, x1 = px + it.box[2] + 4, y1 = py + it.box[3] + 2;
+      if (x1 > -innerWidth / 2 && x0 < innerWidth / 2 && y1 > -innerHeight / 2 && y0 < innerHeight / 2) {
+        const ym = (y0 + y1) / 2;
+        if (!behindEarth(x0, ym) && !behindEarth((x0 + x1) / 2, ym) && !behindEarth(x1, ym)) {
+          show = !taken.some((t) => x0 < t[2] && x1 > t[0] && y0 < t[3] && y1 > t[1]);
+          if (show) taken.push([x0, y0, x1, y1]);
+        }
+      }
+    }
+    tint.array[it.i * 4 + 3] = show ? it.tint[3] : 0;
+  }
+  tint.needsUpdate = true;
+}
+
+let milkyAsked = false;
+function updateStars(date) {
+  // Ein Stern mit Rektaszension a steht über der Länge a − Sternzeit
+  sky.rotation.y = -gmstDegOfDate(date) * DEG;
+  const cd = shownBody === 'sun' ? 1 : _look.copy(camera.position).normalize().dot(sunDir);
+  const dark = THREE.MathUtils.smoothstep(-cd, 0.08, 0.5);       // 0 = Tagseite/Dämmerung, 1 = tiefe Nacht
+  const deep = THREE.MathUtils.smoothstep(-cd, 0.3, 0.7);        // die Milchstraße braucht es noch dunkler
+  starMat.uniforms.exposure.value = 2.2 + 58 * dark;             // Tag: Sterne bis etwa 3 mag, Nacht: alle
+  starMat.uniforms.px.value = renderer.getPixelRatio();
+  milkyMat.uniforms.strength.value = 0.085 * deep;
+  milky.visible = deep > 0.01 && !!milkyMat.uniforms.map.value;
+  if (dark > 0.01 && !milkyAsked) {                              // erst laden, wenn sie zum ersten Mal gebraucht wird
+    milkyAsked = true;
+    // Ohne Mipmaps: die Karte wird am Bildschirm immer vergrößert, nie verkleinert.
+    const plain = (t) => { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; return t; };
+    const grey = (t) => { t.format = THREE.RedFormat; return plain(t); };
+    let n = 0; const ready = () => { if (++n === 3) { milkyMat.uniforms.map.value = t; requestRender(); } };
+    const t = grey(loader.load('textures/milkyway.jpg', ready));
+    t.wrapS = THREE.RepeatWrapping;                                // rundherum in galaktischer Länge
+    milkyMat.uniforms.wide.value = grey(loader.load('textures/milkyway-wide.jpg', ready));
+    milkyMat.uniforms.tint.value = plain(loader.load('textures/milkyway-tint.jpg', ready));
+  }
+  updateSkyLabels(dark);
+}
+
+// --- Kamera ------------------------------------------------------------------
+// Alle Kameragrößen werden weich zum Zielwert geführt, damit Wechsel von Ort,
+// Ansicht oder Zoom wie ein Kameraflug wirken.
+const cam = { lat: cfg.lat, lon: cfg.lon, zoom: cfg.zoom, pitch: cfg.pitch, heading: cfg.heading,
+              tilt: cfg.tilt, fov: cfg.fov, x: cfg.x, y: cfg.y };
+let orbitLon = 0;
+const wrap180 = (a) => ((a % 360) + 540) % 360 - 180;
+
+// Wohin die Kamera schaut. st = bodySun(): Sonne (und Erde) vom Körper aus gesehen.
+function targetLon(st) {
+  if (cfg.motion === 'orbit') return cfg.lon + orbitLon;
+  if (cfg.motion === 'sun') return st.sun.lon + cfg.sunoff;
+  if (cfg.motion === 'earth' && st.earth) return st.earth.lon;
+  return cfg.lon;
+}
+function targetLat(st) {
+  return cfg.motion === 'earth' && st.earth ? st.earth.lat : cfg.lat;
+}
+
+const _n = new THREE.Vector3(), _north = new THREE.Vector3(), _east = new THREE.Vector3();
+const _fwd = new THREE.Vector3(), _dir = new THREE.Vector3(), _up = new THREE.Vector3();
+function updateCamera(dt, st) {
+  if (issMode()) { settling = false; return updateIssCamera(); }
+  if (shownBody === 'earth' && cfg.motion === 'earth-moon') { settling = false; return updateEarthMoonCamera(); }
+  if (camera.near !== 0.1 || camera.far !== 1000) { camera.near = 0.1; camera.far = 1000; camera.updateProjectionMatrix(); }
+  const k = capture ? 1 : 1 - Math.exp(-dt * 1.6);
+  const target = { ...cfg, lat: targetLat(st), zoom: cfg.zoom * bodyFit() };
+  for (const key of ['lat', 'zoom', 'pitch', 'heading', 'tilt', 'fov', 'x', 'y']) {
+    cam[key] += (target[key] - cam[key]) * k;
+  }
+  const lonErr = wrap180(targetLon(st) - cam.lon);
+  cam.lon += lonErr * k;
+  // Noch im Kameraflug? (Orbit-Nachlauf zählt nicht: der ist gleichmäßig)
+  settling = ['lat', 'zoom', 'pitch', 'heading', 'tilt', 'fov', 'x', 'y']
+    .some((key) => Math.abs(target[key] - cam[key]) > (key === 'zoom' ? 0.002 : 0.02)) ||
+    (cfg.motion !== 'orbit' && Math.abs(lonErr) > 0.02) ||
+    (cfg.motion === 'orbit' && Math.abs(lonErr) > Math.abs(cfg.speed) / 1.6 + 0.5);
+
+  if (Math.abs(camera.fov - cam.fov) > 1e-4) { camera.fov = cam.fov; }
+  const halfFov = cam.fov * DEG / 2;
+  const dist = Math.max(1.004, 1 / Math.sin(Math.atan(cam.zoom * Math.tan(halfFov))));
+
+  // Lokales Koordinatensystem über dem Ort: n = oben, north/east = Tangenten
+  latLonToVec(Math.max(-89.9, Math.min(89.9, cam.lat)), cam.lon, _n);
+  _north.set(0, 1, 0).addScaledVector(_n, -_n.y).normalize();
+  _east.crossVectors(_north, _n);
+  const h = cam.heading * DEG, p = cam.pitch * DEG;
+  _fwd.copy(_north).multiplyScalar(Math.cos(h)).addScaledVector(_east, Math.sin(h));
+  _dir.copy(_n).multiplyScalar(-Math.cos(p)).addScaledVector(_fwd, Math.sin(p));
+  _up.copy(_n).multiplyScalar(Math.sin(p)).addScaledVector(_fwd, Math.cos(p));
+  _up.applyAxisAngle(_dir, cam.tilt * DEG);
+
+  camera.position.copy(_n).multiplyScalar(dist);
+  camera.up.copy(_up);
+  camera.lookAt(camera.position.x + _dir.x, camera.position.y + _dir.y, camera.position.z + _dir.z);
+  // Bildausschnitt verschieben (Lens-Shift, ohne die Perspektive zu verzerren)
+  camera.setViewOffset(innerWidth, innerHeight, -cam.x * innerWidth / 2, cam.y * innerHeight / 2, innerWidth, innerHeight);
+}
+
+window.applyConfig = (c) => {
+  const moved = ('lat' in c && c.lat !== cfg.lat) || ('lon' in c && c.lon !== cfg.lon) ||
+                ('motion' in c && c.motion !== cfg.motion) || ('body' in c && c.body !== cfg.body);
+  // Beim Ortswechsel fliegt die Kamera hin und kreist (im Orbit-Modus) von dort weiter
+  if (moved) orbitLon = 0;
+  const cloudsChanged = ('clouds' in c && c.clouds !== cfg.clouds) || ('detail' in c && c.detail !== cfg.detail);
+  Object.assign(cfg, c);
+  hud.style.display = cfg.hud ? 'block' : 'none';
+  applyPixelRatio();
+  renderer.setSize(innerWidth, innerHeight);
+  applyBody();
+  applyEffects();
+  applyDetail();
+  if (shownBody === 'earth' && (cloudsChanged || (liveCloudRes && liveCloudRes !== wantedCloudRes()))) applyCloudMode();
+  boostUntil = performance.now() + 1500;
+  requestRender();
+};
+
+// Von der Website aufgerufen: verschiebt die dargestellte Uhrzeit um h Stunden
+// (Scrollen dreht die Beleuchtung weiter). Die App ruft das nicht auf.
+window.setTimeOffset = (h) => {
+  offsetMs = h * 3600000;
+  boostUntil = performance.now() + 600;
+  requestRender();
+};
+
+// Von der App aufgerufen, wenn das Fenster verdeckt ist oder die Bildschirme schlafen
+window.setPaused = (p) => {
+  paused = !!p;
+  if (!paused) requestRender();
+};
+
+// --- HUD ---------------------------------------------------------------------
+const hud = document.getElementById('hud');
+if (cfg.hud) hud.style.display = 'block';
+function fmtCoord(v, pos, neg) { return `${Math.abs(v).toFixed(1)}° ${v >= 0 ? pos : neg}`; }
+
+// --- Loop --------------------------------------------------------------------
+// Die Bildrate passt sich an, wie schnell sich das Bild tatsächlich bewegt:
+// Kameraflüge laufen mit voller Rate, das langsame Umkreisen mit wenigen Bildern
+// pro Sekunde (Bewegung ≤ 1 px pro Bild) und eine stehende Kamera wird nur alle
+// paar Sekunden neu gezeichnet. Dazwischen schläft die Seite komplett.
+let paused = false, timer = 0, rafPending = false;
+let lastRender = 0, lastSec = performance.now() / 1000, boostUntil = 0, settling = true;
+const SIDEREAL_DEG_PER_SEC = 360 / 86164;
+const AURORA_FPS = +(P.get('aurorafps') || 12);
+
+function desiredFps() {
+  if (settling || performance.now() < boostUntil || issMode()) return cfg.fps;
+  // Polarlicht-Vorhänge und Sturmbänder bewegen sich langsam: wenige Bilder pro Sekunde genügen
+  // Polarlichter: die Vorhänge wandern langsam, 12 fps genügen; mit „Maximale Qualität“ die volle Bildrate.
+  // (20 fps kosteten im Winter, wenn das Nord-Oval ständig im Blick ist, dauerhaft spürbar Grafiklast.)
+  const fxFloor = auroraInView() ? (cfg.fps >= 60 ? cfg.fps : AURORA_FPS) : stormsActive() ? 4 : 0;
+  // Erdradius in Gerätepixeln; geneigte Kamera = Oberfläche näher, Bewegung schneller
+  const radiusPx = Math.min(cam.zoom, 12) * innerHeight / 2 * renderer.getPixelRatio() * (1 + 2 * Math.sin(cam.pitch * DEG));
+  const degPerSec = cfg.motion === 'orbit' ? Math.abs(cfg.speed)
+                  : cfg.motion === 'sun' || cfg.motion === 'earth'
+                    ? (shownBody === 'earth' ? SIDEREAL_DEG_PER_SEC : Math.abs(rotationDegPerDay(shownBody)) / 86400) * cfg.warp
+                  : 0;
+  const pxPerSec = degPerSec * DEG * radiusPx;
+  return Math.min(cfg.fps, Math.max(0.2, fxFloor, pxPerSec / 1.0));
+}
+
+function requestRender() {
+  clearTimeout(timer);
+  timer = 0;
+  schedule(0);
+}
+
+function schedule(delayMs) {
+  if (paused || rafPending || timer) return;
+  timer = setTimeout(() => {
+    timer = 0;
+    rafPending = true;
+    requestAnimationFrame(frame);
+  }, delayMs);
+}
+
+function frame() {
+  rafPending = false;
+  if (paused) return;
+  const sec = capture ? capture.sec : performance.now() / 1000;
+  const dt = sec - lastSec;
+  lastSec = sec;
+  orbitLon += cfg.speed * dt;
+
+  const date = now();
+  const st = bodySun(date);
+  const sun = st.sun;
+  latLonToVec(sun.lat, sun.lon, sunDir);
+  moonMesh.visible = shownBody === 'earth' && cfg.motion === 'earth-moon';
+  updateMoon(date, st);
+  if (issWanted()) iss.update(date, sunDir, sec);
+  applyISS();
+  updateCamera(Math.min(dt, 2), st);
+  updateUltra();
+  // „Von der Erde aus“ kurz vor/nach der unteren Konjunktion: fast nur die Nachtseite ist zu sehen.
+  // Dann die Silhouette schwach aufhellen, damit der Bildschirm nicht einfach schwarz wirkt.
+  litFromEarth = 1;
+  if (cfg.motion === 'earth' && st.earth && shownBody !== 'earth' && shownBody !== 'sun') {
+    const e = latLonToVec(st.earth.lat, st.earth.lon, new THREE.Vector3());
+    litFromEarth = (1 + e.dot(sunDir)) / 2;
+  }
+  if (planet.visible && BODIES[shownBody]?.ambient) {
+    const boost = litFromEarth < 0.06 && shownBody !== 'moon' ? 0.012 : 0;
+    planetMat.uniforms.ambient.value.setRGB(...BODIES[shownBody].ambient.map((a) => a + boost));
+  }
+  auroraLayers.forEach((l) => { l.material.uniforms.time.value = sec; });
+  earthAuroraMat.uniforms.time.value = sec;
+  // Kein Polarlicht im Bildausschnitt: Mustertextur und beide Durchgänge sparen
+  const abox = earthAurora.visible ? (AURORA_BOX ? auroraScreenBox() : AURORA_FULL) : null;
+  if (abox) updateAuroraMap(sec, abox.hemis);
+  if (sunMesh.visible) { sunMesh.quaternion.copy(camera.quaternion); sunMat.uniforms.time.value = sec; }
+  planetMat.uniforms.flowTime.value = sec / 24;  // eine Strömungsphase dauert 24 s
+  // Statische Wolken driften leicht, Live-Wolken bleiben geografisch korrekt
+  cloudMat.uniforms.drift.value = liveCloudsActive() ? 0 : sec * 0.0002;
+
+  if (cfg.hud) {
+    const lang = navigator.language.toLowerCase();
+    const zh = lang.startsWith('zh');
+    const de = !zh && lang.startsWith('de');
+    const body = shownBody === 'earth' ? '' : BODIES[shownBody].name[de ? 'de' : 'en'] +
+      (shownBody === 'sun' && sdoState === 'ok' ? (de ? ' (Live-Bild: NASA SDO)' : ' (live image: NASA SDO)') : '') + '  ·  ';
+    const dist = st.earthDistance
+      ? `  ·  ${st.earthDistance < 0.02 ? Math.round(st.earthDistance * 149597871).toLocaleString(de ? 'de-DE' : 'en-GB') + ' km'
+                                        : st.earthDistance.toFixed(2).replace('.', de ? ',' : '.') + (de ? ' AE' : ' AU')}${de ? ' von der Erde' : ' from Earth'}`
+      : '';
+    if (issMode()) {
+      hud.textContent = `ISS  ·  ${Math.round(iss.alt)} km  ·  ${Math.round(iss.speed).toLocaleString(de ? 'de-DE' : 'en-GB')} km/h  ·  ` +
+        (de ? 'über ' : 'over ') + `${fmtCoord(iss.lat, 'N', 'S')}, ${fmtCoord(iss.lon, de ? 'O' : 'E', 'W')}` +
+        (iss.inShadow ? (de ? '  ·  im Erdschatten' : '  ·  in Earth\'s shadow') : '') +
+        (iss.live ? '' : (de ? '  ·  Bahndaten offline' : '  ·  offline orbit data'));
+    } else
+    hud.textContent = body + (cfg.place && shownBody !== 'sun' ? cfg.place + '  ·  ' : '') +
+      date.toLocaleString(zh ? 'zh-CN' : de ? 'de-DE' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }) +
+      (shownBody === 'sun' ? '' : zh ? `  ·  太阳直射点 ${fmtCoord(sun.lat, 'N', 'S')}, ${fmtCoord(sun.lon, 'E', 'W')}` : de ? `  ·  Sonne im Zenit über ${fmtCoord(sun.lat, 'N', 'S')}, ${fmtCoord(sun.lon, 'O', 'W')}`
+          : `  ·  Sun overhead at ${fmtCoord(sun.lat, 'N', 'S')}, ${fmtCoord(sun.lon, 'E', 'W')}`) +
+      dist + (litFromEarth < 0.06 ? (de ? `  ·  steht fast genau zwischen Erde und Sonne – wir sehen die Nachtseite (${(litFromEarth * 100).toFixed(1).replace('.', ',')} % beleuchtet)`
+                                          : `  ·  almost exactly between Earth and Sun – we see its night side (${(litFromEarth * 100).toFixed(1)} % lit)`) : '') +
+      (liveCloudsActive() ? (zh ? '  ·  实时云图' : de ? '  ·  Wolken live' : '  ·  Live clouds') : '') +
+      (shownBody === 'earth' && cfg.fx && kpLive ? `  ·  ${de ? 'Polarlicht-Aktivität' : 'Aurora activity'} Kp ${kp.toFixed(1)}` : '') +
+      (shownBody === 'earth' && cfg.iss ? (updateNextPass(date), passText(date, de)) : '') +
+      (eclipse === 'solar' && (shownBody === 'earth' || shownBody === 'moon') ? (de ? '  ·  Sonnenfinsternis im Gange' : '  ·  Solar eclipse in progress') : '') +
+      (eclipse === 'lunar' && (shownBody === 'earth' || shownBody === 'moon') ? (de ? '  ·  Mondfinsternis im Gange' : '  ·  Lunar eclipse in progress') : '') +
+      (shownBody === 'earth' && cfg.motion === 'earth-moon'
+        ? `  ·  ${de ? 'Mond' : 'Moon'} ${Math.round(moonNow.length() * 6378.137).toLocaleString(de ? 'de-DE' : 'en-GB')} km`
+        : '');
+  }
+  updateStars(date);
+  renderer.render(scene, camera);
+  if (abox) renderAurora3d(abox);
+  if (issMode()) {
+    iss.camera.near = issScale > 1 ? 5 : 0.5; iss.camera.far = issScale > 1 ? 2e4 : 2e4; iss.camera.updateProjectionMatrix();
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(iss.scene, iss.camera);
+    renderer.autoClear = true;
+  }
+  placeIssLabel();
+
+  const fps = desiredFps();
+  const next = Math.max(0, 1000 / fps - (performance.now() - sec * 1000) - 4);
+  lastRender = sec;
+  if (!capture) schedule(fps >= cfg.fps ? 0 : next);
+}
+
+applyBody();
+if (!P.has('capture')) requestRender();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  requestRender();
+});
+</script>
+</body>
+</html>

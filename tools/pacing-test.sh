@@ -1,28 +1,64 @@
 #!/usr/bin/env bash
-# Headless pacing tests: runs tests/pacing/ (qmltestrunner) against the assembled
-# EarthView (build/package, see tools/build.sh) in the render tests' environment: the
-# xcb platform plugin on an Xvfb display, the OpenGL RHI and Mesa llvmpipe. The tests
-# count frames the scene graph actually swapped, so the offscreen platform (which falls
-# back to Qt Quick's software backend) is not used. Fails on a failing, erroring or
-# skipped test and on a test file that does not load. Writes its logs and fixtures to
-# build/pacing/ and the info-line screenshots to build/screenshots/. The time zone is UTC,
-# so the info line's date and time at a fixed instant are the same on every host. The X server picks its own free display, so runs in several worktrees
-# at the same time do not share or stop each other's display.
+# Headless pacing tests: runs the test files tests/pacing/tst_*.qml (qmltestrunner) against the
+# assembled EarthView (build/package, see tools/build.sh) in the render tests' environment: the
+# xcb platform plugin on an Xvfb display, the OpenGL RHI and Mesa llvmpipe. The tests count
+# frames the scene graph actually swapped, so the offscreen platform (which falls back to Qt
+# Quick's software backend) is not used. The time zone is UTC, so the info line's date and time
+# at a fixed instant are the same on every host.
 #
-# Usage: tools/pacing-test.sh
+# Each test file runs concurrently with the others in its own qmltestrunner on its own Xvfb
+# display, with its own scratch HOME and XDG directories (build/scratch/pacing-<file>). The X
+# server picks its own free display, so neither the files of one run nor runs in several
+# worktrees at the same time share or stop each other's display. Once every file has finished,
+# the script prints each file's log in file order and checks it: the run exited with status 0,
+# the display used Mesa llvmpipe, qmltestrunner reported its totals, and no test was skipped.
+# A failing or erroring test and a test file that does not load make the run exit non-zero.
+# The script fails, naming every failing file, if any file fails a check.
+#
+# Writes each file's log to build/pacing/<file>.log and its Xvfb output to
+# build/pacing/<file>-xvfb.log (shown on failure), the fixtures to build/pacing/fixtures/ and the
+# info-line screenshots to build/screenshots/.
+#
+# Usage: tools/pacing-test.sh [tests/pacing/tst_<name>.qml ...]
+#   With no arguments every tests/pacing/tst_*.qml file runs; otherwise only the named files.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 test_dir=tests/pacing
 out_dir=build/pacing
-log="$out_dir/pacing.log"
-xvfb_log="$out_dir/xvfb.log"
 
 fail() {
     echo "pacing-test: FAIL: $*" >&2
     exit 1
 }
+
+usage() {
+    echo "usage: tools/pacing-test.sh [$test_dir/tst_<name>.qml ...]" >&2
+    exit 2
+}
+
+files=()
+if [ "$#" -eq 0 ]; then
+    shopt -s nullglob
+    files=("$test_dir"/tst_*.qml)
+    shopt -u nullglob
+    [ "${#files[@]}" -gt 0 ] || fail "no test files $test_dir/tst_*.qml"
+else
+    for arg in "$@"; do
+        file=${arg#./}
+        name=${file#"$test_dir"/}
+        if [ "$name" = "$file" ] || [[ "$name" != tst_*.qml || "$name" == */* ]]; then
+            echo "pacing-test: $arg is not a $test_dir/tst_*.qml file" >&2
+            usage
+        fi
+        [ -f "$file" ] || {
+            echo "pacing-test: $arg does not exist" >&2
+            usage
+        }
+        files+=("$file")
+    done
+fi
 
 [ -f build/package/contents/ui/EarthView.qml ] ||
     fail "build/package is missing; run tools/build.sh first"
@@ -30,7 +66,6 @@ fail() {
     fail "EARTHLIVE_KI18N_QML_LIBRARY does not name KI18n's QML library; run in the dev shell"
 
 . tools/scratch-env.sh
-earthlive_scratch_env build/scratch/pacing
 
 rm -rf "$out_dir" build/screenshots/wallpaper-*.png
 mkdir -p "$out_dir/fixtures" build/screenshots
@@ -54,45 +89,89 @@ export QSG_RHI_BACKEND=opengl
 # Logs the scene graph setup (render loop, graphics API) at the start of the run.
 export QSG_INFO=1
 
-# One Xvfb display for both the renderer probe and the tests. --auto-display lets
-# the X server bind the first free display itself (Xvfb -displayfd), so concurrent
-# runs from several worktrees each get their own display; with a failed server
-# start xvfb-run reports DISPLAY ":" without a number. Xvfb's output goes through a
-# pipe into $xvfb_log because xvfb-run truncates its error file on exit; the log
-# holds harmless xkbcomp keysym warnings and is shown only on failure.
-status=0
-xvfb-run --auto-display --error-file=>(cat >"$xvfb_log") bash -c '
-    if [ "$DISPLAY" = ":" ]; then
-        echo "pacing-test: xvfb-run did not report a display number" >&2
-        exit 1
-    fi
-    echo "pacing-test: display $DISPLAY"
-    glxinfo -B | grep -E "OpenGL (renderer|version) string"
-    # KI18n'"'"'s QML library is preloaded, so it starts on the main thread as in the Plasma
-    # hosts, which link it; loaded lazily by the QML type loader it warns about its event filter.
-    LD_PRELOAD="$EARTHLIVE_KI18N_QML_LIBRARY" qmltestrunner -input "$1"
-' pacing "$test_dir" >"$log" 2>&1 || status=$?
-# Let the log pipe drain; it closes once Xvfb has exited.
-wait "$!" || true
-cat "$log"
-if [ "$status" -ne 0 ]; then
-    if [ -s "$xvfb_log" ]; then
-        echo "pacing-test: Xvfb log:" >&2
-        cat "$xvfb_log" >&2
-    fi
-    fail "the headless test run exited with status $status"
-fi
+# Runs one test file on its own Xvfb display, for both the renderer probe and the tests, and
+# exits with the run's status. --auto-display lets the X server bind the first free display
+# itself (Xvfb -displayfd); with a failed server start xvfb-run reports DISPLAY ":" without a
+# number. Xvfb reports the display only once it accepts connections, so xvfb-run's fixed start
+# delay is set to zero (--wait=0). Xvfb's output goes through a pipe into the file's Xvfb log
+# because xvfb-run truncates its error file on exit; the log holds harmless xkbcomp keysym
+# warnings and is shown only on failure.
+run_file() {
+    local file=$1 name
+    name=$(basename "$file" .qml)
+    earthlive_scratch_env "build/scratch/pacing-$name"
+    local status=0
+    xvfb-run --auto-display --wait=0 --error-file=>(cat >"$out_dir/$name-xvfb.log") bash -c '
+        if [ "$DISPLAY" = ":" ]; then
+            echo "pacing-test: xvfb-run did not report a display number" >&2
+            exit 1
+        fi
+        echo "pacing-test: display $DISPLAY"
+        glxinfo -B | grep -E "OpenGL (renderer|version) string"
+        # KI18n'"'"'s QML library is preloaded, so it starts on the main thread as in the Plasma
+        # hosts, which link it; loaded lazily by the QML type loader it warns about its event filter.
+        LD_PRELOAD="$EARTHLIVE_KI18N_QML_LIBRARY" qmltestrunner -input "$1"
+    ' pacing "$file" >"$out_dir/$name.log" 2>&1 || status=$?
+    # Let the log pipe drain; it closes once Xvfb has exited.
+    wait "$!" || true
+    exit "$status"
+}
 
-renderer=$(grep -m1 "OpenGL renderer string" "$log" || true)
-case "$renderer" in
-    *llvmpipe*) echo "pacing-test: renderer: ${renderer#*: }" ;;
-    *) fail "the Xvfb display does not use Mesa llvmpipe (${renderer:-no renderer reported})" ;;
-esac
+pids=()
+for file in "${files[@]}"; do
+    run_file "$file" &
+    pids+=("$!")
+done
 
-totals=$(grep "^Totals:" "$log" || true)
-[ -n "$totals" ] || fail "qmltestrunner reported no totals"
-while read -r line; do
-    skipped=$(sed -E 's/.* ([0-9]+) skipped.*/\1/' <<<"$line")
-    [ "$skipped" = 0 ] || fail "skipped tests: $line"
-done <<<"$totals"
-echo "pacing-test: PASS"
+# Checks one file's finished run; prints its log and verdict and returns non-zero on failure,
+# after printing the reason as "pacing-test: <name>: FAIL: <reason>".
+check_file() {
+    local file=$1 status=$2 name
+    name=$(basename "$file" .qml)
+    local log="$out_dir/$name.log" xvfb_log="$out_dir/$name-xvfb.log"
+    echo "pacing-test: $file"
+    cat "$log"
+    if [ "$status" -ne 0 ]; then
+        if [ -s "$xvfb_log" ]; then
+            echo "pacing-test: $name: Xvfb log:" >&2
+            cat "$xvfb_log" >&2
+        fi
+        echo "pacing-test: $name: FAIL: the headless test run exited with status $status" >&2
+        return 1
+    fi
+
+    local renderer
+    renderer=$(grep -m1 "OpenGL renderer string" "$log" || true)
+    case "$renderer" in
+        *llvmpipe*) echo "pacing-test: $name: renderer: ${renderer#*: }" ;;
+        *)
+            echo "pacing-test: $name: FAIL: the Xvfb display does not use Mesa llvmpipe (${renderer:-no renderer reported})" >&2
+            return 1
+            ;;
+    esac
+
+    local totals line skipped
+    totals=$(grep "^Totals:" "$log" || true)
+    if [ -z "$totals" ]; then
+        echo "pacing-test: $name: FAIL: qmltestrunner reported no totals" >&2
+        return 1
+    fi
+    while read -r line; do
+        skipped=$(sed -E 's/.* ([0-9]+) skipped.*/\1/' <<<"$line")
+        if [ "$skipped" != 0 ]; then
+            echo "pacing-test: $name: FAIL: skipped tests: $line" >&2
+            return 1
+        fi
+    done <<<"$totals"
+    echo "pacing-test: $name: PASS"
+}
+
+failed=()
+for i in "${!files[@]}"; do
+    status=0
+    wait "${pids[$i]}" || status=$?
+    check_file "${files[$i]}" "$status" || failed+=("$(basename "${files[$i]}" .qml)")
+done
+
+[ "${#failed[@]}" -eq 0 ] || fail "${failed[*]}"
+echo "pacing-test: PASS (${#files[@]} files)"

@@ -42,7 +42,7 @@ Any command can run in the shell without entering it: `nix develop --command <co
 nix develop --command tools/verify.sh
 ```
 
-Every change must pass the gate. It runs, in order, and stops at the first failure:
+Every change must pass the gate. Its steps:
 
 - **(a) Shaders:** `tools/build.sh` assembles the package and compiles every shader with `qsb`.
 - **(b) Credits:** `node tools/check-credits.mjs CREDITS.md build/package/contents/textures
@@ -74,9 +74,40 @@ Every change must pass the gate. It runs, in order, and stops at the first failu
 - **(k) README pictures:** `tools/readme-pictures.sh` regenerates the pictures of `README.md` and
   compares them byte for byte with the committed ones ([README pictures](#readme-pictures)).
 
-The gate ends with `gate: PASS (<seconds>s)`. It reads the working tree directly, including files
-not yet tracked by git, writes only below `build/`, and needs no network access once the dev shell
-is realised: the live-cloud tests talk only to a server on 127.0.0.1 that the gate starts itself, the
+Step (a) runs first; when it fails, the gate stops, because most other steps read `build/package`.
+Step (g) then runs alone: `tests/qml/tst_places.qml` times city searches against a per-keystroke
+budget, so the load of the other steps must not enter its measurement. Steps (b) to (f) and (h) to
+(k) then run concurrently: none of them writes anything another one reads, each headless step starts
+its own X server and uses its own scratch `HOME` and XDG directories under `build/scratch/`. The
+waits for frames, simulated minutes and settling flights that make up most of the headless steps'
+time therefore overlap; the longest step, (h), sets the gate's duration. Each step's output goes to
+`build/gate/<step>.log` (for example `build/gate/h.log`). The gate prints the steps in order (a) to
+(k): for each, the header `==> (<step>) …`, the step's full output and a status line,
+`(<step>) PASS (<seconds>s)` or `(<step>) FAIL (status <n>, <seconds>s)`. Every step runs to the
+end even when another one fails; the gate then exits non-zero with
+`gate: FAIL: failed steps: (<step>) … (<seconds>s)`, naming every failed step. When all pass it ends
+with `gate: PASS (<seconds>s)`. An interrupt or termination of the gate stops every running step
+together with everything it started (X servers, test runners, the loopback server): each step runs
+in its own process group, and the gate signals the groups. On this project's 16-CPU development host
+the gate measured 67 to 71 s, also with a second gate running at the same time in another copy of
+the tree and with the gate limited to 4 CPUs (`taskset -c 0-3`).
+
+A single step runs alone with its own command in the dev shell (for (b) to (d), the commands in the
+list above); every step but (c), (f) and (g) needs `build/package` from `tools/build.sh` first:
+
+```sh
+nix develop --command bash -c 'tools/build.sh && tools/render-test.sh'      # (e)
+nix develop --command node --test 'tests/node/**/*.test.mjs'                # (f)
+nix develop --command env QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml   # (g)
+nix develop --command bash -c 'tools/build.sh && tools/pacing-test.sh'      # (h), every pacing file
+nix develop --command bash -c 'tools/build.sh && tools/pacing-test.sh tests/pacing/tst_flight.qml'
+nix develop --command bash -c 'tools/build.sh && tools/clouds-test.sh'      # (i)
+nix develop --command bash -c 'tools/build.sh && tools/settings-test.sh'    # (j)
+nix develop --command bash -c 'tools/build.sh && tools/readme-pictures.sh'  # (k)
+```
+
+The gate reads the working tree directly, including files not yet tracked by git, writes only below
+`build/`, and needs no network access once the dev shell is realised: the live-cloud tests talk only to a server on 127.0.0.1 that the gate starts itself, the
 settings test's one view in `live` mode starts paused and points its live maps at 127.0.0.1 before it
 runs, and every other view in the tests has its cloud mode set to `off` or `bundled`, so no test can
 reach the real cloud server.
@@ -147,13 +178,14 @@ the image comparison is what shows that rendering worked.
 
 `tools/render-test.sh`, `tools/pacing-test.sh`, `tools/clouds-test.sh` and `tools/settings-test.sh`
 start the display with `xvfb-run --auto-display`: the X server picks a free display number itself, so
-gate runs in several worktrees at the same time each get their own display. In each script the
-renderer probe and the tests share that one display (`tools/settings-test.sh` starts one per pass),
-and the script prints it as `render-test: display :<N>`, `pacing-test: display :<N>`,
+the concurrent steps of one gate and gate runs in several worktrees at the same time each get their
+own display. In each script the renderer probe and the tests share that one display
+(`tools/settings-test.sh` starts one per pass, `tools/pacing-test.sh` one per test file), and the
+script prints it as `render-test: display :<N>`, `pacing-test: display :<N>`,
 `clouds-test: display :<N>` or `settings-test: display :<N>`. Xvfb's output is kept in
-`build/render/xvfb.log`, `build/pacing/xvfb.log`, `build/clouds/xvfb.log` or
-`build/settings/<pass>-xvfb.log` and printed when the run fails; its `xkbcomp` keysym warnings are
-harmless.
+`build/render/xvfb.log`, `build/pacing/<file>-xvfb.log` (for example
+`build/pacing/tst_flight-xvfb.log`), `build/clouds/xvfb.log` or `build/settings/<pass>-xvfb.log` and
+printed when the run fails; its `xkbcomp` keysym warnings are harmless.
 
 `tools/render-test.sh` checks that the Xvfb display uses llvmpipe, generates the fixture maps in
 `build/render/fixtures/` with ImageMagick, and runs `tests/render/tst_earthview.qml`:
@@ -239,19 +271,27 @@ are the same with 1 and 3 llvmpipe threads and with a 128-bit vector width (`LP_
 The redraw scheduler and the motion modes are described in [pacing.md](pacing.md). Their tests:
 
 - `tests/node/pacing.test.mjs` tests `package/contents/ui/pacing.mjs` in Node (gate step (f)).
-- `tools/pacing-test.sh` runs `tests/pacing/` with `qmltestrunner` in the render test's environment
-  (xcb on `xvfb-run --auto-display`, the OpenGL RHI, Mesa llvmpipe, checked with `glxinfo`), logs
-  the scene graph setup (`QSG_INFO=1`), generates its fixtures in `build/pacing/fixtures/` (the
+- `tools/pacing-test.sh` (gate step (h)) generates its fixtures in `build/pacing/fixtures/` (the
   grey day map, the black night map and the flat normal-specular map of the render tests, and
-  `night-swap.png`, loaded only by the texture-load redraw test) and fails on a failing or skipped test and on a test file that does not
-  load. The tests count frames
-  with a `SignalSpy` on the window's `frameSwapped`, so they need a real scene graph: the
-  `offscreen` platform does not work for them either. The full run takes about two minutes because
-  it counts frames over real time and waits for camera flights to settle.
+  `night-swap.png`, loaded only by the texture-load redraw test), then runs every
+  `tests/pacing/tst_*.qml` file at the same time, each in its own `qmltestrunner` in the render
+  test's environment (xcb on its own `xvfb-run --auto-display` display, the OpenGL RHI, Mesa
+  llvmpipe, checked with `glxinfo`), with the scene graph setup logged (`QSG_INFO=1`) and its own
+  scratch `HOME` and XDG directories (`build/scratch/pacing-<file>`). Xvfb reports its display only
+  once it accepts connections, so the script sets xvfb-run's fixed start delay to zero
+  (`--wait=0`). Once every file has finished, the script prints each file's log
+  (`build/pacing/<file>.log`) in file order and checks it; it fails, naming every failing file, on a
+  failing or skipped test, on a test file that does not load, on a display without llvmpipe and on
+  a run without totals. Given file arguments, it runs only those files:
+  `tools/pacing-test.sh tests/pacing/tst_flight.qml tests/pacing/tst_pacing.qml`. The tests count
+  frames with a `SignalSpy` on the window's `frameSwapped`, so they need a real scene graph: the
+  `offscreen` platform does not work for them either. They count frames over real time and wait for
+  camera flights to settle, so the run lasts as long as its longest file, `tst_infoline.qml`: 66 to
+  69 s of test time on this project's development host.
 - `tests/pacing/tst_flight.qml` flies an `EarthView` with a frozen clock and counts the flight's
   scheduler updates and frames ([camera.md](camera.md#tests)); `tests/pacing/tst_wallpaperview.qml`
   loads `WallpaperView.qml` with plain JavaScript objects as configuration (chosen and default place,
-  hostile values, fine-tuning). Both run in the same `tools/pacing-test.sh` run.
+  hostile values, fine-tuning). Both run in the same `tools/pacing-test.sh` run, each on its own display.
 - `tests/pacing/tst_infoline.qml` tests the info line (content, one change per minute, zero cost when
   off or paused, frames per minute) and writes the screenshots
   `build/screenshots/wallpaper-infoline-landscape.png` and `…-portrait.png`;
@@ -637,7 +677,10 @@ when the tag is annotated, otherwise the tag's own line.
 - `build/package/`: the assembled package with compiled shaders.
 - `build/render/`: the render tests' grabs, logs (`render.log`, `xvfb.log`), difference masks and
   `fixtures/`.
-- `build/pacing/`: the pacing tests' logs (`pacing.log`, `xvfb.log`) and `fixtures/`.
+- `build/gate/`: the gate's log of each step after (a) (`<step>.log`, for example `h.log`) and its
+  exit status and duration (`<step>.status`).
+- `build/pacing/`: the pacing tests' logs, one per test file (`<file>.log` and `<file>-xvfb.log`, for
+  example `tst_flight.log`), and `fixtures/`.
 - `build/clouds/`: the live-cloud tests' logs (`clouds.log`, `server.log`, `xvfb.log`), the
   generated `server.mjs` with the loopback server's address, and `fixtures/`.
 - `build/settings/`: the settings tests' logs (`settings.log`, `translation.log` and their Xvfb
@@ -648,8 +691,8 @@ when the tag is annotated, otherwise the tag's own line.
 - `build/readme-pictures/`: the README pictures as generated (`raw/*.png` and the JPEGs), the test log
   (`readme-pictures.log`) and `xvfb.log`.
 - `build/release-stage/`: the files `tools/release-tarball.sh` packs into the tarball.
-- `build/scratch/`: `HOME` and the XDG directories used by the gate, the render, pacing,
-  live-cloud and settings tests, the README pictures and the release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the
+- `build/scratch/`: `HOME` and the XDG directories used by the gate and its steps, the render,
+  pacing (one per test file), live-cloud and settings tests, the README pictures and the release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the
   repository, the fixture trees of `tests/node/measure.test.mjs` and the sample modules
   `tests/node/geonames.test.mjs` writes.
 - `result`: the `nix build` output link.

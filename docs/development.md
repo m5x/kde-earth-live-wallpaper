@@ -34,14 +34,17 @@ nix develop --command tools/verify.sh
 Every change must pass the gate. It runs, in order, and stops at the first failure:
 
 - **(a) Shaders:** `tools/build.sh` assembles the package and compiles every shader with `qsb`.
-- **(b) Lint:** `qmllint -E -W 0` on every `.qml` file under `package/`. `-E` uses
+- **(b) Lint:** `qmllint -E -W 0` on every `.qml` and `.mjs` file under `package/`. `-E` uses
   `QML_IMPORT_PATH`; `-W 0` turns every warning, including unresolved imports, into a failure.
 - **(c) Package:** `tools/check-metadata.mjs` validates `package/metadata.json`, then
   `kpackagetool6` installs the built package into a scratch data directory and the gate checks that
-  the installed package lists the plugin and contains the metadata, the QML files and one `.qsb`
-  per shader source.
+  the installed package lists the plugin and contains the metadata, the QML files, the astronomy
+  module and one `.qsb` per shader source.
 - **(d) Render:** `tools/render-test.sh`, the headless render test described below.
-- **(e) Node tests:** `node --test` over `tests/node/**/*.test.mjs`; it passes with no test files.
+- **(e) Node tests:** `node --test` over `tests/node/**/*.test.mjs`.
+- **(f) QML tests:** `qmltestrunner -input tests/qml` with `QT_QPA_PLATFORM=offscreen`. These tests
+  are non-visual, so the offscreen platform suffices. A failing test and a test file that does not
+  load (for example a broken import) both fail the step.
 
 The gate ends with `gate: PASS (<seconds>s)`. It reads the working tree directly, including files
 not yet tracked by git, writes only below `build/`, and needs no network access once the dev shell
@@ -120,6 +123,71 @@ nix develop --command tools/render-test.sh --update-reference
 ```
 
 Look at the new image before committing it. An all-white or uniform image means rendering failed.
+
+## Astronomy module
+
+`package/contents/ui/astronomy.mjs` computes, for a given instant, the sub-solar point
+(`subsolarOfDate`, latitude and east-positive longitude in degrees, longitude in [−180, 180)) and
+Greenwich mean sidereal time (`gmstDegOfDate`, degrees in [0, 360)), and converts latitude/longitude
+to a unit direction in the Earth-fixed frame (`latLonToVec`). It also exports the time helpers
+`daysSinceJ2000` and `julianCenturiesSinceJ2000`, the angle helpers `wrap180` and `wrap360`, and
+its constants. The formulas are ported from Earth Now's `web/planets.js` and `latLonToVec` in
+`web/index.html` (see `reference/earth-now/`) with the same names, constants and order of
+arithmetic; the file's header carries the attribution.
+
+### Module form
+
+The module is an ECMAScript module with the `.mjs` extension, so the same file is imported by both
+runtimes without a build step or a loader:
+
+- QML: `import "astronomy.mjs" as Astronomy` (the path is relative to the importing `.qml` file),
+  then `Astronomy.subsolarOfDate(time)`.
+- Node: `import * as astronomy from "<path>/package/contents/ui/astronomy.mjs"`; Node loads `.mjs`
+  as an ECMAScript module without a `package.json`.
+
+A QML `.pragma library` script is not used because Node can neither parse the `.pragma library`
+line nor obtain exports from such a script. The file stays self-contained: no imports of other
+files, no top-level `await`, no `import.meta`. The Moon, planets and the ISS, when added, go into
+the marked section of the same file and reuse its time and angle helpers.
+
+### Time argument
+
+Every function that depends on time takes the instant as its argument: a `Date` or a finite number
+of milliseconds since the Unix epoch (UTC). An invalid `Date`, a non-finite number or any other type
+throws `TypeError`. The module never reads the clock, so tests and the renderer can evaluate any
+fixed instant.
+
+### Earth-fixed frame
+
+`latLonToVec(lat, lon)` returns a plain `{ x, y, z }` unit vector: `y` points to the north pole,
+latitude 0/longitude 0 is `+x`, longitude +90° (east) is `−z`. This is upstream's convention and
+matches the layout of an equirectangular texture on its sphere, so shaders that sample the Earth
+textures must use the same frame. QML callers build a `Qt.vector3d` from the result.
+
+### Tests
+
+The gate runs all astronomy tests (steps (e) and (f)). To run them on their own in the dev shell:
+
+```sh
+node --test 'tests/node/**/*.test.mjs'
+QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml
+```
+
+- `tests/node/astronomy.upstream.test.mjs` compares the module with upstream's `planets.js` at 334
+  fixed instants spread over seasons, times of day and the years 1800–2050 that upstream documents
+  as valid. It loads the read-only snapshot `reference/earth-now/web/planets.js` by reading the
+  file and importing its source through a `data:text/javascript` URL; nothing is copied or
+  modified. Latitude, longitude and sidereal time must agree within 1e-6° (longitude and sidereal
+  time compared modulo 360°). 1e-6° is about 0.1 m on the Earth's surface, far below one pixel in
+  any view, and well above double-precision rounding of the largest intermediate value (the GMST
+  hour term reaches about 1.8e6 hours in 1800, where one rounding step is about 3.5e-9°); a
+  difference in the formulas, such as a dropped term, exceeds it by orders of magnitude.
+- `tests/node/astronomy.events.test.mjs` checks the module against known events independently of
+  upstream: sidereal time at J2000.0, the sub-solar latitude at equinoxes and solstices, the
+  sub-solar longitude at 12:00 UTC against the equation of time, the east-positive longitude
+  convention, the `latLonToVec` frame, input handling and that no function reads the clock.
+- `tests/qml/tst_astronomy.qml` imports the module from QML and checks that Qt Quick evaluates it to
+  the values Node gives.
 
 ## Generated directories
 

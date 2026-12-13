@@ -94,6 +94,8 @@ One command, and the same script runs in CI:
 - `qmllint`;
 - package metadata is valid and `kpackagetool6` installs into a scratch directory;
 - astronomy tests in Node, including agreement with upstream's `planets.js` at fixed times;
+- QML tests under `qmltestrunner`, including that Qt Quick loads the astronomy module and gets the
+  same answers;
 - render tests under Mesa software rendering against reference images at fixed time and view;
 - pacing tests counting redraws per motion mode, and zero while paused;
 - every shipped asset is listed in [`CREDITS.md`](../CREDITS.md).

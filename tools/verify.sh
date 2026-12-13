@@ -30,8 +30,8 @@ step "(a) compile shaders with qsb and assemble build/package"
 tools/build.sh
 
 step "(b) qmllint on the package"
-mapfile -d '' qml_files < <(find package -name '*.qml' -type f -print0 | sort -z)
-[ "${#qml_files[@]}" -gt 0 ] || fail "no QML files found under package/"
+mapfile -d '' qml_files < <(find package \( -name '*.qml' -o -name '*.mjs' \) -type f -print0 | sort -z)
+[ "${#qml_files[@]}" -gt 0 ] || fail "no QML or JavaScript files found under package/"
 printf '    %s\n' "${qml_files[@]}"
 qmllint -E -W 0 "${qml_files[@]}"
 echo "qmllint: no warnings"
@@ -43,7 +43,7 @@ listed=$(kpackagetool6 --type Plasma/Wallpaper --list)
 grep -qx "$plugin_id" <<<"$listed" ||
     fail "kpackagetool6 --list does not show $plugin_id"
 installed="$XDG_DATA_HOME/plasma/wallpapers/$plugin_id"
-for file in metadata.json contents/ui/main.qml contents/ui/EarthView.qml; do
+for file in metadata.json contents/ui/main.qml contents/ui/EarthView.qml contents/ui/astronomy.mjs; do
     [ -f "$installed/$file" ] || fail "installed package lacks $file"
 done
 shopt -s nullglob
@@ -60,6 +60,11 @@ tools/render-test.sh
 
 step "(e) Node tests"
 node --test 'tests/node/**/*.test.mjs'
+
+step "(f) QML tests"
+# Non-visual tests: the offscreen platform suffices. qmltestrunner exits non-zero on a
+# failing test and on a test file that does not load (for example a broken import).
+QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml
 
 end=$(date +%s)
 echo

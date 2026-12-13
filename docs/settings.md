@@ -3,10 +3,11 @@
 What each setting of Earth Live does, its default and what it costs. The same settings page appears
 in two places:
 
-- on the desktop: right-click the desktop → **Desktop and Wallpaper…** → Wallpaper type **Earth
+- on the desktop: right-click the desktop → **Desktop and Wallpaper** → Wallpaper type **Earth
   Live**; changes take effect with **Apply** or **OK**;
-- on the lock screen: **System Settings → Screen Locking → Appearance** → Wallpaper type **Earth
-  Live**; changes are kept when you press **Apply**, and **Defaults** restores the defaults below.
+- on the lock screen: **System Settings → Screen Locking → Configure Appearance…** → Wallpaper
+  type **Earth Live**; changes are kept when you press **Apply**, and **Defaults** restores the
+  defaults below.
 
 Desktop and lock screen keep separate settings. The page itself makes no network request.
 

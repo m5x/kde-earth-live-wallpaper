@@ -71,6 +71,8 @@ Every change must pass the gate. It runs, in order, and stops at the first failu
   described below.
 - **(j) Settings:** `tools/settings-test.sh`, the settings page and translation tests described
   below.
+- **(k) README pictures:** `tools/readme-pictures.sh` regenerates the pictures of `README.md` and
+  compares them byte for byte with the committed ones ([README pictures](#readme-pictures)).
 
 The gate ends with `gate: PASS (<seconds>s)`. It reads the working tree directly, including files
 not yet tracked by git, writes only below `build/`, and needs no network access once the dev shell
@@ -195,6 +197,42 @@ only on oceans, the blue rim haze on the lit limb, the glow ring blue over the d
 terminator and dark over the night side, no line at the ±180° meridian (day, night and relief) or
 spot at the pole, and the whole globe inside the portrait Whole Earth and Far Out frames. An
 all-black or uniform image means rendering failed.
+
+### README pictures
+
+The pictures in `README.md` are renders of the product made by the same harness:
+`tools/readme-pictures.sh` runs `tests/readme/tst_readme_pictures.qml` with `qmltestrunner` on its own
+`xvfb-run --auto-display` display (xcb, the OpenGL RHI, Mesa llvmpipe, checked with `glxinfo`, printed
+as `readme-pictures: display :<N>`; Xvfb's output in `build/readme-pictures/xvfb.log`, shown on
+failure). The test loads `build/package/contents/ui/EarthView.qml` with the shipped textures and the
+bundled cloud map (`cloudMode: "bundled"`, so nothing contacts the live-cloud server), pins the instant
+with `motion: "fixed"`, `timeScale: 0` and `clockStart`, waits until the view is `ready`, the
+normal-specular map and the bundled cloud map are loaded and two frames have been rendered, asserts the
+OpenGL RHI and that the grab is neither all black nor uniform, and saves it losslessly as
+`build/readme-pictures/raw/<name>.png`. The info line is left off, because its text depends on the
+fonts. Three cases, each 1280×720, whose views, places and instants the README's captions state:
+
+| Picture | View | Place | Instant (UTC) |
+|---|---|---|---|
+| `earth-live-whole-earth` | Whole Earth | Prague Castle, 50.09° N, 14.40° E | 2024-03-20 17:30 |
+| `earth-live-side-view` | Side View (globe on the right) | 28° N, 20° W | 2024-06-20 19:00 |
+| `earth-live-horizon` | Horizon | 45° N, 10° E | 2024-06-20 18:00 |
+
+The script encodes each grab with
+`magick <raw>.png -strip -sampling-factor 4:2:0 -interlace none -quality 85 build/readme-pictures/<name>.jpg`
+and compares every JPEG byte for byte (`cmp`) with `docs/images/<name>.jpg`. It fails when bytes
+differ (and then prints the number of differing pixels from `magick compare -metric AE` for
+diagnosis), when a committed picture is missing, and when `docs/images/` holds an `earth-live-*.jpg`
+the test does not generate. After an intended visual change, regenerate them:
+
+```sh
+nix develop --command tools/readme-pictures.sh --update
+```
+
+Look at each picture before committing it, as for the render references; the README's captions must
+keep naming the views, places and instants of the test. On this project's development host the bytes
+are the same with 1 and 3 llvmpipe threads and with a 128-bit vector width (`LP_NUM_THREADS`,
+`LP_NATIVE_VECTOR_WIDTH`), inside and outside the Nix build sandbox.
 
 ## Pacing tests
 
@@ -565,8 +603,12 @@ kpackagetool6 --type Plasma/Wallpaper --install io.github.m5x.earthlive-<Version
 0755/0644, fixed timestamps), so rebuilding gives an identical file. The build then runs
 `tools/check-release-tarball.sh`: the archive must contain exactly the package's files plus
 `LICENSE` and `CREDITS.md`, nothing from `reference/` and no GLSL sources, and `kpackagetool6` must
-install, show and remove it in a scratch data directory. `nix flake check` builds and checks it as
-`checks.release`.
+install and show it in a scratch data directory, upgrade it over the installed copy (the installed
+`metadata.json` must then carry the tarball's version) and remove it. `nix flake check` builds and
+checks it as `checks.release`.
+
+The release procedure (version, tag, what the workflow attaches, verifying a download, the owner's
+steps) is in [release.md](release.md).
 
 ## Continuous integration
 
@@ -603,9 +645,11 @@ when the tag is annotated, otherwise the tag's own line.
 - `build/screenshots/`: the screenshots of the settings page's sections and of the wallpaper with the
   info line.
 - `build/i18n/`: the translation template `tools/extract-messages.sh` writes by default.
+- `build/readme-pictures/`: the README pictures as generated (`raw/*.png` and the JPEGs), the test log
+  (`readme-pictures.log`) and `xvfb.log`.
 - `build/release-stage/`: the files `tools/release-tarball.sh` packs into the tarball.
 - `build/scratch/`: `HOME` and the XDG directories used by the gate, the render, pacing,
-  live-cloud and settings tests and the release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the
+  live-cloud and settings tests, the README pictures and the release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the
   repository, the fixture trees of `tests/node/measure.test.mjs` and the sample modules
   `tests/node/geonames.test.mjs` writes.
 - `result`: the `nix build` output link.

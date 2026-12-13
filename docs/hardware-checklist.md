@@ -14,7 +14,7 @@ systemctl --user restart plasma-plasmashell
 
 ## 1. The page in "Desktop and Wallpaper"
 
-1. Right-click the desktop → **Desktop and Wallpaper…** → Wallpaper type **Earth Live**.
+1. Right-click the desktop → **Desktop and Wallpaper** → Wallpaper type **Earth Live**.
 2. Scroll through the page: the sections View, Place, Motion, Clouds, Display and About appear in this
    order; the labels of all sections line up with the dialog's own "Layout:" and "Wallpaper type:"
    labels; no text is cut off and no horizontal scroll bar appears, also with the dialog made as
@@ -30,9 +30,9 @@ systemctl --user restart plasma-plasmashell
 7. Expected: every change takes effect only on Apply or OK, as described in
    [settings.md](settings.md).
 
-## 2. The page in System Settings → Screen Locking → Appearance
+## 2. The page in System Settings → Screen Locking → Configure Appearance…
 
-1. Open **System Settings → Screen Locking → Appearance** and choose Wallpaper type **Earth Live**.
+1. Open **System Settings → Screen Locking → Configure Appearance…** and choose Wallpaper type **Earth Live**.
 2. Change several settings (a view, a quick place, **Show the info line**): **Apply** becomes
    available at once.
 3. Press **Defaults**, then **Apply**: the page shows Whole Earth, the default place line, Stay above

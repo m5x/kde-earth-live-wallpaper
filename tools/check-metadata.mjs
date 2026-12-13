@@ -37,9 +37,21 @@ if (
 ) {
   failures.push("KPlugin.Authors must be a non-empty list of entries with a Name");
 }
-for (const key of ["Version", "Description"]) {
+for (const key of ["Version", "Description", "Category", "Copyright"]) {
   if (!isNonEmptyString(plugin[key])) {
     failures.push(`KPlugin.${key} must be a non-empty string`);
+  }
+}
+// The project's website and bug-report address.
+for (const key of ["Website", "BugReportUrl"]) {
+  let url = null;
+  try {
+    url = new URL(plugin[key]);
+  } catch {
+    // reported below
+  }
+  if (url === null || url.protocol !== "https:") {
+    failures.push(`KPlugin.${key} must be an https: URL, got ${JSON.stringify(plugin[key])}`);
   }
 }
 if (!isNonEmptyString(metadata?.["X-Plasma-API-Minimum-Version"])) {

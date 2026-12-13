@@ -3,13 +3,24 @@
     "KPlugin": {
         "Authors": [
             {
-                "Name": "m5x"
+                "Name": "m5x",
+                "Website": "https://github.com/m5x"
             }
         ],
-        "Description": "The real Earth as it looks right now, with sunlight, city lights and clouds.",
+        "BugReportUrl": "https://github.com/m5x/kde-earth-live-wallpaper/issues",
+        "Category": "Graphics",
+        "Copyright": "Copyright (c) 2026 m5x; portions derived from Earth Now, Copyright (c) 2026 Henning Sobota",
+        "Description": "The Earth as it looks right now: real sunlight and twilight, city lights, atmosphere and live clouds.",
         "Id": "io.github.m5x.earthlive",
         "License": "MIT",
         "Name": "Earth Live",
+        "OtherContributors": [
+            {
+                "Name": "Henning Sobota",
+                "Task": "Author of Earth Now, of which Earth Live is a port",
+                "Website": "https://github.com/Hensobo/earth-now"
+            }
+        ],
         "Version": "0.1.0",
         "Website": "https://github.com/m5x/kde-earth-live-wallpaper"
     },

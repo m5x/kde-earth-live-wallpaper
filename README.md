@@ -2,15 +2,283 @@
 
 [![CI](https://github.com/m5x/kde-earth-live-wallpaper/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/m5x/kde-earth-live-wallpaper/actions/workflows/ci.yml)
 
-A port of [Earth Now](https://github.com/Hensobo/earth-now) to KDE Plasma 6 as a wallpaper plugin
-named "Earth Live". It shows the real Earth as it looks right now: real sunlight and twilight, city
-lights and live clouds.
+**Earth Live** is a wallpaper for the KDE Plasma 6 desktop and lock screen that shows the Earth as it
+looks right now: real sunlight and twilight for the current moment, city lights on the night side, the
+atmosphere and live clouds. It is a port of [Earth Now](https://github.com/Hensobo/earth-now), a live
+wallpaper for macOS by Henning Sobota, written in pure QML and GLSL.
 
-**Status:** in development, not yet installable.
+![Whole Earth above Prague Castle on 20 March 2024 at 17:30 UTC: the line between day and night runs over Europe and Africa, with city lights east of it](docs/images/earth-live-whole-earth.jpg)
 
-**Target:** Plasma 6.8 or higher on Wayland.
+*Whole Earth above Prague Castle (50.09° N, 14.40° E), 2024-03-20 17:30 UTC.*
 
-**Developers:** see [`docs/development.md`](docs/development.md).
+![Side View above the Atlantic on 20 June 2024 at 19:00 UTC: North America in daylight, the evening line over Western Europe and Africa](docs/images/earth-live-side-view.jpg)
 
-**Licence:** MIT, see [`LICENSE`](LICENSE). Credits for Earth Now and for the images and data are
-in [`CREDITS.md`](CREDITS.md).
+*Side View, globe on the right, above 28° N, 20° W, 2024-06-20 19:00 UTC.*
+
+![Horizon view above northern Italy on 20 June 2024 at 18:00 UTC: the curved horizon with the atmosphere's glow, dusk on the right](docs/images/earth-live-horizon.jpg)
+
+*Horizon above 45° N, 10° E, 2024-06-20 18:00 UTC.*
+
+The pictures are software-rendered, headless, by Earth Live's own renderer (Mesa llvmpipe) with the
+built-in cloud map, at 1280×720. They are regenerated with
+`nix develop --command tools/readme-pictures.sh --update`, and the project's checks fail unless the
+renderer produces them byte for byte ([docs/development.md](docs/development.md#readme-pictures)).
+
+## Features
+
+- **Sunlight and twilight** for the current moment, computed from the date and time with Earth Now's
+  astronomy: the line between day and night, the soft twilight band and the seasons.
+- **City lights** on the night side, fading out through twilight; sun glint on the oceans, relief
+  from a normal map, a haze on the sunlit rim and a glow of the atmosphere around the globe.
+- **Clouds:** the live cloud map of [live-cloud-maps](https://github.com/matteason/live-cloud-maps),
+  made from EUMETSAT satellite data and refreshed every three hours, with cloud shadows. A built-in
+  cloud map stands in until a live map has loaded; you can also choose the built-in map only, or no
+  clouds.
+- **Five views:** Whole Earth, Close-up, Horizon, Side View (globe on the left or right) and Far Out,
+  each fine-tunable (zoom, pitch, heading, rotation, field of view, horizontal and vertical framing).
+  Landscape and portrait screens show the same globe with the same perspective. When you change the
+  view or the place, the camera flies there smoothly.
+- **Your place:** the camera stands above your place. By default it is derived offline from your
+  system's time zone or region; you can search 27 610 cities offline, pick one of eight quick places,
+  or enter coordinates.
+- **Three motion modes:** stay above your place (default), orbit the Earth (speed and direction
+  adjustable) or follow the Sun.
+- **Adaptive frame rate with pause:** a new frame only when the picture has moved by one pixel, at
+  most 30 frames per second (60 with the "maximum quality" switch), and nothing drawn while the
+  wallpaper is hidden ([Efficiency](#efficiency)).
+- **An optional info line** at the bottom left: your place, the date and time, and where the Sun is
+  overhead.
+- **A settings page** on the desktop and on the lock screen, in English; every text is translatable.
+
+## Requirements
+
+- KDE Plasma 6.8 or later in a Wayland session. Earth Live is built for that target; it is tested
+  headless and not confirmed on a real Plasma desktop, and other setups are untested.
+- The QML modules the wallpaper imports. A Plasma desktop already has all of them, because Plasma's own
+  QML imports the same modules (checked in the Plasma 6.8 sources):
+
+  | QML module | Provided by | Why a Plasma desktop has it |
+  |---|---|---|
+  | `QtQml`, `QtQuick`, `QtQuick.Window`, `QtQuick.Layouts`, `QtQuick.Controls` | Qt Declarative | Plasma's desktop settings dialogs import them |
+  | `org.kde.kirigami` | Kirigami (KDE Frameworks) | the same dialogs import it |
+  | `org.kde.ki18n` | KI18n (KDE Frameworks, built with its QML support) | Plasma's lock screen and desktop views import it |
+  | `org.kde.plasma.plasmoid` | libplasma | Plasma's own wallpapers (Image, Plain Color) import it |
+  | `org.kde.plasma.plasma5support` | Plasma5Support | Plasma's default application launcher imports it |
+
+  Plasma5Support is optional for Earth Live: it only provides the time zone for the default place.
+  Without it the default place follows your region, or is Prague Castle when the region is not
+  known either ([docs/place.md](docs/place.md#default-place)).
+- An internet connection only for live clouds ([Network and privacy](#network-and-privacy)).
+
+## Install on NixOS
+
+The repository is a Nix flake. `packages.<system>.default` (for `x86_64-linux` and `aarch64-linux`)
+installs the wallpaper to `share/plasma/wallpapers/io.github.m5x.earthlive`, which NixOS links into
+the system or user profile, where Plasma looks for wallpapers. No overlay or module is needed.
+
+Add the flake as an input of your system flake:
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    earth-live = {
+      url = "github:m5x/kde-earth-live-wallpaper";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs = inputs@{ nixpkgs, ... }: {
+    nixosConfigurations.my-host = nixpkgs.lib.nixosSystem {
+      specialArgs = { inherit inputs; };
+      modules = [ ./configuration.nix ];
+    };
+  };
+}
+```
+
+**System configuration** (`configuration.nix`):
+
+```nix
+{ pkgs, inputs, ... }:
+{
+  environment.systemPackages = [
+    inputs.earth-live.packages.${pkgs.stdenv.hostPlatform.system}.default
+  ];
+}
+```
+
+**Home Manager**, in a user's Home Manager configuration (pass `inputs` through
+`home-manager.extraSpecialArgs` when Home Manager runs as a NixOS module, or `extraSpecialArgs` of
+`homeManagerConfiguration`):
+
+```nix
+{ pkgs, inputs, ... }:
+{
+  home.packages = [
+    inputs.earth-live.packages.${pkgs.stdenv.hostPlatform.system}.default
+  ];
+}
+```
+
+With `home-manager.useUserPackages = true` the package lands in `/etc/profiles/per-user/<user>`,
+otherwise in the user's Nix profile; NixOS puts the `share` directory of both on the search path
+Plasma uses.
+
+Then rebuild and log out and in again, or restart Plasma with
+`systemctl --user restart plasma-plasmashell`, and [select the wallpaper](#use).
+
+**Not yet confirmed on a real NixOS desktop:** both examples. What is checked: the flake builds, its
+`flake check` passes, and with a NixOS configuration using Plasma 6 from the flake's own nixpkgs the
+system profile and the Home Manager profile link the wallpaper where `kpackagetool6` finds it.
+
+Other flake outputs:
+
+```sh
+nix build github:m5x/kde-earth-live-wallpaper             # the package, in result/share/plasma/wallpapers/
+nix build github:m5x/kde-earth-live-wallpaper#release     # the release tarball and its .sha256, in result/
+nix flake show github:m5x/kde-earth-live-wallpaper        # every output
+```
+
+## Install on other distributions
+
+Earth Live is installed per user from the release tarball with `kpackagetool6`, the package tool of
+KDE Frameworks (KPackage).
+
+1. Download `io.github.m5x.earthlive-<Version>.tar.gz` and `io.github.m5x.earthlive-<Version>.tar.gz.sha256`
+   from the [Releases page](https://github.com/m5x/kde-earth-live-wallpaper/releases) into one
+   directory.
+2. Check the download; it prints `io.github.m5x.earthlive-<Version>.tar.gz: OK`:
+
+   ```sh
+   sha256sum -c io.github.m5x.earthlive-<Version>.tar.gz.sha256
+   ```
+
+3. Install:
+
+   ```sh
+   kpackagetool6 --type Plasma/Wallpaper --install io.github.m5x.earthlive-<Version>.tar.gz
+   ```
+
+   The wallpaper goes to `~/.local/share/plasma/wallpapers/io.github.m5x.earthlive`.
+
+**Upgrade** to a newer release:
+
+```sh
+kpackagetool6 --type Plasma/Wallpaper --upgrade io.github.m5x.earthlive-<Version>.tar.gz
+```
+
+A running Plasma keeps the version it loaded: select the wallpaper again or restart Plasma with
+`systemctl --user restart plasma-plasmashell`. The lock screen loads the wallpaper anew at every lock.
+
+**Remove:**
+
+```sh
+kpackagetool6 --type Plasma/Wallpaper --remove io.github.m5x.earthlive
+```
+
+Choose another wallpaper for the desktop and the lock screen first.
+
+With Nix installed, `nix build github:m5x/kde-earth-live-wallpaper/v<Version>#release` builds the
+tarball of a release into `result/`; the archive is assembled reproducibly, so its SHA-256 matches the
+release's ([docs/release.md](docs/release.md)).
+
+## Use
+
+**Desktop:** right-click the desktop → **Desktop and Wallpaper** → Wallpaper type **Earth Live**, then
+**Apply**. Plasma keeps a wallpaper per screen; repeat this on each screen.
+
+**Lock screen:** **System Settings → Screen Locking → Configure Appearance…** → Wallpaper type
+**Earth Live**, then **Apply**. The lock screen keeps its own settings. Its process refuses network
+requests to other machines, so live clouds cannot load there and the built-in clouds are shown.
+
+These paths and the lock screen's network block are taken from the Plasma 6.8 sources
+(plasma-desktop, kscreenlocker); they are not yet confirmed on a real desktop.
+
+**Settings**, in the same page on both: [docs/settings.md](docs/settings.md) describes every
+setting, its default and its cost.
+
+- **View:** the five views, the side of the globe in Side View, and fine-tuning sliders with
+  **Reset to View**.
+- **Place:** the active place, city search, quick places, coordinates and **Use the Default Place**.
+- **Motion:** stay above your place, orbit (speed and direction) or follow the Sun.
+- **Clouds:** Live, Built-in or Off, with the notice the live maps require.
+- **Display:** the info line and the "maximum quality" switch.
+- **About:** credits, licence, and a frame counter for measuring the cost.
+
+## Efficiency
+
+Earth Live draws a new frame only when the picture has moved by one device pixel, timed from the
+clock, and draws nothing in between. With the default Whole Earth view above your place that is
+1.461 frames per minute on a 1920×1080 screen and 2.922 on a 3840×2160 screen; an orbit or a close
+view draws more often, and camera flights draw at up to 30 frames per second (60 with "maximum
+quality") for a few seconds. When the wallpaper's window is hidden, the redraw timer stops entirely.
+When the desktop is covered, locked or the screens are off, no Qt Quick signal says so: a Wayland
+compositor stops the frame callbacks of a surface it does not show, Qt then renders nothing, and the
+timer still wakes at the computed interval (that KWin does this for the desktop is to be confirmed on
+real hardware).
+
+The rates for every view, motion and screen size are computed in
+[docs/pacing.md](docs/pacing.md#redraw-interval). The headless tests count the frames actually drawn
+under Mesa software rendering: every motion mode and screen size came within 5 % of the computed rate,
+and with the wallpaper paused no frame was drawn ([docs/pacing.md](docs/pacing.md#tests)). The info
+line adds at most one redraw per minute: 2 instead of 1.461 per minute at 1920×1080, computed and
+confirmed by a headless measurement ([docs/pacing.md](docs/pacing.md#info-line)).
+
+**Nothing has been measured on real hardware:** no CPU, GPU, memory, power or battery figure
+exists for Earth Live. The procedure for measuring it on a Plasma desktop is in
+[docs/measurement.md](docs/measurement.md), and the items still to confirm there are in
+[docs/hardware-checklist.md](docs/hardware-checklist.md).
+
+## Network and privacy
+
+The only network requests Earth Live makes are for **live clouds**, the default cloud mode:
+
+- **To whom:** `clouds.matteason.co.uk`, the server of the
+  [live-cloud-maps](https://github.com/matteason/live-cloud-maps) project, run privately by its author.
+- **What:** a `HEAD` request for `https://clouds.matteason.co.uk/images/2048x1024/clouds.jpg`
+  (`4096x2048` in the Close-up and Horizon views) to read the map's version, and a `GET` of the same
+  image only when the version has changed. The requests carry no settings, place or other data of
+  yours; the server sees your IP address and the time of the request, as with any download.
+- **How often:** once per three-hour window, at a random time into the window chosen once per
+  process, plus a check when the wallpaper starts. After a failure the retries wait 1, 2, 4 … up to
+  60 minutes. Typically that is 8 checks and 8 downloads a day, about 3.3 MB (11.5 MB at
+  `4096x2048`); the worst case with a failing server is 72 of each per map size and day. The counts
+  cover all screens together when Plasma runs their wallpapers in one QML engine, otherwise each
+  screen; which applies is to be confirmed on real hardware. Nothing is requested while the
+  wallpaper is paused (its window hidden), and nothing is stored on disk. Details:
+  [docs/clouds.md](docs/clouds.md).
+
+Nothing else contacts the network: not the settings page, not the city search (the city list is
+built in), not the default place (no location service). The links on the settings page open in your
+browser only when you click them. On the lock screen, the lock screen's process refuses network
+requests to other machines (from the Plasma sources; to be confirmed on real hardware).
+
+**To switch the requests off:** in the settings, **Clouds → Built-in** (a fixed cloud map shipped with
+the wallpaper) or **Clouds → Off**. Desktop and lock screen have separate settings.
+
+## Credits and notices
+
+Earth Live is a port of [Earth Now](https://github.com/Hensobo/earth-now) by Henning Sobota, released
+under the MIT licence; its renderer design, shaders, astronomy and parameters come from Earth Now.
+Thank you, Henning, for making it and for publishing it under a licence that allows this port.
+
+- Live clouds: **Contains modified EUMETSAT data.** The live cloud maps come from
+  [matteason/live-cloud-maps](https://github.com/matteason/live-cloud-maps) (images CC0 1.0).
+- Day map: NASA Earth Observatory. City lights: NASA Earth Observatory / Suomi NPP VIIRS.
+- Built-in cloud map and normal map: three.js example textures (MIT). City list: contains data from
+  [GeoNames](https://www.geonames.org), licensed under CC BY 4.0, modified.
+
+Earth Live is an independent open-source project. It is not affiliated with, endorsed or sponsored
+by NASA, EUMETSAT, NOAA, CelesTrak, Solar System Scope, GeoNames, KDE or the Earth Now project.
+NASA imagery is used under NASA's media usage guidelines; its use does not imply endorsement.
+
+Every shipped image and data file, its source, licence and modification is listed in
+[CREDITS.md](CREDITS.md).
+
+**Licence:** MIT, see [LICENSE](LICENSE).
+
+## Development
+
+Building, the verification gate, the tests and the architecture: [docs/development.md](docs/development.md).
+The release procedure: [docs/release.md](docs/release.md).

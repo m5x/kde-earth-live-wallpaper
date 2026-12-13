@@ -89,6 +89,9 @@ tools/clouds-test.sh
 step "(j) headless settings page and translation tests"
 tools/settings-test.sh
 
+step "(k) README pictures regenerate byte-identically"
+tools/readme-pictures.sh
+
 end=$(date +%s)
 echo
 echo "gate: PASS ($((end - start))s)"

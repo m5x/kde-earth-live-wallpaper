@@ -46,6 +46,14 @@ Every file in the package's data directory, `contents/data/`. Both are produced 
 |---|---|---|
 | Live clouds (loaded at runtime): the greyscale JPEG cloud maps `https://clouds.matteason.co.uk/images/2048x1024/clouds.jpg` and `https://clouds.matteason.co.uk/images/4096x2048/clouds.jpg` | [matteason/live-cloud-maps](https://github.com/matteason/live-cloud-maps), images CC0 1.0 | **Required notice:** *Contains modified EUMETSAT data* ([EUMETSAT data licensing](https://www.eumetsat.int/eumetsat-data-licensing)) |
 
+### README pictures
+
+The pictures `docs/images/earth-live-*.jpg` in the repository (not part of the package) are renders
+of the shipped textures above, the day map, the night lights, the normal-specular map and the
+bundled cloud map, made by [`tools/readme-pictures.sh`](tools/readme-pictures.sh). They carry those
+textures' credits: "NASA Earth Observatory", "NASA Earth Observatory / Suomi NPP VIIRS" and the
+three.js licence.
+
 ## Not affiliated
 
 Earth Live is an independent open-source project. It is not affiliated with, endorsed or sponsored

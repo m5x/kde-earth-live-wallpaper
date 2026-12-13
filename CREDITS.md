@@ -12,13 +12,26 @@ reference snapshot of its source is in [`reference/earth-now/`](reference/earth-
 
 ## Images & data
 
-Images and data the first version of Earth Live uses:
+### Shipped textures
+
+Every file in the package's texture directory, `contents/textures/`. Each one is produced by
+[`tools/build-textures.sh`](tools/build-textures.sh) from Earth Now's `web/textures/` files at
+commit `3688d667ab5c31df7db08966ccb49c839b381006`, which the script fetches and verifies by SHA-256.
+
+| Shipped file | Original source (via Earth Now `web/textures/<file>`) | Licence / required credit | Modification |
+|---|---|---|---|
+| `contents/textures/day.jpg` | NASA Earth Observatory, *Blue Marble: Next Generation* (October 2004, with topography & bathymetry), Reto Stöckli; Earth Now `web/textures/day.jpg` | Public domain (US government work). Credit: "NASA Earth Observatory" | Resized from 8192×4096 to 4096×2048 in linear light and re-encoded as JPEG (quality 90), metadata stripped |
+| `contents/textures/night.jpg` | NASA Earth Observatory, *Black Marble 2016*; Earth Now `web/textures/night.jpg` | Public domain (US government work). Credit: "NASA Earth Observatory / Suomi NPP VIIRS" | Copied unchanged (byte for byte) |
+| `contents/textures/normal-specular.png` | three.js example textures (`examples/textures/planets`); Earth Now `web/textures/normal.jpg` and `web/textures/specular.jpg` | MIT License, Copyright © 2010-2023 three.js authors. The permission notice is the same text as in [`LICENSE`](LICENSE) ([three.js licence](https://github.com/mrdoob/three.js/blob/dev/LICENSE)) | Packed from two maps into one lossless PNG: red and green from the normal map, blue from the specular map's red channel; the normal map's blue channel is dropped |
+| `contents/textures/clouds.jpg` | three.js example textures (`examples/textures/planets`); Earth Now `web/textures/clouds.png` | MIT License, Copyright © 2010-2023 three.js authors. The permission notice is the same text as in [`LICENSE`](LICENSE) ([three.js licence](https://github.com/mrdoob/three.js/blob/dev/LICENSE)) | Alpha channel (cloud coverage) extracted and re-encoded as a greyscale JPEG (quality 90) |
+
+The three.js copyright line is the one in the three.js licence file Earth Now ships with three.js
+0.160.0.
+
+### Loaded at runtime
 
 | Content | Source | Licence / notice |
 |---|---|---|
-| Day map | NASA Earth Observatory, *Blue Marble: Next Generation* (October 2004, with topography & bathymetry), Reto Stöckli | Public domain (US government work). Credit: "NASA Earth Observatory" |
-| Night lights | NASA Earth Observatory, *Black Marble 2016* | Public domain (US government work). Credit: "NASA Earth Observatory / Suomi NPP VIIRS" |
-| Static clouds, normal & specular maps | three.js example textures (`examples/textures/planets`) | MIT License, Copyright © 2010-2023 three.js authors ([three.js licence](https://github.com/mrdoob/three.js/blob/dev/LICENSE)) |
 | Live clouds (loaded at runtime) | [matteason/live-cloud-maps](https://github.com/matteason/live-cloud-maps), images CC0 1.0 | **Required notice:** *Contains modified EUMETSAT data* ([EUMETSAT data licensing](https://www.eumetsat.int/eumetsat-data-licensing)) |
 
 ## Not affiliated

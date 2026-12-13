@@ -34,15 +34,19 @@ nix develop --command tools/verify.sh
 Every change must pass the gate. It runs, in order, and stops at the first failure:
 
 - **(a) Shaders:** `tools/build.sh` assembles the package and compiles every shader with `qsb`.
-- **(b) Lint:** `qmllint -E -W 0` on every `.qml` and `.mjs` file under `package/`. `-E` uses
+- **(b) Credits:** `node tools/check-credits.mjs build/package/contents/textures CREDITS.md` lists
+  every file in the built package's texture directory and fails, naming each offender, when
+  `CREDITS.md` does not name it as `contents/textures/<path>`, or when the directory is missing or
+  empty.
+- **(c) Lint:** `qmllint -E -W 0` on every `.qml` and `.mjs` file under `package/`. `-E` uses
   `QML_IMPORT_PATH`; `-W 0` turns every warning, including unresolved imports, into a failure.
-- **(c) Package:** `tools/check-metadata.mjs` validates `package/metadata.json`, then
+- **(d) Package:** `tools/check-metadata.mjs` validates `package/metadata.json`, then
   `kpackagetool6` installs the built package into a scratch data directory and the gate checks that
-  the installed package lists the plugin and contains the metadata, the QML files, the astronomy
-  module and one `.qsb` per shader source.
-- **(d) Render:** `tools/render-test.sh`, the headless render test described below.
-- **(e) Node tests:** `node --test` over `tests/node/**/*.test.mjs`.
-- **(f) QML tests:** `qmltestrunner -input tests/qml` with `QT_QPA_PLATFORM=offscreen`. These tests
+  the installed package lists the plugin and contains the metadata, the QML files, the astronomy and
+  camera modules, the day map and one `.qsb` per shader source.
+- **(e) Render:** `tools/render-test.sh`, the headless render tests described below.
+- **(f) Node tests:** `node --test` over `tests/node/**/*.test.mjs`.
+- **(g) QML tests:** `qmltestrunner -input tests/qml` with `QT_QPA_PLATFORM=offscreen`. These tests
   are non-visual, so the offscreen platform suffices. A failing test and a test file that does not
   load (for example a broken import) both fail the step.
 
@@ -73,9 +77,14 @@ uniform block at binding 0 starting with `qt_Matrix` and `qt_Opacity`).
 `tools/build.sh` calls `qsb --glsl "100 es,120,150"`, and `qsb` always adds SPIR-V:
 
 - **SPIR-V** for the Vulkan RHI;
-- **GLSL 150** for OpenGL core profile contexts;
-- **GLSL 120** for desktop OpenGL compatibility contexts;
+- **GLSL 150** for desktop OpenGL contexts that support it; the headless render test's Mesa
+  llvmpipe context (OpenGL 4.6, compatibility profile) selects this variant;
+- **GLSL 120** for desktop OpenGL contexts without GLSL 150;
 - **GLSL 100 es** for OpenGL ES contexts.
+
+The globe shader samples with `textureLod`, which the GLSL 120 variant expresses with
+`GL_ARB_shader_texture_lod` and the GLSL 100 es variant with `GL_EXT_shader_texture_lod`
+(`qsb --dump build/package/contents/shaders/earth.frag.qsb` shows each variant).
 
 HLSL and MSL are not generated because Plasma runs on Linux only. Vertex shaders are also compiled
 with `-b` so they work with Qt Quick batching.
@@ -109,20 +118,54 @@ software backend, the `ShaderEffect` stays uncompiled and the grab is blank, whi
 checks neither would still report success. The render test therefore asserts the OpenGL RHI, and
 the image comparison is what shows that rendering worked.
 
-`tests/render/tst_earthview.qml` loads `build/package/contents/ui/EarthView.qml` at 128×64,
-waits until the shader is compiled and a frame has been rendered, and saves the grab to
-`build/render/earthview-gradient.png`. `tools/render-test.sh` checks that the Xvfb display uses
-llvmpipe, runs the test, and compares the grab with `tests/render/reference/earthview-gradient.png`:
-the sizes must match, and at most 0.5 % of the pixels may differ by more than 2 % in any channel. On
-failure it leaves a difference mask in `build/render/earthview-gradient.diff.png`.
+`tools/render-test.sh` checks that the Xvfb display uses llvmpipe, generates the fixture day maps
+in `build/render/fixtures/` with ImageMagick (`grey.png`, uniform mid-grey; `quadrants.png`, red
+north-west, green north-east, blue south-west, yellow south-east; `polar.png`, a red band north of
+78.75° over blue), and runs `tests/render/tst_earthview.qml`. The test loads
+`build/package/contents/ui/EarthView.qml` and imports `camera.mjs` and `astronomy.mjs` from the same
+assembled package. Every case renders in a 16:9 landscape frame (320×180) and a 9:16 portrait frame
+(180×320); for each view it waits until the day map (or the fixture that replaces it through the
+`dayMapImage` item) is loaded, the view is `ready` and two frames have been rendered, then reads the
+grab. The reference cases save their grabs as `build/render/<case>-<orientation>.png`; the
+assertion tests check rendered pixels against `camera.mjs` and `astronomy.mjs`. The cases and
+assertions are listed in [renderer.md](renderer.md#render-tests).
 
-To regenerate the reference after an intended visual change:
+The script then compares every grab with `tests/render/reference/<case>-<orientation>.png`: the
+sizes must match, and at most 0.5 % of the pixels may differ by more than 2 % in any channel. A
+reference without a grab and a grab without a reference both fail. On failure it leaves a
+difference mask in `build/render/<case>-<orientation>.diff.png`.
+
+To regenerate the references after an intended visual change:
 
 ```sh
 nix develop --command tools/render-test.sh --update-reference
 ```
 
-Look at the new image before committing it. An all-white or uniform image means rendering failed.
+This replaces every reference image with the fresh grabs. Look at each new image before committing
+it: the globe where the case expects it, terminator and twilight where the Sun puts them, no line at
+the ±180° meridian or spot at the pole, and the whole globe inside the portrait Whole Earth and Far
+Out frames. An all-black or uniform image means rendering failed.
+
+## Renderer
+
+The globe renderer (`EarthView.qml`, `camera.mjs`, `shaders/earth.frag`) is described in
+[renderer.md](renderer.md): coordinate conventions, the camera model and its orientation rule,
+colour handling, filtering, extension points, the textures and the render cases.
+
+## Textures
+
+`package/contents/textures/` holds the shipped textures; [renderer.md](renderer.md#textures) lists
+them and [`CREDITS.md`](../CREDITS.md) credits each file. They are produced from Earth Now's
+texture files at a pinned commit by:
+
+```sh
+nix develop --command tools/build-textures.sh
+```
+
+The script needs network access (git comes from the host). It downloads into the git-ignored
+`.scratch/textures/`, verifies the sources' SHA-256 values and writes the outputs; running it again
+must give byte-identical files. Commit the outputs, never the downloads. A new file in the texture
+directory needs its row in `CREDITS.md`, or gate step (b) fails.
 
 ## Astronomy module
 
@@ -148,7 +191,12 @@ runtimes without a build step or a loader:
 A QML `.pragma library` script is not used because Node can neither parse the `.pragma library`
 line nor obtain exports from such a script. The file stays self-contained: no imports of other
 files, no top-level `await`, no `import.meta`. The Moon, planets and the ISS, when added, go into
-the marked section of the same file and reuse its time and angle helpers.
+the marked section of `astronomy.mjs` and reuse its time and angle helpers.
+
+`package/contents/ui/camera.mjs` has the same form and imports `latLonToVec` from it with a relative
+`import { latLonToVec } from "./astronomy.mjs"`, which both Qt Quick and Node resolve next to the
+importing file. qmllint's JavaScript parser rejects object spread (`{ ...a }`) in `.mjs` files, so
+the modules use `Object.assign` instead. `tests/node/camera.test.mjs` tests the camera module.
 
 ### Time argument
 
@@ -166,7 +214,7 @@ textures must use the same frame. QML callers build a `Qt.vector3d` from the res
 
 ### Tests
 
-The gate runs all astronomy tests (steps (e) and (f)). To run them on their own in the dev shell:
+The gate runs all astronomy tests (steps (f) and (g)). To run them on their own in the dev shell:
 
 ```sh
 node --test 'tests/node/**/*.test.mjs'
@@ -238,11 +286,12 @@ when the tag is annotated, otherwise the tag's own line.
 ## Generated directories
 
 - `build/package/`: the assembled package with compiled shaders.
-- `build/render/`: the render test's grab, log and difference mask.
+- `build/render/`: the render tests' grabs, log, difference masks and `fixtures/`.
 - `build/release-stage/`: the files `tools/release-tarball.sh` packs into the tarball.
 - `build/scratch/`: `HOME` and the XDG directories used by the gate, the render test and the
   release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the
   repository.
 - `result`: the `nix build` output link.
+- `.scratch/textures/`: the texture sources `tools/build-textures.sh` downloads.
 
 All of them are git-ignored.

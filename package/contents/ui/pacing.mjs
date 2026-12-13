@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 //
 // Frame pacing for Earth Live: where the camera looks in each motion mode, how long the
-// picture can stand still before it moves one device pixel, and when the view is paused.
+// picture can stand still before it moves one device pixel, how fast the sky moves against
+// the camera (the sky section), and when the view is paused.
 // Every function is pure: no clock reads, no state. RedrawScheduler.qml is the only
-// caller in the package; it reads the clock and passes the instant in.
+// caller in the package; it reads the clock, passes the instant in and arms its timer
+// with the globe interval (redrawIntervalMs). No package file calls the sky functions.
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006): desiredFps, targetLon and targetLat in the
@@ -21,8 +23,12 @@
 // - The default motion is "fixed" (stay above the place); upstream's default is "orbit".
 //
 // The file is an ECMAScript module that Node imports natively and QML imports with
-// `import "pacing.mjs" as Pacing`. It is self-contained: no imports, no top-level await,
-// no `import.meta`.
+// `import "pacing.mjs" as Pacing`. It imports cameraBasis and frameGeometry from
+// ./camera.mjs and GMST_HOURS_PER_DAY from ./astronomy.mjs (the sky section). No top-level
+// await, no `import.meta`.
+
+import { GMST_HOURS_PER_DAY } from "./astronomy.mjs";
+import { cameraBasis, frameGeometry } from "./camera.mjs";
 
 // --- Constants ----------------------------------------------------------------------
 
@@ -166,6 +172,138 @@ export function cameraLonAt({ motion, placeLon, timeMs, orbitOriginMs, orbitBase
     if (motion === "sun")
         return wrap180(finite("subsolarLon", subsolarLon) + finite("sunOffset", sunOffset));
     return wrap180(finite("placeLon", placeLon));
+}
+
+// --- Sky ----------------------------------------------------------------------------
+// The sky's motion against the camera (docs/pacing.md, "Sky motion"). A star's Earth-fixed
+// longitude is RA − GMST (sky.mjs), so the sky turns about the Earth's axis against the
+// camera.
+
+/** The sky's rotation against the Earth, degrees per second (the GMST rate of astronomy.mjs). */
+export const GMST_DEG_PER_SEC = GMST_HOURS_PER_DAY * 15 / 86400;
+/**
+ * Upper bound of the Sun's motion in right ascension under astronomy.mjs subsolarOfDate,
+ * degrees per second: 1.111° per day, the measured maximum rounded up (docs/pacing.md).
+ */
+export const SUN_RA_MAX_DEG_PER_SEC = 1.111 / 86400;
+
+/**
+ * The sky's pacing rule, the only place that holds it: the sky's motion enters the
+ * one-pixel rule while dark > darkAbove (sky.mjs exposure), and then a sky point may move
+ * thresholdPx device pixels between two redraws. darkAbove: -Infinity gives the strict
+ * rule (always), Infinity upstream's rule (never); thresholdPx: 2 a coarser threshold.
+ * Confirmed in docs/decisions.md, "Night sky"; to be confirmed by measurement on real
+ * hardware.
+ */
+export const SKY_PACING = Object.freeze({ darkAbove: 0.01, thresholdPx: 1 });
+
+function checkRule(rule) {
+    if (rule === null || typeof rule !== "object")
+        throw new TypeError("rule must be an object { darkAbove, thresholdPx }");
+    if (typeof rule.darkAbove !== "number" || Number.isNaN(rule.darkAbove))
+        throw new TypeError("rule.darkAbove must be a number, got " + rule.darkAbove);
+    positive("rule.thresholdPx", rule.thresholdPx);
+    return rule;
+}
+
+const CAMERA_FIELDS = ["lat", "lon", "zoom", "pitch", "heading", "tilt", "fov", "shiftX", "shiftY"];
+
+function checkCamera(camera) {
+    if (camera === null || typeof camera !== "object")
+        throw new TypeError("camera must be a camera.mjs params object");
+    for (let i = 0; i < CAMERA_FIELDS.length; i++)
+        finite("camera." + CAMERA_FIELDS[i], camera[CAMERA_FIELDS[i]]);
+    return camera;
+}
+
+/** Whether the sky's motion enters the pacing rule at this darkness: dark > rule.darkAbove. */
+export function skyEntersPacing(dark, rule = SKY_PACING) {
+    finite("dark", dark);
+    return dark > checkRule(rule).darkAbove;
+}
+
+/**
+ * How fast the sky turns against the camera, |d(star Earth-fixed longitude − camera
+ * longitude)/dt| in degrees per second of simulated time: the GMST rate for "fixed",
+ * |speed + GMST rate| for "orbit" (a positive speed moves the camera east while the
+ * stars' Earth-fixed longitude decreases), and the bound on the Sun's motion in right
+ * ascension for "sun" (the camera follows the Sun).
+ */
+export function skyDegPerSec({ motion, speed }) {
+    checkMotion(motion);
+    if (motion === "orbit")
+        return Math.abs(finite("speed", speed) + GMST_DEG_PER_SEC);
+    return motion === "sun" ? SUN_RA_MAX_DEG_PER_SEC : GMST_DEG_PER_SEC;
+}
+
+const SAMPLE_FRACTIONS = [0, 0.5, 1];
+
+/**
+ * Device pixels per second that the fastest sky point in the frame moves under a 1 rad/s
+ * rotation of the sky about the Earth's axis, from the analytic image velocity at nine
+ * samples: the frame corners, the edge midpoints and the centre. camera is a camera.mjs
+ * params object; pixelWidth and pixelHeight are the view's full size in device pixels.
+ * The Earth's occlusion is ignored, so the value is never below the fastest visible sky
+ * point (conservative).
+ */
+export function skyPxPerRad({ camera, pixelWidth, pixelHeight }) {
+    checkCamera(camera);
+    positive("pixelWidth", pixelWidth);
+    positive("pixelHeight", pixelHeight);
+    const cam = cameraBasis(camera);
+    const frame = frameGeometry(camera, pixelWidth, pixelHeight);
+    const f = frame.focal;
+    // The rotation axis (Earth-fixed y) in camera coordinates (right, up, forward).
+    const kr = cam.right.y, ku = cam.up.y, kf = cam.forward.y;
+    let best = 0;
+    for (let i = 0; i < SAMPLE_FRACTIONS.length; i++) {
+        for (let j = 0; j < SAMPLE_FRACTIONS.length; j++) {
+            const a = (SAMPLE_FRACTIONS[i] * pixelWidth - frame.centerX) / f;
+            const b = (frame.centerY - SAMPLE_FRACTIONS[j] * pixelHeight) / f;
+            // The ray (a, b, 1) turns at k × (a, b, 1); its image (a, b) = (r / f, u / f)
+            // moves at (w_r − a · w_f, w_u − b · w_f) per radian.
+            const wr = ku - kf * b, wu = kf * a - kr, wf = kr * b - ku * a;
+            best = Math.max(best, f * Math.hypot(wr - a * wf, wu - b * wf));
+        }
+    }
+    return best;
+}
+
+/**
+ * Real milliseconds until the fastest sky point has moved rule.thresholdPx device pixels,
+ * clamped to [1000 / maxFps, maxIntervalMs]; without motion it is maxIntervalMs.
+ * timeScale as in redrawIntervalMs. Unrounded.
+ */
+export function skyIntervalMs({ motion, speed, camera, pixelWidth, pixelHeight, maxFps, maxIntervalMs, timeScale = 1, rule = SKY_PACING }) {
+    positive("maxFps", maxFps);
+    positive("maxIntervalMs", maxIntervalMs);
+    finite("timeScale", timeScale);
+    checkRule(rule);
+    const pxPerRad = skyPxPerRad({ camera: camera, pixelWidth: pixelWidth, pixelHeight: pixelHeight });
+    const pxPerRealSec = skyDegPerSec({ motion: motion, speed: speed }) * DEG * pxPerRad * Math.abs(timeScale);
+    const raw = pxPerRealSec > 0 ? 1000 * rule.thresholdPx / pxPerRealSec : Infinity;
+    return Math.min(maxIntervalMs, Math.max(1000 / maxFps, raw));
+}
+
+/**
+ * The redraw interval with the sky: the globe interval (redrawIntervalMs, from camera.zoom
+ * and camera.pitch) while the sky does not enter the pacing rule (skyEntersPacing), and
+ * otherwise the shorter of the globe and the sky interval (skyIntervalMs). dark is
+ * sky.mjs exposure().dark for the camera. Unrounded.
+ */
+export function redrawIntervalWithSkyMs({ motion, speed, camera, pixelWidth, pixelHeight, maxFps, maxIntervalMs, timeScale = 1, dark, rule = SKY_PACING }) {
+    const entersPacing = skyEntersPacing(dark, rule);
+    checkCamera(camera);
+    const globe = redrawIntervalMs({
+        motion: motion, speed: speed, zoom: camera.zoom, pitch: camera.pitch,
+        pixelWidth: pixelWidth, pixelHeight: pixelHeight, maxFps: maxFps, maxIntervalMs: maxIntervalMs, timeScale: timeScale,
+    });
+    if (!entersPacing)
+        return globe;
+    return Math.min(globe, skyIntervalMs({
+        motion: motion, speed: speed, camera: camera, pixelWidth: pixelWidth, pixelHeight: pixelHeight,
+        maxFps: maxFps, maxIntervalMs: maxIntervalMs, timeScale: timeScale, rule: rule,
+    }));
 }
 
 // --- Pause --------------------------------------------------------------------------

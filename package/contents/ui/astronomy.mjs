@@ -80,8 +80,14 @@ export const wrap360 = (a) => ((a % 360) + 360) % 360;
 
 // --- Earth orientation --------------------------------------------------------------
 
+/**
+ * Sidereal hours per day of the Greenwich mean sidereal time formula (upstream's
+ * coefficient): how fast the stars turn against the Earth.
+ */
+export const GMST_HOURS_PER_DAY = 24.06570982441908;
+
 /** Greenwich mean sidereal time in degrees for d days since J2000.0 (upstream's gmstDeg). */
-const gmstDegFromDays = (d) => ((18.697374558 + 24.06570982441908 * d) % 24) * 15;
+const gmstDegFromDays = (d) => ((18.697374558 + GMST_HOURS_PER_DAY * d) % 24) * 15;
 
 /** Greenwich mean sidereal time in degrees, [0, 360): the right ascension over longitude 0. */
 export function gmstDegOfDate(time) {

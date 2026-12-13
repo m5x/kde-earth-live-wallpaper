@@ -5,7 +5,7 @@ Earth Live draws a new frame only when the picture has moved by one device pixel
 paused. Three files implement this:
 
 - `package/contents/ui/pacing.mjs`: pure functions and constants (motion modes, the redraw interval,
-  the pause predicate). No clock reads, no state; Node tests it directly.
+  the sky's pacing model, the pause predicate). No clock reads, no state; Node tests it directly.
 - `package/contents/ui/RedrawScheduler.qml`: the scheduler. It is the only reader of the clock and
   the only source of the renderer's time and camera inputs; it also runs the camera flights
   (`package/contents/ui/flight.mjs`, [camera.md](camera.md#camera-flights)).
@@ -122,6 +122,101 @@ fpm = frames per minute. Other views at 3840×2160: Close-up (zoom 2.2, pitch 20
 `orbit` and takes 1072.3 ms in `fixed`; Far Out (zoom 0.3) 442.1 ms / 42 441.3 ms / 42 325.4 ms.
 No default view reaches `maxIntervalMs` at these sizes; a frozen clock (`timeScale` 0) or a still
 orbit (`orbitSpeed` 0) waits exactly `maxIntervalMs`.
+
+## Sky motion
+
+The sky's pacing model, in the sky section of `pacing.mjs`. A star stands over the Earth-fixed
+longitude `RA − GMST` (`package/contents/ui/sky.mjs`, [development.md](development.md#sky-module)),
+so the sky turns about the Earth's axis against the camera. `RedrawScheduler.qml` arms its timer
+with `redrawIntervalMs` (the globe, above); no package file calls the sky functions.
+
+### Angular speed
+
+`skyDegPerSec({ motion, speed })` is `|d(star Earth-fixed longitude − camera longitude) / dt|`, in
+degrees per second of simulated time:
+
+| Motion | Formula | Speed | One turn |
+|---|---|---|---|
+| `fixed` | `GMST_DEG_PER_SEC = GMST_HOURS_PER_DAY · 15 / 86400` (the GMST rate of `astronomy.mjs`) | 0.0041781 °/s (360.9856 °/day) | 23.934 h |
+| `orbit` | `abs(speed + GMST_DEG_PER_SEC)`: a positive speed moves the camera east while the stars' Earth-fixed longitude decreases | 0.4041781 °/s at the default 0.4 | 14.85 min |
+| `sun` | `SUN_RA_MAX_DEG_PER_SEC = 1.111 / 86400`: the camera follows the Sun, so the sky moves at the Sun's rate in right ascension | 1.111 °/day | 324.0 days |
+
+The `sun` value is an upper bound: under `subsolarOfDate` the Sun's rate in right ascension reaches
+at most 1.1101 °/day (every hour of 2000, 2026 and 2050), and the bound is that maximum rounded up
+at the fourth significant digit.
+
+### Image speed
+
+`skyPxPerRad({ camera, pixelWidth, pixelHeight })` is the speed, in device pixels per second, of the
+fastest sky point in the frame when the sky turns at 1 rad/s about the Earth's axis. `camera` is a
+`camera.mjs` parameter object (`lat`, `lon`, `zoom`, `pitch`, `heading`, `tilt`, `fov`, `shiftX`,
+`shiftY`). The value is the largest analytic image velocity at nine samples: the frame's corners, the
+midpoints of its edges and its centre. It depends on the camera's latitude and the view, not on the
+longitude, and scales with the screen size. At the fallback place (50.09° N, 14.40° E):
+
+| View | Focal length (px) | 3840×2160 (px/rad) | 2160×3840 (px/rad) |
+|---|---|---|---|
+| Whole Earth, Far Out | 4030.6 | 4251.9 | 4276.5 |
+| Close-up | 4030.6 | 5022.8 | 4890.0 |
+| Horizon | 2316.1 | 4067.9 | 3286.9 |
+| Side View (both) | 4030.6 | 5195.6 | 4845.5 |
+
+The Earth's occlusion is ignored, so the value is never below the fastest visible sky point; where
+the fastest frame point lies behind the Earth it over-estimates. Against a dense pixel grid it
+matches the fastest frame point, and exceeds the fastest visible one by up to 18.1 % at the
+fallback place (Horizon, 2160×3840) and by up to 78.8 % over the latitudes 50.09°, 0° and −33.87°
+(Horizon, 2160×3840, at the equator; Close-up 2160×3840 at −33.87°: 63.8 %). In Whole Earth, Far
+Out and Side View the two agree at these places. The over-estimate only shortens the interval.
+
+### Interval and rule
+
+`skyIntervalMs` is the real time until the fastest sky point has moved `thresholdPx` device pixels:
+`1000 · thresholdPx / (skyDegPerSec · π/180 · skyPxPerRad · |timeScale|)` ms, infinite when nothing
+moves, clamped to `[1000 / maxFps, maxIntervalMs]` like the globe's interval.
+
+The rule lives in one constant, `SKY_PACING = { darkAbove: 0.01, thresholdPx: 1 }`: the sky's motion
+enters the one-pixel rule while `dark > darkAbove`, where `dark` is upstream's darkness at the point
+under the camera (`sky.mjs` `exposure`), and a sky point then moves at most `thresholdPx` device
+pixels between redraws. `skyEntersPacing(dark)` applies the gate, and
+`redrawIntervalWithSkyMs({ …, camera, dark })` is the interval a scheduler arms: the globe's
+`redrawIntervalMs` (from `camera.zoom` and `camera.pitch`) while the sky does not enter, otherwise
+the shorter of the globe's and the sky's interval. The rule is confirmed in
+[decisions.md](decisions.md) ("Night sky") and is to be confirmed by measurement on real hardware.
+Its variants are expressed by `SKY_PACING` alone: `darkAbove: -Infinity` counts the sky always (the
+strict rule), `darkAbove: Infinity` never (upstream, whose `desiredFps` has no sky term), and
+`thresholdPx: 2` is a coarser threshold. Each function also takes an optional `rule` argument of the
+same shape, for tests and the measurement.
+
+### Rates with the sky
+
+Computed with `pacing.mjs` at the fallback place, the default orbit speed 0.4 and sun offset −55,
+`maxFps` 30, `maxIntervalMs` 60000 and real time. Frames per minute by day (`dark ≤ 0.01`, the
+globe's rate) and while dark, with the dark interval:
+
+| View | Screen | `fixed` day | `fixed` dark | `orbit` day | `orbit` dark | `sun` (day and dark) |
+|---|---|---|---|---|---|---|
+| Whole Earth | 3840×2160 | 2.92 | 18.60 (3.225 s) | 280.48 | 1799.62 (33.34 ms) | 2.93 |
+| Whole Earth | 2160×3840 | 2.92 | 18.71 (3.207 s) | 280.48 | 1800 (cap) | 2.93 |
+| Close-up | 3840×2160 | 17.46 | 21.98 (2.730 s) | 1676.05 | 1800 (cap) | 17.51 |
+| Close-up | 2160×3840 | 17.46 | 21.39 (2.804 s) | 1676.05 | 1800 (cap) | 17.51 |
+| Horizon | 3840×2160 | 55.95 | 55.95 | 1800 (cap) | 1800 (cap) | 56.11 |
+| Horizon | 2160×3840 | 55.95 | 55.95 | 1800 (cap) | 1800 (cap) | 56.11 |
+| Side View (both) | 3840×2160 | 5.89 | 22.73 (2.639 s) | 565.49 | 1800 (cap) | 5.91 |
+| Side View (both) | 2160×3840 | 5.89 | 21.20 (2.830 s) | 565.49 | 1800 (cap) | 5.91 |
+| Far Out | 3840×2160 | 1.41 | 18.60 (3.225 s) | 135.72 | 1799.62 (33.34 ms) | 1.42 |
+| Far Out | 2160×3840 | 1.41 | 18.71 (3.207 s) | 135.72 | 1800 (cap) | 1.42 |
+
+In Horizon the globe is faster than the sky (sky interval 3.371 s and 4.172 s in `fixed`), and in
+`sun` the sky's interval reaches `maxIntervalMs`, so the sky never changes those rates. At `maxFps`
+60 only `orbit` rows change: Horizon reaches 3600 by day and while dark, and while dark Close-up
+makes 2125.93 (3840×2160) and 2069.70 (2160×3840), Side View 2199.07 and 2050.89, Whole Earth and
+Far Out at 2160×3840 1810.06; Whole Earth and Far Out at 3840×2160 stay at 1799.62.
+
+Over whole days, with `dark` from `sky.mjs` `exposureAt` at the camera's place every 10 s, Whole
+Earth at 3840×2160 averages 9.83 frames per minute in `fixed` over the UTC days of 2026-03-20,
+2026-06-21, 2026-09-23 and 2026-12-21 (6.92 on the June solstice, 9.95 and 9.96 at the equinoxes,
+12.49 on the December solstice), against 2.92 without the sky; `dark > 0.01` holds for 44.1 % of
+those days (25.5 % to 61.0 %). In `orbit` the average is 949.98 against 280.48.
 
 ## Scheduling
 
@@ -353,6 +448,14 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   equal pacing of landscape and portrait frames (also at a non-zero pitch), the 30 and 60 fps caps,
   the maximum interval, the pitch factor and zoom clamp, time warp, the wall-clock motion modes,
   the pause predicate and input validation. Expected values are derived in the test.
+- `tests/node/pacing.sky.test.mjs`: the sky section. The angular speeds against numerical
+  differentiation of `sky.mjs` star directions and `cameraLonAt` camera longitudes (and the `sun`
+  bound at every hour of 2000, 2026 and 2050), `skyPxPerRad` against finite differences over a dense
+  16-px grid for every view, both orientations and the latitudes 50.09°, 0° and −33.87°, the clamped
+  sky interval, the rule (`dark` 0.01 excludes the sky, 0.0101 includes it, the strict and upstream
+  variants, invalid `dark`), the interval per view, motion mode, orientation and `maxFps`, and that no
+  function reads the clock. `tests/qml/tst_sky.qml` checks that Qt Quick evaluates
+  `redrawIntervalWithSkyMs` to the Node value.
 - `tests/pacing/tst_pacing.qml` (run by `tools/pacing-test.sh` on Xvfb with Mesa llvmpipe in a
   192×108 window, every view with the cloud mode `off`) counts frames the window actually swapped:
   - **Per motion mode and size:** the four sizes are simulated with `pixelWidth`/`pixelHeight`, and

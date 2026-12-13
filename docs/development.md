@@ -57,7 +57,7 @@ Every change must pass the gate. Its steps:
   (`contents/config/main.xml`), the QML files (`main.qml`, `WallpaperView.qml`, `EarthView.qml`,
   `RedrawScheduler.qml`, `CloudLayer.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
   `PlaceReadings.qml`, `InfoLine.qml`), the settings page (`config.qml` and the six section files in
-  `contents/ui/settings/`), the astronomy, camera, pacing, clouds, config, flight, place, city-search,
+  `contents/ui/settings/`), the astronomy, sky, camera, pacing, clouds, config, flight, place, city-search,
   settings-logic and info-line modules, the generated sky names (`contents/ui/SkyNames.qml`), the
   four data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
   `contents/data/sky-labels.mjs`, `contents/data/sky-tables.mjs`), the day map, the night map, the
@@ -279,7 +279,8 @@ are the same with 1 and 3 llvmpipe threads and with a 128-bit vector width (`LP_
 
 The redraw scheduler and the motion modes are described in [pacing.md](pacing.md). Their tests:
 
-- `tests/node/pacing.test.mjs` tests `package/contents/ui/pacing.mjs` in Node (gate step (f)).
+- `tests/node/pacing.test.mjs` tests `package/contents/ui/pacing.mjs` in Node and
+  `tests/node/pacing.sky.test.mjs` its sky section ([pacing.md](pacing.md#sky-motion)) (gate step (f)).
 - `tools/pacing-test.sh` (gate step (h)) generates its fixtures in `build/pacing/fixtures/` (the
   grey day map, the black night map and the flat normal-specular map of the render tests, and
   `night-swap.png`, loaded only by the texture-load redraw test), then runs every
@@ -729,6 +730,76 @@ QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml
   convention, the `latLonToVec` frame, input handling and that no function reads the clock.
 - `tests/qml/tst_astronomy.qml` imports the module from QML and checks that Qt Quick evaluates it to
   the values Node gives.
+
+## Sky module
+
+`package/contents/ui/sky.mjs` computes where a star stands against the turning Earth and how
+strongly the sky is exposed:
+
+- `siderealDirection(ra, dec, time)`: the Earth-fixed unit direction of a position of date,
+  `latLonToVec(dec, ra − gmstDegOfDate(time))`, upstream's sky transform (the star group at
+  `latLonToVec(Dec, RA)`, `web/index.html` line 1660, turned by `rotation.y = −gmstDegOfDate(date)`,
+  line 1816).
+- `precessionMatrixOfCenturies(T)`, `precessionMatrix(time)`, `precess(ra, dec, time)`: precession
+  from the J2000.0 mean equator and equinox to the mean equator and equinox of the date.
+- `skyMatrix(time)`, `skyDirection(ra, dec, time)`: the matrix that maps a J2000.0 sky vector to its
+  Earth-fixed direction at the instant (the −GMST rotation after the precession), and the direction of
+  a J2000.0 position.
+- `exposure(cameraPosition, sunDirection)`, `exposureAt(lat, lon, time)`: upstream's exposure rules.
+
+The module has the [module form](#module-form) of the other package modules and imports
+`astronomy.mjs` (sidereal time, the Sun, `latLonToVec`) and `camera.mjs` (`LAT_CLAMP`). Every
+function is pure apart from the precession cache below: no clock reads, no I/O; time arguments are
+those of `astronomy.mjs` ([Time argument](#time-argument)). Non-finite angles, `T` or vector
+components throw `TypeError`, a camera position of zero length `RangeError`.
+
+**Frames.** The sky vector of a position (RA, Dec) is `latLonToVec(dec, ra)`: `y` is the celestial
+north pole, RA 0 is `+x`, RA 90° is `−z`, the layout of upstream's star group. Positions given to the
+module are in the J2000.0 mean equator and equinox, the frame of the shipped star table
+([Night-sky data](#night-sky-data)). Matrices are frozen row-major arrays of 9 numbers applied to a
+column vector.
+
+**Precession.** The IAU 1976 angles ζ, z and θ (Lieske et al. 1977; Meeus, *Astronomical
+Algorithms*, 2nd ed., chapter 21), with the standard equatorial matrix conjugated into the sky-vector
+frame. `precessionMatrix` keeps one matrix per UTC day, evaluated at 12:00 UTC of the day that holds
+the instant: calls on the same UTC day return the same frozen array, and a call on another day
+replaces the single cache entry. Evaluating at noon instead of the instant moves a grid position by
+at most 0.069″ at the ends of every day of 2026 (0.0013 px at the largest focal length, 4030.6 px for
+a 30° field of view on a 2160-px shorter side). Over the 30°×15° RA/Dec grid of the tests, precession moves a position by up
+to 0.363° from J2000.0 to 2026-01-01 (25.6 px at that focal length) and by up to 0.712° to
+2050-12-31 (50.1 px).
+
+**Effects left out.** At the same focal length: nutation (up to 17.2″) 0.34 px, the equation of the
+equinoxes (up to 15.8″ in right ascension) 0.31 px, annual aberration (up to 20.4955″) 0.40 px. Each
+is below half a pixel; stars are placed at infinity, without parallax.
+
+**Exposure.** `exposure` follows upstream's `updateStars` for the Earth (`web/index.html` lines
+1817–1822): `cd = normalize(cameraPosition) · sunDirection` (the cosine of the Sun's zenith angle
+under the camera), `dark = smoothstep(0.08, 0.5, −cd)`, `deep = smoothstep(0.3, 0.7, −cd)` (three.js
+`MathUtils.smoothstep`), `starExposure = 2.2 + 58 · dark` and `milkyWayStrength = 0.085 · deep`,
+returned frozen with the constants `DARK_EDGES`, `DEEP_EDGES`, `DAY_STAR_EXPOSURE`,
+`NIGHT_STAR_EXPOSURE_GAIN` and `MILKY_WAY_GAIN`. `exposureAt` evaluates it for a camera above
+(lat, lon), the latitude clamped like `cameraBasis`, with the Sun at the sub-solar point; the result
+depends on the place under the camera only, not on the view.
+
+### Sky tests
+
+Steps (f) and (g) run them:
+
+- `tests/node/sky.upstream.test.mjs` compares sidereal time and star directions with upstream's
+  `planets.js` and the transcribed sky-group rotation at seven instants from 1800 to 2050, for every
+  position of a 30°×15° RA/Dec grid and Sirius, within 1e-9; Sirius also against the independent
+  hour-angle form.
+- `tests/node/sky.test.mjs` checks precession against Meeus's Example 21.b (θ Persei) within 0.01″
+  through the matrix and 0.1″ through `precess` (the noon-of-day matrix), the matrices' structure, the
+  per-day cache (identity of the returned array, noon evaluation, less than 0.1″ from the instant's
+  matrix), the composed sky transform, the exposure values against a transcription of upstream's
+  lines 1817–1822 at fixed Sun angles and camera distances, `exposureAt` against upstream's
+  `subsolarOfDate` and for every view, input handling and that no function reads the clock.
+- `tests/node/pacing.sky.test.mjs` tests the sky section of `pacing.mjs` ([Pacing tests](#pacing-tests)).
+- `tests/qml/tst_sky.qml` imports `sky.mjs` and `pacing.mjs` from QML and checks that Qt Quick
+  evaluates a star direction, the exposure, the per-day cache and the interval with the sky to the
+  values Node gives.
 
 ## Release tarball
 

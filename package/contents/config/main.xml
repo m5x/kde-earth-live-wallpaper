@@ -10,6 +10,10 @@
       <label>Camera motion: fixed (stay above the place), orbit or sun.</label>
       <default>fixed</default>
     </entry>
+    <entry name="Clouds" type="String">
+      <label>Clouds: live (the live cloud map, which contains modified EUMETSAT data; the bundled map stands in until one is loaded), bundled (the bundled map, standing still) or off.</label>
+      <default>live</default>
+    </entry>
     <entry name="DebugFrameCounter" type="Bool">
       <label>Log frames per minute to the journal (docs/pacing.md).</label>
       <default>false</default>

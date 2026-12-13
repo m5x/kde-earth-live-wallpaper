@@ -6,16 +6,18 @@
 // atmosphere shell over a black background. Three textures feed it, each loaded
 // asynchronously from contents/textures/: the day map (day.jpg), the night map with the
 // city lights (night.jpg) and the packed relief and ocean map (normal-specular.png). The
-// globe appears only once all three are loaded; each one reaching Image.Ready asks the
-// scheduler for a redraw. The renderer's time and camera inputs are written only by the
-// RedrawScheduler, which redraws when the picture has moved one device pixel and stops
-// while the view is paused. JavaScript runs only when an input changes, never per frame.
+// globe appears only once all three are loaded and the clouds of the cloud mode are shown;
+// each texture reaching Image.Ready asks the scheduler for a redraw. The cloud map (live,
+// bundled or none) comes from the CloudLayer child (docs/clouds.md). The renderer's time and
+// camera inputs are written only by the RedrawScheduler, which redraws when the picture has
+// moved one device pixel and stops while the view is paused. JavaScript runs only when an input changes, never per frame.
 // See docs/renderer.md and docs/pacing.md.
 import QtQuick
 import QtQuick.Window
 import "camera.mjs" as Camera
 import "astronomy.mjs" as Astronomy
 import "pacing.mjs" as Pacing
+import "clouds.mjs" as Clouds
 
 Item {
     id: root
@@ -62,6 +64,22 @@ Item {
     readonly property bool paused: scheduler.paused
     readonly property var pauseReasons: scheduler.pauseReasons
 
+    // Clouds (clouds.mjs): "live" (the live cloud map, with the bundled map standing in until
+    // one is held), "bundled" (the bundled map, standing still) or "off" (no cloud texture).
+    // Any other value acts as "live". The live maps contain modified EUMETSAT data.
+    property string cloudMode: Clouds.DEFAULT_CLOUD_MODE
+    // Read-only live-cloud state: whether a live map is shown, and the scheduler time (ms since
+    // the Unix epoch) of the last successful check of the view's live map (NaN before).
+    readonly property bool liveCloudsShown: cloudLayer.liveShown
+    readonly property real liveCloudsLastCheckMs: cloudLayer.lastCheckMs
+    // Test inputs: the bundled map, the live maps' base URL, the check offset within each
+    // 3-hour window in ms (NaN = random) and the request time limit in real ms (NaN = the
+    // defaults). The wallpaper leaves them at their defaults.
+    property url bundledCloudMap: Qt.resolvedUrl("../textures/clouds.jpg")
+    property string liveCloudsBaseUrl: Clouds.LIVE_BASE_URL
+    property real liveCloudCheckOffsetMs: NaN
+    property real liveCloudRequestTimeoutMs: NaN
+
     // Debug: log frames per minute to the journal every debugLogPeriodMs (docs/pacing.md).
     property bool debugFrameCounter: false
     property int debugLogPeriodMs: 60000
@@ -75,9 +93,10 @@ Item {
     readonly property date time: new Date(scheduler.timeMs)
     readonly property var cameraParams: scheduler.camera
 
-    // True once all three textures are loaded and the globe is shown.
+    // True once all three textures are loaded, the clouds have been complete once since the
+    // start (latched, so a later cloud mode change never hides the globe), and the globe is shown.
     readonly property bool texturesReady: dayImage.status === Image.Ready && nightImage.status === Image.Ready
-        && normalSpecularImage.status === Image.Ready
+        && normalSpecularImage.status === Image.Ready && cloudLayer.readyOnce
     readonly property bool ready: root.texturesReady && earthEffect.visible
 
     readonly property var sunDirection: {
@@ -129,6 +148,7 @@ Item {
     }
 
     onWidthChanged: scheduler.boost(0)
+    onCloudModeChanged: scheduler.boost(0)
     onHeightChanged: scheduler.boost(0)
 
     function vector3(v) {
@@ -176,6 +196,22 @@ Item {
         onStatusChanged: if (status === Image.Ready) scheduler.boost(0)
     }
 
+    // The cloud map and the view's live-cloud agent. A new map shown asks for one redraw.
+    CloudLayer {
+        id: cloudLayer
+        objectName: "cloudLayer"
+
+        redrawScheduler: scheduler
+        mode: root.cloudMode
+        bundledMap: root.bundledCloudMap
+        baseUrl: root.liveCloudsBaseUrl
+        zoom: root.zoom
+        checkOffsetMs: root.liveCloudCheckOffsetMs
+        requestTimeoutMs: root.liveCloudRequestTimeoutMs
+
+        onMapShown: scheduler.boost(0)
+    }
+
     ShaderEffect {
         id: earthEffect
         objectName: "earthEffect"
@@ -202,5 +238,9 @@ Item {
         property vector4d planeMap: Qt.vector4d(root.frame.planeMap.x, root.frame.planeMap.y, root.frame.planeMap.z, root.frame.planeMap.w)
         property real planePerPixel: root.frame.planePerPixel
         property vector3d sunDir: root.vector3(root.frame.sunDir)
+        property Image cloudMap: cloudLayer.front
+        property vector2d cloudTexSize: Qt.vector2d(Math.max(cloudLayer.front.sourceSize.width, 1),
+            Math.max(cloudLayer.front.sourceSize.height, 1))
+        property real cloudsOn: cloudLayer.cloudsOn ? 1 : 0
     }
 }

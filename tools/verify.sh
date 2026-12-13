@@ -5,7 +5,8 @@
 #
 # `nix flake check` runs this same script in the Nix sandbox (checks.gate).
 # It reads the working tree directly (no git), needs no network once the dev shell
-# is realised, and writes only below build/.
+# is realised (the live-cloud tests use a server on 127.0.0.1 only), and writes only
+# below build/.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -47,8 +48,9 @@ grep -qx "$plugin_id" <<<"$listed" ||
     fail "kpackagetool6 --list does not show $plugin_id"
 installed="$XDG_DATA_HOME/plasma/wallpapers/$plugin_id"
 for file in metadata.json contents/config/main.xml contents/ui/main.qml contents/ui/EarthView.qml \
-    contents/ui/RedrawScheduler.qml contents/ui/astronomy.mjs contents/ui/camera.mjs contents/ui/pacing.mjs \
-    contents/textures/day.jpg contents/textures/night.jpg contents/textures/normal-specular.png; do
+    contents/ui/RedrawScheduler.qml contents/ui/CloudLayer.qml contents/ui/astronomy.mjs contents/ui/camera.mjs \
+    contents/ui/pacing.mjs contents/ui/clouds.mjs contents/textures/day.jpg contents/textures/night.jpg \
+    contents/textures/normal-specular.png contents/textures/clouds.jpg; do
     [ -f "$installed/$file" ] || fail "installed package lacks $file"
 done
 shopt -s nullglob
@@ -73,6 +75,9 @@ QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml
 
 step "(h) headless pacing tests"
 tools/pacing-test.sh
+
+step "(i) live-cloud tests against a loopback server"
+tools/clouds-test.sh
 
 end=$(date +%s)
 echo

@@ -68,6 +68,10 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 - The greyscale JPEG is used: 2K by default, 4K for close views.
 - There is no disk cache across plasmashell restarts.
 
+## Bundled clouds
+
+The bundled clouds do not drift: they stand still over the map.
+
 ## Your place
 
 A bundled offline city list (GeoNames, CC BY 4.0, credited) with search, plus manual coordinates

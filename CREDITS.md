@@ -32,7 +32,7 @@ The three.js copyright line is the one in the three.js licence file Earth Now sh
 
 | Content | Source | Licence / notice |
 |---|---|---|
-| Live clouds (loaded at runtime) | [matteason/live-cloud-maps](https://github.com/matteason/live-cloud-maps), images CC0 1.0 | **Required notice:** *Contains modified EUMETSAT data* ([EUMETSAT data licensing](https://www.eumetsat.int/eumetsat-data-licensing)) |
+| Live clouds (loaded at runtime): the greyscale JPEG cloud maps `https://clouds.matteason.co.uk/images/2048x1024/clouds.jpg` and `https://clouds.matteason.co.uk/images/4096x2048/clouds.jpg` | [matteason/live-cloud-maps](https://github.com/matteason/live-cloud-maps), images CC0 1.0 | **Required notice:** *Contains modified EUMETSAT data* ([EUMETSAT data licensing](https://www.eumetsat.int/eumetsat-data-licensing)) |
 
 ## Not affiliated
 
@@ -46,5 +46,5 @@ used under NASA's media usage guidelines; its use does not imply endorsement.
   some data sets. Earth Live is free and non-commercial. If you build a paid product on this code,
   check the conditions first.
 - **Cloud server:** `clouds.matteason.co.uk` is run privately by the author of live-cloud-maps. Treat
-  it politely; Earth Live's fetch policy is described in [`docs/decisions.md`](docs/decisions.md). If
+  it politely; Earth Live's fetch policy is described in [`docs/clouds.md`](docs/clouds.md). If
   your fork gets a lot of users, host the cloud maps yourself.

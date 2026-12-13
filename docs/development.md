@@ -43,19 +43,23 @@ Every change must pass the gate. It runs, in order, and stops at the first failu
 - **(d) Package:** `tools/check-metadata.mjs` validates `package/metadata.json`, then
   `kpackagetool6` installs the built package into a scratch data directory and the gate checks that
   the installed package lists the plugin and contains the metadata, the configuration schema
-  (`contents/config/main.xml`), the QML files (including `RedrawScheduler.qml`), the astronomy,
-  camera and pacing modules, the day map, the night map, the normal-specular map and one `.qsb` per
-  shader source.
+  (`contents/config/main.xml`), the QML files (including `RedrawScheduler.qml` and
+  `CloudLayer.qml`), the astronomy, camera, pacing and clouds modules, the day map, the night map,
+  the normal-specular map, the bundled cloud map and one `.qsb` per shader source.
 - **(e) Render:** `tools/render-test.sh`, the headless render tests described below.
 - **(f) Node tests:** `node --test` over `tests/node/**/*.test.mjs`.
 - **(g) QML tests:** `qmltestrunner -input tests/qml` with `QT_QPA_PLATFORM=offscreen`. These tests
   are non-visual, so the offscreen platform suffices. A failing test and a test file that does not
   load (for example a broken import) both fail the step.
 - **(h) Pacing:** `tools/pacing-test.sh`, the headless pacing tests described below.
+- **(i) Live clouds:** `tools/clouds-test.sh`, the live-cloud tests against a loopback server
+  described below.
 
 The gate ends with `gate: PASS (<seconds>s)`. It reads the working tree directly, including files
 not yet tracked by git, writes only below `build/`, and needs no network access once the dev shell
-is realised.
+is realised: the live-cloud tests talk only to a server on 127.0.0.1 that the gate starts itself, and
+every other view in the tests has its cloud mode set to `off`, so no test can reach the real cloud
+server.
 
 `nix flake check` runs the same `tools/verify.sh` in the Nix build sandbox (`checks.gate`, whose
 output holds the gate log) and also builds the package (`checks.package`). Unlike the dev shell
@@ -121,12 +125,13 @@ software backend, the `ShaderEffect` stays uncompiled and the grab is blank, whi
 checks neither would still report success. The render test therefore asserts the OpenGL RHI, and
 the image comparison is what shows that rendering worked.
 
-`tools/render-test.sh` and `tools/pacing-test.sh` start the display with
+`tools/render-test.sh`, `tools/pacing-test.sh` and `tools/clouds-test.sh` start the display with
 `xvfb-run --auto-display`: the X server picks a free display number itself, so gate runs in several
 worktrees at the same time each get their own display. In each script the renderer probe and the
-tests share that one display, and the script prints it as `render-test: display :<N>` or
-`pacing-test: display :<N>`. Xvfb's output is kept in `build/render/xvfb.log` or
-`build/pacing/xvfb.log` and printed when the run fails; its `xkbcomp` keysym warnings are harmless.
+tests share that one display, and the script prints it as `render-test: display :<N>`,
+`pacing-test: display :<N>` or `clouds-test: display :<N>`. Xvfb's output is kept in
+`build/render/xvfb.log`, `build/pacing/xvfb.log` or `build/clouds/xvfb.log` and printed when the run
+fails; its `xkbcomp` keysym warnings are harmless.
 
 `tools/render-test.sh` checks that the Xvfb display uses llvmpipe, generates the fixture maps in
 `build/render/fixtures/` with ImageMagick, and runs `tests/render/tst_earthview.qml`:
@@ -135,15 +140,19 @@ tests share that one display, and the script prints it as `render-test: display 
   south-west, yellow south-east; `polar.png`, a red band north of 78.75° over blue;
 - night maps: `night-black.png`, uniform black (no city lights); `night-grey.png`, a uniform grey
   that passes the lights threshold, so the whole night side is lit;
-- normal-specular maps: `flat.png` (normal x and y at 0.5, no ocean); `no-ocean.png`, the shipped
-  map with its ocean mask (blue channel) cleared.
+- normal-specular maps: `flat.png` (normal x and y at 0.5, no ocean); `ocean.png`, the same flat
+  map all ocean; `no-ocean.png`, the shipped map with its ocean mask (blue channel) cleared;
+- cloud maps: `clouds-none.png` (no cover), `clouds-full.png` (full cover) and `clouds-patch.png`
+  (4096×2048, a white patch over longitude 10.02° to 14.06° east and latitude 2.02° south to 2.02°
+  north on black).
 
 The test loads `build/package/contents/ui/EarthView.qml` and imports `camera.mjs` and
 `astronomy.mjs` from the same assembled package. Every case renders in a 16:9 landscape frame
 (320×180) and a 9:16 portrait frame (180×320). A test can replace any of the three textures through
-the source of the `Image` items `dayMapImage`, `nightMapImage` and `normalSpecularImage`; for each
-view it waits until every texture (or its fixture) is loaded, the view is `ready` and two frames
-have been rendered, then reads the grab. The reference cases save their grabs as `build/render/<case>-<orientation>.png`; the
+the source of the `Image` items `dayMapImage`, `nightMapImage` and `normalSpecularImage`, and the
+cloud map through the view's `bundledCloudMap` with `cloudMode: "bundled"` (every view has
+`cloudMode: "off"` otherwise); for each view it waits until every texture (or its fixture) and the
+cloud map are loaded, the view is `ready` and two frames have been rendered, then reads the grab. The reference cases save their grabs as `build/render/<case>-<orientation>.png`; the
 assertion tests check rendered pixels against `camera.mjs` and `astronomy.mjs`. The cases and
 assertions are listed in [renderer.md](renderer.md#render-tests).
 
@@ -158,8 +167,9 @@ To regenerate the references after an intended visual change:
 nix develop --command tools/render-test.sh --update-reference
 ```
 
-This replaces every reference image with the fresh grabs. Look at each new image before committing
-it: the globe where the case expects it, terminator and twilight where the Sun puts them, city lights
+This replaces every reference image with the fresh grabs; restore the references of cases whose
+picture did not change on purpose (`git checkout -- tests/render/reference/<file>`), so their bytes
+stay as they were. Look at each new image before committing it: the globe where the case expects it, terminator and twilight where the Sun puts them, city lights
 only on the night side and fading through the transition without faint-terrain speckle, the glint
 only on oceans, the blue rim haze on the lit limb, the glow ring blue over the day side, warm at the
 terminator and dark over the night side, no line at the ±180° meridian (day, night and relief) or
@@ -192,6 +202,38 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
 - `pixelWidth`/`pixelHeight` override the size in device pixels used for pacing, so a small test
   window paces like a large screen.
 - `debugLogPeriodMs` shortens the frame counter's log period.
+- `cloudMode` is set to `off` in the render and pacing tests (the bundled clouds where a render case
+  selects them); `bundledCloudMap`, `liveCloudsBaseUrl`, `liveCloudCheckOffsetMs` and
+  `liveCloudRequestTimeoutMs` are the live-cloud tests' inputs (below).
+
+## Live-cloud tests
+
+The cloud modes and the live-cloud fetch policy are described in [clouds.md](clouds.md). Their
+tests:
+
+- `tests/node/clouds.test.mjs` tests `package/contents/ui/clouds.mjs` in Node (gate step (f)): the
+  policy and the hub with fake views on a simulated clock, including the worst-case requests and
+  bytes per day.
+- `tools/clouds-test.sh` (gate step (i)) runs `tests/clouds/tst_liveclouds.qml` with
+  `qmltestrunner` in the render test's environment (xcb on `xvfb-run --auto-display`, the OpenGL
+  RHI, Mesa llvmpipe, checked with `glxinfo`). It generates its fixtures in `build/clouds/fixtures/`
+  with ImageMagick (two distinct small greyscale JPEG cloud maps, `map1.jpg` and `map2.jpg`, a file
+  that is not an image, `garbage.jpg`, and the grey day map, black night map and flat
+  normal-specular map), starts the loopback server `tests/clouds/server.mjs` on 127.0.0.1 with a
+  port the system picks, writes its address to `build/clouds/server.mjs` for the test to import, and
+  stops the server on every exit path. The server refuses to serve on anything but 127.0.0.1. It
+  stands in for the live cloud server under per-test path prefixes: `HEAD` and `GET`
+  `/<prefix>/images/<resolution>/clouds.jpg`, with each prefix's behaviour (ETag, HTTP status, no
+  answer, delay, which body) set by `POST /_control/<prefix>` and its request log read by
+  `GET /_log/<prefix>`. Each test case uses its own prefix as the views' `liveCloudsBaseUrl`, so the
+  hub's state for its URLs is its own. The views' clocks stand still (`timeScale` 0) and the cases
+  move them by setting `clockStart`; a fixed `liveCloudCheckOffsetMs` puts the checks at known
+  times, and a short `liveCloudRequestTimeoutMs` makes a request that is never answered fail
+  quickly. One case runs the clock fast to exercise the real check timer. The script fails on a
+  failing, erroring or skipped test, on a test file that does not load, and when a request target
+  with a URL fragment reached the server (the ETag travels only in the image cache key's fragment);
+  the test's `cleanupTestCase` checks that every request of the hub went to the loopback server.
+  Logs are kept in `build/clouds/` (`clouds.log`, `server.log`, `xvfb.log`).
 
 Measuring the cost on real hardware is described in [measurement.md](measurement.md).
 
@@ -199,8 +241,8 @@ Measuring the cost on real hardware is described in [measurement.md](measurement
 
 The globe renderer (`EarthView.qml`, `camera.mjs`, `shaders/earth.frag`) is described in
 [renderer.md](renderer.md): coordinate conventions, the camera model and its orientation rule,
-colour handling, filtering and samples per pixel, shading, the atmosphere glow, extension points,
-the textures and their GPU memory, and the render cases.
+colour handling, filtering and samples per pixel, shading, the cloud layer, the atmosphere glow,
+extension points, the textures and their GPU memory, and the render cases.
 
 ## Textures
 
@@ -339,9 +381,11 @@ when the tag is annotated, otherwise the tag's own line.
 - `build/render/`: the render tests' grabs, logs (`render.log`, `xvfb.log`), difference masks and
   `fixtures/`.
 - `build/pacing/`: the pacing tests' logs (`pacing.log`, `xvfb.log`) and `fixtures/`.
+- `build/clouds/`: the live-cloud tests' logs (`clouds.log`, `server.log`, `xvfb.log`), the
+  generated `server.mjs` with the loopback server's address, and `fixtures/`.
 - `build/release-stage/`: the files `tools/release-tarball.sh` packs into the tarball.
-- `build/scratch/`: `HOME` and the XDG directories used by the gate, the render and pacing tests
-  and the release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the
+- `build/scratch/`: `HOME` and the XDG directories used by the gate, the render, pacing and
+  live-cloud tests and the release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the
   repository, and the fixture trees of `tests/node/measure.test.mjs`.
 - `result`: the `nix build` output link.
 - `.scratch/textures/`: the texture sources `tools/build-textures.sh` downloads.

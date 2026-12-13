@@ -4,15 +4,17 @@ Earth Live draws the Earth and its atmosphere with one fragment shader, `shaders
 `ShaderEffect` in `package/contents/ui/EarthView.qml`. All camera math is in
 `package/contents/ui/camera.mjs`; the Sun's position comes from `package/contents/ui/astronomy.mjs`.
 The design, the shading and the camera are ported from Earth Now
-(`reference/earth-now/web/index.html`: the fragment shaders of the Earth material and the atmosphere
-material, `latLonToVec`, `updateCamera`; `reference/earth-now/app/main.swift`:
+(`reference/earth-now/web/index.html`: the fragment shaders of the Earth material, the cloud material
+and the atmosphere material, `latLonToVec`, `updateCamera`; `reference/earth-now/app/main.swift`:
 `ViewPreset.builtins`), with one deliberate difference: the [orientation rule](#orientation-rule).
 
-The renderer draws the day map with diffuse sunlight and relief from the normal map, the sun glint on
-the oceans, the soft day/night transition with the twilight tint, the dark night side with the city
-lights, the atmospheric rim haze on the lit side, and the [atmosphere glow](#atmosphere) around the
-globe. Clouds, cloud shadows and the eclipse shadow are neutral terms with named
-[extension points](#extension-points) in the shader.
+The renderer draws the day map with diffuse sunlight and relief from the normal map, the cloud
+shadows, the sun glint on the oceans, the soft day/night transition with the twilight tint, the dark
+night side with the city lights, the atmospheric rim haze on the lit side, the
+[cloud layer](#clouds) over the surface, and the [atmosphere glow](#atmosphere) around the globe.
+The eclipse shadow is a neutral term with a named [extension point](#extension-points) in the
+shader. Where the cloud map comes from (live, bundled or none) is described in
+[clouds.md](clouds.md).
 
 ## Single pass
 
@@ -23,17 +25,22 @@ globe. Clouds, cloud shadows and the eclipse shadow are neutral terms with named
   `asynchronous: true`: `objectName: "dayMapImage"` (`contents/textures/day.jpg`),
   `"nightMapImage"` (`contents/textures/night.jpg`) and `"normalSpecularImage"`
   (`contents/textures/normal-specular.png`);
-- `ShaderEffect { objectName: "earthEffect" }` with `blending: false`, which draws the globe and
-  the atmosphere glow;
+- `CloudLayer { objectName: "cloudLayer" }` ([clouds.md](clouds.md)), with two invisible cloud
+  `Image`s, `"cloudMapImageA"` and `"cloudMapImageB"` (`mipmap: true`, `asynchronous: true`); the
+  front one is the cloud map, a new map loads into the other and they swap once it is ready;
+- `ShaderEffect { objectName: "earthEffect" }` with `blending: false`, which draws the globe, its
+  clouds and the atmosphere glow;
 - `RedrawScheduler { objectName: "redrawScheduler" }`, a non-visual item without size that supplies
   the time and camera ([pacing.md](pacing.md)).
 
 There is no mesh, no depth buffer, no MSAA, no `ShaderEffectSource`, no `layer` and no other render
-target. The effect is visible only when all three textures are loaded (`Image.Ready`) and the globe
-is on screen; until then the item shows only its black background, so no half-shaded globe ever
-appears. `ready` is true once all three textures are loaded and the effect is visible. Each texture
-reaching `Image.Ready` calls the scheduler's `boost(0)`, which requests one redraw
-([pacing.md](pacing.md#boost)); every redraw goes through the scheduler.
+target. The effect is visible only when all three textures are loaded (`Image.Ready`), the cloud
+layer has been complete once since the start (a cloud map is shown, or the cloud mode is `off`) and
+the globe is on screen; until then the item shows only its black background, so no half-shaded globe
+ever appears. The cloud condition is latched, so a later cloud mode change never hides the globe.
+`ready` is true once these hold and the effect is visible. Each texture reaching `Image.Ready`, each
+new cloud map shown and each cloud mode change calls the scheduler's `boost(0)`, which requests one
+redraw ([pacing.md](pacing.md#boost)); every redraw goes through the scheduler.
 
 The effect covers only the screen-space bounding box of the sphere of radius `ATMOSPHERE_RADIUS` =
 1.03 Earth radii (upstream's `ATMO`, the shell the [atmosphere glow](#atmosphere) is drawn in),
@@ -177,8 +184,8 @@ uniforms.
 
 ### Uniforms
 
-`shaderUniforms()` returns what `EarthView` binds to the effect, except the three texture sizes,
-which `EarthView` takes from the loaded images:
+`shaderUniforms()` returns what `EarthView` binds to the effect, except the texture sizes, which
+`EarthView` takes from the loaded images, and `cloudsOn`, which comes from the cloud layer:
 
 | Uniform | Value |
 |---|---|
@@ -190,6 +197,8 @@ which `EarthView` takes from the loaded images:
 | `dayTexSize` | the day map's size in texels (from the loaded image) |
 | `nightTexSize` | the night map's size in texels (from the loaded image) |
 | `normalTexSize` | the normal-specular map's size in texels (from the loaded image) |
+| `cloudsOn` | 1 when the cloud layer's front image is `Image.Ready` and the cloud mode is not `off`, else 0 |
+| `cloudTexSize` | the cloud map's size in texels (from the front cloud image; 1×1 when none) |
 
 In the shader, `(a, b) = planeMap.xy + qt_TexCoord0 · planeMap.zw`. Every value is finite for every
 view, at the poles, at ±180° and for an empty rect or an item without area.
@@ -201,22 +210,28 @@ view, at the poles, at ±180° and for an empty rect or an item without area.
    ray hits the unit sphere at `t = tca − sqrt(1 − m²)` when `m < 1` and `tca > 0`.
 2. **Limb antialiasing**, analytic: the pixel's angular size is `w = planePerPixel / |q|` and its
    coverage is `clamp(0.5 + (1 − m) / (w · tca), 0, 1)` (0 when `tca ≤ 0`), the ray's distance from
-   the limb in pixels plus one half.
-3. **Early exits**, before any texture sample:
-   - `tca ≤ 0` (the ray points away from the Earth; with the camera inside the shell this includes
-     every ray above the local horizontal), or coverage 0 with `m ≥ ATMOSPHERE_RADIUS` (the ray
-     passes outside the shell): opaque black;
-   - coverage 0 otherwise (the ray passes the Earth inside the shell): the
-     [atmosphere glow](#atmosphere) alone, encoded to sRGB.
+   the limb in pixels plus one half. The [cloud shell](#clouds) of radius `CLOUD_RADIUS` = 1.006 gets
+   the same analytic coverage of its own silhouette, `clamp(0.5 + (1.006 − m) / (w · tca), 0, 1)`,
+   when `cloudsOn` is 1, `tca > 0` and the camera is outside the cloud shell; otherwise 0.
+3. **Early exits**, before any texture sample except the cloud shell's:
+   - `tca ≤ 0` (the ray points away from the Earth; with the camera inside the atmosphere shell this
+     includes every ray above the local horizontal), or Earth coverage 0, cloud shell coverage 0 and
+     `m ≥ ATMOSPHERE_RADIUS` (the ray passes outside the shell): opaque black;
+   - Earth coverage 0 otherwise (the ray passes the Earth inside the atmosphere shell): the cloud
+     shell where it covers the pixel, over black, and the [atmosphere glow](#atmosphere), composited
+     as in step 8.
 4. **Surface point:** the ray's hit; limb pixels whose ray passes just outside the sphere shade the
    sphere point closest to the ray.
 5. **Texture coordinate** as in [Coordinate conventions](#coordinate-conventions).
 6. **Filtering**, see [below](#filtering); each texture is sampled only where it contributes, see
    [Samples per pixel](#samples-per-pixel).
 7. **Shading**, see [below](#shading).
-8. **Output:** the shaded linear colour and the glow are blended by coverage,
-   `color · coverage + glow · (1 − coverage)` (the glow is zero for fully covered pixels), encoded
-   to sRGB; `fragColor = vec4(encoded, 1) · qt_Opacity`.
+8. **Output:** upstream's draw order. Without cloud at the pixel (shell alpha 0) the shaded linear
+   colour and the glow are blended by coverage, `color · coverage + glow · (1 − coverage)` (the glow
+   is zero for fully covered pixels), and encoded to sRGB. With cloud, the encoded surface
+   `encode(color · coverage)` is blended with the encoded cloud colour by the cloud alpha (see
+   [Colour](#colour)), and the glow, for the uncovered part of the pixel, is added in linear light;
+   `fragColor = vec4(encoded, 1) · qt_Opacity`.
 
 ## Filtering
 
@@ -225,19 +240,22 @@ view, at the poles, at ±180° and for an empty rect or an item without area.
 (`texture()` with the GPU's 2×2-quad derivatives) would pick the smallest mip level along the
 meridian, a visible line, and blur a spot around each pole. The shader therefore computes the
 footprint analytically and samples with an explicit level of detail (`textureLod`). One footprint
-per pixel and one sampling function, `sampleFootprint()`, serve all three textures; each texture
-uses its own size for its texel-space footprint, level of detail and `v` clamp:
+per sphere point (`sphereFootprint()`: the surface point, and the cloud shell's entry point) and one
+sampling function, `sampleFootprint()`, serve all four textures; each texture uses its own size for
+its texel-space footprint, level of detail and `v` clamp:
 
 - **Ray differentials:** one device pixel moves the tangent-plane point by
   `planePerPixel · camRight` (x) and `−planePerPixel · camUp` (y). The ray direction changes by
-  `dd = (dq − d (d · dq)) / |q|`, and the surface point by `dP = t · dd − (t (dd · N) / (d · N)) · d`.
+  `dd = (dq − d (d · dq)) / |q|`, and the point on the sphere of radius `R` (1 for the surface,
+  `CLOUD_RADIUS` for the cloud shell) by `dP = t · dd − (t (dd · N) / (d · N)) · d`; its unit normal
+  `N`, which sets `(u, v)`, changes by `dP / R`.
   Towards the limb `d · N` approaches 0 and this first-order footprint diverges; the shader
   clamps `d · N` to at most −10⁻⁴, so the footprint stays finite and the level of detail of the
   outermost limb pixels rises to its clamp (see Anisotropy) instead of overflowing.
-- **Texel space:** `dlon = (P.z · dP.x − P.x · dP.z) / (P.x² + P.z²)`,
-  `dlat = dP.y / sqrt(P.x² + P.z²)`; `du = dlon / 2π`, `dv = −dlat / π`; multiplied by the
-  texture's size (`dayTexSize`, `nightTexSize` or `normalTexSize`) these give the footprint's two
-  axes in that texture's texels. No derivative function is used, so
+- **Texel space:** with `dN = dP / R`, `dlon = (N.z · dN.x − N.x · dN.z) / (N.x² + N.z²)`,
+  `dlat = dN.y / sqrt(N.x² + N.z²)`; `du = dlon / 2π`, `dv = −dlat / π`; multiplied by the
+  texture's size (`dayTexSize`, `nightTexSize`, `normalTexSize` or `cloudTexSize`) these give the
+  footprint's two axes in that texture's texels. No derivative function is used, so
   the discontinuity of `u` at ±180° never enters the footprint.
 - **Poles:** an equirectangular row repeats the same ground `1 / cos(lat)` times more often than at
   the equator, so the footprint along `u` grows without bound towards a pole. Up to `MAX_TAPS` times
@@ -256,9 +274,10 @@ uses its own size for its texel-space footprint, level of detail and `v` clamp:
   textures in a `ShaderEffect` clamp to edge, so where a tap's bilinear footprint straddles the seam
   the result shows at most a one-texel step at the chosen level, not a line.
 - **Shared tap count:** the ratio `major / minor` does not change when both texel axes scale by the
-  same factor, so textures of the same aspect ratio take the same `n`; the three shipped textures are
-  all 2 : 1, so a pixel takes the same `n` from each, and the normal-specular map (half the size)
-  samples one mip level coarser.
+  same factor, so textures of the same aspect ratio take the same `n`; the shipped textures and the
+  live cloud maps are all 2 : 1, so a surface point takes the same `n` from each, and the 2048×1024
+  maps sample one mip level coarser than the 4096×2048 ones. The cloud shell's entry point has its
+  own footprint and tap count, `n_s`.
 - **Conditional sampling:** `textureLod` with an explicit level of detail is valid in non-uniform
   control flow, so the shader samples a texture only where it can change the result (see below).
 
@@ -285,6 +304,28 @@ taps (1 wherever the footprint is within 1.25 : 1):
 | Pixels outside the shell | `tca ≤ 0` or `m ≥ ATMOSPHERE_RADIUS` | none | 0 |
 | Background outside the effect rect | — | none (not drawn by the effect) | 0 |
 
+This is also the work with the cloud mode `off` (`cloudsOn` 0: no cloud sample anywhere).
+
+With clouds (`cloudsOn` 1) the cloud map is sampled up to three times per pixel, each time only where
+it contributes:
+
+- **Cloud shell:** wherever the shell covers the pixel (its alpha is never zero over cloud, on either
+  side of the terminator), `n_s` taps at the shell's entry point. A camera inside the cloud shell
+  (`|camPos|` ≤ 1.006) has no shell and takes none.
+- **Cloud shadow:** only where `dayAmt > 0`; where `dayAmt` is 0 the lit colour, which the shadow
+  scales, is replaced by the night colour. `n` taps.
+- **Cloud cover at the surface point:** only where the glint or the lights, evaluated without clouds
+  first, are non-zero; the cover only scales those two terms. `n` taps.
+
+| Region | Textures sampled | Samples per pixel with clouds |
+|---|---|---|
+| Lit side | day, normal-specular, cloud shadow, cloud shell; cloud cover where the glint is non-zero (ocean) | `3n + n_s` (4 to 16), `4n + n_s` (5 to 20) over a glint |
+| Transition band | day, normal-specular, night, cloud shadow, cloud shell; cloud cover where the glint or the lights are non-zero | `4n + n_s` (5 to 20) to `5n + n_s` (6 to 24) |
+| Night side | day, night, cloud shell; cloud cover where the night map passes the lights threshold | `2n + n_s` (3 to 12), `3n + n_s` (4 to 16) under lights |
+| Antialiased limb pixels | as the region of their shaded point | as that region |
+| Shell-only limb ring | Earth coverage 0, cloud shell coverage > 0: cloud shell | `n_s` (1 to 4) |
+| Glow-only pixels, pixels outside the shell, background | none | 0 |
+
 ## Colour
 
 Upstream samples its colour textures as sRGB (the GPU decodes them to linear light), shades in
@@ -296,8 +337,16 @@ the exact piecewise sRGB curves:
   are averaged in linear light;
 - the normal-specular map holds linear data (normal x and y, ocean mask), as upstream's normal and
   specular textures do; its taps are averaged as they are;
+- the cloud map holds coverage as data (upstream loads its cloud textures without sRGB decoding):
+  the red channel of its taps is used as it is;
 - shading happens in linear light;
-- the result is encoded from linear light to sRGB.
+- the result is encoded from linear light to sRGB;
+- the cloud shell is blended over the encoded surface colour,
+  `mix(encode(color · coverage), encode(cloudColour), alpha)`: upstream draws the clouds with normal
+  blending into its sRGB-encoded framebuffer, so the blend happens on encoded values. The atmosphere
+  glow is then added in linear light, as without clouds (where upstream adds it in the encoded
+  framebuffer); for a fully covered globe pixel, which gets no glow, the result is upstream's blend
+  exactly. Without cloud at a pixel the output is exactly that of the cloud mode `off`.
 
 Two small differences from upstream: Qt filters (bilinearly, between mip levels) and
 generates the mip chain on the encoded values, while hardware sRGB textures decode before filtering.
@@ -311,8 +360,8 @@ than with upstream's sRGB textures.
 
 Upstream's Earth fragment shader, in its order (`N` = geometric surface normal, `V` = unit vector
 to the camera; `dayLinear`, `night` from the day and night maps in linear light; `ns` from the
-normal-specular map; `cloud`, `cloudShadow` and `eclipse` are the neutral
-[extension points](#extension-points)):
+normal-specular map; `cloud` and `shadow` from the cloud map, 0 with the cloud mode `off`;
+`eclipse` is the neutral [extension point](#extension-points)):
 
 ```
 T        = normalize((−N.z, 0, N.x) + 1e-5)        // relief: tangent frame on the sphere
@@ -325,7 +374,9 @@ lit      = dot(Nb, sunDir)
 dayAmt   = smoothstep(−0.06, 0.14, sunN)
 twilight = smoothstep(−0.18, 0.0, sunN) · (1 − smoothstep(0.0, 0.22, sunN))
 day      = pow(dayLinear, 1.12) · 0.92
-color    = day · (0.04 + 0.95 · max(lit, 0)) · (1 − 0.35 · cloudShadow) · eclipse
+shadow   = cloudAt(uv + (sunDir.x, −sunDir.y) · 0.0015)   // cloud shadow
+cloud    = cloudAt(uv)                                     // cloud cover at the surface point
+color    = day · (0.04 + 0.95 · max(lit, 0)) · (1 − 0.35 · shadow) · eclipse
 H        = normalize(sunDir + V)                   // ocean glint
 spec     = pow(max(dot(N, H), 0), 60) · ocean · (1 − cloud)
 color   += (1.0, 0.92, 0.78) · spec · 0.55 · dayAmt · eclipse
@@ -349,6 +400,43 @@ the horizon); the twilight tint peaks at the terminator. The night side keeps 1.
   (0.12 to 0.45 in linear light) lets only real lights through. The lights fade in across the
   day/night transition with `1 − dayAmt` and are warm-tinted.
 - **Rim haze:** a Fresnel term towards the limb, blue, only on the lit side (`sunN` above −0.05).
+- **Cloud shadow:** the cloud map sampled 0.0015 towards the Sun in `(u, v)` darkens the lit colour by
+  up to 35 %. Upstream offsets by `vUv + (sunDir.x, sunDir.y) · 0.0015` with `v` growing northward;
+  this renderer's `v` grows southward ([Coordinate conventions](#coordinate-conventions)), so the
+  `v` offset changes sign and points the same way on the globe.
+- **Clouds over the glint and the lights:** the glint vanishes under full cover (`1 − cloud`), the
+  lights keep a quarter (`1 − 0.75 · cloud`), before the [cloud shell](#clouds) covers both.
+
+## Clouds
+
+Upstream draws the clouds as a sphere of radius 1.006 (`SphereGeometry(1.006, …)`, front faces only,
+normal blending, no depth writes) between the Earth and the atmosphere. Here the same shell is
+intersected in the same pass, `cloudShell()`, with `CLOUD_RADIUS` = 1.006, wherever its silhouette
+coverage is above 0 (step 2 of [Per-pixel work](#per-pixel-work)):
+
+```
+t       = tca − sqrt(R² − m²)                 // the ray enters the shell (R = CLOUD_RADIUS)
+Ns      = (camPos + t · d) / R                 // for m ≥ R (limb pixels): the shell point closest to the ray
+a       = cloudAt(uv(Ns))                      // footprint-filtered at the shell point
+sunNs   = dot(Ns, sunDir)
+light   = smoothstep(−0.12, 0.25, sunNs) · eclipse
+col     = mix((0.02, 0.025, 0.04), (1, 1, 1), light)
+tw      = smoothstep(−0.12, 0.02, sunNs) · (1 − smoothstep(0.02, 0.2, sunNs))
+col     = mix(col, (1.0, 0.62, 0.38), tw · 0.7)   // clouds at the terminator lit warm
+alpha   = a · mix(0.25, 0.95, light) · shellCoverage
+```
+
+The clouds are white in sunlight and nearly opaque there (alpha up to 0.95), dark blue-grey and at
+most a quarter opaque on the night side, and warm-tinted where the Sun is just below to just above
+the horizon. The shell is composited over the surface, and the glow over both (see
+[Colour](#colour) for the blend space).
+
+- **Camera inside the cloud shell** (`|camPos|` ≤ 1.006, very close views): upstream's front faces
+  are then behind the camera and its back faces culled, so no shell is drawn; the shader takes no
+  shell sample. The surface's cloud shadow and cover remain.
+- **No drift:** upstream lets its static clouds drift slowly in longitude; the bundled clouds here stand
+  still over the map ([decisions.md](decisions.md#bundled-clouds)), so nothing in the cloud layer
+  depends on time and the clouds never cause a redraw of their own.
 
 ## Atmosphere
 
@@ -385,13 +473,11 @@ the terminator, and the brightness, dark over the night side.
 ## Extension points
 
 Functions in `shaders/earth.frag` with neutral values; they read no textures and fold away at
-compile time. No cloud map is loaded and no Moon position is passed.
+compile time. No Moon position is passed.
 
 | Function | Neutral value | Upstream term it will carry |
 |---|---|---|
-| `cloudCover(uv)` | 0 | cloud coverage `cloudAt(cloudMap, vUv) · cloudAmt`; dims the glint by `1 − cloud` and the lights by `1 − 0.75 · cloud` |
-| `cloudShadow(uv)` | 0 | cloud shadow, the cloud map offset towards the Sun by `sunDir.xy · 0.0015`; darkens the lit colour by `1 − 0.35 · shadow` |
-| `eclipse(P)` | 1 | `moonShadow(vPos)`, the Moon's umbra and penumbra; scales the lit colour and the glint |
+| `eclipse(P)` | 1 | `moonShadow(vPos)`, the Moon's umbra and penumbra, at the surface (scales the lit colour and the glint) and at the cloud shell (upstream's `occult()` term in the clouds' light) |
 
 ## Shader variants
 
@@ -405,7 +491,8 @@ variant.
 ## Textures
 
 The package ships the v1 texture set in `package/contents/textures/`. The day map, the night map and
-the normal-specular map are loaded; `clouds.jpg` is not referenced and costs no memory.
+the normal-specular map are always loaded; `clouds.jpg`, the bundled cloud map, is loaded in the
+cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](clouds.md)).
 
 | File | Bytes | Pixels | Channels | Source (Earth Now `web/textures/`) |
 |---|---|---|---|---|
@@ -419,17 +506,43 @@ is a lossless PNG because JPEG's colour transform would bleed the channels into 
 static clouds use the same greyscale-JPEG form as the live clouds.
 
 GPU memory: Qt uploads each loaded texture as RGBA8 (4 bytes per texel) with a full mip chain, down
-to 1×1. Each screen's view holds its own copy:
+to 1×1. Qt Quick's `QSGPlainTexture` (qtdeclarative `src/quick/scenegraph/util/qsgplaintexture.cpp`)
+uploads 32-bit images as they are and converts every other image format, including the greyscale
+(`Format_Grayscale8`) images decoded from the cloud JPEGs, to `Format_RGBA8888_Premultiplied`, so
+the greyscale cloud maps cost 4 bytes per texel on the GPU too. Each screen's view holds its own
+copy:
 
 | Texture | Pixels | Mip levels | Bytes (RGBA8, full mip chain) |
 |---|---|---|---|
 | `day.jpg` | 4096×2048 | 13 | 44739244 (42.7 MiB) |
 | `night.jpg` | 4096×2048 | 13 | 44739244 (42.7 MiB) |
 | `normal-specular.png` | 2048×1024 | 12 | 11184812 (10.7 MiB) |
-| Total per screen | | | 100663300 (96.0 MiB, 100.7 MB) |
+| Without clouds, per screen | | | 100663300 (96.0 MiB, 100.7 MB) |
 
-This is within the budget of at most 120 MB of GPU memory per screen
-([decisions.md](decisions.md)).
+The cloud map adds, per cloud mode:
+
+| Cloud mode | Cloud texture | Cloud bytes | Total per screen |
+|---|---|---|---|
+| `off` | none | 0 | 100663300 (100.7 MB) |
+| `bundled`, or `live` before the first live map | `clouds.jpg`, 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) |
+| `live`, most views | live map 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) |
+| `live`, close views (zoom above 1.5) | live map 4096×2048, 13 levels | 44739244 (42.7 MiB) | 145402544 (145.4 MB) |
+
+Without clouds, with the bundled map and with the 2048×1024 live map the total is within the budget
+of at most 120 MB of GPU memory per screen ([decisions.md](decisions.md)); with the 4096×2048 live
+map of close views it is not.
+
+During a swap the old and the new cloud map exist together until the old one is released. Qt Quick
+creates an `Image`'s texture when a consumer first asks for it, here the shader at the swap, and the
+old map's image source is cleared right after the swap, so both textures coexist at most around that
+scene-graph synchronisation: 2 × 11184812 bytes (123.0 MB in total) from the bundled to a
+2048×1024 live map, 11184812 + 44739244 bytes (156.6 MB) towards a 4096×2048 map, and
+2 × 44739244 bytes (190.1 MB) between two 4096×2048 maps. When the GPU memory is actually released is
+to be confirmed on real hardware.
+
+In the process's main memory, Qt Quick's pixmap cache keeps the decoded image of each map an `Image`
+shows (one byte per pixel for a greyscale JPEG: 2 MiB for 2048×1024, 8 MiB for 4096×2048), once per
+process for all views that show the same version.
 
 `tools/build-textures.sh` produces the four files from Earth Now's files at commit
 `3688d667ab5c31df7db08966ccb49c839b381006`; it needs network access and runs in the dev shell:
@@ -449,7 +562,8 @@ licences and credits are listed per file in [`CREDITS.md`](../CREDITS.md).
 portrait frame (180×320); see [development.md](development.md#headless-rendering) for the harness.
 A case pins its instant through the scheduler's clock: `motion: "fixed"` (the camera stays above the
 place), `timeScale: 0` (the clock stands still) and `clockStart` (the instant, ms since the Unix
-epoch).
+epoch). Every view has the cloud mode `off` unless the case selects `bundled`; no render case uses
+live clouds.
 
 Reference cases (real textures), saved as `<case>-<orientation>.png` and compared with
 `tests/render/reference/`:
@@ -467,6 +581,12 @@ Reference cases (real textures), saved as `<case>-<orientation>.png` and compare
 | `close-up-night-lights` | Close-up, 2024-03-20 22:00, lat 8, lon 29, looking north at Cairo (30, 31) | city lights on the night side |
 | `whole-earth-ocean-glint` | Whole Earth, 2024-03-20 22:00, over the sub-solar point (open Pacific) | the ocean glint |
 | `horizon-inside-shell` | Horizon with zoom 12 and pitch 75, 2024-06-20 10:00, lat 45, lon 10 | the camera inside the atmosphere shell: horizon glow and the black sky above |
+| `clouds-whole-earth-day` | as `whole-earth-day`, bundled clouds | white clouds on the day side |
+| `clouds-whole-earth-terminator` | as `whole-earth-terminator`, bundled clouds | clouds lit warm at the terminator |
+| `clouds-whole-earth-night` | as `whole-earth-night`, bundled clouds | dark clouds and dimmed lights on the night side |
+| `clouds-close-up-shadows` | Close-up with zoom 4, 2024-03-20 12:00, lat 2, lon 12, bundled clouds | scattered clouds over central Africa with their shadows |
+
+The cases without clouds render exactly as with the cloud layer absent.
 
 The Close-up cases stand 2° west of the ±180° meridian so that the meridian crosses the 2×2 pixel
 quads in which GPUs take derivatives; along a quad boundary a derivative-based seam would not show.
@@ -518,3 +638,22 @@ them. Assertions on rendered pixels, in both orientations:
   points 3° above the local horizontal is black.
 - **Texture gating:** right after the view is created, while a texture is still loading, the effect
   is invisible and the view is not `ready`; both change once all three textures are loaded.
+
+Cloud assertions use the bundled mode with fixture cloud maps (`clouds-none.png`, `clouds-full.png`,
+`clouds-patch.png`), the grey day map and the flat normal-specular map; expected values are derived
+in the test from upstream's constants:
+
+- **Cloud material:** under full cover, a lit point (`sunN` 0.85) matches the composite of the
+  surface (its day term darkened by the shadow, 1 − 0.35) and white cloud at alpha 0.95 within 3 per
+  channel and is near-white; a night point matches the dark cloud colour at alpha 0.25 over the
+  unchanged surface within 3 and stays dark; a point at the terminator is warm (red above green above
+  blue). A cloud map without cover leaves each pixel exactly as without clouds.
+- **Cloud shadow:** with a white patch on a black cloud map, in a Whole Earth view with zoom 4 over
+  the equator, the strip on the side of the patch opposite the shadow offset (at least 4 pixels
+  wide) is darker than without clouds by the linear factor 0.65 (within 0.04), and the strip on the
+  other side is unchanged within 2.
+- **Lights under clouds:** with the uniform grey night map at night and full cover, the pixel matches
+  the surface with a quarter of the lights (1 − 0.75) under the dark cloud at alpha 0.25 within 3
+  per channel.
+- **Glint under clouds:** at the specular point under full cover, an all-ocean and an all-land
+  specular mask give identical pixels; without clouds the ocean is brighter by at least 40.

@@ -12,7 +12,9 @@ paused. Three files implement this:
   ([renderer.md](renderer.md)) reads the scheduler's `timeMs` and `camera`.
 
 Each `EarthView` instance (one per screen on the desktop, one per screen on the lock screen)
-schedules itself from the wall clock. Instances share nothing and never wake each other.
+schedules itself from the wall clock. Their schedulers share nothing and never wake each other; the
+cloud layers of one engine share the live-cloud checks ([clouds.md](clouds.md)), and a new cloud map
+redraws once each view that shows it.
 
 The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`: `desiredFps`,
 `schedule`, `frame`, `targetLon`, `targetLat`), with four deliberate differences:
@@ -38,16 +40,17 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `clockStart` | NaN | Instant (ms since the Unix epoch) the clock shows when it (re)starts; NaN = now. |
 | `timeScale` | 1 | Simulated seconds per real second; 0 freezes the clock. |
 | `pixelWidth`, `pixelHeight` | `width`, `height` × `Screen.devicePixelRatio` | Size in device pixels used for pacing. |
-| `pauseRequested` | false | Explicit pause (wrapper, later network code, tests). |
+| `pauseRequested` | false | Explicit pause (wrapper, tests). |
 | `paused`, `pauseReasons` | — | Read-only: whether the view is paused and why. |
 | `debugFrameCounter` | false | Logs frames per minute to the journal. |
 | `debugLogPeriodMs` | 60000 | Period of the frame-counter log line. |
 | `boost(durationMs)` | — | Transition hook (below). |
+| `cloudMode` | `"live"` | `live`, `bundled` or `off` ([clouds.md](clouds.md)). |
 
 `clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override and `debugLogPeriodMs` exist for
-tests; the wallpaper leaves them at their defaults. The wallpaper wrapper (`main.qml`) sets `motion`
-and `debugFrameCounter` from its configuration (`contents/config/main.xml`, group `General`, entries
-`Motion` and `DebugFrameCounter`); there is no settings page.
+tests; the wallpaper leaves them at their defaults. The wallpaper wrapper (`main.qml`) sets `motion`,
+`cloudMode` and `debugFrameCounter` from its configuration (`contents/config/main.xml`, group
+`General`, entries `Motion`, `Clouds` and `DebugFrameCounter`); there is no settings page.
 
 The scheduler's read-only state, used by the tests and the frame counter: `timeMs`, `camera`,
 `intervalMs` (last computed interval), `timerRunning`, `timerIntervalMs`, `boosting`,
@@ -58,8 +61,9 @@ The scheduler's read-only state, used by the tests and the frame counter: `timeM
 `now() = simStart + (Date.now() − realStart) · timeScale`, in ms since the Unix epoch. The clock
 starts at `clockStart` (or the real time) when the scheduler starts and whenever `clockStart`
 changes. A `timeScale` change re-bases it (`simStart = now()`, `realStart = Date.now()`), so the
-shown time continues without a jump. `RedrawScheduler.qml` is the only file in the package that reads
-the clock.
+shown time continues without a jump. After either re-basing the scheduler emits `clockRebased()`;
+the cloud layer re-evaluates its live-cloud schedule on it. `RedrawScheduler.qml` is the only file in
+the package that reads the clock; the cloud layer takes its time from `now()`.
 
 ## Motion modes
 
@@ -141,8 +145,11 @@ animation stops and the single-shot timer takes over from the last update.
 
 Callers in the package pass 0: every change of the place, a view parameter, `motion`, `orbitSpeed`,
 `sunOffset`, `maxFps`, `maxIntervalMs`, `clockStart`, `timeScale`, `pixelWidth`, `pixelHeight` (and
-with them the device pixel ratio), the item's `width` or `height`, and each of the three textures
-(day map, night map, normal-specular map) reaching `Image.Ready`. Camera flights will pass their duration.
+with them the device pixel ratio), the item's `width` or `height`, each of the three textures
+(day map, night map, normal-specular map) reaching `Image.Ready`, each new cloud map shown (the
+bundled map, or a new live map after its swap) and each `cloudMode` change. A live-cloud check that
+finds no new map, a failure or a cloud timer firing causes no redraw. Camera flights will pass their
+duration.
 
 While a `FrameAnimation` runs in a window that is the only exposed window of its render thread's
 loop, Qt Quick's threaded render loop requests a new frame after every animation tick
@@ -158,8 +165,9 @@ reason to `pauseReasons`. When `paused` becomes true the scheduler stops the sin
 ends any boost (so the `FrameAnimation` stops): nothing wakes up while paused, and an update posted
 before the pause does nothing. When it becomes false the scheduler makes one synchronous update at
 `now()` (so it coalesces with any frame the state change itself causes) and then schedules
-normally. Settings changed while paused take effect with that update. `paused` is public so that
-later network code can honour it.
+normally. Settings changed while paused take effect with that update. The cloud layer honours
+`paused` too: a paused view makes no live-cloud request, runs no cloud timer and aborts a request it
+owns ([clouds.md](clouds.md#pause-abort-and-resume)).
 
 ### Signals
 
@@ -212,14 +220,16 @@ confirmed on real hardware.
 
 ## Timers in the package
 
-All in `RedrawScheduler.qml`; nothing else in the package has a `Timer`, `FrameAnimation`,
-`Behavior` or running animation.
+In `RedrawScheduler.qml` and `CloudLayer.qml`; nothing else in the package has a `Timer`,
+`FrameAnimation`, `Behavior` or running animation.
 
 | Object | Interval | Runs | Why it is not polling |
 |---|---|---|---|
 | Redraw `Timer` (`repeat: false`) | the redraw interval, `1000 / maxFps` … `maxIntervalMs` | re-armed by every update; stopped while paused or boosting | it fires only when the picture has moved one device pixel (or the maximum interval has passed) |
 | Boost `FrameAnimation` | every animation tick (vsync) | only while a `boost(durationMs > 0)` lasts and the view is not paused | bounded by the transition's duration |
 | Debug log `Timer` (`repeat: true`) | `debugLogPeriodMs`, default 60000 ms | only while `debugFrameCounter` is true | off by default; one log line per period |
+| `CloudLayer` check `Timer` (`repeat: false`) | the time until the hub's next live-cloud deadline for the view's map, converted to real time (`/ timeScale`): up to one 3-hour window, or a backoff of 1 to 60 minutes | only while the view is in `live` mode, not paused and has a future deadline; not with a frozen clock (`timeScale` 0) | it fires when a check is due ([clouds.md](clouds.md)); a firing that finds nothing due only re-arms |
+| `CloudLayer` request `Timer` (`repeat: false`) | 30 s for a HEAD, 120 s for a GET (real time) | only while a live-cloud request owned by the view is in flight | the time limit of that one request; stopped when it completes |
 
 ## Frame counter
 
@@ -249,7 +259,7 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   the maximum interval, the pitch factor and zoom clamp, time warp, the wall-clock motion modes,
   the pause predicate and input validation. Expected values are derived in the test.
 - `tests/pacing/tst_pacing.qml` (run by `tools/pacing-test.sh` on Xvfb with Mesa llvmpipe in a
-  192×108 window) counts frames the window actually swapped:
+  192×108 window, every view with the cloud mode `off`) counts frames the window actually swapped:
   - **Per motion mode and size:** the four sizes are simulated with `pixelWidth`/`pixelHeight`, and
     `timeScale` is chosen so that the computed interval is 100 ms (neither clamp binds); 2000 ms are
     counted. The count must lie within `[expected · 0.8 − 1, expected · 1.1 + 1]` of the expected
@@ -277,3 +287,6 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   - **Texture load:** in a settled `fixed` real-time view, swapping the night map's source for a
     fixture that loads asynchronously makes exactly one scheduler update once it is `Image.Ready`,
     and a frame is rendered.
+- `tests/clouds/tst_liveclouds.qml` ([clouds.md](clouds.md#tests)) checks the cloud layer's share:
+  a live-cloud check that finds the same map makes no scheduler update, a new map exactly one, and a
+  paused view runs neither cloud timer.

@@ -1,0 +1,458 @@
+// SPDX-License-Identifier: MIT
+// Live-cloud tests of the assembled EarthView (build/package) against the loopback server
+// started by tools/clouds-test.sh (tests/clouds/server.mjs; its address comes from the
+// generated build/clouds/server.mjs). Each case uses its own server prefix, so its live map
+// URLs (and the hub's state for them) are its own. The views' clocks stand still
+// (timeScale 0) and the cases move them by setting clockStart; one case runs the clock fast
+// to exercise the check timer. Cases:
+// - one HEAD per window at its start plus the offset, a GET only when the ETag changed, one
+//   redraw per new map and none for an unchanged one;
+// - nothing while paused, no timer running; the check after resume only when due; a pause
+//   aborts a hanging HEAD without counting it;
+// - the backoff sequence, a time-out as failure, and recovery;
+// - the bundled map shown before the first live map and while live clouds fail from the
+//   start; a shown live map kept through later failures (HTTP error, undecodable image);
+// - the swap: the shader's cloud map is always a ready image, the old map is released;
+// - two views, one HEAD and one download; a close view loads the 4096x2048 map;
+// - mode switching: off holds no cloud texture, bundled makes no request;
+// - every request of the hub went to the loopback server.
+import QtQuick
+import QtTest
+import "../../build/package/contents/ui/clouds.mjs" as Clouds
+import "../../build/clouds/server.mjs" as Server
+
+Item {
+    id: root
+
+    width: 192
+    height: 108
+
+    TestCase {
+        id: testCase
+
+        name: "LiveClouds"
+        when: windowShown
+
+        readonly property real minute: 60 * 1000
+        readonly property real windowMs: Clouds.WINDOW_MS
+        // A window start: 2024-06-20 00:00 UTC.
+        readonly property real t0: Date.UTC(2024, 5, 20, 0, 0, 0)
+        readonly property real offset: 25 * 60 * 1000
+        readonly property string path2k: "/images/2048x1024/clouds.jpg"
+        readonly property string path4k: "/images/4096x2048/clouds.jpg"
+
+        SignalSpy {
+            id: frameSpy
+            signalName: "frameSwapped"
+        }
+
+        SignalSpy {
+            id: cloudsOnSpy
+            signalName: "cloudsOnChanged"
+        }
+
+        // --- Helpers ------------------------------------------------------------------
+
+        function fixture(name) {
+            return Qt.resolvedUrl("../../build/clouds/fixtures/" + name).toString();
+        }
+
+        function base(prefix) {
+            return Server.BASE + "/" + prefix + "/images/";
+        }
+
+        function liveUrl(prefix, path) {
+            return Server.BASE + "/" + prefix + (path || path2k);
+        }
+
+        // A control request to the loopback server; returns { status, text }.
+        function http(method, path, body) {
+            const r = { done: false, status: 0, text: "" };
+            const xhr = new XMLHttpRequest();
+            xhr.onreadystatechange = function () {
+                if (xhr.readyState === XMLHttpRequest.DONE) {
+                    r.status = xhr.status;
+                    r.text = xhr.responseText;
+                    r.done = true;
+                }
+            };
+            xhr.open(method, Server.BASE + path);
+            if (body !== undefined)
+                xhr.setRequestHeader("Content-Type", "application/json");
+            xhr.send(body !== undefined ? JSON.stringify(body) : "");
+            tryVerify(() => r.done, 5000, method + " " + path + " did not finish");
+            compare(r.status, 200, method + " " + path + ": " + r.text);
+            return r;
+        }
+
+        function control(prefix, behaviour) {
+            http("POST", "/_control/" + prefix, behaviour);
+        }
+
+        // The map requests the server received for the prefix: [{ method, path }].
+        function serverLog(prefix) {
+            return JSON.parse(http("GET", "/_log/" + prefix).text);
+        }
+
+        function methods(prefix) {
+            return serverLog(prefix).map(e => e.method).join(",");
+        }
+
+        // Waits until the server has received count map requests for the prefix, then a
+        // little longer, and checks that no more arrived.
+        function expectRequests(prefix, count, label) {
+            tryVerify(() => serverLog(prefix).length >= count, 5000, label + ": expected " + count + " requests, got "
+                + JSON.stringify(serverLog(prefix)));
+            wait(250);
+            compare(serverLog(prefix).length, count, label + ": " + JSON.stringify(serverLog(prefix)));
+        }
+
+        // A live-cloud view on the prefix's server URLs at the instant t, clock standing still.
+        function create(prefix, t, props, parentItem) {
+            const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/EarthView.qml"));
+            compare(component.status, Component.Ready, "EarthView.qml failed to load: " + component.errorString());
+            const parent = parentItem ? parentItem : root;
+            const view = createTemporaryObject(component, parent, Object.assign({
+                width: parent.width,
+                height: parent.height,
+                motion: "fixed",
+                timeScale: 0,
+                clockStart: t,
+                cloudMode: "live",
+                liveCloudsBaseUrl: base(prefix),
+                liveCloudCheckOffsetMs: offset,
+                bundledCloudMap: Qt.resolvedUrl("../../build/package/contents/textures/clouds.jpg")
+            }, props || {}));
+            verify(view, "EarthView could not be instantiated");
+            // Small fixture textures for the globe, so views become ready quickly.
+            findChild(view, "dayMapImage").source = fixture("grey.png");
+            findChild(view, "nightMapImage").source = fixture("night-black.png");
+            findChild(view, "normalSpecularImage").source = fixture("flat.png");
+            return {
+                view: view,
+                layer: findChild(view, "cloudLayer"),
+                scheduler: findChild(view, "redrawScheduler"),
+                effect: findChild(view, "earthEffect")
+            };
+        }
+
+        function setTime(r, t) {
+            r.view.clockStart = t;
+        }
+
+        function frontSource(r) {
+            return r.layer.front.source.toString();
+        }
+
+        function showsVersion(r, etag) {
+            return r.view.liveCloudsShown && frontSource(r).indexOf("#v=" + encodeURIComponent(etag)) >= 0
+                && r.layer.front.status === Image.Ready;
+        }
+
+        function failures(prefix, path) {
+            const s = Clouds.sharedHub.urlState(liveUrl(prefix, path));
+            return s ? s.failures : -1;
+        }
+
+        // --- One HEAD per window, GET only on change -----------------------------------------
+
+        function test_checksPerWindow() {
+            const p = "window";
+            control(p, { etag: "\"a\"", body: "map1" });
+            const start = t0 + 10 * minute;
+            const r = create(p, start);
+            expectRequests(p, 2, "start-up");
+            compare(methods(p), "HEAD,GET");
+            compare(serverLog(p)[0].path, "/" + p + path2k, "the 2048x1024 map for Whole Earth");
+            tryVerify(() => showsVersion(r, "\"a\"") && r.view.ready, 10000, "the live map is shown");
+            compare(r.view.liveCloudsLastCheckMs, start);
+
+            setTime(r, t0 + 100 * minute);
+            expectRequests(p, 2, "later in the same window");
+            setTime(r, t0 + windowMs + offset - minute);
+            expectRequests(p, 2, "next window before the offset");
+
+            // Same ETag: one HEAD, no GET, and only the redraw of the clock change itself.
+            let updates = r.scheduler.updateCount;
+            const due = t0 + windowMs + offset;
+            setTime(r, due);
+            expectRequests(p, 3, "next window at the offset");
+            compare(serverLog(p)[2].method, "HEAD");
+            tryVerify(() => r.view.liveCloudsLastCheckMs === due, 5000, "the check succeeded");
+            wait(200);
+            compare(r.scheduler.updateCount, updates + 1, "an unchanged map causes no redraw");
+
+            // A new ETag: one HEAD and one GET, and exactly one redraw for the swap.
+            control(p, { etag: "\"b\"", body: "map2" });
+            updates = r.scheduler.updateCount;
+            setTime(r, t0 + 2 * windowMs + offset);
+            expectRequests(p, 5, "the window after the map changed");
+            compare(methods(p), "HEAD,GET,HEAD,HEAD,GET");
+            tryVerify(() => showsVersion(r, "\"b\""), 5000, "the new map is shown");
+            wait(200);
+            compare(r.scheduler.updateCount, updates + 2, "the clock change and the swap redraw once each");
+        }
+
+        // --- Pause ------------------------------------------------------------------------------
+
+        function test_pause() {
+            const p = "pause";
+            control(p, { etag: "\"a\"" });
+            const r = create(p, t0 + 5 * minute);
+            expectRequests(p, 2, "start-up");
+            tryVerify(() => showsVersion(r, "\"a\""), 10000);
+
+            r.view.pauseRequested = true;
+            verify(r.view.paused);
+            setTime(r, t0 + windowMs + offset + 5 * minute);
+            expectRequests(p, 2, "past the due time while paused");
+            verify(!r.layer.checkTimerRunning, "check timer runs while paused");
+            verify(!r.layer.requestTimerRunning, "request timer runs while paused");
+
+            // Resume before the due time: nothing.
+            setTime(r, t0 + windowMs + offset - 10 * minute);
+            r.view.pauseRequested = false;
+            expectRequests(p, 2, "resume before the due time");
+
+            // Resume after the due time: exactly one check.
+            r.view.pauseRequested = true;
+            setTime(r, t0 + windowMs + offset + 10 * minute);
+            r.view.pauseRequested = false;
+            expectRequests(p, 3, "resume after the due time");
+            compare(serverLog(p)[2].method, "HEAD");
+
+            // A pause during a hanging HEAD aborts it without counting a failure or a check.
+            control(p, { hang: true });
+            setTime(r, t0 + 2 * windowMs + offset);
+            expectRequests(p, 4, "the hanging check");
+            verify(r.layer.requestTimerRunning, "the request timer runs while the HEAD is in flight");
+            r.view.pauseRequested = true;
+            compare(Clouds.sharedHub.inFlight(), null, "the request was aborted");
+            verify(!r.layer.requestTimerRunning);
+            compare(failures(p), 0, "an abort is not a failure");
+            const lastCheck = r.view.liveCloudsLastCheckMs;
+            control(p, { hang: false });
+            r.view.pauseRequested = false;
+            expectRequests(p, 5, "the check after resume");
+            tryVerify(() => r.view.liveCloudsLastCheckMs === t0 + 2 * windowMs + offset && lastCheck < r.view.liveCloudsLastCheckMs,
+                5000, "the check after resume succeeded");
+        }
+
+        // --- Backoff ----------------------------------------------------------------------------
+
+        function test_backoff() {
+            const p = "backoff";
+            control(p, { status: 500 });
+            const start = t0 + 5 * minute;
+            const r = create(p, start, { liveCloudRequestTimeoutMs: 1000 });
+            expectRequests(p, 1, "first attempt");
+            tryVerify(() => failures(p) === 1, 5000);
+            let t = start;
+            let count = 1;
+            for (const gap of [1, 2, 4, 8, 16, 32, 60, 60]) {
+                t += gap * minute;
+                setTime(r, t - 1000);
+                expectRequests(p, count, "just before the retry after " + gap + " min");
+                setTime(r, t);
+                count++;
+                expectRequests(p, count, "the retry after " + gap + " min");
+                tryVerify(() => failures(p) === count, 5000, "failure " + count + " recorded");
+            }
+            verify(!r.view.liveCloudsShown);
+            verify(isNaN(r.view.liveCloudsLastCheckMs));
+
+            // A HEAD that does not answer within the time limit is a failure too.
+            control(p, { status: 200, hang: true });
+            t += 60 * minute;
+            setTime(r, t);
+            count++;
+            expectRequests(p, count, "the hanging retry");
+            tryVerify(() => failures(p) === count, 5000, "the time-out counts as a failure");
+
+            // Recovery: success, then the window schedule.
+            control(p, { hang: false, etag: "\"a\"" });
+            t += 60 * minute;
+            setTime(r, t);
+            count += 2;
+            expectRequests(p, count, "the successful retry (HEAD and GET)");
+            tryVerify(() => showsVersion(r, "\"a\"") && r.view.liveCloudsLastCheckMs === t, 5000);
+            compare(failures(p), 0);
+            const next = (Math.floor(t / windowMs) + 1) * windowMs + offset;
+            setTime(r, next - 1000);
+            expectRequests(p, count, "before the next window's check");
+            setTime(r, next);
+            expectRequests(p, count + 1, "the next window's check");
+        }
+
+        // --- Bundled map as stand-in, live map kept ------------------------------------------
+
+        function test_bundledBeforeFirstLiveMap() {
+            const p = "slow";
+            control(p, { delayMs: 1500 });
+            const r = create(p, t0 + 5 * minute);
+            tryVerify(() => r.layer.front.status === Image.Ready && r.view.ready, 10000, "the globe is shown with the bundled map");
+            compare(frontSource(r), r.view.bundledCloudMap.toString());
+            verify(!r.view.liveCloudsShown);
+            compare(r.effect.cloudsOn, 1);
+            tryVerify(() => showsVersion(r, "\"map1\""), 10000, "the live map follows");
+        }
+
+        function test_bundledWhileFailingFromTheStart() {
+            const p = "failing";
+            control(p, { status: 503 });
+            const r = create(p, t0 + 5 * minute);
+            expectRequests(p, 1, "the failing check");
+            tryVerify(() => failures(p) === 1 && r.layer.front.status === Image.Ready, 5000);
+            compare(frontSource(r), r.view.bundledCloudMap.toString());
+            verify(!r.view.liveCloudsShown);
+            compare(r.effect.cloudsOn, 1);
+        }
+
+        function test_liveMapKeptThroughFailures() {
+            const p = "kept";
+            control(p, { etag: "\"a\"" });
+            const r = create(p, t0 + 5 * minute);
+            tryVerify(() => showsVersion(r, "\"a\""), 10000);
+            const shown = frontSource(r);
+
+            control(p, { status: 500 });
+            const due = t0 + windowMs + offset;
+            setTime(r, due);
+            expectRequests(p, 3, "the failing check");
+            tryVerify(() => failures(p) === 1, 5000);
+            verify(r.view.liveCloudsShown, "the live map stays after an HTTP error");
+            compare(frontSource(r), shown);
+
+            // HEAD with a new ETag, GET with an undecodable body.
+            control(p, { status: 200, etag: "\"b\"", body: "garbage" });
+            setTime(r, due + minute);
+            expectRequests(p, 5, "the retry with an undecodable map");
+            tryVerify(() => failures(p) === 2, 5000, "the undecodable map counts as a failure");
+            verify(r.view.liveCloudsShown, "the live map stays after an undecodable map");
+            compare(frontSource(r), shown);
+            compare(r.layer.front.status, Image.Ready);
+            compare(r.layer.back.source.toString(), "", "the failed map is not held");
+        }
+
+        // --- Swap -------------------------------------------------------------------------------
+
+        function test_swap() {
+            const p = "swap";
+            control(p, { etag: "\"a\"", body: "map1" });
+            const r = create(p, t0 + 5 * minute);
+            tryVerify(() => showsVersion(r, "\"a\"") && r.view.ready, 10000);
+            const before = r.layer.front;
+            const fronts = [];
+            const recordFront = () => fronts.push(r.layer.front.status);
+            r.layer.frontChanged.connect(recordFront);
+            frameSpy.target = r.view.Window.window;
+            frameSpy.clear();
+            cloudsOnSpy.target = r.effect;
+            cloudsOnSpy.clear();
+
+            control(p, { etag: "\"b\"", body: "map2" });
+            setTime(r, t0 + windowMs + offset);
+            tryVerify(() => showsVersion(r, "\"b\""), 5000);
+            tryVerify(() => frameSpy.count > 0, 5000, "frames were rendered across the swap");
+            compare(cloudsOnSpy.count, 0, "the shader's cloud map was never missing");
+            compare(r.effect.cloudsOn, 1);
+            verify(fronts.length > 0 && fronts.every(s => s === Image.Ready), "the front image changed to a non-ready image: "
+                + JSON.stringify(fronts));
+            verify(r.layer.front !== before, "the images swapped");
+            compare(before.source.toString(), "", "the previous map's image is released");
+            compare(before.status, Image.Null);
+            r.layer.frontChanged.disconnect(recordFront);
+        }
+
+        // --- Two instances ----------------------------------------------------------------------
+
+        Item {
+            id: pair
+            width: 192
+            height: 108
+            Item { id: left; width: 96; height: 108 }
+            Item { id: right; x: 96; width: 96; height: 108 }
+        }
+
+        function test_twoInstancesOneDownload() {
+            const p = "two";
+            control(p, { etag: "\"a\"" });
+            pair.parent = root;
+            const a = create(p, t0 + 5 * minute, null, left);
+            const b = create(p, t0 + 5 * minute, null, right);
+            tryVerify(() => showsVersion(a, "\"a\"") && showsVersion(b, "\"a\""), 10000, "both views show the live map");
+            expectRequests(p, 2, "two views");
+            compare(methods(p), "HEAD,GET");
+
+            const c = create(p, t0 + 5 * minute, { view: "closeUp" });
+            tryVerify(() => showsVersion(c, "\"a\""), 10000, "the close view shows the live map");
+            expectRequests(p, 4, "the close view");
+            const log = serverLog(p);
+            compare(log[2].path, "/" + p + path4k, "the close view checks the 4096x2048 map");
+            compare(log[3].path, "/" + p + path4k, "the close view loads the 4096x2048 map");
+            pair.parent = null;
+        }
+
+        // --- Modes ------------------------------------------------------------------------------
+
+        function test_modes() {
+            const p = "modes";
+            const r = create(p, t0 + 5 * minute);
+            tryVerify(() => showsVersion(r, "\"map1\""), 10000);
+            expectRequests(p, 2, "live");
+
+            r.view.cloudMode = "off";
+            const a = findChild(r.view, "cloudMapImageA"), b = findChild(r.view, "cloudMapImageB");
+            compare(a.source.toString(), "");
+            compare(b.source.toString(), "");
+            compare(a.status, Image.Null, "off holds no cloud texture");
+            compare(b.status, Image.Null, "off holds no cloud texture");
+            compare(r.effect.cloudsOn, 0);
+            verify(r.view.ready, "the globe stays shown");
+            verify(!r.view.liveCloudsShown);
+            setTime(r, t0 + 3 * windowMs);
+            expectRequests(p, 2, "off");
+            verify(!r.layer.checkTimerRunning && !r.layer.requestTimerRunning);
+
+            r.view.cloudMode = "bundled";
+            tryVerify(() => r.layer.front.status === Image.Ready, 5000);
+            compare(frontSource(r), r.view.bundledCloudMap.toString());
+            compare(r.effect.cloudsOn, 1);
+            setTime(r, t0 + 6 * windowMs);
+            expectRequests(p, 2, "bundled");
+            verify(!r.layer.checkTimerRunning && !r.layer.requestTimerRunning);
+
+            const q = "bundledonly";
+            const s = create(q, t0 + 5 * minute, { cloudMode: "bundled" });
+            tryVerify(() => s.layer.front.status === Image.Ready && s.view.ready, 10000);
+            setTime(s, t0 + 4 * windowMs);
+            expectRequests(q, 0, "a bundled view");
+        }
+
+        // --- The check timer on a running clock ---------------------------------------------
+
+        function test_checkTimer() {
+            const p = "timer";
+            control(p, { etag: "\"a\"" });
+            // Half a simulated hour per real second; the next window's check is due one
+            // simulated hour (two real seconds) after the start-up check.
+            const r = create(p, t0 + windowMs + offset - 60 * minute, { timeScale: 1800 });
+            tryVerify(() => r.view.liveCloudsShown, 5000, "the start-up check");
+            compare(methods(p), "HEAD,GET");
+            verify(r.layer.checkTimerRunning, "the check timer is armed");
+            tryVerify(() => serverLog(p).length === 3, 5000, "the timer made the next window's check");
+            compare(serverLog(p)[2].method, "HEAD");
+            r.view.pauseRequested = true;
+            verify(!r.layer.checkTimerRunning, "no timer while paused");
+        }
+
+        // --- Hosts ------------------------------------------------------------------------------
+
+        function cleanupTestCase() {
+            const log = Clouds.sharedHub.requestLog;
+            verify(log.length > 0, "the hub made no request");
+            for (const e of log)
+                verify(e.url.indexOf(Server.BASE + "/") === 0, "a request left the loopback server: " + JSON.stringify(e));
+        }
+    }
+}

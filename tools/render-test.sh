@@ -64,12 +64,20 @@ magick -size 256x128 xc:'#0000ff' -fill '#ff0000' -draw 'rectangle 0,0 255,7' \
     -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/polar.png"
 # Night maps: uniform black (no city lights) and a uniform grey that passes the lights
 # threshold, so the whole night side glows. Normal-specular maps: flat (normal x, y at
-# 0.5, no ocean), and the shipped map with its ocean mask (blue) cleared.
+# 0.5, no ocean), the same flat map all ocean, and the shipped map with its ocean mask
+# (blue) cleared.
 magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-black.png"
 magick -size 64x32 xc:'#959595' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-grey.png"
 magick -size 64x32 xc:'#808000' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/flat.png"
 magick build/package/contents/textures/normal-specular.png -channel B -evaluate set 0 +channel \
     -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/no-ocean.png"
+magick -size 64x32 xc:'#8080ff' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/ocean.png"
+# Cloud maps: no cover, full cover, and a white patch (texels x 2162-2207, y 1001-1046 of
+# 4096x2048: longitude 10.02° to 14.06° east, latitude 2.02° south to 2.02° north) on black.
+magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/clouds-none.png"
+magick -size 64x32 xc:white -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/clouds-full.png"
+magick -size 4096x2048 xc:black -fill white -draw 'rectangle 2162,1001 2207,1046' \
+    -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/clouds-patch.png"
 
 export QT_QPA_PLATFORM=xcb
 export QSG_RHI_BACKEND=opengl

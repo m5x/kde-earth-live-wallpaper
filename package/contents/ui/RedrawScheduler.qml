@@ -59,6 +59,9 @@ Item {
     // Emitted after every update: the view renders exactly one frame for it, also when
     // the values did not change.
     signal frameRequested()
+    // Emitted after the clock was re-based (clockStart or timeScale changed): now() may
+    // have jumped, so time-based schedules elsewhere (the cloud layer) re-evaluate.
+    signal clockRebased()
 
     // --- State (read-only) --------------------------------------------------------------
 
@@ -202,7 +205,7 @@ Item {
         }
     }
 
-    onClockStartChanged: if (priv.started) { root.resetClock(); root.boost(0); }
+    onClockStartChanged: if (priv.started) { root.resetClock(); root.clockRebased(); root.boost(0); }
     onTimeScaleChanged: {
         if (!priv.started)
             return;
@@ -210,6 +213,7 @@ Item {
         priv.simStart = root.now();
         priv.realStart = Date.now();
         priv.timeScale = root.timeScale;
+        root.clockRebased();
         root.boost(0);
     }
     onOrbitSpeedChanged: {

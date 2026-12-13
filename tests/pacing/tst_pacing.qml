@@ -15,6 +15,7 @@ import QtTest
 import "../../build/package/contents/ui/pacing.mjs" as Pacing
 import "../../build/package/contents/ui/astronomy.mjs" as Astronomy
 import "../../build/package/contents/ui/camera.mjs" as Camera
+import "../../build/package/contents/ui/clouds.mjs" as Clouds
 
 Item {
     id: root
@@ -74,8 +75,10 @@ Item {
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/EarthView.qml"));
             compare(component.status, Component.Ready, "EarthView.qml failed to load: " + component.errorString());
             const parent = parentItem ? parentItem : root;
+            // Clouds off: the frame counts are those of the globe alone, and no view can reach
+            // a live-cloud server.
             const view = createTemporaryObject(component, parent,
-                Object.assign({ width: parent.width, height: parent.height }, props));
+                Object.assign({ width: parent.width, height: parent.height, cloudMode: "off" }, props));
             verify(view, "EarthView could not be instantiated");
             const scheduler = findChild(view, "redrawScheduler");
             verify(scheduler, "RedrawScheduler 'redrawScheduler' not found");
@@ -169,6 +172,11 @@ Item {
         function initTestCase() {
             console.log("GraphicsInfo: api " + GraphicsInfo.api + ", OpenGL " + GraphicsInfo.majorVersion + "."
                 + GraphicsInfo.minorVersion + ", profile " + GraphicsInfo.profile);
+        }
+
+        // No view of this test made a live-cloud request.
+        function cleanupTestCase() {
+            compare(JSON.stringify(Clouds.sharedHub.requestLog), "[]", "live-cloud requests were made");
         }
 
         // --- Frame counts per motion mode and resolution ------------------------------

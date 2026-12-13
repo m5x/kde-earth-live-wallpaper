@@ -534,17 +534,20 @@ The cloud map adds, per cloud mode:
 | `live`, most views | live map 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) |
 | `live`, close views (zoom above 1.5) | live map 4096×2048, 13 levels | 44739244 (42.7 MiB) | 145402544 (145.4 MB) |
 
-Without clouds, with the bundled map and with the 2048×1024 live map the total is within the budget
-of at most 120 MB of GPU memory per screen ([decisions.md](decisions.md)); with the 4096×2048 live
-map of close views it is not.
+[decisions.md](decisions.md) sets two budgets of GPU memory per screen: at most 120 MB in views up to
+zoom 1.5 and at most 150 MB in close views (zoom above 1.5). Without clouds, with the bundled map and
+with the 2048×1024 live map the total is at most 111.8 MB, within the 120 MB budget; in close views
+the 4096×2048 live map brings the total to 145.4 MB, within the 150 MB budget.
 
 During a swap the old and the new cloud map exist together until the old one is released. Qt Quick
 creates an `Image`'s texture when a consumer first asks for it, here the shader at the swap, and the
 old map's image source is cleared right after the swap, so both textures coexist at most around that
 scene-graph synchronisation: 2 × 11184812 bytes (123.0 MB in total) from the bundled to a
 2048×1024 live map, 11184812 + 44739244 bytes (156.6 MB) towards a 4096×2048 map, and
-2 × 44739244 bytes (190.1 MB) between two 4096×2048 maps. When the GPU memory is actually released is
-to be confirmed on real hardware.
+2 × 44739244 bytes (190.1 MB) between two 4096×2048 maps. These transient peaks are above the budgets
+as written: 123.0 MB is above the 120 MB budget of views up to zoom 1.5, 156.6 MB is above both
+budgets, and 190.1 MB is above the 150 MB budget of close views. When the GPU memory is actually
+released is to be confirmed on real hardware.
 
 In the process's main memory, Qt Quick's pixmap cache keeps the decoded image of each map an `Image`
 shows (one byte per pixel for a greyscale JPEG: 2 MiB for 2048×1024, 8 MiB for 4096×2048), once per

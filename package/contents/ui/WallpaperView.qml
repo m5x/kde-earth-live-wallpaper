@@ -5,7 +5,8 @@
 // every entry (docs/camera.md); a change of the view, a fine-tuning value, the place or the
 // motion makes the camera fly to the new target. While no place is chosen, DefaultPlace.qml
 // (loaded only then) derives one offline (docs/place.md). The EarthView is created once the
-// place is known, so the first frame shows it and no flight follows start-up.
+// place is known, so the first frame shows it and no flight follows start-up. The info line
+// (InfoLine.qml) is loaded above it only while it is switched on.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -39,7 +40,9 @@ Item {
             PlaceLatitude: c.PlaceLatitude,
             PlaceLongitude: c.PlaceLongitude,
             OrbitSpeed: c.OrbitSpeed,
-            Motion: c.Motion
+            Motion: c.Motion,
+            MaximumQuality: c.MaximumQuality,
+            InfoLine: c.InfoLine
         } : null);
     }
 
@@ -93,6 +96,27 @@ Item {
         sourceComponent: earthViewComponent
     }
 
+    // The info line (InfoLine.qml), loaded only while it is switched on; above the view.
+    Loader {
+        id: infoLineLoader
+        objectName: "infoLineLoader"
+        anchors.fill: parent
+        active: root.settings.infoLine && viewLoader.item !== null
+        sourceComponent: infoLineComponent
+    }
+
+    Component {
+        id: infoLineComponent
+
+        InfoLine {
+            objectName: "infoLine"
+            placeName: root.placeName
+            placeSource: root.placeSource
+            minuteMs: viewLoader.item ? (viewLoader.item as EarthView).minuteMs : NaN
+            liveCloudsShown: viewLoader.item ? (viewLoader.item as EarthView).liveCloudsShown : false
+        }
+    }
+
     Component {
         id: earthViewComponent
 
@@ -112,6 +136,8 @@ Item {
             lon: root.place.lon
             motion: root.settings.motion
             orbitSpeed: root.settings.orbitSpeed
+            maxFps: root.settings.maxFps
+            minuteTicks: root.settings.infoLine
             cloudMode: root.configuration && root.configuration.Clouds ? root.configuration.Clouds : "live"
             debugFrameCounter: root.configuration ? root.configuration.DebugFrameCounter === true : false
         }

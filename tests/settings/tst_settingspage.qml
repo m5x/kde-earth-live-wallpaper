@@ -1,0 +1,493 @@
+// SPDX-License-Identifier: MIT
+// Headless tests of the settings page (build/package/contents/ui/config.qml) loaded through
+// SettingsHost.qml, which reproduces the desktop dialog's and the screen locker settings' cfg_
+// protocols, under Mesa llvmpipe on Xvfb (tools/settings-test.sh). Any warning fails a test.
+// - the page loads in both protocols and has exactly one cfg_ property per main.xml entry;
+// - each control changes the entry it is meant to, through real input (desktop: unsaved changes;
+//   screen locker: an immediate write into the configuration);
+// - the wallpaper honours what the page wrote (WallpaperView fed with the applied configuration);
+// - the screen locker's Defaults restores the documented defaults in the page and its controls;
+// - place search through the UI, quick places and validated manual coordinates;
+// - shipped copy: the EUMETSAT notice, the Earth Now credit, the "not affiliated" statement of
+//   CREDITS.md and the live-cloud server, in every cloud mode;
+// - no horizontal overflow at the desktop dialog's minimum width;
+// - screenshots of each section in build/screenshots/.
+import QtQuick
+import QtQuick.Window
+import QtTest
+import org.kde.kirigami as Kirigami
+import "../../build/package/contents/ui/camera.mjs" as Camera
+import "../../build/package/contents/ui/citysearch.mjs" as CitySearch
+import "../../build/package/contents/ui/clouds.mjs" as Clouds
+import "../../build/package/contents/ui/settingslogic.mjs" as Logic
+import "../../build/package/contents/data/cities.mjs" as Cities
+
+Item {
+    id: root
+
+    width: 640
+    height: 2900
+
+    TestCase {
+        id: testCase
+
+        name: "SettingsPage"
+        when: windowShown
+
+        // The section objectNames, in page order, with their screenshot names.
+        readonly property var sections: [
+            { objectName: "viewSection", file: "view" },
+            { objectName: "placeSection", file: "place" },
+            { objectName: "motionSection", file: "motion" },
+            { objectName: "cloudsSection", file: "clouds" },
+            { objectName: "displaySection", file: "display" },
+            { objectName: "aboutSection", file: "about" }
+        ]
+
+        function init() {
+            failOnWarning(/.*/);
+        }
+
+        // --- Helpers ------------------------------------------------------------------
+
+        function createHost(protocol, initialValues, width) {
+            const component = Qt.createComponent(Qt.resolvedUrl("SettingsHost.qml"));
+            compare(component.status, Component.Ready, "SettingsHost.qml: " + component.errorString());
+            const host = createTemporaryObject(component, root,
+                { protocol: protocol, initialValues: initialValues ? initialValues : {}, width: width ? width : root.width });
+            verify(host);
+            const page = host.load();
+            verify(page, "the settings page did not load");
+            verify(page.height > 0 && page.height <= root.height, "page height " + page.height);
+            waitForRendering(page);
+            return host;
+        }
+
+        function find(host, name) {
+            const object = findChild(host.page, name);
+            verify(object, "no item named " + name);
+            return object;
+        }
+
+        function click(host, name) {
+            const item = find(host, name);
+            verify(item.visible && item.enabled, name + " is visible and enabled");
+            mouseClick(item);
+            return item;
+        }
+
+        // Clicks a slider at a fraction of its track; returns the slider.
+        function slide(host, name, fraction) {
+            const slider = find(host, name);
+            verify(slider.enabled, name + " is enabled");
+            const handleSpace = slider.availableWidth - (slider.handle ? slider.handle.width : 0);
+            const x = slider.leftPadding + (slider.handle ? slider.handle.width / 2 : 0) + handleSpace * fraction;
+            mouseClick(slider, x, slider.height / 2);
+            return slider;
+        }
+
+        function typeText(text) {
+            for (const ch of text)
+                keyClick(ch);
+        }
+
+        function cfg(host, key) {
+            return host.page["cfg_" + key];
+        }
+
+        // Every visible text of the page (Text, Label, button and form-label texts).
+        function visibleTexts(item, out) {
+            const result = out ? out : [];
+            if (!item || !item.visible)
+                return result;
+            if (typeof item.text === "string" && item.text !== "" && item.opacity > 0
+                && item.width > 0 && item.height > 0)
+                result.push({ item: item, text: item.text });
+            for (let i = 0; i < item.children.length; ++i)
+                visibleTexts(item.children[i], result);
+            return result;
+        }
+
+        function collapse(text) {
+            return text.replace(/\s+/g, " ").trim();
+        }
+
+        // The "Not affiliated" paragraph of CREDITS.md.
+        function notAffiliatedStatement() {
+            const xhr = new XMLHttpRequest();
+            xhr.open("GET", Qt.resolvedUrl("../../CREDITS.md"), false);
+            xhr.send();
+            const m = /## Not affiliated\s+([\s\S]*?)\n\n/.exec(xhr.responseText);
+            verify(m, "CREDITS.md has a \"Not affiliated\" paragraph");
+            return collapse(m[1]);
+        }
+
+        function city(name, country) {
+            const all = CitySearch.parseCities(Cities.CITIES);
+            for (const c of all) {
+                if (c.name === name && c.country === country)
+                    return c;
+            }
+            fail("city " + name + " not in the list");
+        }
+
+        function localPath(relative) {
+            return decodeURIComponent(Qt.resolvedUrl(relative).toString().replace(/^file:\/\//, ""));
+        }
+
+        // --- Loading --------------------------------------------------------------------
+
+        function test_loads_data() {
+            return [{ tag: "desktop" }, { tag: "kcm" }];
+        }
+
+        function test_loads(data) {
+            const host = createHost(data.tag);
+            const page = host.page;
+            const keys = [];
+            for (const k in page) {
+                if (k.indexOf("cfg_") === 0 && typeof page[k] !== "function")
+                    keys.push(k.slice(4));
+            }
+            keys.sort();
+            const names = host.entries.map(e => e.name).sort();
+            compare(keys.join(","), names.join(","), "one cfg_ property per main.xml entry and no other");
+            for (const e of host.entries)
+                compare(cfg(host, e.name), e.defaultValue, e.name + " starts at its default");
+            verify(page.implicitHeight > 0);
+            compare(page.formLayout.length, 6);
+            for (const s of sections)
+                verify(findChild(page, s.objectName).visible, s.objectName);
+            verify(!host.unsavedChanges);
+        }
+
+        // --- Each control ------------------------------------------------------------------
+
+        function controlRows() {
+            const closeUp = Camera.VIEWS.closeUp;
+            return [
+                { tag: "view close-up", initial: { FineTuned: true }, click: "viewCloseUp", expect: { View: "closeUp", FineTuned: false } },
+                { tag: "view horizon", initial: { FineTuned: true }, click: "viewHorizon", expect: { View: "horizon", FineTuned: false } },
+                { tag: "view side", initial: { FineTuned: true }, click: "viewSideView", expect: { View: "sideView", FineTuned: false } },
+                { tag: "view far out", initial: { FineTuned: true }, click: "viewFarOut", expect: { View: "farOut", FineTuned: false } },
+                { tag: "view whole earth", initial: { View: "closeUp" }, click: "viewWholeEarth", expect: { View: "wholeEarth" } },
+                { tag: "earth left", initial: { View: "sideView" }, click: "earthLeft", expect: { SideViewLeft: true } },
+                { tag: "earth right", initial: { View: "sideView", SideViewLeft: true }, click: "earthRight", expect: { SideViewLeft: false } },
+                { tag: "zoom", initial: { View: "closeUp" }, slider: "zoomSlider", param: "zoom", fraction: 0.8 },
+                { tag: "pitch", initial: { View: "closeUp" }, slider: "pitchSlider", param: "pitch", fraction: 0.6 },
+                { tag: "heading", initial: { View: "closeUp" }, slider: "headingSlider", param: "heading", fraction: 0.75 },
+                { tag: "rotation", initial: { View: "closeUp" }, slider: "tiltSlider", param: "tilt", fraction: 0.25 },
+                { tag: "field of view", initial: { View: "closeUp" }, slider: "fovSlider", param: "fov", fraction: 0.7 },
+                { tag: "horizontal", initial: { View: "closeUp" }, slider: "shiftXSlider", param: "shiftX", fraction: 0.8 },
+                { tag: "vertical", initial: { View: "closeUp" }, slider: "shiftYSlider", param: "shiftY", fraction: 0.2 },
+                { tag: "reset to view", initial: { View: "closeUp", FineTuned: true, Zoom: 5 }, click: "resetToView", expect: { FineTuned: false } },
+                { tag: "motion orbit", click: "motionOrbit", expect: { Motion: "orbit" } },
+                { tag: "motion sun", click: "motionSun", expect: { Motion: "sun" } },
+                { tag: "motion fixed", initial: { Motion: "orbit" }, click: "motionFixed", expect: { Motion: "fixed" } },
+                { tag: "orbit speed", initial: { Motion: "orbit" }, slider: "orbitSpeedSlider", fraction: 0.9 },
+                { tag: "orbit west", initial: { Motion: "orbit" }, click: "orbitWest", expect: { OrbitSpeed: -0.4 } },
+                { tag: "orbit east", initial: { Motion: "orbit", OrbitSpeed: -1 }, click: "orbitEast", expect: { OrbitSpeed: 1 } },
+                { tag: "clouds built-in", click: "cloudsBundled", expect: { Clouds: "bundled" } },
+                { tag: "clouds off", click: "cloudsOff", expect: { Clouds: "off" } },
+                { tag: "clouds live", initial: { Clouds: "off" }, click: "cloudsLive", expect: { Clouds: "live" } },
+                { tag: "info line", click: "infoLineSwitch", expect: { InfoLine: true } },
+                { tag: "maximum quality", click: "maximumQualitySwitch", expect: { MaximumQuality: true } },
+                { tag: "frame counter", click: "frameCounterSwitch", expect: { DebugFrameCounter: true } },
+                { tag: "default place", initial: { PlaceChosen: true, PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03 },
+                    click: "useDefaultPlace", expect: { PlaceChosen: false } }
+            ];
+        }
+
+        function test_control_data() {
+            const rows = [];
+            for (const protocol of ["desktop", "kcm"]) {
+                for (const row of controlRows())
+                    rows.push(Object.assign({}, row, { tag: protocol + ": " + row.tag, protocol: protocol }));
+            }
+            return rows;
+        }
+
+        function test_control(data) {
+            const host = createHost(data.protocol, data.initial);
+            let expect = data.expect;
+            if (data.slider) {
+                const slider = slide(host, data.slider, data.fraction);
+                if (data.param) {
+                    // The first move fine-tunes: the view's values, the moved one, FineTuned.
+                    const value = data.param === "zoom" ? Logic.zoomFromSlider(slider.value) : slider.value;
+                    expect = Logic.fineTune(data.initial, data.param, value);
+                    compare(expect.FineTuned, true);
+                    compare(Object.keys(expect).length, 8, "the first move writes all seven values and FineTuned");
+                } else {
+                    expect = { OrbitSpeed: Logic.speedFromSlider(slider.value, true) };
+                }
+            } else {
+                click(host, data.click);
+            }
+            for (const key in expect) {
+                const actual = cfg(host, key);
+                if (typeof expect[key] === "number")
+                    verify(Math.abs(actual - expect[key]) < 1e-9, key + " = " + actual + ", expected " + expect[key]);
+                else
+                    compare(actual, expect[key], key);
+                if (data.protocol === "kcm")
+                    compare(host.map.value(key), actual, key + " written into the configuration at once");
+            }
+            if (data.protocol === "desktop") {
+                verify(host.unsavedChanges, "the desktop dialog sees unsaved changes");
+                host.saveConfig();
+                for (const key in expect)
+                    compare(host.map.value(key), cfg(host, key), key + " applied");
+            } else {
+                verify(host.configurationChangedCount > 0);
+            }
+        }
+
+        // --- The wallpaper honours the page ----------------------------------------------------
+
+        function test_runtimeHonoursThePage() {
+            const host = createHost("desktop");
+            click(host, "viewSideView");
+            click(host, "earthLeft");
+            const slider = slide(host, "zoomSlider", 0.7);
+            const zoom = Logic.zoomFromSlider(slider.value);
+            click(host, "motionOrbit");
+            click(host, "orbitWest");
+            click(host, "infoLineSwitch");
+            click(host, "maximumQualitySwitch");
+            click(host, "frameCounterSwitch");
+            click(host, "quick_europe");
+            host.saveConfig();
+            verify(!host.unsavedChanges);
+            const values = host.values();
+            compare(values.Clouds, "live");
+
+            // The view starts hidden (paused: no live-cloud request) until its live maps point at a
+            // loopback address where nothing listens.
+            const holder = Qt.createQmlObject("import QtQuick; Item { visible: false; width: 192; height: 108 }", root, "holder");
+            const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
+            compare(component.status, Component.Ready, component.errorString());
+            const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values });
+            const view = findChild(wallpaper, "earthView");
+            verify(view);
+            verify(view.paused);
+            view.liveCloudsBaseUrl = "http://127.0.0.1:9/images/";
+            holder.visible = true;
+            tryVerify(() => !view.paused, 2000);
+            const scheduler = findChild(view, "redrawScheduler");
+            compare(view.view, "sideViewMirrored");
+            verify(Math.abs(scheduler.targetCamera.zoom - zoom) < 1e-9, "zoom " + scheduler.targetCamera.zoom);
+            compare(scheduler.targetCamera.pitch, Camera.VIEWS.sideViewMirrored.pitch);
+            compare(view.lat, 48);
+            compare(view.lon, 12);
+            compare(wallpaper.placeName, "Europe");
+            compare(view.motion, "orbit");
+            compare(view.orbitSpeed, -0.4);
+            compare(view.cloudMode, "live");
+            compare(view.maxFps, 60);
+            verify(view.debugFrameCounter);
+            verify(findChild(wallpaper, "infoLineLoader").active);
+            wait(300);
+            holder.visible = false;
+            holder.destroy();
+        }
+
+        // --- Defaults ----------------------------------------------------------------------------
+
+        function test_defaults() {
+            const host = createHost("kcm", { View: "horizon", Motion: "sun", Clouds: "off", InfoLine: true, PlaceChosen: true,
+                PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03 });
+            slide(host, "pitchSlider", 0.3);
+            click(host, "maximumQualitySwitch");
+            click(host, "frameCounterSwitch");
+            compare(cfg(host, "FineTuned"), true);
+            host.defaults(11);
+            for (const e of host.entries)
+                compare(cfg(host, e.name), e.defaultValue, e.name + " back at its documented default");
+            compare(cfg(host, "View"), "wholeEarth");
+            compare(cfg(host, "Motion"), "fixed");
+            compare(cfg(host, "PlaceChosen"), false);
+            compare(cfg(host, "Clouds"), "live");
+            compare(cfg(host, "MaximumQuality"), false);
+            compare(cfg(host, "InfoLine"), false);
+            verify(find(host, "viewWholeEarth").checked);
+            verify(find(host, "motionFixed").checked);
+            verify(find(host, "cloudsLive").checked);
+            const whole = Camera.VIEWS.wholeEarth;
+            verify(Math.abs(find(host, "zoomSlider").value - Logic.sliderFromZoom(whole.zoom)) < 1e-9);
+            compare(find(host, "pitchSlider").value, whole.pitch);
+            compare(find(host, "headingSlider").value, whole.heading);
+            compare(find(host, "tiltSlider").value, whole.tilt);
+            compare(find(host, "fovSlider").value, whole.fov);
+            compare(find(host, "shiftXSlider").value, whole.shiftX);
+            compare(find(host, "shiftYSlider").value, whole.shiftY);
+            verify(!find(host, "infoLineSwitch").checked);
+            verify(!find(host, "maximumQualitySwitch").checked);
+            verify(!find(host, "frameCounterSwitch").checked);
+            verify(!find(host, "resetToView").enabled);
+            verify(!find(host, "useDefaultPlace").visible);
+        }
+
+        // --- Place ---------------------------------------------------------------------------
+
+        function test_placeSearch() {
+            const host = createHost("desktop");
+            const field = click(host, "placeSearch");
+            verify(field.activeFocus);
+            typeText("prag");
+            const section = find(host, "placeSection");
+            const results = find(host, "placeResults");
+            verify(results.visible);
+            let index = -1;
+            for (let i = 0; i < section.results.length; ++i) {
+                if (section.results[i].name === "Prague" && section.results[i].country === "CZ")
+                    index = i;
+            }
+            verify(index >= 0, "Prague is among the results");
+            verify(section.results.length <= 8);
+            const shown = visibleTexts(results).map(t => t.text).join("\n");
+            verify(shown.indexOf("Prague, CZ") >= 0, "the results show the name and the country: " + shown);
+            for (let i = 0; i <= index; ++i)
+                keyClick(Qt.Key_Down);
+            compare(results.currentIndex, index);
+            keyClick(Qt.Key_Return);
+            const prague = city("Prague", "CZ");
+            compare(cfg(host, "PlaceChosen"), true);
+            compare(cfg(host, "PlaceName"), "Prague");
+            compare(cfg(host, "PlaceLatitude"), prague.lat);
+            compare(cfg(host, "PlaceLongitude"), prague.lon);
+            compare(field.text, "", "choosing clears the search");
+            verify(find(host, "activePlace").text.indexOf("Prague") === 0);
+
+            // Diacritics: typed as ASCII, and as the name itself (inserted like an input method
+            // commit: QTest types only Latin-1 characters).
+            mouseClick(field);
+            typeText("lodz");
+            verify(section.results.some(c => c.name === "Łódź"), "lodz finds Łódź");
+            keyClick(Qt.Key_Escape);
+            compare(field.text, "", "Escape clears the search");
+            field.insert(0, "łódź");
+            verify(section.results.some(c => c.name === "Łódź"), "łódź finds Łódź");
+            keyClick(Qt.Key_Escape);
+
+            typeText("zzzzq");
+            verify(find(host, "placeNoMatch").visible, "a query without a match says so");
+            verify(!results.visible);
+            keyClick(Qt.Key_Escape);
+            verify(!find(host, "placeNoMatch").visible);
+
+            click(host, "quick_southPole");
+            compare(cfg(host, "PlaceLatitude"), -80);
+            compare(cfg(host, "PlaceLongitude"), 0);
+            compare(cfg(host, "PlaceName"), "South Pole");
+        }
+
+        function test_manualCoordinates() {
+            const host = createHost("desktop");
+            const lat = find(host, "placeLatitude");
+            const lon = find(host, "placeLongitude");
+            const button = find(host, "useCoordinates");
+            const message = find(host, "coordinatesMessage");
+            verify(!button.enabled, "empty fields are not valid");
+            mouseClick(lat);
+            typeText("91");
+            mouseClick(lon);
+            typeText("10");
+            verify(!button.enabled, "latitude 91 is rejected");
+            verify(message.visible && message.text.indexOf("Latitude") >= 0 && message.text.indexOf("Longitude") < 0,
+                "the message names the latitude: " + message.text);
+            lat.clear();
+            mouseClick(lat);
+            typeText("abc");
+            verify(!button.enabled, "abc is rejected");
+            verify(message.text.indexOf("Latitude") >= 0);
+            lat.clear();
+            verify(!button.enabled, "an empty latitude is rejected");
+            mouseClick(lat);
+            typeText("50,5");
+            verify(!button.enabled, "50,5 is not a number under the C locale");
+            lat.clear();
+            lon.clear();
+            mouseClick(lat);
+            typeText("-33.87");
+            mouseClick(lon);
+            typeText("151.21");
+            verify(button.enabled, "-33.87, 151.21 is accepted");
+            verify(!message.visible);
+            mouseClick(button);
+            compare(cfg(host, "PlaceChosen"), true);
+            compare(cfg(host, "PlaceLatitude"), -33.87);
+            compare(cfg(host, "PlaceLongitude"), 151.21);
+            compare(cfg(host, "PlaceName"), "33.87° S, 151.21° E");
+            compare(lat.text, "");
+        }
+
+        // --- Shipped copy --------------------------------------------------------------------
+
+        function test_shippedCopy_data() {
+            return [{ tag: "live", mode: "live" }, { tag: "bundled", mode: "bundled" }, { tag: "off", mode: "off" }];
+        }
+
+        function test_shippedCopy(data) {
+            const host = createHost("desktop", { Clouds: data.mode });
+            const all = collapse(visibleTexts(host.page).map(t => t.text).join(" \n "));
+            verify(all.indexOf("Contains modified EUMETSAT data") >= 0, "the EUMETSAT notice is shown");
+            verify(all.indexOf("Earth Now by Henning Sobota") >= 0, "the Earth Now credit is shown");
+            const statement = notAffiliatedStatement();
+            verify(all.indexOf(statement) >= 0, "the \"not affiliated\" statement of CREDITS.md is shown: " + statement);
+            verify(all.indexOf("clouds.matteason.co.uk") >= 0, "the live-cloud server is named");
+            const notice = find(host, "eumetsatNotice");
+            compare(notice.text, "Contains modified EUMETSAT data");
+            verify(notice.visible && notice.height > 0, "the notice is visible in mode " + data.mode);
+        }
+
+        // --- Layout ---------------------------------------------------------------------------
+
+        function test_noHorizontalOverflow_data() {
+            return [{ tag: "30 grid units", units: 30 }, { tag: "640 px", px: 640 }];
+        }
+
+        function test_noHorizontalOverflow(data) {
+            const width = data.units ? data.units * Kirigami.Units.gridUnit : data.px;
+            const host = createHost("desktop", { View: "sideView", Motion: "orbit" }, width);
+            const page = host.page;
+            compare(page.width, width);
+            const offenders = [];
+            const walk = item => {
+                if (!item.visible)
+                    return;
+                const right = item.mapToItem(page, item.width, 0).x;
+                if (item.width > 0 && right > page.width + 1)
+                    offenders.push((item.objectName || item.toString()) + " ends at " + right.toFixed(0));
+                for (let i = 0; i < item.children.length; ++i)
+                    walk(item.children[i]);
+            };
+            walk(page);
+            console.log("settings: page " + width + " px wide, " + page.height.toFixed(0) + " px high");
+            compare(offenders.join("; "), "", "nothing extends beyond the page at " + width + " px");
+        }
+
+        // --- Screenshots ----------------------------------------------------------------------
+
+        function test_screenshots() {
+            const host = createHost("desktop", { View: "closeUp", FineTuned: true, Zoom: 2.6, Pitch: 24, Heading: 0, Tilt: -8,
+                Fov: 30, ShiftX: 0.1, ShiftY: -0.2, PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09,
+                PlaceLongitude: 14.42, Motion: "orbit" });
+            for (const s of sections) {
+                const item = findChild(host.page, s.objectName);
+                const image = grabImage(item);
+                compare(image.width, Math.round(item.width), s.objectName + " width");
+                let differs = false;
+                const first = image.pixel(1, 1);
+                for (let y = 0; y < image.height && !differs; y += 7) {
+                    for (let x = 0; x < image.width && !differs; x += 7) {
+                        if (!Qt.colorEqual(image.pixel(x, y), first))
+                            differs = true;
+                    }
+                }
+                verify(differs, s.objectName + " screenshot is not uniform");
+                image.save(localPath("../../build/screenshots/settings-" + s.file + ".png"));
+            }
+        }
+    }
+}

@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MIT
+// The translation pass of tools/settings-test.sh: LANG=de_DE.UTF-8, LANGUAGE=de and a pseudo
+// catalog that translates every message of the package's template to "⟦<message>⟧", installed
+// under the package's translation domain in a standard locale directory (XDG_DATA_DIRS). Proves in
+// one run that every visible text of the settings page and of the info line goes through the
+// domain, that the template extraction finds the qualified tr.i18nc(...) calls, and that numbers,
+// dates and coordinates follow the system locale. Any warning fails a test.
+import QtQuick
+import QtTest
+
+Item {
+    id: root
+
+    width: 640
+    height: 2900
+
+    TestCase {
+        id: testCase
+
+        name: "Translation"
+        when: windowShown
+
+        function init() {
+            failOnWarning(/.*/);
+        }
+
+        function createHost(initialValues) {
+            const component = Qt.createComponent(Qt.resolvedUrl("SettingsHost.qml"));
+            compare(component.status, Component.Ready, "SettingsHost.qml: " + component.errorString());
+            const host = createTemporaryObject(component, root, { protocol: "desktop", initialValues: initialValues, width: root.width });
+            verify(host.load(), "the settings page did not load");
+            return host;
+        }
+
+        function visibleTexts(item, out) {
+            const result = out ? out : [];
+            if (!item || !item.visible)
+                return result;
+            if (typeof item.text === "string" && item.text !== "" && item.opacity > 0 && item.width > 0 && item.height > 0)
+                result.push({ item: item, text: item.text });
+            for (let i = 0; i < item.children.length; ++i)
+                visibleTexts(item.children[i], result);
+            return result;
+        }
+
+        function test_locale() {
+            console.log("translation: locale " + Qt.locale().name + ", decimal point \"" + Qt.locale().decimalPoint
+                + "\", short date and time format \"" + Qt.locale().dateTimeFormat(Locale.ShortFormat) + "\"");
+            compare(Qt.locale().name, "de_DE");
+        }
+
+        function test_everyPageTextIsTranslated() {
+            const host = createHost({ PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09, PlaceLongitude: 14.42 });
+            const texts = visibleTexts(host.page);
+            verify(texts.length > 50, texts.length + " visible texts");
+            const untranslated = [];
+            for (const t of texts) {
+                // Locale-formatted numbers (slider values without a unit) are not messages.
+                if (/^[-+−]?[\d.,\s]+$/.test(t.text))
+                    continue;
+                if (t.text.indexOf("⟦") < 0)
+                    untranslated.push(t.text);
+            }
+            compare(untranslated.join(" | "), "", "every visible text comes from the catalog");
+            const active = findChild(host.page, "activePlace").text;
+            verify(active.indexOf("50,09° N") >= 0 && active.indexOf("14,42° E") >= 0,
+                "coordinates in the German number format: " + active);
+            const notice = findChild(host.page, "eumetsatNotice").text;
+            compare(notice, "⟦Contains modified EUMETSAT data⟧");
+        }
+
+        function test_manualCoordinatesFollowTheLocale() {
+            const host = createHost({});
+            const lat = findChild(host.page, "placeLatitude");
+            const lon = findChild(host.page, "placeLongitude");
+            const button = findChild(host.page, "useCoordinates");
+            lat.text = "50,5";
+            lon.text = "14,4";
+            verify(button.enabled, "50,5 is a number in the German locale");
+            mouseClick(button);
+            compare(host.page.cfg_PlaceLatitude, 50.5);
+            compare(host.page.cfg_PlaceLongitude, 14.4);
+            compare(host.page.cfg_PlaceName, "⟦⟦50,50° N⟧, ⟦14,40° E⟧⟧");
+        }
+
+        function test_infoLineIsTranslated() {
+            const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/InfoLine.qml"));
+            compare(component.status, Component.Ready, component.errorString());
+            const line = createTemporaryObject(component, root, { placeName: "Prague", placeSource: "chosen",
+                minuteMs: Date.UTC(2026, 2, 20, 14, 5, 0), liveCloudsShown: true });
+            console.log("translation: info line \"" + line.text + "\"");
+            compare(line.text, "Prague⟦  ·  ⟧20.03.26 14:05⟦  ·  ⟧⟦Sun overhead at ⟦0,0° N⟧, ⟦29,4° W⟧⟧⟦  ·  ⟧⟦Live clouds⟧");
+            const fallback = createTemporaryObject(component, root, { placeSource: "fallback", minuteMs: Date.UTC(2026, 2, 20, 14, 5, 0) });
+            verify(fallback.text.indexOf("⟦Prague Castle⟧") === 0, fallback.text);
+        }
+    }
+}

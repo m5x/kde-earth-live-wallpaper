@@ -18,7 +18,7 @@
 
 import { VIEWS, viewPreset } from "./camera.mjs";
 import { wrap180, DEFAULT_ORBIT_SPEED, MOTIONS, DEFAULT_MOTION, DEFAULT_SUN_OFFSET, DEFAULT_MAX_FPS,
-    DEFAULT_MAX_INTERVAL_MS } from "./pacing.mjs";
+    MAXIMUM_QUALITY_FPS, DEFAULT_MAX_INTERVAL_MS } from "./pacing.mjs";
 
 const freeze = Object.freeze;
 
@@ -87,9 +87,11 @@ function entry(values, name) {
 /**
  * The validated settings of the raw configuration entries
  * { View, SideViewLeft, FineTuned, Zoom, Pitch, Heading, Tilt, Fov, ShiftX, ShiftY,
- *   PlaceChosen, PlaceName, PlaceLatitude, PlaceLongitude, OrbitSpeed, Motion }:
+ *   PlaceChosen, PlaceName, PlaceLatitude, PlaceLongitude, OrbitSpeed, Motion, MaximumQuality,
+ *   InfoLine }:
  * { view, viewId, camera: { zoom, pitch, heading, tilt, fov, shiftX, shiftY }, fineTuned,
- *   place: { chosen, name, lat, lon }, orbitSpeed, motion }. Every number is finite.
+ *   place: { chosen, name, lat, lon }, orbitSpeed, motion, maxFps, infoLine }. Every number is
+ *   finite.
  *
  * - View outside CONFIG_VIEWS → wholeEarth; viewId is sideViewMirrored for sideView with
  *   SideViewLeft === true, otherwise the view.
@@ -101,6 +103,8 @@ function entry(values, name) {
  *   applies).
  * - OrbitSpeed clamped to RANGES.orbitSpeed, rejected → DEFAULT_ORBIT_SPEED; Motion outside
  *   MOTIONS → DEFAULT_MOTION.
+ * - maxFps is MAXIMUM_QUALITY_FPS (60) with MaximumQuality === true, otherwise DEFAULT_MAX_FPS
+ *   (30); infoLine is InfoLine === true.
  */
 export function settingsFromValues(values) {
     const rawView = entry(values, "View");
@@ -133,6 +137,8 @@ export function settingsFromValues(values) {
         place: place,
         orbitSpeed: speed === null ? DEFAULT_ORBIT_SPEED : clamp(speed, RANGES.orbitSpeed),
         motion: typeof rawMotion === "string" && MOTIONS.indexOf(rawMotion) >= 0 ? rawMotion : DEFAULT_MOTION,
+        maxFps: entry(values, "MaximumQuality") === true ? MAXIMUM_QUALITY_FPS : DEFAULT_MAX_FPS,
+        infoLine: entry(values, "InfoLine") === true,
     };
 }
 

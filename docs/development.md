@@ -17,11 +17,22 @@ nix develop
 ```
 
 The shell provides Qt 6 (`qml`, `qmllint`, `qmltestrunner`), `qsb` from Qt Shader Tools,
-`kpackagetool6`, the Plasma, Kirigami, KCMUtils and KSvg QML modules, Mesa (llvmpipe), Xvfb
-(`xvfb-run`), `glxinfo`, ImageMagick (`magick`) and Node.js. It also sets the environment the gate
-relies on: `QML_IMPORT_PATH` and `QT_PLUGIN_PATH` for those modules, the Mesa/glvnd variables that
-select llvmpipe, `QSG_RHI_BACKEND=opengl` and `LANG=C.UTF-8`. The dev shell and the gate check
-share one tool list and one environment in `flake.nix`.
+`kpackagetool6`, the Plasma, Kirigami, KI18n, KCMUtils, KSvg and Plasma5Support QML modules, Mesa
+(llvmpipe), Xvfb (`xvfb-run`), `glxinfo`, ImageMagick (`magick`), GNU gettext (`xgettext`,
+`msginit`, `msgen`, `msgfilter`, `msgfmt`) and Node.js. It also sets the environment the gate relies
+on: `QML_IMPORT_PATH` and `QT_PLUGIN_PATH` for those modules, the Mesa/glvnd variables that select
+llvmpipe, `QSG_RHI_BACKEND=opengl`, `LANG=C.UTF-8`, `FONTCONFIG_FILE` (DejaVu fonts only, so text
+renders the same everywhere), `EARTHLIVE_KI18N_QML_LIBRARY` (KI18n's QML library, preloaded by the
+UI tests, see [Settings page](#settings-page)) and `EARTHLIVE_TEST_LOCALE_ARCHIVE` (a glibc locale
+archive with `de_DE.UTF-8`, for the translation test). The dev shell and the gate check share one
+tool list and one environment in `flake.nix`.
+
+Kirigami comes from the unwrapped package (`kdePackages.kirigami.unwrapped`): the wrapper has no QML
+directory of its own. It is listed before libplasma, because libplasma also installs a directory
+`org/kde/kirigami` (a Kirigami style) and Kirigami takes the first `QML_IMPORT_PATH` entry containing
+`org/kde/kirigami` as the root of its own files (kirigami `src/platform/styleselector.cpp`,
+`StyleSelector::installRoot`); in the other order every form layout logs `qmlRegisterType requires
+absolute URLs`.
 
 Any command can run in the shell without entering it: `nix develop --command <command>`.
 
@@ -45,8 +56,9 @@ Every change must pass the gate. It runs, in order, and stops at the first failu
   the installed package lists the plugin and contains the metadata, the configuration schema
   (`contents/config/main.xml`), the QML files (`main.qml`, `WallpaperView.qml`, `EarthView.qml`,
   `RedrawScheduler.qml`, `CloudLayer.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
-  `PlaceReadings.qml`), the astronomy, camera, pacing, clouds, config, flight, place and city-search
-  modules, the two data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`), the
+  `PlaceReadings.qml`, `InfoLine.qml`), the settings page (`config.qml` and the six section files in
+  `contents/ui/settings/`), the astronomy, camera, pacing, clouds, config, flight, place, city-search,
+  settings-logic and info-line modules, the two data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`), the
   day map, the night map, the normal-specular map, the bundled cloud map and one `.qsb` per shader
   source.
 - **(e) Render:** `tools/render-test.sh`, the headless render tests described below.
@@ -57,12 +69,15 @@ Every change must pass the gate. It runs, in order, and stops at the first failu
 - **(h) Pacing:** `tools/pacing-test.sh`, the headless pacing tests described below.
 - **(i) Live clouds:** `tools/clouds-test.sh`, the live-cloud tests against a loopback server
   described below.
+- **(j) Settings:** `tools/settings-test.sh`, the settings page and translation tests described
+  below.
 
 The gate ends with `gate: PASS (<seconds>s)`. It reads the working tree directly, including files
 not yet tracked by git, writes only below `build/`, and needs no network access once the dev shell
-is realised: the live-cloud tests talk only to a server on 127.0.0.1 that the gate starts itself, and
-every other view in the tests has its cloud mode set to `off`, so no test can reach the real cloud
-server.
+is realised: the live-cloud tests talk only to a server on 127.0.0.1 that the gate starts itself, the
+settings test's one view in `live` mode starts paused and points its live maps at 127.0.0.1 before it
+runs, and every other view in the tests has its cloud mode set to `off` or `bundled`, so no test can
+reach the real cloud server.
 
 `nix flake check` runs the same `tools/verify.sh` in the Nix build sandbox (`checks.gate`, whose
 output holds the gate log) and also builds the package (`checks.package`). Unlike the dev shell
@@ -128,13 +143,15 @@ software backend, the `ShaderEffect` stays uncompiled and the grab is blank, whi
 checks neither would still report success. The render test therefore asserts the OpenGL RHI, and
 the image comparison is what shows that rendering worked.
 
-`tools/render-test.sh`, `tools/pacing-test.sh` and `tools/clouds-test.sh` start the display with
-`xvfb-run --auto-display`: the X server picks a free display number itself, so gate runs in several
-worktrees at the same time each get their own display. In each script the renderer probe and the
-tests share that one display, and the script prints it as `render-test: display :<N>`,
-`pacing-test: display :<N>` or `clouds-test: display :<N>`. Xvfb's output is kept in
-`build/render/xvfb.log`, `build/pacing/xvfb.log` or `build/clouds/xvfb.log` and printed when the run
-fails; its `xkbcomp` keysym warnings are harmless.
+`tools/render-test.sh`, `tools/pacing-test.sh`, `tools/clouds-test.sh` and `tools/settings-test.sh`
+start the display with `xvfb-run --auto-display`: the X server picks a free display number itself, so
+gate runs in several worktrees at the same time each get their own display. In each script the
+renderer probe and the tests share that one display (`tools/settings-test.sh` starts one per pass),
+and the script prints it as `render-test: display :<N>`, `pacing-test: display :<N>`,
+`clouds-test: display :<N>` or `settings-test: display :<N>`. Xvfb's output is kept in
+`build/render/xvfb.log`, `build/pacing/xvfb.log`, `build/clouds/xvfb.log` or
+`build/settings/<pass>-xvfb.log` and printed when the run fails; its `xkbcomp` keysym warnings are
+harmless.
 
 `tools/render-test.sh` checks that the Xvfb display uses llvmpipe, generates the fixture maps in
 `build/render/fixtures/` with ImageMagick, and runs `tests/render/tst_earthview.qml`:
@@ -197,6 +214,13 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   scheduler updates and frames ([camera.md](camera.md#tests)); `tests/pacing/tst_wallpaperview.qml`
   loads `WallpaperView.qml` with plain JavaScript objects as configuration (chosen and default place,
   hostile values, fine-tuning). Both run in the same `tools/pacing-test.sh` run.
+- `tests/pacing/tst_infoline.qml` tests the info line (content, one change per minute, zero cost when
+  off or paused, frames per minute) and writes the screenshots
+  `build/screenshots/wallpaper-infoline-landscape.png` and `…-portrait.png`;
+  `tests/pacing/tst_maxquality.qml` tests the "maximum quality" setting ([pacing.md](pacing.md#tests)).
+  `tools/pacing-test.sh` sets `TZ=UTC` and unsets every `LC_*` variable, so `LANG` (`C.UTF-8` in the
+  gate environment) alone decides the info line's date and number formats, and preloads KI18n's QML
+  library (below).
 - `tests/node/measure.test.mjs` runs `tools/measure.sh` against fixture `/proc` and `/sys` trees
   in `build/scratch/measure-test/` with stub `nvidia-smi` and `journalctl` commands (gate step (f)).
 
@@ -210,7 +234,7 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   window paces like a large screen.
 - `debugLogPeriodMs` shortens the frame counter's log period.
 - `cloudMode` is set to `off` in the render and pacing tests (the bundled clouds where a render case
-  selects them); `bundledCloudMap`, `liveCloudsBaseUrl`, `liveCloudCheckOffsetMs` and
+  or the info-line screenshots select them); `bundledCloudMap`, `liveCloudsBaseUrl`, `liveCloudCheckOffsetMs` and
   `liveCloudRequestTimeoutMs` are the live-cloud tests' inputs (below).
 
 ## Live-cloud tests
@@ -241,6 +265,152 @@ tests:
   with a URL fragment reached the server (the ETag travels only in the image cache key's fragment);
   the test's `cleanupTestCase` checks that every request of the hub went to the loopback server.
   Logs are kept in `build/clouds/` (`clouds.log`, `server.log`, `xvfb.log`).
+
+## Settings page
+
+The settings page (`package/contents/ui/config.qml` and `package/contents/ui/settings/`) is described
+for users in [settings.md](settings.md). Its structure:
+
+- `config.qml` is a `ColumnLayout` with one typed `cfg_<Entry>` property per entry of
+  `contents/config/main.xml` (`string`, `bool` or `real`, with the schema's default), the properties
+  the hosts set (`configDialog`, `wallpaperConfiguration`), `formLayout` (the six sections' form
+  layouts, which the desktop dialog aligns its own form with) and the signal `configurationChanged`.
+  It hands the current values to the sections as one object and applies the entries they ask to write.
+- Each section is a `Kirigami.FormLayout` with QtQuick Controls; it reads the values, and writes only
+  on user input, through the rules of `settingslogic.mjs` (Node-tested). A control therefore shows
+  whatever a host writes into the `cfg_` properties, in any order.
+- No Plasma import (System Settings' screen-locker module registers only a placeholder
+  `org.kde.plasma.plasmoid`), no scroll view (both hosts scroll), no timer, no network request.
+- Wrapping texts and the quick-place buttons are capped at 20 grid units: a Kirigami form layout
+  aligns to the widest item of every layout it is twinned with (`FormLayout.qml`
+  `trailingPlaceholder`), so an uncapped paragraph would widen every section and the desktop dialog's
+  own form.
+
+Plasma shows the page in two hosts, which exchange values with it differently;
+`tests/settings/SettingsHost.qml` reproduces both, function by function:
+
+- **Desktop dialog** (plasma-desktop `desktoppackage/contents/configuration/ConfigurationContainmentAppearance.qml`):
+  `loadSourceFile()` creates the page once to learn its `cfg_` keys, then again with
+  `configDialog`, `wallpaperConfiguration` and those `cfg_` values; every `cfg_<Key>Changed` runs
+  `checkUnsavedChanges()`; Apply and OK run `saveConfig()`, which copies every `cfg_` value into the
+  configuration. The dialog has no Defaults button.
+- **Screen-locker settings** (kscreenlocker `kcm/ui/WallpaperConfig.qml`): the same creation, then
+  every `cfg_<Key>Changed` writes into the configuration at once, and the configuration's
+  `valueChanged` is written back into `cfg_<Key>`. Its Defaults button resets the configuration
+  (kscreenlocker `settings/appearancesettings.cpp` `defaults()`), whose `KConfigPropertyMap` then
+  emits `valueChanged` per entry (kconfig `src/qml/kconfigpropertymap.cpp` `loadConfig`); the harness
+  does this in a shuffled order.
+
+Run the tests (after `tools/build.sh`):
+
+```sh
+nix develop --command tools/settings-test.sh
+```
+
+`tools/settings-test.sh` (gate step (j)) runs `qmltestrunner` on its own `xvfb-run --auto-display`
+display (screen 1280×3000, so the whole page fits and every control can be clicked) with the xcb
+platform, the OpenGL RHI and Mesa llvmpipe, `TZ=UTC`, `QML_XHR_ALLOW_FILE_READ=1` (the harness and the
+shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable unset. Two passes:
+
+1. `tests/settings/tst_settingspage.qml` under `LANG=C.UTF-8`: the page loads in both protocols with
+   exactly one `cfg_` property per entry; each control, clicked, typed or dragged, changes its entry
+   (desktop: unsaved changes and Apply; screen locker: an immediate write); a `WallpaperView` fed with
+   the applied configuration shows the view, place, motion, cloud mode, frame-rate cap, frame counter
+   and info line chosen (its live clouds pointed at a loopback address where nothing listens);
+   Defaults restores the documented defaults in the page and its controls; the place search finds
+   Prague (Down, Return), `lodz` and `łódź` find Łódź, a nonsense query says so, Escape clears; quick
+   places and manual coordinates (`91`, `abc`, empty and `50,5` rejected); the EUMETSAT notice, the
+   Earth Now credit, the "not affiliated" paragraph of `CREDITS.md` and `clouds.matteason.co.uk` are
+   visible in every cloud mode; nothing extends beyond the page at 30 grid units (the desktop dialog's
+   minimum) and at 640 px; and it writes one screenshot per section,
+   `build/screenshots/settings-{view,place,motion,clouds,display,about}.png`.
+2. `tests/settings/tst_translation.qml`, see [Translations](#translations).
+
+Every test calls `failOnWarning` for any message, and the script also fails on any `QWARN` line in a
+log, on a failing or skipped test and on a test file that does not load. Logs, the template and the
+pseudo catalog are kept in `build/settings/`.
+
+The script and `tools/pacing-test.sh` preload KI18n's QML library (`LD_PRELOAD` with
+`EARTHLIVE_KI18N_QML_LIBRARY`). KI18n constructs a static language-change watcher when the library is
+loaded (ki18n `src/i18n-qml/klocalizedqmlcontext.cpp`); `qmltestrunner` loads it lazily on its QML
+type-loader thread, and the first `KI18nContext` then logs `QObject::installEventFilter(): Cannot
+filter events for objects in a different thread.`. plasmashell, `kscreenlocker_greet` and System
+Settings link the library and load it on their main thread at start.
+
+## Translations
+
+The package ships in English. Every user-visible text of the settings page and the info line is a
+message of the translation domain `plasma_wallpaper_io.github.m5x.earthlive`, so a translation is a
+compiled catalog dropped into place, without code changes.
+
+**Domain.** plasmashell loads a wallpaper with a `KLocalizedQmlContext` whose domain is
+`plasma_wallpaper_` plus the plugin id (libplasma `src/plasmaquick/plasmoid/wallpaperitem.cpp`,
+`WallpaperItem::loadWallpaper`). The lock screen's greeter sets up one context for its whole engine
+with its own domain (kscreenlocker `greeter/greeterapp.cpp`, `KLocalization::setupLocalizedContext`),
+and System Settings loads the page inside its screen-locker module. Every QML file of the package with text
+therefore declares its own `KI18nContext { translationDomain: "plasma_wallpaper_io.github.m5x.earthlive" }`
+(`org.kde.ki18n`, KF 6.23 and later; Plasma 6.8 requires KF 6.30) and calls it qualified,
+`tr.i18nc("context", "text", …)`: the domain is then the same in every host, and qmllint can check
+the calls (an unqualified `i18n(…)` fails `qmllint -W 0`).
+
+**Where catalogs are found.** KI18n looks up `<locale dir>/<language>/LC_MESSAGES/<domain>.mo`
+(ki18n `src/i18n/kcatalog.cpp`, `KCatalog::catalogLocaleDir`) in:
+
+- the package's own `contents/locale/` directory, which libplasma registers for the domain when
+  plasmashell loads the wallpaper (`KLocalizedString::addDomainLocaleDir` in
+  `WallpaperItem::loadWallpaper`; the wallpaper package structure maps `translations` to `locale`,
+  libplasma `src/plasma/packagestructure/qmlWallpaper/wallpaper.cpp`). The desktop's settings page
+  runs in the same process, so it uses this directory once the wallpaper has been loaded;
+- the `locale` directories of the standard data locations, `$XDG_DATA_HOME/locale` (normally
+  `~/.local/share/locale`) and each `$XDG_DATA_DIRS/locale` (`QStandardPaths::GenericDataLocation`).
+  The lock-screen greeter registers no package directory, nor does System Settings, so there only
+  these directories count (to be confirmed on real hardware, [hardware-checklist.md](hardware-checklist.md)).
+
+The language comes from `LANGUAGE`, then `LC_ALL`, `LC_MESSAGES` and `LANG` (ki18n
+`src/i18n/klocalizedstring.cpp`, `initializeLocaleLanguages`). KI18n translates through GNU gettext,
+which uses `LANGUAGE` only under a locale that the C library accepts.
+
+**Adding a language** (German as the example):
+
+```sh
+nix develop --command tools/extract-messages.sh          # build/i18n/plasma_wallpaper_io.github.m5x.earthlive.pot
+nix develop --command msginit --no-translator --locale=de_DE.UTF-8     -i build/i18n/plasma_wallpaper_io.github.m5x.earthlive.pot -o de.po
+# translate de.po in any PO editor, then compile it into the package:
+mkdir -p package/contents/locale/de/LC_MESSAGES
+nix develop --command msgfmt -o package/contents/locale/de/LC_MESSAGES/plasma_wallpaper_io.github.m5x.earthlive.mo de.po
+tools/dev-install.sh
+```
+
+For the lock screen and System Settings, also install the catalog into the user's locale directory:
+
+```sh
+mkdir -p ~/.local/share/locale/de/LC_MESSAGES
+cp package/contents/locale/de/LC_MESSAGES/plasma_wallpaper_io.github.m5x.earthlive.mo ~/.local/share/locale/de/LC_MESSAGES/
+```
+
+`tools/extract-messages.sh` runs `xgettext` with its JavaScript parser over every `.qml` and `.mjs`
+file of the package except the generated data files, with the KDE keywords (`i18n`, `i18nc`,
+`i18np`, `i18ncp`, their `d` and `x` variants); the qualified calls are found as the plain names.
+
+**Numbers, dates and coordinates** follow the system locale through `Qt.locale()`. Measured with
+`qmltestrunner` in the dev shell: numbers follow `LC_NUMERIC` (`LANG=de_DE.UTF-8
+LC_NUMERIC=en_US.UTF-8` gives `1,234.5`), dates `LC_TIME` (`LANG=de_DE.UTF-8 LC_TIME=en_GB.UTF-8` gives
+`20/03/2026 14:05`), each falling back to `LANG` (`de_DE.UTF-8`: `1.234,5` and `20.03.26 14:05`), and
+`LC_ALL` overrides both (`LC_ALL=fr_FR.UTF-8`: `1 234,5` and `20/03/2026 14:05`). Plasma's Region &
+Language settings set these variables for the session.
+
+**The translation test.** The second pass of `tools/settings-test.sh` builds a pseudo catalog:
+`tools/extract-messages.sh` writes the template, `msginit`, `msgen` and `msgfilter` turn every
+message into `⟦<message>⟧`, and `msgfmt` installs it as
+`build/settings/share/locale/de/LC_MESSAGES/plasma_wallpaper_io.github.m5x.earthlive.mo`. It then
+runs `tests/settings/tst_translation.qml` with `LANG=de_DE.UTF-8`, `LANGUAGE=de`, `build/settings/share`
+first in `XDG_DATA_DIRS` and `LOCALE_ARCHIVE` set to `EARTHLIVE_TEST_LOCALE_ARCHIVE` (gettext needs the
+`de_DE.UTF-8` locale). It checks that every visible text of the page except bare numbers contains
+`⟦`, that the info line's separator, Sun and live-clouds parts are translated, that coordinates and
+the date use the German formats (`50,09° N`, `20.03.26 14:05`) and that the latitude field accepts
+`50,5`. This proves the domain, the template's extraction of the qualified calls and the locale
+handling in one run. The test's catalog is a build product in `build/settings/`; the repository holds
+no catalog.
 
 Measuring the cost on real hardware is described in [measurement.md](measurement.md).
 
@@ -428,9 +598,14 @@ when the tag is annotated, otherwise the tag's own line.
 - `build/pacing/`: the pacing tests' logs (`pacing.log`, `xvfb.log`) and `fixtures/`.
 - `build/clouds/`: the live-cloud tests' logs (`clouds.log`, `server.log`, `xvfb.log`), the
   generated `server.mjs` with the loopback server's address, and `fixtures/`.
+- `build/settings/`: the settings tests' logs (`settings.log`, `translation.log` and their Xvfb
+  logs), the translation template and the pseudo catalog.
+- `build/screenshots/`: the screenshots of the settings page's sections and of the wallpaper with the
+  info line.
+- `build/i18n/`: the translation template `tools/extract-messages.sh` writes by default.
 - `build/release-stage/`: the files `tools/release-tarball.sh` packs into the tarball.
-- `build/scratch/`: `HOME` and the XDG directories used by the gate, the render, pacing and
-  live-cloud tests and the release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the
+- `build/scratch/`: `HOME` and the XDG directories used by the gate, the render, pacing,
+  live-cloud and settings tests and the release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the
   repository, the fixture trees of `tests/node/measure.test.mjs` and the sample modules
   `tests/node/geonames.test.mjs` writes.
 - `result`: the `nix build` output link.

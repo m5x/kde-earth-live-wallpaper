@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: MIT
+// Checks of package/contents/ui/infoline.mjs: the composition of the info line (with and
+// without the place, with and without live clouds, the separator and texts from the translator)
+// and the coordinate format (one decimal, hemisphere from the value as shown, the locale's
+// number format passed in).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { composeInfoLine, formatCoordinate } from "../../package/contents/ui/infoline.mjs";
+
+// A stub translator: English texts, as the package ships them.
+const EN = {
+    separator: "  ·  ",
+    sunOverhead: (lat, lon) => "Sun overhead at " + lat + ", " + lon,
+    liveClouds: "Live clouds",
+};
+// A stub with recognisable texts, to show that every text comes from the translator.
+const MARKED = {
+    separator: " | ",
+    sunOverhead: (lat, lon) => "[sun " + lat + " " + lon + "]",
+    liveClouds: "[live]",
+};
+
+const C_NUMBER = (value, decimals) => value.toFixed(decimals);
+const DE_NUMBER = (value, decimals) => value.toFixed(decimals).replace(".", ",");
+const N = (t) => t + "° N", S = (t) => t + "° S", E = (t) => t + "° E", W = (t) => t + "° W";
+
+const PARTS = { placeName: "Prague", dateTimeText: "20 03 2026 14:05", sunLatText: "0.1° S", sunLonText: "32.6° W" };
+
+test("place, date and time, sun overhead; live clouds only while a live map is shown", () => {
+    assert.equal(composeInfoLine(PARTS, EN), "Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W");
+    assert.equal(composeInfoLine(Object.assign({}, PARTS, { liveClouds: true }), EN),
+        "Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W  ·  Live clouds");
+    assert.equal(composeInfoLine(Object.assign({}, PARTS, { liveClouds: "yes" }), EN),
+        "Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W", "only true shows live clouds");
+});
+
+test("an empty or missing place is omitted", () => {
+    for (const placeName of ["", "   ", undefined, null, 42]) {
+        assert.equal(composeInfoLine(Object.assign({}, PARTS, { placeName: placeName }), EN),
+            "20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W", String(placeName));
+    }
+    assert.equal(composeInfoLine(Object.assign({}, PARTS, { placeName: "  Łódź " }), EN).split("  ·  ")[0], "Łódź");
+});
+
+test("the separator and every text come from the translator", () => {
+    assert.equal(composeInfoLine(Object.assign({}, PARTS, { liveClouds: true }), MARKED),
+        "Prague | 20 03 2026 14:05 | [sun 0.1° S 32.6° W] | [live]");
+});
+
+test("coordinates: one decimal, hemisphere from the sign, the magnitude without a sign", () => {
+    assert.equal(formatCoordinate(23.44, N, S, C_NUMBER), "23.4° N");
+    assert.equal(formatCoordinate(-23.44, N, S, C_NUMBER), "23.4° S");
+    assert.equal(formatCoordinate(179.96, E, W, C_NUMBER), "180.0° E");
+    assert.equal(formatCoordinate(-32.61, E, W, C_NUMBER), "32.6° W");
+    assert.equal(formatCoordinate(0, N, S, C_NUMBER), "0.0° N");
+});
+
+test("a value that rounds to zero takes the positive hemisphere: −0.04 reads 0.0° N, not 0.0° S", () => {
+    assert.equal(formatCoordinate(-0.04, N, S, C_NUMBER), "0.0° N");
+    assert.equal(formatCoordinate(-0.04, E, W, C_NUMBER), "0.0° E");
+    assert.equal(formatCoordinate(0.04, N, S, C_NUMBER), "0.0° N");
+    assert.equal(formatCoordinate(-0.06, N, S, C_NUMBER), "0.1° S");
+});
+
+test("the magnitude uses the number format passed in (decimal comma)", () => {
+    assert.equal(formatCoordinate(-23.44, N, S, DE_NUMBER), "23,4° S");
+    assert.equal(formatCoordinate(14.42, E, W, DE_NUMBER), "14,4° E");
+    let received = null;
+    formatCoordinate(-12.345, N, S, (value, decimals) => { received = [value, decimals]; return "x"; });
+    assert.deepEqual(received, [12.3, 1], "the formatter gets the rounded magnitude and one decimal");
+});

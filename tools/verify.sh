@@ -52,6 +52,10 @@ for file in metadata.json contents/config/main.xml contents/ui/main.qml contents
     contents/ui/DefaultPlace.qml contents/ui/TimeZoneSource.qml contents/ui/PlaceReadings.qml \
     contents/ui/astronomy.mjs contents/ui/camera.mjs contents/ui/pacing.mjs contents/ui/clouds.mjs \
     contents/ui/config.mjs contents/ui/flight.mjs contents/ui/place.mjs contents/ui/citysearch.mjs \
+    contents/ui/config.qml contents/ui/settings/ViewSection.qml contents/ui/settings/PlaceSection.qml \
+    contents/ui/settings/MotionSection.qml contents/ui/settings/CloudsSection.qml \
+    contents/ui/settings/DisplaySection.qml contents/ui/settings/AboutSection.qml contents/ui/settingslogic.mjs \
+    contents/ui/infoline.mjs contents/ui/InfoLine.qml \
     contents/data/cities.mjs contents/data/default-places.mjs contents/textures/day.jpg \
     contents/textures/night.jpg contents/textures/normal-specular.png contents/textures/clouds.jpg; do
     [ -f "$installed/$file" ] || fail "installed package lacks $file"
@@ -81,6 +85,9 @@ tools/pacing-test.sh
 
 step "(i) live-cloud tests against a loopback server"
 tools/clouds-test.sh
+
+step "(j) headless settings page and translation tests"
+tools/settings-test.sh
 
 end=$(date +%s)
 echo

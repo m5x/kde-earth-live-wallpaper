@@ -148,7 +148,7 @@ wallpaper imports `cities.mjs`.
   that do not decompose mapped to base letters (ł→l, ø→o, đ→d, ð→d, ħ→h, ı→i, ß→ss, æ→ae, œ→oe,
   þ→th and a few more), trimmed, inner whitespace collapsed.
 - `buildIndex(cities)`: the folded name and ASCII name per city, joined into one text (one city per
-  line) for the engine's native string search; built once when the settings page opens.
+  line) for the engine's native string search; the settings page builds it on its first query.
 - `searchCities(index, query, limit)`: at most `limit` results (default 20, clamped to 1 … 100); the
   first 64 characters of the query count; an empty query finds nothing. Cities whose folded name or
   ASCII name starts with the folded query come first, then those that contain it; within each group

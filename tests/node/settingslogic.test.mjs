@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: MIT
+// Checks of package/contents/ui/settingslogic.mjs, the write rules of the settings page: view
+// selection, fine-tuning (the first move copies the view's values), clamping, reset, the
+// logarithmic zoom and speed sliders, the place writes and the coordinate validation. Each write
+// is also applied to the values and read back through config.mjs settingsFromValues, so the page
+// and the wallpaper agree. Expected camera values come from camera.mjs VIEWS.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import * as logic from "../../package/contents/ui/settingslogic.mjs";
+import { settingsFromValues, RANGES } from "../../package/contents/ui/config.mjs";
+import { VIEWS } from "../../package/contents/ui/camera.mjs";
+import { QUICK_PLACES } from "../../package/contents/ui/place.mjs";
+
+const KEYS = ["zoom", "pitch", "heading", "tilt", "fov", "shiftX", "shiftY"];
+
+function cameraOf(viewId) {
+    return Object.fromEntries(KEYS.map((k) => [k, VIEWS[viewId][k]]));
+}
+
+function close(a, b, eps = 1e-9) {
+    return Math.abs(a - b) <= eps;
+}
+
+test("selecting a view writes the view, the side and FineTuned false; the runtime shows that view", () => {
+    const tuned = { View: "closeUp", FineTuned: true, Zoom: 3 };
+    const left = logic.selectView(tuned, "sideView", true);
+    assert.deepEqual(left, { View: "sideView", SideViewLeft: true, FineTuned: false });
+    assert.equal(settingsFromValues(logic.applyWrites(tuned, left)).viewId, "sideViewMirrored");
+    assert.deepEqual(settingsFromValues(logic.applyWrites(tuned, left)).camera, cameraOf("sideViewMirrored"));
+    const horizon = logic.selectView({ SideViewLeft: true }, "horizon");
+    assert.deepEqual(horizon, { View: "horizon", FineTuned: false });
+    assert.deepEqual(settingsFromValues(logic.applyWrites({ SideViewLeft: true }, horizon)).camera, cameraOf("horizon"));
+});
+
+test("the first fine-tune copies the view's seven values with the moved one replaced", () => {
+    const values = { View: "closeUp" };
+    const writes = logic.fineTune(values, "zoom", 3);
+    const c = VIEWS.closeUp;
+    assert.deepEqual(writes, { Zoom: 3, Pitch: c.pitch, Heading: c.heading, Tilt: c.tilt, Fov: c.fov, ShiftX: c.shiftX,
+        ShiftY: c.shiftY, FineTuned: true });
+    const after = settingsFromValues(logic.applyWrites(values, writes));
+    assert.equal(after.fineTuned, true);
+    assert.deepEqual(after.camera, Object.assign(cameraOf("closeUp"), { zoom: 3 }), "only the zoom changed for the runtime");
+});
+
+test("a second fine-tune writes only that parameter", () => {
+    const values = logic.applyWrites({ View: "closeUp" }, logic.fineTune({ View: "closeUp" }, "zoom", 3));
+    assert.deepEqual(logic.fineTune(values, "pitch", 40), { Pitch: 40 });
+    const after = settingsFromValues(logic.applyWrites(values, { Pitch: 40 }));
+    assert.equal(after.camera.zoom, 3);
+    assert.equal(after.camera.pitch, 40);
+});
+
+test("fine-tune values are clamped to the ranges; unknown parameters and non-numbers write nothing", () => {
+    const tuned = { FineTuned: true };
+    for (const key of KEYS) {
+        const entry = key === "fov" ? "Fov" : key.charAt(0).toUpperCase() + key.slice(1);
+        assert.deepEqual(logic.fineTune(tuned, key, 1e9), { [entry]: RANGES[key][1] }, key + " high");
+        assert.deepEqual(logic.fineTune(tuned, key, -1e9), { [entry]: RANGES[key][0] }, key + " low");
+    }
+    assert.deepEqual(logic.fineTune(tuned, "lat", 3), {});
+    assert.deepEqual(logic.fineTune(tuned, "zoom", NaN), {});
+    assert.deepEqual(logic.fineTune(tuned, "zoom", "abc"), {});
+});
+
+test("reset to the view writes FineTuned false and the runtime shows the view's values again", () => {
+    const values = { View: "horizon", FineTuned: true, Zoom: 1, Pitch: 10 };
+    assert.deepEqual(logic.resetToView(), { FineTuned: false });
+    assert.deepEqual(settingsFromValues(logic.applyWrites(values, logic.resetToView())).camera, cameraOf("horizon"));
+    assert.deepEqual(logic.effectiveCamera(values), Object.assign(cameraOf("horizon"), { zoom: 1, pitch: 10 }));
+});
+
+test("logarithmic zoom slider: ends, round trip, clamping", () => {
+    assert.ok(close(logic.zoomFromSlider(0), 0.15));
+    assert.ok(close(logic.zoomFromSlider(1), 8));
+    assert.ok(close(logic.zoomFromSlider(-1), 0.15));
+    assert.ok(close(logic.zoomFromSlider(2), 8));
+    for (const zoom of [0.15, 0.3, 0.62, 1.25, 2.2, 4.2, 8])
+        assert.ok(close(logic.zoomFromSlider(logic.sliderFromZoom(zoom)), zoom, 1e-9), String(zoom));
+    assert.equal(logic.sliderFromZoom(100), 1);
+    assert.equal(logic.sliderFromZoom(0.01), 0);
+    assert.ok(close(logic.sliderFromZoom(Math.sqrt(0.15 * 8)), 0.5), "the geometric middle is the slider's middle");
+});
+
+test("orbit speed slider: logarithmic over 0.02 … 3, the sign from the direction, round trip", () => {
+    assert.deepEqual(logic.SPEED_RANGE, [0.02, 3]);
+    assert.ok(close(logic.speedFromSlider(0, true), 0.02));
+    assert.ok(close(logic.speedFromSlider(1, true), 3));
+    assert.ok(close(logic.speedFromSlider(1, false), -3));
+    for (const speed of [0.02, 0.4, 1, 3, -0.4, -3]) {
+        const back = logic.speedFromSlider(logic.sliderFromSpeed(speed), logic.isEastward(speed));
+        assert.ok(close(back, speed, 1e-9), speed + " → " + back);
+        assert.equal(settingsFromValues({ OrbitSpeed: back }).orbitSpeed, back, "within the runtime's range");
+    }
+    assert.equal(logic.sliderFromSpeed(0), 0, "a still orbit shows the slider's start");
+    assert.equal(logic.sliderFromSpeed(10), 1);
+    assert.equal(logic.isEastward(0), true);
+    assert.equal(logic.isEastward(-0.1), false);
+    assert.ok(close(logic.minutesPerOrbit(0.4), 15), "0.4°/s is 15 minutes per orbit");
+    assert.ok(close(logic.minutesPerOrbit(-3), 2));
+    assert.equal(logic.minutesPerOrbit(0), Infinity);
+});
+
+test("city and quick-place writes choose the place with name and coordinates", () => {
+    const prague = { name: "Prague", country: "CZ", lat: 50.09, lon: 14.42, population: 1 };
+    const city = logic.chooseCity(prague);
+    assert.deepEqual(city, { PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09, PlaceLongitude: 14.42 });
+    const place = settingsFromValues(city).place;
+    assert.equal(place.chosen, true);
+    assert.equal(place.name, "Prague");
+    assert.equal(place.lat, 50.09);
+    assert.ok(close(place.lon, 14.42, 1e-9), "longitude " + place.lon);
+    const south = QUICK_PLACES.find((p) => p.id === "southPole");
+    assert.deepEqual(logic.chooseQuickPlace(south, "Südpol"),
+        { PlaceChosen: true, PlaceName: "Südpol", PlaceLatitude: -80, PlaceLongitude: 0 });
+    assert.deepEqual(logic.useDefaultPlace(), { PlaceChosen: false });
+    assert.equal(settingsFromValues(logic.applyWrites(city, logic.useDefaultPlace())).place.chosen, false);
+});
+
+test("coordinate validation: the ends are valid, beyond them and non-numbers are invalid with the field flagged", () => {
+    for (const [lat, lon] of [[90, 180], [-90, -180], [0, 0], [-33.87, 151.21]])
+        assert.deepEqual(logic.validateCoordinates(lat, lon), { ok: true, latError: false, lonError: false }, lat + "," + lon);
+    assert.deepEqual(logic.validateCoordinates(90.01, 0), { ok: false, latError: true, lonError: false });
+    assert.deepEqual(logic.validateCoordinates(0, -180.5), { ok: false, latError: false, lonError: true });
+    assert.deepEqual(logic.validateCoordinates(NaN, 0), { ok: false, latError: true, lonError: false });
+    assert.deepEqual(logic.validateCoordinates(0, Infinity), { ok: false, latError: false, lonError: true });
+    assert.deepEqual(logic.validateCoordinates("", ""), { ok: false, latError: true, lonError: true }, "empty");
+    assert.deepEqual(logic.validateCoordinates(undefined, null), { ok: false, latError: true, lonError: true });
+    assert.deepEqual(logic.useCoordinates(-33.87, 151.21, "33.87° S, 151.21° E"),
+        { PlaceChosen: true, PlaceName: "33.87° S, 151.21° E", PlaceLatitude: -33.87, PlaceLongitude: 151.21 });
+    assert.deepEqual(logic.useCoordinates(91, 0, "x"), {});
+});

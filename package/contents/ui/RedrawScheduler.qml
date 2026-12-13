@@ -7,7 +7,9 @@
 // properties and the effective visibility of the view are available. A change of the
 // camera's target (place, view parameters, motion, sun offset) starts a camera flight
 // (flight.mjs): the shown camera approaches the target over wall-clock time while the
-// boost runs, and the boost ends when the flight has settled. See docs/pacing.md and
+// boost runs, and the boost ends when the flight has settled. With minuteTicks (the info
+// line) the single-shot timer is also armed to fire at the next minute boundary of the clock,
+// so the minute value changes on the minute with no timer of its own. See docs/pacing.md and
 // docs/camera.md.
 import QtQuick
 import QtQuick.Window
@@ -52,6 +54,11 @@ Item {
     // Explicit pause request (wrapper, tests, later code).
     property bool pauseRequested: false
 
+    // Minute ticks (the info line): while true, every update writes minuteMs and the timer
+    // fires at the latest at the next minute boundary of the clock. Off by default and then
+    // without any effect on the schedule.
+    property bool minuteTicks: false
+
     // Debug frame counter: off by default and then without any cost.
     property bool debugFrameCounter: false
     property int debugLogPeriodMs: 60000
@@ -61,6 +68,9 @@ Item {
     // The instant to show (ms since the Unix epoch; NaN before the first update) and the
     // camera for it (camera.mjs parameters; null before the first update).
     readonly property real timeMs: priv.timeMs
+    // The start of the minute of timeMs (ms since the Unix epoch), written by each update while
+    // minuteTicks is true; NaN otherwise.
+    readonly property real minuteMs: priv.minuteMs
     readonly property var camera: priv.camera
     // Emitted after every update: the view renders exactly one frame for it, also when
     // the values did not change.
@@ -206,6 +216,8 @@ Item {
         if (priv.flightPending)
             root.beginFlight(target, realNow);
         priv.timeMs = t;
+        if (root.minuteTicks)
+            priv.minuteMs = Pacing.minuteFloor(t);
         priv.targetCamera = target;
         if (priv.flying) {
             const elapsedMs = realNow - priv.flightStartReal;
@@ -227,10 +239,52 @@ Item {
         priv.minIntervalMs = 1000 / safe.maxFps;
         if (root.boosting) {
             redrawTimer.stop();
+            // An update made when it was due (up to 4 ms early, or late by at most one interval)
+            // makes the next one due one frame-rate interval after its due instant, so the
+            // updates keep maxFps on average whatever the display's refresh rate. Any other update
+            // (the start of a boost, a posted redraw request, an update after a stall) makes the
+            // next one due one interval after itself.
+            const due = priv.boostDueReal;
+            priv.boostDueReal = due > 0 && realNow >= due - 4 && realNow <= due + priv.minIntervalMs
+                ? due + priv.minIntervalMs : realNow + priv.minIntervalMs;
         } else {
+            priv.boostDueReal = 0;
             const late = lateMs > 0 ? Math.min(lateMs, priv.intervalMs / 2) : 0;
-            root.armTimer(priv.intervalMs - late);
+            root.armNext(priv.intervalMs - late, 0);
         }
+    }
+
+    // Arms the single-shot timer after an update: with regularMs, the computed interval (real
+    // ms from now), or, while minuteTicks is true and the clock runs forwards, with the time
+    // until the clock reaches the minute boundary after the last update's instant when that is
+    // shorter (elapsedMs: real ms since the last update). The minute term is not shortened by
+    // the lateness compensation; 1 ms is added so that the clock has reached the boundary.
+    function armNext(regularMs, elapsedMs) {
+        if (root.minuteTicks && priv.timeScale > 0 && isFinite(priv.timeMs)) {
+            const minuteWaitMs = Math.ceil(Pacing.msToNextMinute(priv.timeMs) / priv.timeScale) + 1 - elapsedMs;
+            if (minuteWaitMs < regularMs) {
+                priv.minuteDueMs = Pacing.minuteFloor(priv.timeMs) + Pacing.MINUTE_MS;
+                root.armTimer(minuteWaitMs);
+                return;
+            }
+        }
+        priv.minuteDueMs = NaN;
+        root.armTimer(regularMs);
+    }
+
+    // The single-shot timer fired. Armed for a minute boundary that the clock has not reached
+    // yet (Qt arms a coarse system timer from 2000 ms, which may fire early), it re-arms for the
+    // remainder without an update; otherwise it updates.
+    function timerFired() {
+        const lateMs = Date.now() - priv.dueReal;
+        if (isFinite(priv.minuteDueMs) && root.minuteTicks && priv.timeScale > 0) {
+            const remainingMs = priv.minuteDueMs - root.now();
+            if (remainingMs > 0) {
+                root.armTimer(Math.ceil(remainingMs / priv.timeScale) + 1);
+                return;
+            }
+        }
+        root.update(lateMs);
     }
 
     // Whole milliseconds, rounded up so that the rate never exceeds maxFps on average.
@@ -344,6 +398,20 @@ Item {
     onSunOffsetChanged: root.requestFlight()
     onMaxFpsChanged: root.boost(0)
     onMaxIntervalMsChanged: root.boost(0)
+    // On: one update, so the minute value is there at once. Off: no update; the minute value is
+    // cleared and a timer armed for a minute boundary is re-armed with the regular interval.
+    onMinuteTicksChanged: {
+        if (root.minuteTicks) {
+            root.boost(0);
+            return;
+        }
+        priv.minuteMs = NaN;
+        if (isFinite(priv.minuteDueMs)) {
+            priv.minuteDueMs = NaN;
+            if (redrawTimer.running)
+                root.armTimer(priv.intervalMs - (Date.now() - priv.lastUpdateReal));
+        }
+    }
     onPixelWidthChanged: root.boost(0)
     onPixelHeightChanged: root.boost(0)
 
@@ -362,6 +430,10 @@ Item {
 
         property bool started: false
         property real timeMs: NaN
+        property real minuteMs: NaN
+        // The minute boundary (clock ms) the single-shot timer is armed for; NaN when it is
+        // armed with the regular interval.
+        property real minuteDueMs: NaN
         property var camera: null
         property real simStart: 0
         property real realStart: 0
@@ -373,6 +445,8 @@ Item {
         // 1000 / maxFps of the last update (maxFps made safe).
         property real minIntervalMs: 1000 / Pacing.DEFAULT_MAX_FPS
         property real lastUpdateReal: 0
+        // When the next update of a boost is due, real ms; 0 = not boosting.
+        property real boostDueReal: 0
         property real dueReal: 0
         // End of the external boost (boost(durationMs > 0)), real ms; 0 = none.
         property real boostUntilReal: 0
@@ -399,11 +473,11 @@ Item {
     Timer {
         id: redrawTimer
         repeat: false
-        onTriggered: root.update(Date.now() - priv.dueReal)
+        onTriggered: root.timerFired()
     }
 
     // Per-vsync redraws while a boost lasts (an external boost or a flight), at most maxFps
-    // updates per second.
+    // updates per second on average: a tick updates once the next due instant is reached.
     FrameAnimation {
         id: boostAnimation
         running: root.boosting
@@ -418,8 +492,8 @@ Item {
                 if (priv.flying)
                     root.update();
                 else
-                    root.armTimer(priv.intervalMs - (realNow - priv.lastUpdateReal));
-            } else if (realNow - priv.lastUpdateReal >= priv.minIntervalMs - 4) {
+                    root.armNext(priv.intervalMs - (realNow - priv.lastUpdateReal), realNow - priv.lastUpdateReal);
+            } else if (realNow >= priv.boostDueReal - 4) {
                 // Up to 4 ms early, so that vsync jitter does not skip a due update.
                 root.update();
             }

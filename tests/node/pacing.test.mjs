@@ -213,3 +213,62 @@ test("computed table: interval and frames per minute per motion mode and resolut
         console.log(`pacing ${res.name}: ${cells.join(" | ")}`);
     }
 });
+
+// --- Minute boundaries (the info line) ------------------------------------------------
+
+test("minuteFloor and msToNextMinute at, just before and just after a boundary, also before 1970", () => {
+    const b = Date.UTC(2026, 2, 20, 14, 6, 0);
+    assert.equal(pacing.MINUTE_MS, 60000);
+    assert.equal(pacing.minuteFloor(b), b);
+    assert.equal(pacing.minuteFloor(b - 1), b - 60000);
+    assert.equal(pacing.minuteFloor(b + 1), b);
+    assert.equal(pacing.minuteFloor(b + 59999), b);
+    assert.equal(pacing.msToNextMinute(b), 60000, "at a boundary the next one is a full minute away");
+    assert.equal(pacing.msToNextMinute(b - 1), 1);
+    assert.equal(pacing.msToNextMinute(b + 1), 59999);
+    assert.equal(pacing.msToNextMinute(b - 0.25), 0.25);
+    // Negative epoch values: floor towards −∞, so the minute starts at or before the instant.
+    assert.equal(pacing.minuteFloor(-1), -60000);
+    assert.equal(pacing.minuteFloor(-60000), -60000);
+    assert.equal(pacing.minuteFloor(-60001), -120000);
+    assert.equal(pacing.msToNextMinute(-1), 1);
+    assert.equal(pacing.msToNextMinute(-60000), 60000);
+    assert.equal(pacing.msToNextMinute(-90000), 30000);
+    assert.throws(() => pacing.minuteFloor(NaN), TypeError);
+    assert.throws(() => pacing.msToNextMinute(Infinity), TypeError);
+});
+
+// Updates in each simulated minute when every boundary forces an update and the timer is
+// re-armed with min(interval, time to the next boundary), simulated arming by arming.
+function simulatedUpdatesPerMinute(intervalMs, minutes, startOffsetMs) {
+    const start = 1774015500000 + startOffsetMs; // an arbitrary instant, not on a boundary
+    const counts = new Map();
+    let t = start;
+    const end = Math.floor(start / 60000) * 60000 + (minutes + 1) * 60000;
+    while (t < end) {
+        const minute = Math.floor(t / 60000);
+        counts.set(minute, (counts.get(minute) || 0) + 1);
+        const toBoundary = (minute + 1) * 60000 - t;
+        t += Math.min(intervalMs, toBoundary);
+    }
+    // Whole minutes only: drop the partial first one.
+    const first = Math.floor(start / 60000);
+    counts.delete(first);
+    return [...counts.values()];
+}
+
+test("framesPerMinuteWithMinuteTicks equals a simulation of the arming over 10 minutes", () => {
+    for (const interval of [20540, 30800, 41070, 60000, 213.9, 90000]) {
+        const expected = pacing.framesPerMinuteWithMinuteTicks(interval);
+        for (const offset of [0, 1234.5, 59999]) {
+            const counts = simulatedUpdatesPerMinute(interval, 10, offset);
+            assert.ok(counts.length >= 10, "10 whole minutes simulated");
+            for (const c of counts)
+                assert.equal(c, expected, `interval ${interval} ms, offset ${offset}: ${counts.join(",")}`);
+        }
+    }
+    assert.equal(pacing.framesPerMinuteWithMinuteTicks(20540), 3);
+    assert.equal(pacing.framesPerMinuteWithMinuteTicks(60000), 1);
+    assert.equal(pacing.framesPerMinuteWithMinuteTicks(90000), 1);
+    assert.throws(() => pacing.framesPerMinuteWithMinuteTicks(0), RangeError);
+});

@@ -29,8 +29,15 @@
             kde.qtdeclarative
             kde.qtshadertools
             kde.kpackage
+            # The unwrapped package: the wrapper's output has no lib/qt-6/qml, so org.kde.kirigami
+            # (the settings page's form layout) would not resolve. Listed before libplasma, which
+            # installs a Kirigami style under org/kde/kirigami: Kirigami takes the first
+            # QML_IMPORT_PATH entry with that directory as its installation root.
+            kde.kirigami.unwrapped
             kde.libplasma
-            kde.kirigami
+            # org.kde.ki18n: KI18nContext, the translation context of the settings page and the
+            # info line (docs/development.md "Translations").
+            kde.ki18n
             kde.kcmutils
             kde.ksvg
             # org.kde.plasma.plasma5support and its time data engine: the system time-zone id
@@ -45,6 +52,8 @@
             pkgs.mesa-demos
             pkgs.xvfb-run
             pkgs.imagemagick
+            # xgettext and msgfmt: the translation template and the settings tests' pseudo catalog.
+            pkgs.gettext
             pkgs.nodejs
             pkgs.bash
             pkgs.coreutils
@@ -63,6 +72,19 @@
             GALLIUM_DRIVER = "llvmpipe";
             QSG_RHI_BACKEND = "opengl";
             LANG = "C.UTF-8";
+            # One fixed font set, so text renders identically in the dev shell and the sandbox.
+            FONTCONFIG_FILE = "${pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; }}";
+            # KI18n's QML library, preloaded by the UI test scripts so it starts on the main thread as
+            # in plasmashell and kscreenlocker_greet, which link it (docs/development.md "Settings page").
+            EARTHLIVE_KI18N_QML_LIBRARY = "${kde.ki18n}/lib/libKF6I18nQml.so.6";
+            # A glibc locale archive with de_DE.UTF-8 only, for the settings tests' translation pass:
+            # gettext, which KI18n uses, translates only under a locale that setlocale() accepts.
+            EARTHLIVE_TEST_LOCALE_ARCHIVE = "${
+              pkgs.glibcLocales.override {
+                allLocales = false;
+                locales = [ "de_DE.UTF-8/UTF-8" ];
+              }
+            }/lib/locale/locale-archive";
           };
         };
     in

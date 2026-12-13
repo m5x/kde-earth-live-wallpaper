@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: MIT
+// Checks of package/contents/config/main.xml, the configuration schema the settings page and the
+// wallpaper share: the full entry list with types, and the defaults of docs/decisions.md
+// "Defaults" (motion, view, place derived from the system, live clouds, 30 frames per second,
+// info line off). The camera defaults are the Whole Earth view's values (docs/camera.md).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { VIEWS } from "../../package/contents/ui/camera.mjs";
+import { FALLBACK_PLACE } from "../../package/contents/ui/place.mjs";
+import { DEFAULT_ORBIT_SPEED } from "../../package/contents/ui/pacing.mjs";
+
+const XML = readFileSync(new URL("../../package/contents/config/main.xml", import.meta.url), "utf8");
+
+/** The entries of the schema in file order: [{ name, type, default }]. */
+function entries(xml) {
+    const result = [];
+    const pattern = /<entry\s+name="([^"]+)"\s+type="([^"]+)"\s*>([\s\S]*?)<\/entry>/g;
+    let m;
+    while ((m = pattern.exec(xml)) !== null) {
+        const d = /<default>([\s\S]*?)<\/default>/.exec(m[3]);
+        result.push({ name: m[1], type: m[2], default: d ? d[1] : undefined, label: /<label>/.test(m[3]) });
+    }
+    return result;
+}
+
+const ENTRIES = entries(XML);
+const BY_NAME = Object.fromEntries(ENTRIES.map((e) => [e.name, e]));
+
+test("the schema lists exactly these entries, each with a type, a default and a label", () => {
+    assert.deepEqual(ENTRIES.map((e) => e.name + ":" + e.type), [
+        "Motion:String", "View:String", "SideViewLeft:Bool", "FineTuned:Bool",
+        "Zoom:Double", "Pitch:Double", "Heading:Double", "Tilt:Double", "Fov:Double", "ShiftX:Double", "ShiftY:Double",
+        "PlaceChosen:Bool", "PlaceName:String", "PlaceLatitude:Double", "PlaceLongitude:Double",
+        "OrbitSpeed:Double", "Clouds:String", "MaximumQuality:Bool", "InfoLine:Bool", "DebugFrameCounter:Bool",
+    ]);
+    for (const e of ENTRIES) {
+        assert.notEqual(e.default, undefined, e.name + " has a default");
+        assert.ok(e.label, e.name + " has a label");
+    }
+    assert.equal((XML.match(/<entry\b/g) || []).length, ENTRIES.length, "every <entry> was parsed");
+});
+
+test("the defaults are those of docs/decisions.md \"Defaults\"", () => {
+    assert.equal(BY_NAME.Motion.default, "fixed", "stay above your place");
+    assert.equal(BY_NAME.View.default, "wholeEarth", "Whole Earth");
+    assert.equal(BY_NAME.PlaceChosen.default, "false", "the place is derived from the system");
+    assert.equal(BY_NAME.Clouds.default, "live", "live clouds on");
+    assert.equal(BY_NAME.MaximumQuality.default, "false", "30 frames per second");
+    assert.equal(BY_NAME.InfoLine.default, "false", "info line off");
+    assert.equal(BY_NAME.DebugFrameCounter.default, "false");
+    assert.equal(BY_NAME.SideViewLeft.default, "false");
+    assert.equal(BY_NAME.FineTuned.default, "false");
+});
+
+test("the fine-tuning defaults are the Whole Earth view's values; the place defaults are the fallback place", () => {
+    const w = VIEWS.wholeEarth;
+    for (const [entry, key] of [["Zoom", "zoom"], ["Pitch", "pitch"], ["Heading", "heading"], ["Tilt", "tilt"],
+        ["Fov", "fov"], ["ShiftX", "shiftX"], ["ShiftY", "shiftY"]])
+        assert.equal(Number(BY_NAME[entry].default), w[key], entry);
+    assert.equal(BY_NAME.PlaceName.default, FALLBACK_PLACE.name);
+    assert.equal(Number(BY_NAME.PlaceLatitude.default), FALLBACK_PLACE.lat);
+    assert.equal(Number(BY_NAME.PlaceLongitude.default), FALLBACK_PLACE.lon);
+    assert.equal(Number(BY_NAME.OrbitSpeed.default), DEFAULT_ORBIT_SPEED);
+});

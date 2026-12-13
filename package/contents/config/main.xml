@@ -74,6 +74,14 @@
       <label>Clouds: live (the live cloud map, which contains modified EUMETSAT data; the bundled map stands in until one is loaded), bundled (the bundled map, standing still) or off.</label>
       <default>live</default>
     </entry>
+    <entry name="MaximumQuality" type="Bool">
+      <label>Maximum quality: up to 60 frames per second during camera motion instead of 30 (docs/settings.md).</label>
+      <default>false</default>
+    </entry>
+    <entry name="InfoLine" type="Bool">
+      <label>Show the info line (place, date and time, where the Sun is overhead) on the wallpaper (docs/settings.md).</label>
+      <default>false</default>
+    </entry>
     <entry name="DebugFrameCounter" type="Bool">
       <label>Log frames per minute to the journal (docs/pacing.md).</label>
       <default>false</default>

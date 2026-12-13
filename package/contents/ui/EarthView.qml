@@ -83,6 +83,12 @@ Item {
     property real liveCloudCheckOffsetMs: NaN
     property real liveCloudRequestTimeoutMs: NaN
 
+    // Minute ticks for the info line: while true, the scheduler redraws at the latest on each
+    // minute boundary of the clock and publishes the minute in minuteMs (ms since the Unix epoch,
+    // NaN while off). Off by default and then without any cost (docs/pacing.md).
+    property bool minuteTicks: false
+    readonly property real minuteMs: scheduler.minuteMs
+
     // Debug: log frames per minute to the journal every debugLogPeriodMs (docs/pacing.md).
     property bool debugFrameCounter: false
     property int debugLogPeriodMs: 60000
@@ -148,6 +154,7 @@ Item {
         clockStart: root.clockStart
         timeScale: root.timeScale
         pauseRequested: root.pauseRequested
+        minuteTicks: root.minuteTicks
         debugFrameCounter: root.debugFrameCounter
         debugLogPeriodMs: root.debugLogPeriodMs
 

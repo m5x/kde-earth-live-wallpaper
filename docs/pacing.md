@@ -36,7 +36,7 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `motion` | `"fixed"` | `fixed`, `orbit` or `sun`; any other value acts as `fixed`. |
 | `orbitSpeed` | 0.4 | Orbit speed, degrees of longitude per second; positive moves east. |
 | `sunOffset` | −55 | `sun` mode: camera longitude relative to the sub-solar point, degrees east. |
-| `maxFps` | 30 | Upper bound of the redraw rate; 60 is supported. |
+| `maxFps` | 30 | Upper bound of the redraw rate; 60 with the "maximum quality" setting. |
 | `maxIntervalMs` | 60000 | Longest time between two redraws. |
 | `clockStart` | NaN | Instant (ms since the Unix epoch) the clock shows when it (re)starts; NaN = now. |
 | `timeScale` | 1 | Simulated seconds per real second; 0 freezes the clock. |
@@ -48,14 +48,19 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `boost(durationMs)` | — | Transition hook (below). |
 | `flying`, `flightDurationMs` | — | Read-only: whether a camera flight is in progress, and the duration of the current or last flight in real ms (0 before the first) ([camera.md](camera.md#camera-flights)). |
 | `cloudMode` | `"live"` | `live`, `bundled` or `off` ([clouds.md](clouds.md)). |
+| `minuteTicks` | false | The info line's minute ticks: a redraw at least on every minute boundary of the clock ([below](#info-line)). |
+| `minuteMs` | — | Read-only: the start of the minute of the instant shown (ms since the Unix epoch), written by each update while `minuteTicks` is true; NaN otherwise. |
 
 `clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override and `debugLogPeriodMs` exist for
 tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
 configuration (`contents/config/main.xml`, group `General`) to `WallpaperView.qml`, which sets the
-view, the camera parameters, the place, `motion`, `orbitSpeed`, `cloudMode` and `debugFrameCounter`
-from it ([camera.md](camera.md#configuration-entries)); there is no settings page.
+view, the camera parameters, the place, `motion`, `orbitSpeed`, `cloudMode`, `maxFps` (60 with
+`MaximumQuality`, otherwise 30), `minuteTicks` (with `InfoLine`) and `debugFrameCounter` from it
+([camera.md](camera.md#configuration-entries)); the settings page writes these entries
+([settings.md](settings.md)).
 
 The scheduler's read-only state, used by the tests and the frame counter: `timeMs`, `camera`,
+`minuteMs`,
 `intervalMs` (last computed interval), `timerRunning`, `timerIntervalMs`, `boosting`,
 `framesPerMinute`, `counterRunning`, `updateCount`, `orbitOriginMs`, `orbitBaseLon`, and for camera
 flights `flying`, `flightDurationMs`, `flightStartReal` (real ms since the Unix epoch) and
@@ -146,12 +151,19 @@ animation's ticks instead; that cost belongs to the other animation.
 `boost(durationMs)` is the hook for transitions. It posts one immediate update with `Qt.callLater`
 (a posted event, coalesced when called several times in one event-loop turn). For
 `durationMs > 0` it also stops the single-shot timer and runs a `FrameAnimation` until the
-duration has passed; each animation tick updates when at least `1000 / maxFps − 4` ms have passed
-since the last update (4 ms of tolerance for vsync jitter). When the duration has passed, the
-animation stops and the single-shot timer takes over from the last update.
+duration has passed. Each animation tick updates once the next update is due, up to 4 ms early (the
+tolerance for vsync jitter). An update made when it was due (up to 4 ms early, or late by at most one
+interval) makes the next one due `1000 / maxFps` ms after its own due instant; any other update (the
+first of a boost, a posted redraw request, an update after a longer stall) makes the next one due
+`1000 / maxFps` ms after itself. The updates therefore average `maxFps` per second at any display
+refresh rate faster than that: measuring from the last update instead would round every interval up
+to whole ticks (50 instead of 60 updates per second with ticks every 10 ms, 72 with ticks every
+6.9 ms). When the duration has passed, the animation stops and the single-shot timer takes over from
+the last update.
 
 Callers in the package pass 0: every change of `orbitSpeed`, `maxFps`, `maxIntervalMs`,
-`clockStart`, `timeScale`, `pixelWidth`, `pixelHeight` (and with them the device pixel ratio), the
+`clockStart`, `timeScale`, `pixelWidth`, `pixelHeight` (and with them the device pixel ratio),
+`minuteTicks` becoming true, the
 item's `width` or `height`, each of the three textures (day map, night map, normal-specular map)
 reaching `Image.Ready`, each new cloud map shown (the bundled map, or a new live map after its swap)
 and each `cloudMode` change. A live-cloud check that finds no new map, a failure or a cloud timer
@@ -176,7 +188,60 @@ loop, Qt Quick's threaded render loop requests a new frame after every animation
 (`QSGThreadedRenderLoop::polishAndSync`, qtdeclarative
 `src/quick/scenegraph/qsgthreadedrenderloop.cpp`), so during a boost frames follow the display's
 refresh rate while scheduler updates follow `maxFps`. In the headless test, a 400 ms boost at
-`maxFps` 30 made 11 to 14 scheduler updates and 31 to 41 swapped frames (Xvfb has no vsync).
+`maxFps` 30 made 12 scheduler updates and 41 swapped frames (Xvfb has no vsync).
+
+## Info line
+
+The info line ([settings.md](settings.md#info-line), `package/contents/ui/InfoLine.qml`) shows the
+time to the minute without a timer or clock read of its own: `WallpaperView` sets the view's
+`minuteTicks` while the line is switched on, and the scheduler then
+
+- writes `minuteMs`, the start of the minute of the instant shown (`pacing.mjs` `minuteFloor`), in
+  every update; the line's text is a binding on it;
+- arms the single-shot timer after each update with the shorter of the regular wait and the time
+  until the clock reaches the next minute boundary (`msToNextMinute(timeMs) / timeScale`, plus 1 ms so
+  that the clock has passed it). The lateness compensation shortens only the regular wait. When the
+  boost ends, the same rule applies from the last update;
+- when the timer armed for a boundary fires before the clock has reached it (Qt's coarse system timer
+  from 2000 ms may fire early), re-arms for the remainder without an update and without a frame.
+
+The update at a boundary is a normal update: the globe and the text change in the same frame. During
+a boost or a flight `minuteMs` follows each update. With a frozen clock (`timeScale` 0) no boundary
+comes and the regular wait applies. Switching `minuteTicks` on posts one update (`boost(0)`), so the
+line shows the current minute at once; switching it off clears `minuteMs` and re-arms a timer that
+was waiting for a boundary with the regular wait, without an update. While the line is off,
+`WallpaperView` does not load `InfoLine.qml`, the scheduler writes no `minuteMs` and arms exactly as
+without the feature; while the view is paused nothing runs (below).
+
+With the line shown, every minute boundary forces one update and the updates restart from it, so a
+camera whose regular interval is `I` ms (simulated time) makes `ceil(60000 / min(I, 60000))` updates
+per minute (`pacing.mjs` `framesPerMinuteWithMinuteTicks`) instead of `60000 / I`. Computed for the
+Whole Earth view and the defaults:
+
+| Screen | `fixed` | `sun` | `orbit` |
+|---|---|---|---|
+| 1920×1080 | 2 (1.461 without the line) | 2 (1.465) | 141 (140.24) |
+| 2560×1440 | 2 (1.948) | 2 (1.953) | 187 (186.99) |
+| 3840×2160 | 3 (2.922) | 3 (2.930) | 281 (280.48) |
+| 2160×3840 | 3 (2.922) | 3 (2.930) | 281 (280.48) |
+
+A frozen clock or a still orbit waits `maxIntervalMs` (60 000 ms) without the line and makes 1 update
+per minute with it.
+
+Measured headless (`tests/pacing/tst_infoline.qml`, Whole Earth, `fixed`, the clock at 60 simulated
+seconds per real second, 5 simulated minutes counted), updates and swapped frames per simulated
+minute:
+
+| Screen (simulated) | Line on: updates | Line on: frames | Line off: updates | Line off: frames |
+|---|---|---|---|---|
+| 1920×1080 | 2.00 | 2.59 | 1.60 | 1.79 |
+| 3840×2160 | 3.00 | 3.39 | 2.80 | 3.19 |
+| 2160×3840 | 3.00 | 3.39 | 3.00 | 3.19 |
+
+The updates match the computed rates (without the line each minute holds a whole number of updates
+of a rate that is not one, for example 2,1,2,1,2 at 1.461). The headless window swapped 0.2 to 0.6
+frames per simulated minute more than the scheduler requested, with and without the line; the frame
+counter on real hardware reports both counts ([measurement.md](measurement.md)).
 
 ## Pause
 
@@ -242,7 +307,8 @@ confirmed on real hardware.
 
 In `RedrawScheduler.qml` and `CloudLayer.qml`; nothing else in the package has a `Timer`,
 `FrameAnimation`, `Behavior` or running animation. Camera flights add none: they run on the boost's
-`FrameAnimation`.
+`FrameAnimation`. The info line adds none either: it has no timer object of its own, and the redraw
+`Timer` fires on its minute boundaries (the row below). The settings page has no timer.
 
 While no place is chosen, `TimeZoneSource.qml` connects a Plasma5Support `DataSource` to the time
 engine with interval 0, so the engine never polls it ([place.md](place.md#time-zone-plasma5supports-time-engine)).
@@ -254,6 +320,7 @@ otherwise waits for D-Bus time-zone change signals and clock-skew notifications 
 | Object | Interval | Runs | Why it is not polling |
 |---|---|---|---|
 | Redraw `Timer` (`repeat: false`) | the redraw interval, `1000 / maxFps` … `maxIntervalMs` | re-armed by every update; stopped while paused or boosting | it fires only when the picture has moved one device pixel (or the maximum interval has passed) |
+| Redraw `Timer`, info-line minute boundary | at most until the next minute boundary of the clock, ≤ 60 000 ms real (at `timeScale` 1) | only while the info line is shown (`minuteTicks`) and the view is not paused; armed with the shorter of this and the redraw interval | it fires when the line's text changes, at most once per minute more often than the redraw interval alone; an early firing re-arms without an update |
 | Boost `FrameAnimation` | every animation tick (vsync) | only while a `boost(durationMs > 0)` or a camera flight lasts and the view is not paused | bounded by the transition's duration or the flight's settle instant |
 | Debug log `Timer` (`repeat: true`) | `debugLogPeriodMs`, default 60000 ms | only while `debugFrameCounter` is true | off by default; one log line per period |
 | `CloudLayer` check `Timer` (`repeat: false`) | the time until the hub's next live-cloud deadline for the view's map, converted to real time (`/ timeScale`): up to one 3-hour window, or a backoff of 1 to 60 minutes | only while the view is in `live` mode, not paused and has a future deadline; not with a frozen clock (`timeScale` 0) | it fires when a check is due ([clouds.md](clouds.md)); a firing that finds nothing due only re-arms |
@@ -323,6 +390,29 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   one frame.
 - `tests/pacing/tst_wallpaperview.qml` ([camera.md](camera.md#tests), [place.md](place.md#tests)):
   the configured view with plain JavaScript objects as configuration.
+- `tests/pacing/tst_infoline.qml` (time zone UTC, C locale): the info line through `WallpaperView`:
+  - **Content:** at 2026-03-20 14:05:30 UTC above Prague the line reads
+    `Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.0° N, 29.4° W` (the sub-solar latitude
+    −0.0097° shows as 0.0° N), with `  ·  Live clouds` while a live map is shown, `Prague Castle`
+    for the fallback place and `20.03.26 14:05` with decimal commas under `de_DE`.
+  - **On the minute:** a still camera at 3840×2160 with one simulated minute per 2 s: over five
+    boundaries the text changes exactly once each, at most 150 ms (real) after the boundary, and the
+    updates per simulated minute equal `framesPerMinuteWithMinuteTicks` (3); in `orbit` the text still
+    changes once per boundary while the orbit sets the rate.
+  - **Zero cost off:** no `InfoLine` object, `minuteMs` NaN, every timer arming the regular interval
+    and the update count of the rate without the line.
+  - **Zero cost paused:** no timer, no frame, no update and no text change over 3 simulated minutes;
+    on resume exactly one update, showing the current minute.
+  - **Frames per minute:** the measured table [above](#info-line).
+  - **Screenshots:** the line over the Close-up view in a 1280×720 and a 720×1280 window
+    (`build/screenshots/wallpaper-infoline-landscape.png`, `…-portrait.png`), 32 px from the left
+    and 28 px above the bottom; narrower than the text, it wraps upwards and keeps its margins.
+- `tests/pacing/tst_maxquality.qml`: the "maximum quality" setting through `WallpaperView`: `maxFps`
+  60 when on, 30 when off, absent or not a boolean; an orbit at 3°/s at a simulated 11520×6480 (raw
+  interval 9.5 ms) made 115 updates in 2000 ms when on and 58 when off; an antipodal flight
+  (5691 ms) made 343 updates when on (341.4 at 60 per second) and 172 when off (170.7 at 30); a still
+  camera has the same interval (20 536.1 ms at 3840×2160) and no frame in 2000 ms either way;
+  switching it makes no flight.
 - `tests/clouds/tst_liveclouds.qml` ([clouds.md](clouds.md#tests)) checks the cloud layer's share:
   a live-cloud check that finds the same map makes no scheduler update, a new map exactly one, and a
   paused view runs neither cloud timer.

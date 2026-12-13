@@ -34,6 +34,8 @@ export const DEFAULT_MOTION = "fixed";
 export const MOTIONS = Object.freeze(["orbit", "fixed", "sun"]);
 /** Default upper bound of the frame rate, frames per second (upstream's cfg.fps). */
 export const DEFAULT_MAX_FPS = 30;
+/** Upper bound of the frame rate with the "maximum quality" switch on, frames per second (upstream's fps 60). */
+export const MAXIMUM_QUALITY_FPS = 60;
 /** Default orbit speed, degrees of longitude per second; positive moves east (upstream's cfg.speed). */
 export const DEFAULT_ORBIT_SPEED = 0.4;
 /** Default camera offset in "sun" mode, degrees east of the sub-solar point (upstream's cfg.sunoff). */
@@ -119,6 +121,31 @@ export function redrawIntervalMs({ motion, speed, zoom, pitch, pixelWidth, pixel
 /** Frames per minute of a redraw interval in milliseconds. */
 export function framesPerMinute(intervalMs) {
     return 60000 / positive("intervalMs", intervalMs);
+}
+
+// --- Minute boundaries (the info line) ------------------------------------------------
+
+/** One minute, milliseconds. */
+export const MINUTE_MS = 60000;
+
+/** The start of the minute that holds the instant t (ms since the Unix epoch), also for t < 0. */
+export function minuteFloor(t) {
+    return Math.floor(finite("t", t) / MINUTE_MS) * MINUTE_MS;
+}
+
+/** Milliseconds from the instant t to the next minute boundary, in (0, MINUTE_MS]. */
+export function msToNextMinute(t) {
+    return minuteFloor(t) + MINUTE_MS - t;
+}
+
+/**
+ * Updates per minute when every minute boundary forces one update and the timer is re-armed
+ * after each update with min(intervalMs, time to the next boundary): ceil(60000 / min(intervalMs,
+ * 60000)): the updates restart at each boundary, so the regular rate 60000 / intervalMs is
+ * rounded up to a whole number, and at least one update per minute is made.
+ */
+export function framesPerMinuteWithMinuteTicks(intervalMs) {
+    return Math.ceil(MINUTE_MS / Math.min(positive("intervalMs", intervalMs), MINUTE_MS));
 }
 
 // --- Motion -------------------------------------------------------------------------

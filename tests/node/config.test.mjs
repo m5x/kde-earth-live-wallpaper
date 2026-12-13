@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 
 import * as config from "../../package/contents/ui/config.mjs";
 import { VIEWS, shaderUniforms, globeScreenRect } from "../../package/contents/ui/camera.mjs";
-import { redrawIntervalMs, cameraLonAt, DEFAULT_ORBIT_SPEED } from "../../package/contents/ui/pacing.mjs";
+import { redrawIntervalMs, cameraLonAt, DEFAULT_ORBIT_SPEED, DEFAULT_MAX_FPS, MAXIMUM_QUALITY_FPS } from "../../package/contents/ui/pacing.mjs";
 
 const KEYS = config.CAMERA_KEYS;
 const ENTRIES = config.CAMERA_ENTRIES;
@@ -180,6 +180,24 @@ test("orbit speed is clamped, rejected values give the default; motion is valida
         assert.equal(config.settingsFromValues({ Motion: motion }).motion, motion);
     for (const motion of ["Orbit", "", {}, 3, null])
         assert.equal(config.settingsFromValues({ Motion: motion }).motion, "fixed");
+});
+
+test("maximum quality sets the frame-rate cap to 60, the info line flag follows InfoLine; others are off", () => {
+    for (const values of [{}, undefined, null, { MaximumQuality: false, InfoLine: false }]) {
+        const s = config.settingsFromValues(values);
+        assert.equal(s.maxFps, DEFAULT_MAX_FPS);
+        assert.equal(s.infoLine, false);
+    }
+    assert.equal(DEFAULT_MAX_FPS, 30);
+    assert.equal(MAXIMUM_QUALITY_FPS, 60);
+    const on = config.settingsFromValues({ MaximumQuality: true, InfoLine: true });
+    assert.equal(on.maxFps, 60);
+    assert.equal(on.infoLine, true);
+    for (const hostile of ["true", 1, {}, [], "yes", null, NaN]) {
+        const s = config.settingsFromValues({ MaximumQuality: hostile, InfoLine: hostile });
+        assert.equal(s.maxFps, 30, "MaximumQuality " + String(hostile));
+        assert.equal(s.infoLine, false, "InfoLine " + String(hostile));
+    }
 });
 
 test("the settings-page writes: select a view, reset to the view, start fine-tuning", () => {

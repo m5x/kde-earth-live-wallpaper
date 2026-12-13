@@ -5,7 +5,8 @@
 # count frames the scene graph actually swapped, so the offscreen platform (which falls
 # back to Qt Quick's software backend) is not used. Fails on a failing, erroring or
 # skipped test and on a test file that does not load. Writes its logs and fixtures to
-# build/pacing/. The X server picks its own free display, so runs in several worktrees
+# build/pacing/ and the info-line screenshots to build/screenshots/. The time zone is UTC,
+# so the info line's date and time at a fixed instant are the same on every host. The X server picks its own free display, so runs in several worktrees
 # at the same time do not share or stop each other's display.
 #
 # Usage: tools/pacing-test.sh
@@ -25,12 +26,14 @@ fail() {
 
 [ -f build/package/contents/ui/EarthView.qml ] ||
     fail "build/package is missing; run tools/build.sh first"
+[ -f "${EARTHLIVE_KI18N_QML_LIBRARY:-}" ] ||
+    fail "EARTHLIVE_KI18N_QML_LIBRARY does not name KI18n's QML library; run in the dev shell"
 
 . tools/scratch-env.sh
 earthlive_scratch_env build/scratch/pacing
 
-rm -rf "$out_dir"
-mkdir -p "$out_dir/fixtures"
+rm -rf "$out_dir" build/screenshots/wallpaper-*.png
+mkdir -p "$out_dir/fixtures" build/screenshots
 
 # Fixtures for the lit/dark checks and the texture-load redraw (the render tests' maps):
 # a uniform mid-grey day map, a black night map (no city lights) and a flat
@@ -41,6 +44,11 @@ magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$
 magick -size 64x32 xc:'#808000' -strip -define png:exclude-chunks=date,time "PNG24:$out_dir/fixtures/flat.png"
 magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$out_dir/fixtures/night-swap.png"
 
+# LANG alone decides the locale (the gate environment sets C.UTF-8), so the info line's date and
+# numbers are the same whatever LC_* variables the caller's session sets.
+unset LC_ALL LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY LC_MESSAGES LC_PAPER LC_NAME LC_ADDRESS \
+    LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION
+export TZ=UTC
 export QT_QPA_PLATFORM=xcb
 export QSG_RHI_BACKEND=opengl
 # Logs the scene graph setup (render loop, graphics API) at the start of the run.
@@ -60,7 +68,9 @@ xvfb-run --auto-display --error-file=>(cat >"$xvfb_log") bash -c '
     fi
     echo "pacing-test: display $DISPLAY"
     glxinfo -B | grep -E "OpenGL (renderer|version) string"
-    qmltestrunner -input "$1"
+    # KI18n'"'"'s QML library is preloaded, so it starts on the main thread as in the Plasma
+    # hosts, which link it; loaded lazily by the QML type loader it warns about its event filter.
+    LD_PRELOAD="$EARTHLIVE_KI18N_QML_LIBRARY" qmltestrunner -input "$1"
 ' pacing "$test_dir" >"$log" 2>&1 || status=$?
 # Let the log pipe drain; it closes once Xvfb has exited.
 wait "$!" || true

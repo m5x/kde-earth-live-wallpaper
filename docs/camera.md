@@ -36,6 +36,8 @@ Files:
 | `OrbitSpeed` | Double | 0.4 | −3 … 3 degrees per second; the sign is the direction (positive moves east) |
 | `Motion` | String | `fixed` | `fixed`, `orbit`, `sun`; anything else acts as `fixed` |
 | `Clouds` | String | `live` | `live`, `bundled`, `off` ([clouds.md](clouds.md)) |
+| `MaximumQuality` | Bool | false | `true` sets the frame-rate cap to 60 instead of 30 ([settings.md](settings.md#maximum-quality)) |
+| `InfoLine` | Bool | false | `true` shows the info line ([settings.md](settings.md#info-line)) |
 | `DebugFrameCounter` | Bool | false | [pacing.md](pacing.md#frame-counter) |
 
 The fine-tuning defaults are the Whole Earth view's values. The ranges are upstream's slider ranges
@@ -46,7 +48,8 @@ slider covers 0.02 … 3 and this port adds the sign for the direction. The rang
 ## View and fine-tuning
 
 `config.mjs` `settingsFromValues(values)` turns the raw entries into
-`{ view, viewId, camera, fineTuned, place, orbitSpeed, motion }`; every number in it is finite.
+`{ view, viewId, camera, fineTuned, place, orbitSpeed, motion, maxFps, infoLine }`; every number in it
+is finite.
 
 - **View:** `View` outside the five ids (or not a string) is `wholeEarth`. `viewId`, the
   `EarthView.view` it selects, is `sideViewMirrored` for `sideView` with `SideViewLeft === true`, and
@@ -61,6 +64,8 @@ slider covers 0.02 … 3 and this port adds the sign for the direction. The rang
   is chosen and the default place applies.
 - **Orbit speed** is clamped to [−3, 3]; a rejected value is 0.4. **Motion** outside the three modes
   is `fixed`.
+- **Frame-rate cap and info line:** `maxFps` is 60 with `MaximumQuality === true` and 30 otherwise;
+  `infoLine` is `InfoLine === true`.
 
 Numbers are accepted by `toFiniteNumber`: finite numbers and trimmed, non-empty numeric strings.
 `NaN`, ±Infinity, `null`, `undefined`, booleans, objects, arrays and other strings are rejected.
@@ -68,7 +73,7 @@ Numbers are accepted by `toFiniteNumber`: finite numbers and trimmed, non-empty 
 ### The settings page's writes
 
 These writes are the contract between the settings page and the rule above; `config.mjs` returns
-each as an entry map:
+each as an entry map, and the page applies them through `settingslogic.mjs` ([settings.md](settings.md#view)):
 
 - **Select a view** (`selectViewWrites(view, sideViewLeft)`): writes `View` (and `SideViewLeft`) and
   `FineTuned = false`, as upstream's `ViewPreset.apply` overwrites the camera values.

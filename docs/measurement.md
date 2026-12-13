@@ -12,6 +12,9 @@ or kscreenlocker_greet, AMD sysfs, `nvidia-smi`, DRM fdinfo, the `earthlive-paci
 has been exercised on real hardware, and the desktop-scripting, lock-screen configuration, locking
 and DPMS commands below are untested.
 
+The settings page, the info line, the "maximum quality" setting and the translations have their own
+list of items to confirm on real hardware, with steps: [hardware-checklist.md](hardware-checklist.md).
+
 ## Install the build under test
 
 From the repository on the desktop to be measured:

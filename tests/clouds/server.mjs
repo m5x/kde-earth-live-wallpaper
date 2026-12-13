@@ -7,7 +7,8 @@
 //   POST     /_control/<prefix>   JSON merged into the prefix's behaviour:
 //            etag (string; "" sends no ETag), status (HTTP status of map requests),
 //            hang (true: never answer), delayMs (answer after this delay),
-//            body ("map1" | "map2" | "garbage": the GET body, from the fixture directory)
+//            body ("map1" | "map2" | "big" | "garbage": the GET body, from the fixture
+//            directory)
 //   GET      /_log/<prefix>       JSON list of the prefix's map requests: { method, path }
 //
 // Every request line received is printed (method and request target), so the calling script
@@ -27,6 +28,7 @@ if (!fixtureDir) {
 const bodies = {
     map1: fs.readFileSync(path.join(fixtureDir, "map1.jpg")),
     map2: fs.readFileSync(path.join(fixtureDir, "map2.jpg")),
+    big: fs.readFileSync(path.join(fixtureDir, "big.jpg")),
     garbage: fs.readFileSync(path.join(fixtureDir, "garbage.jpg"))
 };
 const DEFAULT_BEHAVIOUR = { etag: "\"map1\"", status: 200, hang: false, delayMs: 0, body: "map1" };

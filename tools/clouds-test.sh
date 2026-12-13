@@ -34,11 +34,14 @@ earthlive_scratch_env build/scratch/clouds
 rm -rf "$out_dir"
 mkdir -p "$fixture_dir"
 
-# Two distinct small greyscale JPEG cloud maps, a file that is not an image, and the
-# render tests' grey day map, black night map and flat normal-specular map.
+# Two distinct small greyscale JPEG cloud maps; a big one, 1024x1024 (4 MiB as a Qt texture,
+# above Qt Quick's 2 MiB cache of unreferenced pixmaps, so a released map is not kept in
+# memory, as with the real maps); a file that is not an image; and the render tests' grey
+# day map, black night map and flat normal-specular map.
 magick -size 64x32 gradient:white-black -colorspace Gray -strip -quality 90 "$fixture_dir/map1.jpg"
 magick -size 64x32 xc:gray20 -fill white -draw 'rectangle 10,5 40,20' -colorspace Gray -strip -quality 90 \
     "$fixture_dir/map2.jpg"
+magick -size 1024x1024 gradient:white-black -colorspace Gray -strip -quality 90 "$fixture_dir/big.jpg"
 for _ in $(seq 64); do printf 'not a JPEG image. '; done >"$fixture_dir/garbage.jpg"
 magick -size 64x32 xc:'#808080' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/grey.png"
 magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-black.png"

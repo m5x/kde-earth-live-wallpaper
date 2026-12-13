@@ -238,12 +238,15 @@ The only network requests Earth Live makes are for **live clouds**, the default 
   [live-cloud-maps](https://github.com/matteason/live-cloud-maps) project, run privately by its author.
 - **What:** a `HEAD` request for `https://clouds.matteason.co.uk/images/2048x1024/clouds.jpg`
   (`4096x2048` in the Close-up and Horizon views) to read the map's version, and a `GET` of the same
-  image only when the version has changed. The requests carry no settings, place or other data of
+  image when the version has changed, or when you switch Clouds back to Live and no live map is held.
+  The requests carry no settings, place or other data of
   yours; the server sees your IP address and the time of the request, as with any download.
 - **How often:** once per three-hour window, at a random time into the window chosen once per
   process, plus a check when the wallpaper starts. After a failure the retries wait 1, 2, 4 … up to
   60 minutes. Typically that is 8 checks and 8 downloads a day, about 3.3 MB (11.5 MB at
-  `4096x2048`); the worst case with a failing server is 72 of each per map size and day. The counts
+  `4096x2048`), plus one download (0.41 MB, 1.43 MB at `4096x2048`) each time you switch Clouds back
+  to Live; the worst case with a failing server is 72 of each per map size and day, plus at most 8
+  attempts per switch back to Live. The counts
   cover all screens together when Plasma runs their wallpapers in one QML engine, otherwise each
   screen; which applies is to be confirmed on real hardware. Nothing is requested while the
   wallpaper is paused (its window hidden), and nothing is stored on disk. Details:

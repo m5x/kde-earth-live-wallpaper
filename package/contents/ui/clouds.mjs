@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 //
 // Clouds for Earth Live: the cloud modes and the live-cloud fetch policy. The policy decides
-// when the live cloud map is checked (a HEAD request for its ETag) and when a new version is
-// loaded, for every view of one QML engine together (the hub). It reads no clock, does no
+// when the live cloud map is checked (a HEAD request for its ETag), when a new version is
+// loaded, and when the current window's version is loaded again for a view that holds no
+// live map (a reload), for every view of one QML engine together (the hub). It reads no clock, does no
 // I/O and uses no QML globals: CloudLayer.qml passes the scheduler's instant into every call
 // and performs the requests the hub asks for through the callbacks it registered. See
 // docs/clouds.md.
@@ -112,6 +113,8 @@ export function checkOffsetMs(random, offsetMs) {
  * - else the offset into the window after the last checked one. A window the clock has moved
  *   back into (lastCheckWindow above the current one) counts as unchecked.
  * s: { offsetMs, failures, retryAt, lastCheckWindow (NaN before the first check) }.
+ * For a view that holds no live map at all, a reload (reloadDue) takes precedence over the
+ * last rule.
  */
 export function dueTime(s, now, shown) {
     if (s.failures > 0)
@@ -122,6 +125,21 @@ export function dueTime(s, now, shown) {
         return now;
     const base = isFinite(s.lastCheckWindow) && s.lastCheckWindow <= current ? s.lastCheckWindow : current - 1;
     return windowStart(base + 1) + s.offsetMs;
+}
+
+/**
+ * Whether the map with state s is due for a reload at the instant now: one GET of the version
+ * the current window's check found (s.etag), without a HEAD. True exactly when no failure
+ * backoff runs, the current window had its successful check (the same equality rule as in
+ * dueTime, so a window the clock has moved back into stays unchecked), bare is true (an
+ * active view that wants the URL holds no live map at all and loads none: a view switched
+ * back to live clouds, or resumed while it shows the bundled map) and shown is false (no
+ * view shows a live version of the URL; otherwise that version is shared with no request).
+ * s: { failures, etag ("" before a successful HEAD), lastCheckWindow }.
+ */
+export function reloadDue(s, now, bare, shown) {
+    return s.failures === 0 && s.etag !== "" && isFinite(s.lastCheckWindow)
+        && s.lastCheckWindow === windowIndex(now) && bare && !shown;
 }
 
 // --- Hub ------------------------------------------------------------------------------
@@ -141,8 +159,11 @@ export function dueTime(s, now, shown) {
  *   armCheckTimer(deadline)    evaluate(…) again at the scheduler instant deadline; NaN stops
  *   changed()                  the hub's state for the agent changed (lastSuccessMs)
  *
- * Every dispatch carries a sequence id; reports with a stale id are ignored. At most one
- * request is in flight per hub. options.random replaces Math.random for the offset draws.
+ * A request is a check (HEAD, then a GET when the ETag names a version some active agent
+ * does not show) or a reload (a GET of the current window's version for agents that hold no
+ * live map; see reloadDue). Every dispatch carries a sequence id; reports with a stale id are
+ * ignored. At most one request is in flight per hub. options.random replaces Math.random for
+ * the offset draws.
  */
 export function createHub(options) {
     const random = options && options.random ? options.random : Math.random;
@@ -153,7 +174,7 @@ export function createHub(options) {
     let busy = false;
     let nextAgentId = 1;
     let nextSeq = 1;
-    let inflight = null;          // { seq, kind: "head" | "get", url, etag, owner, pending }
+    let inflight = null;          // { seq, kind: "head" | "get", url, etag, owner, pending, reload }
 
     // Callbacks may report synchronously (a cached image is ready at once); such reports
     // are queued and handled after the current step.
@@ -207,6 +228,7 @@ export function createHub(options) {
         return false;
     }
 
+    // A successful check or reload marks the window it ends in as checked.
     function success(s, now) {
         s.failures = 0;
         s.failTime = NaN;
@@ -258,16 +280,17 @@ export function createHub(options) {
             return;
         const owner = wanters[0];
         const seq = nextSeq++;
-        inflight = { seq: seq, kind: "head", url: url, etag: "", owner: owner.id, pending: null };
+        inflight = { seq: seq, kind: "head", url: url, etag: "", owner: owner.id, pending: null, reload: false };
         requestLog.push({ method: "HEAD", url: url });
         owner.cb.armRequestTimer(seq, owner.headTimeoutMs);
         owner.cb.startHead(seq, url);
     }
 
-    function startGet(url, etag, need) {
+    function startGet(url, etag, need, reload) {
         const seq = nextSeq++;
         const owner = need[0];
-        inflight = { seq: seq, kind: "get", url: url, etag: etag, owner: owner.id, pending: new Set(need.map(a => a.id)) };
+        inflight = { seq: seq, kind: "get", url: url, etag: etag, owner: owner.id, pending: new Set(need.map(a => a.id)),
+            reload: !!reload };
         requestLog.push({ method: "GET", url: versionUrl(url, etag) });
         owner.cb.armRequestTimer(seq, owner.getTimeoutMs);
         for (const a of need)
@@ -326,8 +349,17 @@ export function createHub(options) {
         }
     }
 
+    // Whether an active agent that wants url holds no live map at all and loads none.
+    function bareWanter(url) {
+        for (const a of agents.values())
+            if (a.active && a.url === url && a.shownEtag === "" && a.pendingSeq === 0)
+                return true;
+        return false;
+    }
+
     // One evaluation at the instant now: reconcile the request in flight, drop loads nobody
-    // needs, share shown versions, start the most overdue check, re-arm the agents' timers.
+    // needs, share shown versions, start the most overdue check or a reload (due at now),
+    // re-arm the agents' timers.
     function step(now) {
         for (const s of urls.values())
             if (s.failures > 0 && s.retryAt > now + BACKOFF_MAX_MS)
@@ -364,25 +396,33 @@ export function createHub(options) {
         }
 
         if (!inflight) {
-            let best = null, bestDue = Infinity;
+            let best = null, bestDue = Infinity, bestReload = false;
             for (const s of urls.values()) {
                 if (activeWanters(s.url).length === 0)
                     continue;
-                const due = dueTime(s, now, shownByAny(s.url));
+                const shown = shownByAny(s.url);
+                const reload = reloadDue(s, now, bareWanter(s.url), shown);
+                const due = reload ? now : dueTime(s, now, shown);
                 if (due <= now && due < bestDue) {
                     best = s;
                     bestDue = due;
+                    bestReload = reload;
                 }
             }
-            if (best)
+            if (best && bestReload)
+                startGet(best.url, best.etag, activeWanters(best.url).filter(a => !shows(a, best.url, best.etag)), true);
+            else if (best)
                 startCheck(best.url);
         }
 
         for (const a of agents.values()) {
             let deadline = NaN;
             if (a.active && a.url !== "" && !(inflight && inflight.url === a.url)) {
-                const due = dueTime(stateOf(a.url, a.offsetMs), now, shownByAny(a.url));
-                if (due > now)
+                // A URL due by reload waits for the request in flight, whose end evaluates again.
+                const s = stateOf(a.url, a.offsetMs);
+                const shown = shownByAny(a.url);
+                const due = dueTime(s, now, shown);
+                if (due > now && !reloadDue(s, now, bareWanter(a.url), shown))
                     deadline = due;
             }
             a.cb.armCheckTimer(deadline);
@@ -533,10 +573,10 @@ export function createHub(options) {
             return s ? Object.assign({}, s) : null;
         },
 
-        /** The request in flight: { seq, kind, url, etag, owner }, or null. */
+        /** The request in flight: { seq, kind, url, etag, owner, reload }, or null. */
         inFlight() {
-            return inflight ? { seq: inflight.seq, kind: inflight.kind, url: inflight.url, etag: inflight.etag, owner: inflight.owner }
-                : null;
+            return inflight ? { seq: inflight.seq, kind: inflight.kind, url: inflight.url, etag: inflight.etag, owner: inflight.owner,
+                reload: inflight.reload } : null;
         },
 
         /** Every request dispatched by this hub, in order: { method, url }. */

@@ -15,6 +15,8 @@
 // - the swap: the shader's cloud map is always a ready image, the old map is released;
 // - two views, one HEAD and one download; a close view loads the 4096x2048 map;
 // - mode switching: off holds no cloud texture, bundled makes no request;
+// - back to live mode from off or bundled in a checked window: one GET of the window's
+//   version, the live map shown again; during a backoff, nothing until the retry time;
 // - every request of the hub went to the loopback server.
 import QtQuick
 import QtTest
@@ -427,6 +429,83 @@ Item {
             tryVerify(() => s.layer.front.status === Image.Ready && s.view.ready, 10000);
             setTime(s, t0 + 4 * windowMs);
             expectRequests(q, 0, "a bundled view");
+        }
+
+        // --- Return to live mode ------------------------------------------------------------
+        // The big fixture is larger than Qt's cache of unreferenced pixmaps, so a released map
+        // is not kept in memory (as the real maps), and a reload reaches the server.
+
+        function test_returnFromOff() {
+            const p = "returnoff";
+            control(p, { etag: "\"a\"", body: "big" });
+            const r = create(p, t0 + 5 * minute);
+            expectRequests(p, 2, "start-up");
+            compare(methods(p), "HEAD,GET");
+            tryVerify(() => showsVersion(r, "\"a\""), 10000, "the live map is shown");
+
+            r.view.cloudMode = "off";
+            const a = findChild(r.view, "cloudMapImageA"), b = findChild(r.view, "cloudMapImageB");
+            compare(a.status, Image.Null);
+            compare(b.status, Image.Null);
+            verify(!r.view.liveCloudsShown);
+            setTime(r, t0 + 100 * minute);
+            expectRequests(p, 2, "off later in the same window");
+
+            r.view.cloudMode = "live";
+            expectRequests(p, 3, "back to live in the checked window");
+            compare(methods(p), "HEAD,GET,GET", "one GET, no HEAD");
+            compare(serverLog(p)[2].path, "/" + p + path2k, "the 2048x1024 map");
+            tryVerify(() => showsVersion(r, "\"a\""), 10000, "the live map is shown again");
+            verify(r.view.liveCloudsShown);
+            compare(failures(p), 0);
+
+            // The scheduled check is unchanged: a HEAD at the next window's offset, no GET.
+            setTime(r, t0 + windowMs + offset);
+            expectRequests(p, 4, "the next window's check");
+            compare(methods(p), "HEAD,GET,GET,HEAD");
+            verify(showsVersion(r, "\"a\""));
+        }
+
+        function test_returnFromBuiltIn() {
+            const p = "returnbundled";
+            control(p, { etag: "\"a\"", body: "big" });
+            const r = create(p, t0 + 5 * minute);
+            expectRequests(p, 2, "start-up");
+            tryVerify(() => showsVersion(r, "\"a\""), 10000, "the live map is shown");
+            const liveImage = r.layer.front;
+
+            r.view.cloudMode = "bundled";
+            tryVerify(() => frontSource(r) === r.view.bundledCloudMap.toString() && r.layer.front.status === Image.Ready
+                && !r.view.liveCloudsShown && liveImage.source.toString() === "", 5000, "the bundled map replaces the live one");
+            setTime(r, t0 + 100 * minute);
+            expectRequests(p, 2, "built-in later in the same window");
+
+            r.view.cloudMode = "live";
+            expectRequests(p, 3, "back to live in the checked window");
+            compare(methods(p), "HEAD,GET,GET", "one GET, no HEAD");
+            compare(serverLog(p)[2].path, "/" + p + path2k);
+            tryVerify(() => showsVersion(r, "\"a\""), 10000, "the live map is shown again");
+            verify(r.view.liveCloudsShown);
+        }
+
+        function test_returnDuringBackoff() {
+            const p = "returnbackoff";
+            control(p, { status: 503 });
+            const start = t0 + 5 * minute;
+            const r = create(p, start);
+            expectRequests(p, 1, "the failing check");
+            tryVerify(() => failures(p) === 1, 5000);
+
+            r.view.cloudMode = "off";
+            setTime(r, start + 30 * 1000);
+            r.view.cloudMode = "live";
+            expectRequests(p, 1, "back to live before the retry time");
+
+            control(p, { status: 200, etag: "\"a\"", body: "big" });
+            setTime(r, start + minute);
+            expectRequests(p, 3, "the retry at its time");
+            compare(methods(p), "HEAD,HEAD,GET", "the retry is a check");
+            tryVerify(() => showsVersion(r, "\"a\""), 10000);
         }
 
         // --- The check timer on a running clock ---------------------------------------------

@@ -326,9 +326,11 @@ tests:
 - `tools/clouds-test.sh` (gate step (i)) runs `tests/clouds/tst_liveclouds.qml` with
   `qmltestrunner` in the render test's environment (xcb on `xvfb-run --auto-display`, the OpenGL
   RHI, Mesa llvmpipe, checked with `glxinfo`). It generates its fixtures in `build/clouds/fixtures/`
-  with ImageMagick (two distinct small greyscale JPEG cloud maps, `map1.jpg` and `map2.jpg`, a file
-  that is not an image, `garbage.jpg`, and the grey day map, black night map and flat
-  normal-specular map), starts the loopback server `tests/clouds/server.mjs` on 127.0.0.1 with a
+  with ImageMagick (two distinct small greyscale JPEG cloud maps, `map1.jpg` and `map2.jpg`; a
+  1024×1024 greyscale map, `big.jpg`, 4 MiB as a Qt texture and so above Qt Quick's 2 MiB cache of
+  unreferenced pixmaps: a released map is not kept in memory, as with the real maps, and a reload
+  after a switch back to live mode reaches the server; a file that is not an image, `garbage.jpg`;
+  and the grey day map, black night map and flat normal-specular map), starts the loopback server `tests/clouds/server.mjs` on 127.0.0.1 with a
   port the system picks, writes its address to `build/clouds/server.mjs` for the test to import, and
   stops the server on every exit path. The server refuses to serve on anything but 127.0.0.1. It
   stands in for the live cloud server under per-test path prefixes: `HEAD` and `GET`

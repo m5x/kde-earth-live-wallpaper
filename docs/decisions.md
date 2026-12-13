@@ -64,7 +64,8 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 
 - Pure QML.
 - A HEAD request reads the ETag, and the image is fetched only when it changed, at most once per
-  3-hour window plus random jitter.
+  3-hour window plus random jitter, and once more each time the user switches a view back to live
+  clouds while it holds no live map and no failure backoff runs.
 - Failures back off from 1 to 60 minutes while the bundled clouds are shown.
 - The greyscale JPEG is used: 2K by default, 4K for close views.
 - There is no disk cache across plasmashell restarts.

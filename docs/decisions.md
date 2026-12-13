@@ -78,6 +78,19 @@ A bundled offline city list (GeoNames, CC BY 4.0, credited) with search, plus ma
 and quick places. No network and no location service. The default place follows
 [Defaults](#defaults).
 
+Quick places (upstream's `Place.quick`; the South Pole mirrors upstream's North Pole):
+
+| Quick place | Latitude | Longitude |
+|---|---|---|
+| Europe | 48° N | 12° E |
+| North America | 40° N | 98° W |
+| South America | 15° S | 60° W |
+| Africa | 5° N | 20° E |
+| Asia | 30° N | 95° E |
+| Australia | 25° S | 134° E |
+| North Pole | 80° N | 0° |
+| South Pole | 80° S | 0° |
+
 ## Frame pacing
 
 Redraws are triggered by a re-armed single-shot timer whose interval is the time until the image

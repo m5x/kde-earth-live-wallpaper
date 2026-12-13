@@ -30,8 +30,8 @@ fail() {
 step "(a) compile shaders with qsb and assemble build/package"
 tools/build.sh
 
-step "(b) every shipped texture is named in CREDITS.md"
-node tools/check-credits.mjs build/package/contents/textures CREDITS.md
+step "(b) every shipped texture and data file is named in CREDITS.md"
+node tools/check-credits.mjs CREDITS.md build/package/contents/textures build/package/contents/data
 
 step "(c) qmllint on the package"
 mapfile -d '' qml_files < <(find package \( -name '*.qml' -o -name '*.mjs' \) -type f -print0 | sort -z)
@@ -48,9 +48,12 @@ grep -qx "$plugin_id" <<<"$listed" ||
     fail "kpackagetool6 --list does not show $plugin_id"
 installed="$XDG_DATA_HOME/plasma/wallpapers/$plugin_id"
 for file in metadata.json contents/config/main.xml contents/ui/main.qml contents/ui/EarthView.qml \
-    contents/ui/RedrawScheduler.qml contents/ui/CloudLayer.qml contents/ui/astronomy.mjs contents/ui/camera.mjs \
-    contents/ui/pacing.mjs contents/ui/clouds.mjs contents/textures/day.jpg contents/textures/night.jpg \
-    contents/textures/normal-specular.png contents/textures/clouds.jpg; do
+    contents/ui/RedrawScheduler.qml contents/ui/CloudLayer.qml contents/ui/WallpaperView.qml \
+    contents/ui/DefaultPlace.qml contents/ui/TimeZoneSource.qml contents/ui/PlaceReadings.qml \
+    contents/ui/astronomy.mjs contents/ui/camera.mjs contents/ui/pacing.mjs contents/ui/clouds.mjs \
+    contents/ui/config.mjs contents/ui/flight.mjs contents/ui/place.mjs contents/ui/citysearch.mjs \
+    contents/data/cities.mjs contents/data/default-places.mjs contents/textures/day.jpg \
+    contents/textures/night.jpg contents/textures/normal-specular.png contents/textures/clouds.jpg; do
     [ -f "$installed/$file" ] || fail "installed package lacks $file"
 done
 shopt -s nullglob

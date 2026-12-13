@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Plasma wallpaper entry point: a thin wrapper around the pure Qt Quick view. Its
-// configuration (contents/config/main.xml, group General) selects the motion, the cloud mode
-// and the debug frame counter.
+// Plasma wallpaper entry point: a thin wrapper that hands the wallpaper's configuration
+// (contents/config/main.xml, group General) to the pure Qt Quick WallpaperView, which reads
+// every entry (view, fine-tuning, place, orbit speed, motion, clouds, debug frame counter).
 import QtQuick
 import org.kde.plasma.plasmoid
 
@@ -14,10 +14,8 @@ WallpaperItem {
     // stays a binding that follows configuration changes.
     readonly property var configMap: wallpaper.configuration
 
-    EarthView {
+    WallpaperView {
         anchors.fill: parent
-        motion: wallpaper.configMap && wallpaper.configMap.Motion ? wallpaper.configMap.Motion : "fixed"
-        cloudMode: wallpaper.configMap && wallpaper.configMap.Clouds ? wallpaper.configMap.Clouds : "live"
-        debugFrameCounter: wallpaper.configMap ? wallpaper.configMap.DebugFrameCounter === true : false
+        configuration: wallpaper.configMap
     }
 }

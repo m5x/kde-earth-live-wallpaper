@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: MIT
+// The configured view: turns the wallpaper's configuration (contents/config/main.xml, group
+// General) into the EarthView's inputs. Pure Qt Quick (no Plasma imports), so plain Qt Quick
+// tools can load it with a plain JavaScript object as the configuration. config.mjs validates
+// every entry (docs/camera.md); a change of the view, a fine-tuning value, the place or the
+// motion makes the camera fly to the new target. While no place is chosen, DefaultPlace.qml
+// (loaded only then) derives one offline (docs/place.md). The EarthView is created once the
+// place is known, so the first frame shows it and no flight follows start-up.
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import "config.mjs" as Config
+import "place.mjs" as Place
+
+Item {
+    id: root
+
+    // The configuration: main.qml passes the wallpaper's KConfigPropertyMap, tests a plain
+    // object. Held as `var` (libplasma declares KConfigPropertyMap opaque); each entry is read
+    // in the binding below, so a change of any entry re-evaluates it.
+    property var configuration: null
+
+    // The validated settings (config.mjs settingsFromValues).
+    readonly property var settings: {
+        const c = root.configuration;
+        return Config.settingsFromValues(c ? {
+            View: c.View,
+            SideViewLeft: c.SideViewLeft,
+            FineTuned: c.FineTuned,
+            Zoom: c.Zoom,
+            Pitch: c.Pitch,
+            Heading: c.Heading,
+            Tilt: c.Tilt,
+            Fov: c.Fov,
+            ShiftX: c.ShiftX,
+            ShiftY: c.ShiftY,
+            PlaceChosen: c.PlaceChosen,
+            PlaceName: c.PlaceName,
+            PlaceLatitude: c.PlaceLatitude,
+            PlaceLongitude: c.PlaceLongitude,
+            OrbitSpeed: c.OrbitSpeed,
+            Motion: c.Motion
+        } : null);
+    }
+
+    // The default place while none is chosen (DefaultPlace.qml; place.mjs FALLBACK_PLACE when
+    // it failed to load), and the place shown.
+    readonly property var defaultPlace: defaultPlaceLoader.status === Loader.Ready && readings.place
+        ? readings.place : Place.defaultPlace(null, null)
+    readonly property var place: root.settings.place.chosen ? root.settings.place : root.defaultPlace
+    // Read-only, for the info line: the place's name and where it comes from ("chosen",
+    // "timezone", "region" or "fallback").
+    readonly property string placeName: root.place.name
+    readonly property string placeSource: root.settings.place.chosen ? "chosen" : root.place.source
+
+    // True once the place is known: chosen, or the default place loaded (or failed to load).
+    readonly property bool placeKnown: root.settings.place.chosen || defaultPlaceLoader.status === Loader.Ready
+        || defaultPlaceLoader.status === Loader.Error
+
+    QtObject {
+        id: priv
+
+        // Latched true when the place is first known; creates the EarthView.
+        property bool started: false
+    }
+
+    onPlaceKnownChanged: if (root.placeKnown) priv.started = true
+    Component.onCompleted: {
+        // DefaultPlace writes its place into the readings; set as an initial property, so the
+        // place is there when the (synchronous) load returns.
+        defaultPlaceLoader.setSource(Qt.resolvedUrl("DefaultPlace.qml"), { readings: readings });
+        if (root.placeKnown)
+            priv.started = true;
+    }
+
+    PlaceReadings {
+        id: readings
+    }
+
+    // Active only while no place is chosen. Synchronous: DefaultPlace resolves while it is
+    // created (no asynchronous source).
+    Loader {
+        id: defaultPlaceLoader
+        objectName: "defaultPlaceLoader"
+        active: !root.settings.place.chosen
+    }
+
+    Loader {
+        id: viewLoader
+        objectName: "earthViewLoader"
+        anchors.fill: parent
+        active: priv.started
+        sourceComponent: earthViewComponent
+    }
+
+    Component {
+        id: earthViewComponent
+
+        EarthView {
+            id: earthView
+            objectName: "earthView"
+
+            view: root.settings.viewId
+            zoom: root.settings.camera.zoom
+            pitch: root.settings.camera.pitch
+            heading: root.settings.camera.heading
+            tilt: root.settings.camera.tilt
+            fov: root.settings.camera.fov
+            shiftX: root.settings.camera.shiftX
+            shiftY: root.settings.camera.shiftY
+            lat: root.place.lat
+            lon: root.place.lon
+            motion: root.settings.motion
+            orbitSpeed: root.settings.orbitSpeed
+            cloudMode: root.configuration && root.configuration.Clouds ? root.configuration.Clouds : "live"
+            debugFrameCounter: root.configuration ? root.configuration.DebugFrameCounter === true : false
+        }
+    }
+}

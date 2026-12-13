@@ -4,11 +4,17 @@
 // update it re-arms one single-shot Timer with the time until the picture moves one
 // device pixel (pacing.mjs); a FrameAnimation runs only while a boost lasts; every pause
 // signal stops both. Non-visual: an Item only so that the Window and Screen attached
-// properties and the effective visibility of the view are available. See docs/pacing.md.
+// properties and the effective visibility of the view are available. A change of the
+// camera's target (place, view parameters, motion, sun offset) starts a camera flight
+// (flight.mjs): the shown camera approaches the target over wall-clock time while the
+// boost runs, and the boost ends when the flight has settled. See docs/pacing.md and
+// docs/camera.md.
 import QtQuick
 import QtQuick.Window
 import "pacing.mjs" as Pacing
 import "astronomy.mjs" as Astronomy
+import "config.mjs" as Config
+import "flight.mjs" as Flight
 
 Item {
     id: root
@@ -82,7 +88,7 @@ Item {
     readonly property bool timerRunning: redrawTimer.running
     // The interval the single-shot timer was last armed with, whole milliseconds.
     readonly property int timerIntervalMs: redrawTimer.interval
-    readonly property bool boosting: priv.boostUntilReal > 0 && !root.paused
+    readonly property bool boosting: (priv.boostUntilReal > 0 || priv.flightUntilReal > 0) && !root.paused
     // Frames swapped per minute in the last debug log period (0 when the counter is off).
     readonly property real framesPerMinute: priv.framesPerMinute
     // True while the debug log timer runs (only with debugFrameCounter).
@@ -92,6 +98,14 @@ Item {
     // The orbit's origin: the camera is at orbitBaseLon at the instant orbitOriginMs.
     readonly property real orbitOriginMs: priv.orbitOriginMs
     readonly property real orbitBaseLon: priv.orbitBaseLon
+    // Camera flight: whether one is in progress, its duration (real ms; of the current or
+    // the last flight, 0 before the first) and its start (real ms since the Unix epoch).
+    readonly property bool flying: priv.flying
+    readonly property real flightDurationMs: priv.flightDurationMs
+    readonly property real flightStartReal: priv.flightStartReal
+    // The target camera of the last update (the camera shown once no flight is in progress):
+    // the inputs made safe by Config.safeInputs, the longitude of the motion mode.
+    readonly property var targetCamera: priv.targetCamera
 
     // --- Clock ----------------------------------------------------------------------------
 
@@ -101,6 +115,26 @@ Item {
         return priv.simStart + (Date.now() - priv.realStart) * priv.timeScale;
     }
 
+    // The inputs made safe for the camera and pacing maths (config.mjs): non-finite values
+    // replaced, every value within the camera maths' domain.
+    function inputs() {
+        return Config.safeInputs({
+            placeLat: root.placeLat,
+            placeLon: root.placeLon,
+            zoom: root.zoom,
+            pitch: root.pitch,
+            heading: root.heading,
+            tilt: root.tilt,
+            fov: root.fov,
+            shiftX: root.shiftX,
+            shiftY: root.shiftY,
+            orbitSpeed: root.orbitSpeed,
+            sunOffset: root.sunOffset,
+            maxFps: root.maxFps,
+            maxIntervalMs: root.maxIntervalMs
+        });
+    }
+
     function resetClock() {
         priv.simStart = isFinite(root.clockStart) ? root.clockStart : Date.now();
         priv.realStart = Date.now();
@@ -108,31 +142,49 @@ Item {
 
     // --- Updates --------------------------------------------------------------------------
 
-    function cameraLon(timeMs) {
+    function cameraLon(timeMs, safe) {
+        const s = safe ? safe : root.inputs();
         return Pacing.cameraLonAt({
             motion: root.effectiveMotion,
-            placeLon: root.placeLon,
+            placeLon: s.placeLon,
             timeMs: timeMs,
             orbitOriginMs: priv.orbitOriginMs,
             orbitBaseLon: priv.orbitBaseLon,
             speed: priv.orbitSpeed,
             subsolarLon: root.effectiveMotion === "sun" ? Astronomy.subsolarOfDate(timeMs).lon : 0,
-            sunOffset: root.sunOffset
+            sunOffset: s.sunOffset
         });
     }
 
-    function computeInterval() {
-        if (!(root.pixelWidth > 0 && root.pixelHeight > 0))
-            return root.maxIntervalMs;
+    // The target camera at the instant timeMs: the place's latitude, the motion's
+    // longitude and the view parameters, all made safe.
+    function targetAt(timeMs, safe) {
+        return {
+            lat: safe.placeLat,
+            lon: root.cameraLon(timeMs, safe),
+            zoom: safe.zoom,
+            pitch: safe.pitch,
+            heading: safe.heading,
+            tilt: safe.tilt,
+            fov: safe.fov,
+            shiftX: safe.shiftX,
+            shiftY: safe.shiftY
+        };
+    }
+
+    function computeInterval(safe) {
+        const s = safe ? safe : root.inputs();
+        if (!(root.pixelWidth > 0 && root.pixelHeight > 0 && isFinite(root.pixelWidth) && isFinite(root.pixelHeight)))
+            return s.maxIntervalMs;
         return Pacing.redrawIntervalMs({
             motion: root.effectiveMotion,
             speed: priv.orbitSpeed,
-            zoom: root.zoom,
-            pitch: root.pitch,
+            zoom: s.zoom,
+            pitch: s.pitch,
             pixelWidth: root.pixelWidth,
             pixelHeight: root.pixelHeight,
-            maxFps: root.maxFps,
-            maxIntervalMs: root.maxIntervalMs,
+            maxFps: s.maxFps,
+            maxIntervalMs: s.maxIntervalMs,
             timeScale: priv.timeScale
         });
     }
@@ -141,28 +193,38 @@ Item {
     // re-arms the single-shot timer (unless a boost drives the updates). lateMs is how
     // late the timer fired; the next wait is shortened by it (by at most half an
     // interval), so the redraws keep the computed rate on average.
+    // During a flight the camera is the flight's camera for the wall-clock time since the
+    // flight started; the update at or after the settle instant shows the exact target and
+    // ends the flight.
     function update(lateMs) {
         if (!priv.started || root.paused)
             return;
         const t = root.now();
+        const realNow = Date.now();
+        const safe = root.inputs();
+        const target = root.targetAt(t, safe);
+        if (priv.flightPending)
+            root.beginFlight(target, realNow);
         priv.timeMs = t;
-        priv.camera = {
-            lat: root.placeLat,
-            lon: root.cameraLon(t),
-            zoom: root.zoom,
-            pitch: root.pitch,
-            heading: root.heading,
-            tilt: root.tilt,
-            fov: root.fov,
-            shiftX: root.shiftX,
-            shiftY: root.shiftY
-        };
+        priv.targetCamera = target;
+        if (priv.flying) {
+            const elapsedMs = realNow - priv.flightStartReal;
+            const done = priv.flightUntilReal === 0 || elapsedMs >= priv.flightDurationMs;
+            priv.camera = Flight.flightCamera(target, priv.flightOffsets, done ? Infinity : elapsedMs / 1000, priv.flightSettleSec);
+            if (done) {
+                priv.flying = false;
+                priv.flightUntilReal = 0;
+            }
+        } else {
+            priv.camera = target;
+        }
         root.frameRequested();
-        priv.lastUpdateReal = Date.now();
+        priv.lastUpdateReal = realNow;
         priv.updateCount += 1;
         if (root.debugFrameCounter)
             priv.updatesInPeriod += 1;
-        priv.intervalMs = root.computeInterval();
+        priv.intervalMs = root.computeInterval(safe);
+        priv.minIntervalMs = 1000 / safe.maxFps;
         if (root.boosting) {
             redrawTimer.stop();
         } else {
@@ -191,7 +253,48 @@ Item {
 
     function resetOrbit() {
         priv.orbitOriginMs = root.now();
-        priv.orbitBaseLon = root.placeLon;
+        priv.orbitBaseLon = root.inputs().placeLon;
+    }
+
+    // --- Camera flights ---------------------------------------------------------------------
+
+    // Called by every change of the camera's target. Before the first update and while
+    // paused it is a plain redraw request (the next update shows the target: no flight at
+    // start-up or on resume). Otherwise the flight starts with the next update, which is
+    // posted like a boost(0); several changes in one event-loop turn make one flight to the
+    // final target.
+    function requestFlight() {
+        if (priv.started && !root.paused)
+            priv.flightPending = true;
+        root.boost(0);
+    }
+
+    // Starts a flight from the camera last shown to target at the real instant realNow,
+    // replacing any flight in progress. The flight drives the boost: it runs until the
+    // flight's settle instant (an external boost keeps its own end). A target within the
+    // thresholds of the shown camera makes no flight.
+    function beginFlight(target, realNow) {
+        priv.flightPending = false;
+        const offsets = priv.camera ? Flight.flightOffsets(priv.camera, target) : null;
+        const settle = offsets ? Flight.settleSeconds(offsets) : 0;
+        if (!(settle > 0)) {
+            priv.flying = false;
+            priv.flightUntilReal = 0;
+            return;
+        }
+        priv.flightOffsets = offsets;
+        priv.flightSettleSec = settle;
+        priv.flightStartReal = realNow;
+        priv.flightDurationMs = settle * 1000;
+        priv.flightUntilReal = realNow + priv.flightDurationMs;
+        priv.flying = true;
+        redrawTimer.stop();
+    }
+
+    function cancelFlight() {
+        priv.flightPending = false;
+        priv.flying = false;
+        priv.flightUntilReal = 0;
     }
 
     onPausedChanged: {
@@ -200,6 +303,7 @@ Item {
         if (root.paused) {
             redrawTimer.stop();
             priv.boostUntilReal = 0;
+            root.cancelFlight();
         } else {
             root.update();
         }
@@ -212,7 +316,7 @@ Item {
         // Re-base so that the clock continues from the current instant.
         priv.simStart = root.now();
         priv.realStart = Date.now();
-        priv.timeScale = root.timeScale;
+        priv.timeScale = isFinite(root.timeScale) ? root.timeScale : 1;
         root.clockRebased();
         root.boost(0);
     }
@@ -224,28 +328,28 @@ Item {
         if (root.effectiveMotion === "orbit")
             priv.orbitBaseLon = root.cameraLon(t);
         priv.orbitOriginMs = t;
-        priv.orbitSpeed = root.orbitSpeed;
+        priv.orbitSpeed = root.inputs().orbitSpeed;
         root.boost(0);
     }
-    onEffectiveMotionChanged: if (priv.started) { if (root.effectiveMotion === "orbit") root.resetOrbit(); root.boost(0); }
-    onPlaceLatChanged: if (priv.started) { root.resetOrbit(); root.boost(0); }
-    onPlaceLonChanged: if (priv.started) { root.resetOrbit(); root.boost(0); }
-    onZoomChanged: root.boost(0)
-    onPitchChanged: root.boost(0)
-    onHeadingChanged: root.boost(0)
-    onTiltChanged: root.boost(0)
-    onFovChanged: root.boost(0)
-    onShiftXChanged: root.boost(0)
-    onShiftYChanged: root.boost(0)
-    onSunOffsetChanged: root.boost(0)
+    onEffectiveMotionChanged: if (priv.started) { if (root.effectiveMotion === "orbit") root.resetOrbit(); root.requestFlight(); }
+    onPlaceLatChanged: if (priv.started) { root.resetOrbit(); root.requestFlight(); }
+    onPlaceLonChanged: if (priv.started) { root.resetOrbit(); root.requestFlight(); }
+    onZoomChanged: root.requestFlight()
+    onPitchChanged: root.requestFlight()
+    onHeadingChanged: root.requestFlight()
+    onTiltChanged: root.requestFlight()
+    onFovChanged: root.requestFlight()
+    onShiftXChanged: root.requestFlight()
+    onShiftYChanged: root.requestFlight()
+    onSunOffsetChanged: root.requestFlight()
     onMaxFpsChanged: root.boost(0)
     onMaxIntervalMsChanged: root.boost(0)
     onPixelWidthChanged: root.boost(0)
     onPixelHeightChanged: root.boost(0)
 
     Component.onCompleted: {
-        priv.timeScale = root.timeScale;
-        priv.orbitSpeed = root.orbitSpeed;
+        priv.timeScale = isFinite(root.timeScale) ? root.timeScale : 1;
+        priv.orbitSpeed = root.inputs().orbitSpeed;
         root.resetClock();
         root.resetOrbit();
         root.resetCounter();
@@ -266,10 +370,24 @@ Item {
         property real orbitOriginMs: 0
         property real orbitBaseLon: 0
         property real intervalMs: 0
+        // 1000 / maxFps of the last update (maxFps made safe).
+        property real minIntervalMs: 1000 / Pacing.DEFAULT_MAX_FPS
         property real lastUpdateReal: 0
         property real dueReal: 0
+        // End of the external boost (boost(durationMs > 0)), real ms; 0 = none.
         property real boostUntilReal: 0
         property int updateCount: 0
+        // Camera flight: pending (starts with the next update), in progress, its offsets
+        // from the target at its start, settle time (s), start, duration and end (real ms;
+        // flightUntilReal 0 = the flight drives no boost).
+        property bool flightPending: false
+        property bool flying: false
+        property var flightOffsets: null
+        property real flightSettleSec: 0
+        property real flightStartReal: 0
+        property real flightDurationMs: 0
+        property real flightUntilReal: 0
+        property var targetCamera: null
         // Debug frame counter.
         property int framesInPeriod: 0
         property int updatesInPeriod: 0
@@ -284,17 +402,24 @@ Item {
         onTriggered: root.update(Date.now() - priv.dueReal)
     }
 
-    // Per-vsync redraws while a boost lasts, at most maxFps updates per second.
+    // Per-vsync redraws while a boost lasts (an external boost or a flight), at most maxFps
+    // updates per second.
     FrameAnimation {
         id: boostAnimation
         running: root.boosting
         onTriggered: {
             const realNow = Date.now();
-            if (realNow >= priv.boostUntilReal) {
-                // The boost is over: the single-shot timer takes over from the last update.
+            if (realNow >= Math.max(priv.boostUntilReal, priv.flightUntilReal)) {
+                // The boost is over. A flight that has not shown its target yet lands with one
+                // update (which re-arms the timer); otherwise the single-shot timer takes over
+                // from the last update.
                 priv.boostUntilReal = 0;
-                root.armTimer(priv.intervalMs - (realNow - priv.lastUpdateReal));
-            } else if (realNow - priv.lastUpdateReal >= 1000 / root.maxFps - 4) {
+                priv.flightUntilReal = 0;
+                if (priv.flying)
+                    root.update();
+                else
+                    root.armTimer(priv.intervalMs - (realNow - priv.lastUpdateReal));
+            } else if (realNow - priv.lastUpdateReal >= priv.minIntervalMs - 4) {
                 // Up to 4 ms early, so that vsync jitter does not skip a due update.
                 root.update();
             }

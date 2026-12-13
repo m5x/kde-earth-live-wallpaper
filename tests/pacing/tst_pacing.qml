@@ -462,8 +462,10 @@ Item {
             wait(100); // the frame of the last animation tick may still swap
             compare(countFrames(500), 0, "nothing after the boost");
 
-            r.view.zoom = 0.7;
-            compare(countFrames(300), 1, "a setting change renders one frame");
+            // A change that does not move the camera's target (camera target changes fly,
+            // tst_flight.qml).
+            r.view.maxIntervalMs = 50000;
+            compare(countFrames(300), 1, "a frame-rate limit change renders one frame");
             r.view.pixelHeight = 2000;
             compare(countFrames(300), 1, "a size change renders one frame");
         }

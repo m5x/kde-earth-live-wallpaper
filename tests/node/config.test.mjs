@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: MIT
+// Checks of package/contents/ui/config.mjs: the configuration-to-camera rule (view, Side View
+// on the left, fine-tuning with per-parameter fallback, place, orbit speed, motion), number
+// parsing, clamping to the ranges, hostile values, the writes of the settings-page contract and
+// the renderer-safety layer. Expected camera values are taken from camera.mjs VIEWS.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import * as config from "../../package/contents/ui/config.mjs";
+import { VIEWS, shaderUniforms, globeScreenRect } from "../../package/contents/ui/camera.mjs";
+import { redrawIntervalMs, cameraLonAt, DEFAULT_ORBIT_SPEED } from "../../package/contents/ui/pacing.mjs";
+
+const KEYS = config.CAMERA_KEYS;
+const ENTRIES = config.CAMERA_ENTRIES;
+const HOSTILE = ["abc", "", "  ", NaN, Infinity, -Infinity, null, undefined, true, false, {}, [], [1], 1e308, -1e308];
+
+function cameraOf(viewId) {
+    const v = VIEWS[viewId];
+    return Object.fromEntries(KEYS.map((k) => [k, v[k]]));
+}
+
+function allFinite(value, path = "") {
+    if (typeof value === "number") {
+        assert.ok(Number.isFinite(value), `non-finite number at ${path}: ${value}`);
+        return;
+    }
+    if (value && typeof value === "object")
+        for (const [k, v] of Object.entries(value)) allFinite(v, `${path}.${k}`);
+}
+
+test("absent entries give the defaults: Whole Earth, not tuned, no place, orbit 0.4, fixed", () => {
+    for (const values of [{}, undefined, null, 42, "x"]) {
+        const s = config.settingsFromValues(values);
+        assert.equal(s.view, "wholeEarth");
+        assert.equal(s.viewId, "wholeEarth");
+        assert.deepEqual(s.camera, cameraOf("wholeEarth"));
+        assert.equal(s.fineTuned, false);
+        assert.deepEqual(s.place, { chosen: false, name: "", lat: 0, lon: 0 });
+        assert.equal(s.orbitSpeed, 0.4);
+        assert.equal(s.motion, "fixed");
+    }
+});
+
+test("each configuration view selects its camera values", () => {
+    assert.deepEqual(config.CONFIG_VIEWS, ["wholeEarth", "closeUp", "horizon", "sideView", "farOut"]);
+    for (const view of config.CONFIG_VIEWS) {
+        const s = config.settingsFromValues({ View: view });
+        assert.equal(s.view, view);
+        assert.equal(s.viewId, view);
+        assert.deepEqual(s.camera, cameraOf(view));
+    }
+});
+
+test("unknown or non-string views fall back to Whole Earth", () => {
+    for (const view of ["sideViewMirrored", "WholeEarth", "", 42, null, {}, ["closeUp"]]) {
+        const s = config.settingsFromValues({ View: view });
+        assert.equal(s.view, "wholeEarth", String(view));
+        assert.deepEqual(s.camera, cameraOf("wholeEarth"));
+    }
+});
+
+test("Side View on the left selects the mirrored preset; other views ignore SideViewLeft", () => {
+    const left = config.settingsFromValues({ View: "sideView", SideViewLeft: true });
+    assert.equal(left.viewId, "sideViewMirrored");
+    assert.equal(left.camera.shiftX, -0.55);
+    assert.equal(left.camera.tilt, -20);
+    const right = config.settingsFromValues({ View: "sideView", SideViewLeft: false });
+    assert.equal(right.viewId, "sideView");
+    assert.equal(right.camera.shiftX, 0.55);
+    assert.equal(config.settingsFromValues({ View: "sideView", SideViewLeft: "yes" }).viewId, "sideView");
+    const closeUp = config.settingsFromValues({ View: "closeUp", SideViewLeft: true });
+    assert.equal(closeUp.viewId, "closeUp");
+    assert.deepEqual(closeUp.camera, cameraOf("closeUp"));
+});
+
+const STORED = { Zoom: 1.5, Pitch: 30, Heading: -45, Tilt: 10, Fov: 40, ShiftX: 0.3, ShiftY: -0.2 };
+
+test("FineTuned not exactly true ignores the stored values", () => {
+    for (const fineTuned of [false, undefined, "true", 1]) {
+        const s = config.settingsFromValues(Object.assign({ View: "horizon", FineTuned: fineTuned }, STORED));
+        assert.equal(s.fineTuned, false);
+        assert.deepEqual(s.camera, cameraOf("horizon"));
+    }
+});
+
+test("FineTuned true uses the stored values", () => {
+    const s = config.settingsFromValues(Object.assign({ View: "horizon", FineTuned: true }, STORED));
+    assert.equal(s.fineTuned, true);
+    assert.deepEqual(s.camera, { zoom: 1.5, pitch: 30, heading: -45, tilt: 10, fov: 40, shiftX: 0.3, shiftY: -0.2 });
+});
+
+test("a rejected stored value falls back to the view's value of that parameter only", () => {
+    for (const key of KEYS) {
+        for (const bad of HOSTILE.filter((h) => typeof h !== "number" || !Number.isFinite(h))) {
+            const values = Object.assign({ View: "closeUp", FineTuned: true }, STORED, { [ENTRIES[key]]: bad });
+            const s = config.settingsFromValues(values);
+            assert.equal(s.camera[key], VIEWS.closeUp[key], `${key} = ${String(bad)}`);
+            for (const other of KEYS.filter((k) => k !== key))
+                assert.equal(s.camera[other], STORED[ENTRIES[other]]);
+        }
+    }
+});
+
+test("stored values are clamped to the ranges at both ends", () => {
+    assert.deepEqual(config.RANGES.zoom, [0.15, 8]);
+    assert.deepEqual(config.RANGES.pitch, [0, 85]);
+    assert.deepEqual(config.RANGES.heading, [-180, 180]);
+    assert.deepEqual(config.RANGES.tilt, [-60, 60]);
+    assert.deepEqual(config.RANGES.fov, [12, 75]);
+    assert.deepEqual(config.RANGES.shiftX, [-1.5, 1.5]);
+    assert.deepEqual(config.RANGES.shiftY, [-1.5, 1.5]);
+    for (const key of KEYS) {
+        const [lo, hi] = config.RANGES[key];
+        const below = config.settingsFromValues({ FineTuned: true, [ENTRIES[key]]: lo - 100 });
+        const above = config.settingsFromValues({ FineTuned: true, [ENTRIES[key]]: hi + 100 });
+        const huge = config.settingsFromValues({ FineTuned: true, [ENTRIES[key]]: 1e308 });
+        assert.equal(below.camera[key], lo, key);
+        assert.equal(above.camera[key], hi, key);
+        assert.equal(huge.camera[key], hi, key);
+        assert.equal(config.settingsFromValues({ FineTuned: true, [ENTRIES[key]]: lo }).camera[key], lo);
+        assert.equal(config.settingsFromValues({ FineTuned: true, [ENTRIES[key]]: hi }).camera[key], hi);
+    }
+});
+
+test("toFiniteNumber accepts finite numbers and numeric strings only", () => {
+    assert.equal(config.toFiniteNumber(1.5), 1.5);
+    assert.equal(config.toFiniteNumber("1.5"), 1.5);
+    assert.equal(config.toFiniteNumber(" -2 "), -2);
+    assert.equal(config.toFiniteNumber("1e3"), 1000);
+    assert.equal(config.toFiniteNumber(0), 0);
+    for (const bad of ["abc", "", "  ", "1.5x", NaN, Infinity, -Infinity, "Infinity", null, undefined, true, false, {}, [], [1], "1e400"])
+        assert.equal(config.toFiniteNumber(bad), null, String(bad));
+    const s = config.settingsFromValues({ FineTuned: true, Zoom: "1.5", OrbitSpeed: "-1" });
+    assert.equal(s.camera.zoom, 1.5);
+    assert.equal(s.orbitSpeed, -1);
+});
+
+test("hostile values never produce a non-finite number anywhere", () => {
+    const names = ["View", "SideViewLeft", "FineTuned", ...Object.values(ENTRIES), "PlaceChosen", "PlaceName",
+        "PlaceLatitude", "PlaceLongitude", "OrbitSpeed", "Motion"];
+    for (const bad of HOSTILE) {
+        const all = Object.fromEntries(names.map((n) => [n, bad]));
+        allFinite(config.settingsFromValues(all));
+        allFinite(config.settingsFromValues(Object.assign({}, all, { FineTuned: true, PlaceChosen: true })));
+        for (const name of names) {
+            const s = config.settingsFromValues({ FineTuned: true, PlaceChosen: true, PlaceLatitude: 1, PlaceLongitude: 2, [name]: bad });
+            allFinite(s);
+        }
+    }
+});
+
+test("a chosen place is used with latitude clamped and longitude wrapped", () => {
+    const s = config.settingsFromValues({ PlaceChosen: true, PlaceName: "Oslo", PlaceLatitude: 59.91, PlaceLongitude: 10.75 });
+    assert.deepEqual(s.place, { chosen: true, name: "Oslo", lat: 59.91, lon: 10.75 });
+    assert.equal(config.settingsFromValues({ PlaceChosen: true, PlaceLatitude: 95, PlaceLongitude: 0 }).place.lat, 90);
+    assert.equal(config.settingsFromValues({ PlaceChosen: true, PlaceLatitude: -1e308, PlaceLongitude: 0 }).place.lat, -90);
+    assert.equal(config.settingsFromValues({ PlaceChosen: true, PlaceLatitude: 0, PlaceLongitude: 190 }).place.lon, -170);
+    assert.equal(config.settingsFromValues({ PlaceChosen: true, PlaceLatitude: 0, PlaceLongitude: "-190" }).place.lon, 170);
+    assert.equal(config.settingsFromValues({ PlaceChosen: true, PlaceLatitude: 0, PlaceLongitude: 1e20 }).place.chosen, true);
+    assert.ok(Number.isFinite(config.settingsFromValues({ PlaceChosen: true, PlaceLatitude: 0, PlaceLongitude: 1e20 }).place.lon));
+    assert.equal(config.settingsFromValues({ PlaceChosen: true, PlaceName: 7, PlaceLatitude: 1, PlaceLongitude: 2 }).place.name, "");
+});
+
+test("a place with a rejected coordinate, or not chosen, is not chosen", () => {
+    for (const bad of HOSTILE.filter((h) => config.toFiniteNumber(h) === null)) {
+        assert.equal(config.settingsFromValues({ PlaceChosen: true, PlaceLatitude: bad, PlaceLongitude: 10 }).place.chosen, false);
+        assert.equal(config.settingsFromValues({ PlaceChosen: true, PlaceLatitude: 10, PlaceLongitude: bad }).place.chosen, false);
+    }
+    for (const chosen of [false, "true", 1, undefined])
+        assert.equal(config.settingsFromValues({ PlaceChosen: chosen, PlaceLatitude: 1, PlaceLongitude: 2 }).place.chosen, false);
+});
+
+test("orbit speed is clamped, rejected values give the default; motion is validated", () => {
+    assert.deepEqual(config.RANGES.orbitSpeed, [-3, 3]);
+    assert.equal(config.settingsFromValues({ OrbitSpeed: 5 }).orbitSpeed, 3);
+    assert.equal(config.settingsFromValues({ OrbitSpeed: -5 }).orbitSpeed, -3);
+    assert.equal(config.settingsFromValues({ OrbitSpeed: 1.2 }).orbitSpeed, 1.2);
+    assert.equal(config.settingsFromValues({ OrbitSpeed: "fast" }).orbitSpeed, DEFAULT_ORBIT_SPEED);
+    for (const motion of ["orbit", "fixed", "sun"])
+        assert.equal(config.settingsFromValues({ Motion: motion }).motion, motion);
+    for (const motion of ["Orbit", "", {}, 3, null])
+        assert.equal(config.settingsFromValues({ Motion: motion }).motion, "fixed");
+});
+
+test("the settings-page writes: select a view, reset to the view, start fine-tuning", () => {
+    assert.deepEqual(config.selectViewWrites("closeUp"), { View: "closeUp", FineTuned: false });
+    assert.deepEqual(config.selectViewWrites("sideView", true), { View: "sideView", FineTuned: false, SideViewLeft: true });
+    assert.deepEqual(config.resetToViewWrites(), { FineTuned: false });
+    const start = config.startFineTuningWrites({ View: "sideView", SideViewLeft: true });
+    assert.deepEqual(start, { Zoom: 1.25, Pitch: 0, Heading: 0, Tilt: -20, Fov: 30, ShiftX: -0.55, ShiftY: 0, FineTuned: true });
+    // Applying the writes leaves the camera unchanged.
+    const before = config.settingsFromValues({ View: "sideView", SideViewLeft: true });
+    const after = config.settingsFromValues(Object.assign({ View: "sideView", SideViewLeft: true }, start));
+    assert.deepEqual(after.camera, before.camera);
+    assert.deepEqual(config.startFineTuningWrites({ FineTuned: true, Zoom: 3 }), { FineTuned: true });
+});
+
+test("safeInputs keeps every camera input finite for the camera and the pacing maths", () => {
+    const keys = ["placeLat", "placeLon", "zoom", "pitch", "heading", "tilt", "fov", "shiftX", "shiftY", "orbitSpeed", "sunOffset", "maxFps", "maxIntervalMs"];
+    const bad = [NaN, Infinity, -Infinity, 0, -1, -1e308, 1e308, undefined];
+    for (const key of keys) {
+        for (const value of bad) {
+            const s = config.safeInputs({ [key]: value });
+            for (const k of keys) assert.ok(Number.isFinite(s[k]), `${key}=${value}: ${k}=${s[k]}`);
+            assert.ok(s.maxFps > 0 && s.maxIntervalMs > 0 && s.zoom > 0 && s.fov > 0 && s.fov < 180);
+            const params = { lat: s.placeLat, lon: s.placeLon, zoom: s.zoom, pitch: s.pitch, heading: s.heading, tilt: s.tilt, fov: s.fov, shiftX: s.shiftX, shiftY: s.shiftY };
+            const rect = globeScreenRect(params, 1920, 1080);
+            const u = shaderUniforms({ params: params, sunDir: { x: 1, y: 0, z: 0 }, width: 1920, height: 1080, devicePixelRatio: 1, rect: rect });
+            allFinite(u, `${key}=${value}`);
+            allFinite(rect);
+            for (const motion of ["fixed", "orbit", "sun"]) {
+                const interval = redrawIntervalMs({ motion: motion, speed: s.orbitSpeed, zoom: s.zoom, pitch: s.pitch, pixelWidth: 1920, pixelHeight: 1080, maxFps: s.maxFps, maxIntervalMs: s.maxIntervalMs });
+                assert.ok(Number.isFinite(interval) && interval > 0);
+            }
+            const lon = cameraLonAt({ motion: "orbit", placeLon: s.placeLon, timeMs: 1e12 + 1e9, orbitOriginMs: 1e12, orbitBaseLon: s.placeLon, speed: s.orbitSpeed, subsolarLon: 0, sunOffset: s.sunOffset });
+            assert.ok(Number.isFinite(lon));
+        }
+    }
+});
+
+test("safeInputs leaves values inside its limits unchanged", () => {
+    const inputs = { placeLat: 28, placeLon: 10, zoom: 12, pitch: 75, heading: -200, tilt: 300, fov: 50, shiftX: 2, shiftY: -3, orbitSpeed: 6, sunOffset: -55, maxFps: 1e6, maxIntervalMs: 60000 };
+    assert.deepEqual(config.safeInputs(inputs), inputs);
+    assert.equal(config.safeInputs({ heading: 400 }).heading, 40);
+    assert.equal(config.safeInputs({ placeLon: 190 }).placeLon, -170);
+    assert.equal(config.safeInputs({ fov: 0 }).fov, 1);
+    assert.equal(config.safeInputs({ fov: 180 }).fov, 179);
+    assert.equal(config.safeInputs({ zoom: 0 }).zoom, 0.01);
+});

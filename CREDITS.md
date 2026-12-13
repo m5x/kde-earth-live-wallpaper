@@ -28,6 +28,18 @@ commit `3688d667ab5c31df7db08966ccb49c839b381006`, which the script fetches and 
 The three.js copyright line is the one in the three.js licence file Earth Now ships with three.js
 0.160.0.
 
+### Shipped data
+
+Every file in the package's data directory, `contents/data/`. Both are produced by
+[`tools/build-places.mjs`](tools/build-places.mjs) from the GeoNames dump
+`https://download.geonames.org/export/dump/cities15000.zip` with SHA-256
+`de2aeaeac5524509a16f7027684829a6e9dae9bc04087703a1bd33f29571e99d` ([docs/place.md](docs/place.md)).
+
+| Shipped file | Original source | Licence / required credit | Modification |
+|---|---|---|---|
+| `contents/data/cities.mjs` | [GeoNames](https://www.geonames.org), dump `cities15000.zip` ("all cities with a population > 15000 or capitals", GeoNames readme) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Contains data from GeoNames (https://www.geonames.org), licensed under CC BY 4.0, modified." | Rows with a population of at least 20 000 kept; only name, ASCII name (omitted when equal to the name), country code, latitude, longitude and population kept; coordinates rounded to 2 decimals; sorted by population; encoded as a JavaScript module |
+| `contents/data/default-places.mjs` | [GeoNames](https://www.geonames.org), dump `cities15000.zip` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Contains data from GeoNames (https://www.geonames.org), licensed under CC BY 4.0, modified." | Reduced to the most populous city per time zone and per country code: name, country code, latitude and longitude rounded to 2 decimals; encoded as a JavaScript module |
+
 ### Loaded at runtime
 
 | Content | Source | Licence / notice |
@@ -37,8 +49,8 @@ The three.js copyright line is the one in the three.js licence file Earth Now sh
 ## Not affiliated
 
 Earth Live is an independent open-source project. It is not affiliated with, endorsed or sponsored
-by NASA, EUMETSAT, NOAA, CelesTrak, Solar System Scope, KDE or the Earth Now project. NASA imagery is
-used under NASA's media usage guidelines; its use does not imply endorsement.
+by NASA, EUMETSAT, NOAA, CelesTrak, Solar System Scope, GeoNames, KDE or the Earth Now project.
+NASA imagery is used under NASA's media usage guidelines; its use does not imply endorsement.
 
 ## Notes for redistribution
 

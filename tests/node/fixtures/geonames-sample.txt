@@ -1,0 +1,12 @@
+3067696	Praha	Praha	Prag,Prague	50.08804	14.42076	P	PPLC	CZ		52				1165581		202	Europe/Prague	2024-01-01
+3078610	Brno	Brno		49.19522	16.60796	P	PPLA	CZ		78				379527		237	Europe/Prague	2024-01-01
+3093133	Łódź	Lodz	Lodz	51.75	19.46667	P	PPLA	PL		74				768755		222	Europe/Warsaw	2024-01-01
+756135	Warszawa	Warsaw	Warsaw	52.22977	21.01178	P	PPLC	PL		78				1702139		113	Europe/Warsaw	2024-01-01
+2657896	Zürich	Zurich		47.36667	8.55	P	PPLA	CH		ZH				341730		429	Europe/Zurich	2024-01-01
+100001	Back\slash "Quote" `tick` ${x}	Backslash Quote		10.004	-20.005	P	PPL	CH						50000		0	Europe/Zurich	2024-01-01
+100002	Equalton	Equalton		-33.333	151.2	P	PPL	AU						40000		0	Australia/Sydney	2024-01-01
+100003	Sametown	Sametown		-33.9	151.1	P	PPL	AU						40000		0	Australia/Sydney	2024-01-01
+100004	Smallville	Smallville		0.005	-0.005	P	PPL	AU						19999		0	Australia/Perth	2024-01-01
+100005	São Paulo	Sao Paulo		-23.5475	-46.63611	P	PPLA	BR		27				10021295		769	America/Sao_Paulo	2024-01-01
+100006	München	Muenchen	Munich	48.13743	11.57549	P	PPLA	DE		02				1260391		524	Europe/Berlin	2024-01-01
+100007	Tiny	Tiny		1.0	2.0	P	PPL	DE						15000		0	Europe/Berlin	2024-01-01

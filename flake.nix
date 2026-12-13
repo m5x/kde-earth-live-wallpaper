@@ -33,6 +33,9 @@
             kde.kirigami
             kde.kcmutils
             kde.ksvg
+            # org.kde.plasma.plasma5support and its time data engine: the system time-zone id
+            # for the default place (package/contents/ui/TimeZoneSource.qml, docs/place.md).
+            kde.plasma5support
           ];
         in
         {

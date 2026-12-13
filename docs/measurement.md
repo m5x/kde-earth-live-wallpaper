@@ -101,6 +101,22 @@ forwarded to its parent, KWin (kscreenlocker `ksldapp.cpp`: `QProcess::Forwarded
 its lines should reach the user journal with KWin's output; that they do is to be confirmed on real
 hardware. If no line appears within two minutes, the table's frames-per-minute rows are `n/a`.
 
+## Check the default place
+
+The default place ([place.md](place.md#default-place)) has items to confirm on real hardware. With
+no place chosen (`PlaceChosen` false, the default) and the `fixed` motion, the camera stands over the
+most populous city of the system's time zone (`timedatectl show -p Timezone --value`), else of the
+locale's territory, else over Prague Castle; check this on the desktop and on the lock screen. The
+journal shows why a source was not used:
+
+```sh
+journalctl --user -b -o cat | grep -E 'plasma5support" is not installed|plasma_engine_time'
+```
+
+`module "org.kde.plasma.plasma5support" is not installed` means the module is missing in that host,
+`Could not find plugin plasma5support/dataengine/plasma_engine_time` that its time engine is; in
+both cases the region is used.
+
 ## Run a scenario
 
 ```sh

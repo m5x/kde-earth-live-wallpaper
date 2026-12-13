@@ -8,8 +8,7 @@
 // 3688d667ab5c31df7db08966ccb49c839b381006): updateCamera and latLonToVec in
 // web/index.html, ViewPreset.builtins and ViewPreset.mirrored in app/main.swift.
 // Copyright (c) 2026 Henning Sobota, MIT License. The full licence text is in the
-// repository's LICENSE file. Upstream's camera smoothing (flights) is not part of this
-// module.
+// repository's LICENSE file. Upstream's camera smoothing (flights) is in flight.mjs.
 //
 // The orientation rule is this port's own (docs/renderer.md): zoom and fov refer to the
 // shorter screen side, and the frame shift moves the globe by shiftX · (longer side) / 2

@@ -64,11 +64,13 @@ part, and the sky above the shell is outside the rect. With a camera close enoug
 fills the view (for example zoom 6 in Close-up), the rect is the whole item.
 
 JavaScript runs only through bindings when an input changes: the time and camera written by the
-redraw scheduler, the item size or the screen's device pixel ratio. Nothing runs per frame.
+redraw scheduler, the item size or the screen's device pixel ratio. Nothing runs per frame outside a
+camera flight, during which the scheduler writes the camera at each of its updates.
 
 The renderer's time and camera inputs are written only by `RedrawScheduler.qml`, the view's redraw
 scheduler ([pacing.md](pacing.md)): it reads the clock, computes the camera for the motion mode
-from the place and the view parameters below, and requests exactly one frame per update. Nothing in
+from the place and the view parameters below (made safe, and during a camera flight on the way to
+them, [camera.md](camera.md)), and requests exactly one frame per update. Nothing in
 the renderer reads the clock or binds the camera parameters to the shader directly.
 
 ## Coordinate conventions
@@ -106,6 +108,10 @@ the renderer reads the clock or binds the camera parameters to the shader direct
 
 The frame shift is called `shiftX`/`shiftY` because `x` and `y` are the item position of every
 `QQuickItem` and cannot be redeclared. Assigning a parameter overrides the selected view's value.
+Changing the place, the view, a parameter or the motion on a running view flies the camera to the
+new values; `flying` and `flightDurationMs` report the flight. How the wallpaper's configuration sets
+these properties (views, Side View on the left, fine-tuning, validation) and how flights work is in
+[camera.md](camera.md).
 
 ### Built-in views
 

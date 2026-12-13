@@ -10,6 +10,66 @@
       <label>Camera motion: fixed (stay above the place), orbit or sun.</label>
       <default>fixed</default>
     </entry>
+    <entry name="View" type="String">
+      <label>Built-in view: wholeEarth, closeUp, horizon, sideView or farOut (docs/camera.md).</label>
+      <default>wholeEarth</default>
+    </entry>
+    <entry name="SideViewLeft" type="Bool">
+      <label>Side View with the globe on the left instead of the right.</label>
+      <default>false</default>
+    </entry>
+    <entry name="FineTuned" type="Bool">
+      <label>Use the fine-tuning values below instead of the view's own camera values.</label>
+      <default>false</default>
+    </entry>
+    <entry name="Zoom" type="Double">
+      <label>Fine-tuning: zoom, 0.15 to 8.</label>
+      <default>0.62</default>
+    </entry>
+    <entry name="Pitch" type="Double">
+      <label>Fine-tuning: pitch towards the horizon, degrees, 0 to 85.</label>
+      <default>0</default>
+    </entry>
+    <entry name="Heading" type="Double">
+      <label>Fine-tuning: heading, degrees, -180 to 180.</label>
+      <default>0</default>
+    </entry>
+    <entry name="Tilt" type="Double">
+      <label>Fine-tuning: tilt (rotation of the picture), degrees, -60 to 60.</label>
+      <default>18</default>
+    </entry>
+    <entry name="Fov" type="Double">
+      <label>Fine-tuning: field of view, degrees, 12 to 75.</label>
+      <default>30</default>
+    </entry>
+    <entry name="ShiftX" type="Double">
+      <label>Fine-tuning: horizontal framing, -1.5 to 1.5.</label>
+      <default>0</default>
+    </entry>
+    <entry name="ShiftY" type="Double">
+      <label>Fine-tuning: vertical framing, -1.5 to 1.5.</label>
+      <default>0</default>
+    </entry>
+    <entry name="PlaceChosen" type="Bool">
+      <label>The user has chosen a place; otherwise the place is derived from the system's time zone or region (docs/place.md).</label>
+      <default>false</default>
+    </entry>
+    <entry name="PlaceName" type="String">
+      <label>Name of the chosen place.</label>
+      <default>Prague Castle</default>
+    </entry>
+    <entry name="PlaceLatitude" type="Double">
+      <label>Latitude of the chosen place, degrees north, -90 to 90.</label>
+      <default>50.09</default>
+    </entry>
+    <entry name="PlaceLongitude" type="Double">
+      <label>Longitude of the chosen place, degrees east.</label>
+      <default>14.40</default>
+    </entry>
+    <entry name="OrbitSpeed" type="Double">
+      <label>Orbit speed, degrees of longitude per second, -3 to 3; positive moves east.</label>
+      <default>0.4</default>
+    </entry>
     <entry name="Clouds" type="String">
       <label>Clouds: live (the live cloud map, which contains modified EUMETSAT data; the bundled map stands in until one is loaded), bundled (the bundled map, standing still) or off.</label>
       <default>live</default>

@@ -10,8 +10,10 @@
 // each texture reaching Image.Ready asks the scheduler for a redraw. The cloud map (live,
 // bundled or none) comes from the CloudLayer child (docs/clouds.md). The renderer's time and
 // camera inputs are written only by the RedrawScheduler, which redraws when the picture has
-// moved one device pixel and stops while the view is paused. JavaScript runs only when an input changes, never per frame.
-// See docs/renderer.md and docs/pacing.md.
+// moved one device pixel and stops while the view is paused. A change of the camera's target
+// (place, view, camera parameters, motion) makes the camera fly to it (docs/camera.md).
+// JavaScript runs only when an input changes and during a camera flight, never per frame
+// otherwise. See docs/renderer.md and docs/pacing.md.
 import QtQuick
 import QtQuick.Window
 import "camera.mjs" as Camera
@@ -24,7 +26,8 @@ Item {
 
     // Built-in view (camera.mjs VIEWS): wholeEarth, closeUp, horizon, sideView,
     // sideViewMirrored, farOut. Selecting a view applies its camera parameters; assigning
-    // a parameter below overrides it.
+    // a parameter below overrides it. Changing any of them on a running view flies the
+    // camera to the new values.
     property string view: "wholeEarth"
     readonly property var preset: Camera.viewPreset(root.view)
 
@@ -92,6 +95,10 @@ Item {
     // The instant shown and the camera used for it, as written by the scheduler.
     readonly property date time: new Date(scheduler.timeMs)
     readonly property var cameraParams: scheduler.camera
+    // Camera flight (docs/camera.md): whether the camera is flying to a changed target, and
+    // the duration of the current or last flight in real milliseconds (0 before the first).
+    readonly property bool flying: scheduler.flying
+    readonly property real flightDurationMs: scheduler.flightDurationMs
 
     // True once all three textures are loaded, the clouds have been complete once since the
     // start (latched, so a later cloud mode change never hides the globe), and the globe is shown.

@@ -34,18 +34,21 @@ nix develop --command tools/verify.sh
 Every change must pass the gate. It runs, in order, and stops at the first failure:
 
 - **(a) Shaders:** `tools/build.sh` assembles the package and compiles every shader with `qsb`.
-- **(b) Credits:** `node tools/check-credits.mjs build/package/contents/textures CREDITS.md` lists
-  every file in the built package's texture directory and fails, naming each offender, when
-  `CREDITS.md` does not name it as `contents/textures/<path>`, or when the directory is missing or
-  empty.
+- **(b) Credits:** `node tools/check-credits.mjs CREDITS.md build/package/contents/textures
+  build/package/contents/data` lists every file in the built package's texture and data directories
+  and fails, naming each offender, when `CREDITS.md` does not name it as
+  `contents/<directory>/<path>`, or when a directory is missing or empty.
 - **(c) Lint:** `qmllint -E -W 0` on every `.qml` and `.mjs` file under `package/`. `-E` uses
   `QML_IMPORT_PATH`; `-W 0` turns every warning, including unresolved imports, into a failure.
 - **(d) Package:** `tools/check-metadata.mjs` validates `package/metadata.json`, then
   `kpackagetool6` installs the built package into a scratch data directory and the gate checks that
   the installed package lists the plugin and contains the metadata, the configuration schema
-  (`contents/config/main.xml`), the QML files (including `RedrawScheduler.qml` and
-  `CloudLayer.qml`), the astronomy, camera, pacing and clouds modules, the day map, the night map,
-  the normal-specular map, the bundled cloud map and one `.qsb` per shader source.
+  (`contents/config/main.xml`), the QML files (`main.qml`, `WallpaperView.qml`, `EarthView.qml`,
+  `RedrawScheduler.qml`, `CloudLayer.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
+  `PlaceReadings.qml`), the astronomy, camera, pacing, clouds, config, flight, place and city-search
+  modules, the two data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`), the
+  day map, the night map, the normal-specular map, the bundled cloud map and one `.qsb` per shader
+  source.
 - **(e) Render:** `tools/render-test.sh`, the headless render tests described below.
 - **(f) Node tests:** `node --test` over `tests/node/**/*.test.mjs`.
 - **(g) QML tests:** `qmltestrunner -input tests/qml` with `QT_QPA_PLATFORM=offscreen`. These tests
@@ -188,8 +191,12 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `night-swap.png`, loaded only by the texture-load redraw test) and fails on a failing or skipped test and on a test file that does not
   load. The tests count frames
   with a `SignalSpy` on the window's `frameSwapped`, so they need a real scene graph: the
-  `offscreen` platform does not work for them either. The full run takes about a minute because it
-  counts frames over real time.
+  `offscreen` platform does not work for them either. The full run takes about two minutes because
+  it counts frames over real time and waits for camera flights to settle.
+- `tests/pacing/tst_flight.qml` flies an `EarthView` with a frozen clock and counts the flight's
+  scheduler updates and frames ([camera.md](camera.md#tests)); `tests/pacing/tst_wallpaperview.qml`
+  loads `WallpaperView.qml` with plain JavaScript objects as configuration (chosen and default place,
+  hostile values, fine-tuning). Both run in the same `tools/pacing-test.sh` run.
 - `tests/node/measure.test.mjs` runs `tools/measure.sh` against fixture `/proc` and `/sys` trees
   in `build/scratch/measure-test/` with stub `nvidia-smi` and `journalctl` commands (gate step (f)).
 
@@ -244,6 +251,25 @@ The globe renderer (`EarthView.qml`, `camera.mjs`, `shaders/earth.frag`) is desc
 colour handling, filtering and samples per pixel, shading, the cloud layer, the atmosphere glow,
 extension points, the textures and their GPU memory, and the render cases.
 
+## Configuration, flights and place
+
+`main.qml` is a thin `WallpaperItem` that hands its configuration map to `WallpaperView.qml`.
+`WallpaperView` has no Plasma imports, so the headless tests load it directly with a plain
+JavaScript object as `configuration`; it validates the entries with `config.mjs`, loads
+`DefaultPlace.qml` while no place is chosen and creates the `EarthView`. Views, fine-tuning,
+validation and camera flights (`config.mjs`, `flight.mjs`) are described in [camera.md](camera.md);
+the place, the default place, the city list and its search (`place.mjs`, `citysearch.mjs`,
+`DefaultPlace.qml`, `TimeZoneSource.qml`) in [place.md](place.md). `TimeZoneSource.qml` imports
+`org.kde.plasma.plasma5support`, which the dev shell provides (`kde.plasma5support` in `flake.nix`
+`qtModules`) so that qmllint resolves it and the headless tests exercise its time engine.
+
+The modules have the [module form](#module-form) of the other package modules; `citysearch.mjs` and
+`place.mjs` are self-contained, `config.mjs` imports `camera.mjs` and `pacing.mjs`, `flight.mjs`
+imports `pacing.mjs`. Their Node tests are `tests/node/config.test.mjs`, `flight.test.mjs`,
+`place.test.mjs`, `citysearch.test.mjs` and `geonames.test.mjs` (gate step (f));
+`tests/qml/tst_places.qml` checks that Qt Quick loads them and both data files and gets the same
+answers (gate step (g)).
+
 ## Textures
 
 `package/contents/textures/` holds the shipped textures; [renderer.md](renderer.md#textures) lists
@@ -258,6 +284,25 @@ The script needs network access (git comes from the host). It downloads into the
 `.scratch/textures/`, verifies the sources' SHA-256 values and writes the outputs; running it again
 must give byte-identical files. Commit the outputs, never the downloads. A new file in the texture
 directory needs its row in `CREDITS.md`, or gate step (b) fails.
+
+## Place data
+
+`package/contents/data/` holds the city list and the default-place table, both derived from one
+GeoNames dump ([place.md](place.md)) and credited in [`CREDITS.md`](../CREDITS.md). They are
+produced by:
+
+```sh
+nix develop --command node tools/build-places.mjs --measure   # sizes per threshold
+nix develop --command node tools/build-places.mjs             # write both data files
+```
+
+The script needs network access for the first download. It downloads into the git-ignored
+`.scratch/geonames/` and reuses a dump already there, prints the dump's SHA-256 and writes the
+outputs; running it again on the same dump must give byte-identical files. The pure derivation is in
+`tools/geonames.mjs`, tested by `tests/node/geonames.test.mjs` on the synthetic dump
+`tests/node/fixtures/geonames-sample.txt`. Commit the outputs and update the dump and SHA-256 in
+`CREDITS.md` and [place.md](place.md), never the download; never edit the generated files by hand. A
+new file in the data directory needs its row in `CREDITS.md`, or gate step (b) fails.
 
 ## Astronomy module
 
@@ -386,8 +431,10 @@ when the tag is annotated, otherwise the tag's own line.
 - `build/release-stage/`: the files `tools/release-tarball.sh` packs into the tarball.
 - `build/scratch/`: `HOME` and the XDG directories used by the gate, the render, pacing and
   live-cloud tests and the release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the
-  repository, and the fixture trees of `tests/node/measure.test.mjs`.
+  repository, the fixture trees of `tests/node/measure.test.mjs` and the sample modules
+  `tests/node/geonames.test.mjs` writes.
 - `result`: the `nix build` output link.
 - `.scratch/textures/`: the texture sources `tools/build-textures.sh` downloads.
+- `.scratch/geonames/`: the GeoNames dump `tools/build-places.mjs` downloads.
 
 All of them are git-ignored.

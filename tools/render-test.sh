@@ -4,6 +4,8 @@
 # OpenGL RHI. tests/render/tst_earthview.qml asserts rendered pixels and saves one grab
 # per reference case and orientation as build/render/<case>-<orientation>.png; this
 # script then compares every grab with tests/render/reference/<case>-<orientation>.png.
+# The X server picks its own free display, so runs in several worktrees at the
+# same time do not share or stop each other's display.
 #
 # Usage: tools/render-test.sh [--update-reference]
 #   --update-reference  copy every fresh grab over its reference image (inspect them
@@ -27,6 +29,7 @@ reference_dir=tests/render/reference
 render_dir=build/render
 fixture_dir="$render_dir/fixtures"
 log="$render_dir/render.log"
+xvfb_log="$render_dir/xvfb.log"
 
 # Pixel tolerance: a pixel differs when any channel differs by more than 2 % of
 # full scale; at most 0.5 % of all pixels may differ.
@@ -63,14 +66,33 @@ magick -size 256x128 xc:'#0000ff' -fill '#ff0000' -draw 'rectangle 0,0 255,7' \
 export QT_QPA_PLATFORM=xcb
 export QSG_RHI_BACKEND=opengl
 
-# One Xvfb display for both the renderer probe and the test.
+# One Xvfb display for both the renderer probe and the test. --auto-display lets
+# the X server bind the first free display itself (Xvfb -displayfd), so
+# concurrent runs from several worktrees each get their own display; with a
+# failed server start xvfb-run reports DISPLAY ":" without a number. Xvfb's
+# output goes through a pipe into $xvfb_log because xvfb-run truncates its error
+# file on exit; the log holds harmless xkbcomp keysym warnings and is shown only
+# on failure.
 status=0
-xvfb-run -a bash -c '
+xvfb-run --auto-display --error-file=>(cat >"$xvfb_log") bash -c '
+    if [ "$DISPLAY" = ":" ]; then
+        echo "render-test: xvfb-run did not report a display number" >&2
+        exit 1
+    fi
+    echo "render-test: display $DISPLAY"
     glxinfo -B | grep -E "OpenGL (renderer|version) string"
     qmltestrunner -input "$1"
 ' render "$test_file" >"$log" 2>&1 || status=$?
+# Let the log pipe drain; it closes once Xvfb has exited.
+wait "$!" || true
 cat "$log"
-[ "$status" -eq 0 ] || fail "qmltestrunner exited with status $status"
+if [ "$status" -ne 0 ]; then
+    if [ -s "$xvfb_log" ]; then
+        echo "render-test: Xvfb log:" >&2
+        cat "$xvfb_log" >&2
+    fi
+    fail "the headless render run exited with status $status"
+fi
 
 renderer=$(grep -m1 "OpenGL renderer string" "$log" || true)
 case "$renderer" in

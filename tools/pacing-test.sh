@@ -4,8 +4,9 @@
 # xcb platform plugin on an Xvfb display, the OpenGL RHI and Mesa llvmpipe. The tests
 # count frames the scene graph actually swapped, so the offscreen platform (which falls
 # back to Qt Quick's software backend) is not used. Fails on a failing, erroring or
-# skipped test and on a test file that does not load. Writes its log and fixture to
-# build/pacing/.
+# skipped test and on a test file that does not load. Writes its logs and fixture to
+# build/pacing/. The X server picks its own free display, so runs in several worktrees
+# at the same time do not share or stop each other's display.
 #
 # Usage: tools/pacing-test.sh
 set -euo pipefail
@@ -15,6 +16,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 test_dir=tests/pacing
 out_dir=build/pacing
 log="$out_dir/pacing.log"
+xvfb_log="$out_dir/xvfb.log"
 
 fail() {
     echo "pacing-test: FAIL: $*" >&2
@@ -38,13 +40,32 @@ export QSG_RHI_BACKEND=opengl
 # Logs the scene graph setup (render loop, graphics API) at the start of the run.
 export QSG_INFO=1
 
+# One Xvfb display for both the renderer probe and the tests. --auto-display lets
+# the X server bind the first free display itself (Xvfb -displayfd), so concurrent
+# runs from several worktrees each get their own display; with a failed server
+# start xvfb-run reports DISPLAY ":" without a number. Xvfb's output goes through a
+# pipe into $xvfb_log because xvfb-run truncates its error file on exit; the log
+# holds harmless xkbcomp keysym warnings and is shown only on failure.
 status=0
-xvfb-run -a bash -c '
+xvfb-run --auto-display --error-file=>(cat >"$xvfb_log") bash -c '
+    if [ "$DISPLAY" = ":" ]; then
+        echo "pacing-test: xvfb-run did not report a display number" >&2
+        exit 1
+    fi
+    echo "pacing-test: display $DISPLAY"
     glxinfo -B | grep -E "OpenGL (renderer|version) string"
     qmltestrunner -input "$1"
 ' pacing "$test_dir" >"$log" 2>&1 || status=$?
+# Let the log pipe drain; it closes once Xvfb has exited.
+wait "$!" || true
 cat "$log"
-[ "$status" -eq 0 ] || fail "qmltestrunner exited with status $status"
+if [ "$status" -ne 0 ]; then
+    if [ -s "$xvfb_log" ]; then
+        echo "pacing-test: Xvfb log:" >&2
+        cat "$xvfb_log" >&2
+    fi
+    fail "the headless test run exited with status $status"
+fi
 
 renderer=$(grep -m1 "OpenGL renderer string" "$log" || true)
 case "$renderer" in

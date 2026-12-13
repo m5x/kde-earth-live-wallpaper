@@ -112,13 +112,20 @@ plasmashell keeps the version it loaded: reselect the wallpaper or restart the s
 thin `WallpaperItem` wrapper around it.
 
 The render test needs no GPU. It runs `qmltestrunner` with the `xcb` platform plugin on an Xvfb
-display (`xvfb-run -a`), the OpenGL RHI, and Mesa's llvmpipe software rasterizer, selected through
-the glvnd and Mesa variables the flake sets (`LD_LIBRARY_PATH`, `LIBGL_DRIVERS_PATH`,
+display, the OpenGL RHI, and Mesa's llvmpipe software rasterizer, selected through the glvnd and
+Mesa variables the flake sets (`LD_LIBRARY_PATH`, `LIBGL_DRIVERS_PATH`,
 `__EGL_VENDOR_LIBRARY_FILENAMES`, `__GLX_VENDOR_LIBRARY_NAME`, `LIBGL_ALWAYS_SOFTWARE`,
 `GALLIUM_DRIVER`). The `offscreen` platform plugin does not work: Qt Quick falls back to its
 software backend, the `ShaderEffect` stays uncompiled and the grab is blank, while a test that
 checks neither would still report success. The render test therefore asserts the OpenGL RHI, and
 the image comparison is what shows that rendering worked.
+
+`tools/render-test.sh` and `tools/pacing-test.sh` start the display with
+`xvfb-run --auto-display`: the X server picks a free display number itself, so gate runs in several
+worktrees at the same time each get their own display. In each script the renderer probe and the
+tests share that one display, and the script prints it as `render-test: display :<N>` or
+`pacing-test: display :<N>`. Xvfb's output is kept in `build/render/xvfb.log` or
+`build/pacing/xvfb.log` and printed when the run fails; its `xkbcomp` keysym warnings are harmless.
 
 `tools/render-test.sh` checks that the Xvfb display uses llvmpipe, generates the fixture day maps
 in `build/render/fixtures/` with ImageMagick (`grey.png`, uniform mid-grey; `quadrants.png`, red
@@ -154,9 +161,10 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
 
 - `tests/node/pacing.test.mjs` tests `package/contents/ui/pacing.mjs` in Node (gate step (f)).
 - `tools/pacing-test.sh` runs `tests/pacing/` with `qmltestrunner` in the render test's environment
-  (xcb on `xvfb-run -a`, the OpenGL RHI, Mesa llvmpipe, checked with `glxinfo`), logs the scene
-  graph setup (`QSG_INFO=1`), generates its grey fixture day map in `build/pacing/fixtures/` and
-  fails on a failing or skipped test and on a test file that does not load. The tests count frames
+  (xcb on `xvfb-run --auto-display`, the OpenGL RHI, Mesa llvmpipe, checked with `glxinfo`), logs
+  the scene graph setup (`QSG_INFO=1`), generates its grey fixture day map in
+  `build/pacing/fixtures/` and fails on a failing or skipped test and on a test file that does not
+  load. The tests count frames
   with a `SignalSpy` on the window's `frameSwapped`, so they need a real scene graph: the
   `offscreen` platform does not work for them either. The full run takes about a minute because it
   counts frames over real time.
@@ -315,8 +323,9 @@ when the tag is annotated, otherwise the tag's own line.
 ## Generated directories
 
 - `build/package/`: the assembled package with compiled shaders.
-- `build/render/`: the render tests' grabs, log, difference masks and `fixtures/`.
-- `build/pacing/`: the pacing tests' log and `fixtures/`.
+- `build/render/`: the render tests' grabs, logs (`render.log`, `xvfb.log`), difference masks and
+  `fixtures/`.
+- `build/pacing/`: the pacing tests' logs (`pacing.log`, `xvfb.log`) and `fixtures/`.
 - `build/release-stage/`: the files `tools/release-tarball.sh` packs into the tarball.
 - `build/scratch/`: `HOME` and the XDG directories used by the gate, the render and pacing tests
   and the release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the

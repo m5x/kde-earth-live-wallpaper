@@ -48,7 +48,7 @@ grep -qx "$plugin_id" <<<"$listed" ||
 installed="$XDG_DATA_HOME/plasma/wallpapers/$plugin_id"
 for file in metadata.json contents/config/main.xml contents/ui/main.qml contents/ui/EarthView.qml \
     contents/ui/RedrawScheduler.qml contents/ui/astronomy.mjs contents/ui/camera.mjs contents/ui/pacing.mjs \
-    contents/textures/day.jpg; do
+    contents/textures/day.jpg contents/textures/night.jpg contents/textures/normal-specular.png; do
     [ -f "$installed/$file" ] || fail "installed package lacks $file"
 done
 shopt -s nullglob

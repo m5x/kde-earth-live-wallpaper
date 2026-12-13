@@ -1,36 +1,43 @@
 # Renderer
 
-Earth Live draws the Earth with one fragment shader, `shaders/earth.frag`, on one `ShaderEffect` in
-`package/contents/ui/EarthView.qml`. All camera math is in `package/contents/ui/camera.mjs`; the
-Sun's position comes from `package/contents/ui/astronomy.mjs`. The design, the shading and the
-camera are ported from Earth Now (`reference/earth-now/web/index.html`: the Earth material's
-fragment shader, `latLonToVec`, `updateCamera`; `reference/earth-now/app/main.swift`:
+Earth Live draws the Earth and its atmosphere with one fragment shader, `shaders/earth.frag`, on one
+`ShaderEffect` in `package/contents/ui/EarthView.qml`. All camera math is in
+`package/contents/ui/camera.mjs`; the Sun's position comes from `package/contents/ui/astronomy.mjs`.
+The design, the shading and the camera are ported from Earth Now
+(`reference/earth-now/web/index.html`: the fragment shaders of the Earth material and the atmosphere
+material, `latLonToVec`, `updateCamera`; `reference/earth-now/app/main.swift`:
 `ViewPreset.builtins`), with one deliberate difference: the [orientation rule](#orientation-rule).
 
-The renderer draws the day-lit Earth: the day map, diffuse sunlight, the soft day/night
-transition, the twilight tint and the dark night side. City lights, ocean glint, relief, clouds,
-cloud shadows, the eclipse shadow and the atmosphere have named
+The renderer draws the day map with diffuse sunlight and relief from the normal map, the sun glint on
+the oceans, the soft day/night transition with the twilight tint, the dark night side with the city
+lights, the atmospheric rim haze on the lit side, and the [atmosphere glow](#atmosphere) around the
+globe. Clouds, cloud shadows and the eclipse shadow are neutral terms with named
 [extension points](#extension-points) in the shader.
 
 ## Single pass
 
-`EarthView` is an `Item` with four children:
+`EarthView` is an `Item` with these children:
 
 - a black opaque `Rectangle` filling the item (the background);
-- `Image { objectName: "dayMapImage" }`, invisible, the texture source for the day map
-  (`contents/textures/day.jpg`, `mipmap: true`, `asynchronous: true`);
-- `ShaderEffect { objectName: "earthEffect" }` with `blending: false`, which draws the globe;
+- three invisible `Image`s, the texture sources, each with `mipmap: true` and
+  `asynchronous: true`: `objectName: "dayMapImage"` (`contents/textures/day.jpg`),
+  `"nightMapImage"` (`contents/textures/night.jpg`) and `"normalSpecularImage"`
+  (`contents/textures/normal-specular.png`);
+- `ShaderEffect { objectName: "earthEffect" }` with `blending: false`, which draws the globe and
+  the atmosphere glow;
 - `RedrawScheduler { objectName: "redrawScheduler" }`, a non-visual item without size that supplies
   the time and camera ([pacing.md](pacing.md)).
 
 There is no mesh, no depth buffer, no MSAA, no `ShaderEffectSource`, no `layer` and no other render
-target. The effect is visible only when the day map is loaded and the globe is on screen; until then
-the item shows its black background. `ready` is true once the day map is loaded and the effect is
-visible.
+target. The effect is visible only when all three textures are loaded (`Image.Ready`) and the globe
+is on screen; until then the item shows only its black background, so no half-shaded globe ever
+appears. `ready` is true once all three textures are loaded and the effect is visible. Each texture
+reaching `Image.Ready` calls the scheduler's `boost(0)`, which requests one redraw
+([pacing.md](pacing.md#boost)); every redraw goes through the scheduler.
 
 The effect covers only the screen-space bounding box of the sphere of radius `ATMOSPHERE_RADIUS` =
-1.03 Earth radii (upstream's `ATMO`, the shell the atmosphere will be drawn in), computed exactly by
-`camera.mjs` `globeScreenRect()`:
+1.03 Earth radii (upstream's `ATMO`, the shell the [atmosphere glow](#atmosphere) is drawn in),
+computed exactly by `camera.mjs` `globeScreenRect()`:
 
 - In camera space, for each screen axis, the two planes through the eye that contain the other
   screen axis and touch the sphere bound the projection. Their angles from the view direction are
@@ -170,7 +177,8 @@ uniforms.
 
 ### Uniforms
 
-`shaderUniforms()` returns what `EarthView` binds to the effect:
+`shaderUniforms()` returns what `EarthView` binds to the effect, except the three texture sizes,
+which `EarthView` takes from the loaded images:
 
 | Uniform | Value |
 |---|---|
@@ -180,6 +188,8 @@ uniforms.
 | `planePerPixel` | `1 / (f · devicePixelRatio)`, the tangent-plane size of one device pixel |
 | `sunDir` | unit direction to the Sun |
 | `dayTexSize` | the day map's size in texels (from the loaded image) |
+| `nightTexSize` | the night map's size in texels (from the loaded image) |
+| `normalTexSize` | the normal-specular map's size in texels (from the loaded image) |
 
 In the shader, `(a, b) = planeMap.xy + qt_TexCoord0 · planeMap.zw`. Every value is finite for every
 view, at the poles, at ±180° and for an empty rect or an item without area.
@@ -190,15 +200,23 @@ view, at the poles, at ±180° and for an empty rect or an item without area.
    With `tca = −camPos · d` and `m = sqrt(|camPos|² − tca²)` (closest approach to the centre), the
    ray hits the unit sphere at `t = tca − sqrt(1 − m²)` when `m < 1` and `tca > 0`.
 2. **Limb antialiasing**, analytic: the pixel's angular size is `w = planePerPixel / |q|` and its
-   coverage is `clamp(0.5 + (1 − m) / (w · tca), 0, 1)`, the ray's distance from the limb in pixels
-   plus one half. A pixel with coverage 0 (or `tca ≤ 0`) is opaque black and returns before any
-   texture sample. Limb pixels whose ray passes just outside the sphere shade the sphere point
-   closest to the ray. The final linear colour is multiplied by the coverage, which blends it over
-   the black background.
-3. **Texture coordinate** as in [Coordinate conventions](#coordinate-conventions).
-4. **Filtering**, see [below](#filtering).
-5. **Shading**, see [below](#shading).
-6. **Output:** the linear colour is encoded to sRGB; `fragColor = vec4(encoded, 1) · qt_Opacity`.
+   coverage is `clamp(0.5 + (1 − m) / (w · tca), 0, 1)` (0 when `tca ≤ 0`), the ray's distance from
+   the limb in pixels plus one half.
+3. **Early exits**, before any texture sample:
+   - `tca ≤ 0` (the ray points away from the Earth; with the camera inside the shell this includes
+     every ray above the local horizontal), or coverage 0 with `m ≥ ATMOSPHERE_RADIUS` (the ray
+     passes outside the shell): opaque black;
+   - coverage 0 otherwise (the ray passes the Earth inside the shell): the
+     [atmosphere glow](#atmosphere) alone, encoded to sRGB.
+4. **Surface point:** the ray's hit; limb pixels whose ray passes just outside the sphere shade the
+   sphere point closest to the ray.
+5. **Texture coordinate** as in [Coordinate conventions](#coordinate-conventions).
+6. **Filtering**, see [below](#filtering); each texture is sampled only where it contributes, see
+   [Samples per pixel](#samples-per-pixel).
+7. **Shading**, see [below](#shading).
+8. **Output:** the shaded linear colour and the glow are blended by coverage,
+   `color · coverage + glow · (1 − coverage)` (the glow is zero for fully covered pixels), encoded
+   to sRGB; `fragColor = vec4(encoded, 1) · qt_Opacity`.
 
 ## Filtering
 
@@ -206,7 +224,9 @@ view, at the poles, at ±180° and for an empty rect or an item without area.
 ±180° meridian (`u` jumps from 1 to 0) and degenerate at the poles. Derivative-based mip selection
 (`texture()` with the GPU's 2×2-quad derivatives) would pick the smallest mip level along the
 meridian, a visible line, and blur a spot around each pole. The shader therefore computes the
-footprint analytically and samples with an explicit level of detail (`textureLod`):
+footprint analytically and samples with an explicit level of detail (`textureLod`). One footprint
+per pixel and one sampling function, `sampleFootprint()`, serve all three textures; each texture
+uses its own size for its texel-space footprint, level of detail and `v` clamp:
 
 - **Ray differentials:** one device pixel moves the tangent-plane point by
   `planePerPixel · camRight` (x) and `−planePerPixel · camUp` (y). The ray direction changes by
@@ -215,8 +235,9 @@ footprint analytically and samples with an explicit level of detail (`textureLod
   clamps `d · N` to at most −10⁻⁴, so the footprint stays finite and the level of detail of the
   outermost limb pixels rises to its clamp (see Anisotropy) instead of overflowing.
 - **Texel space:** `dlon = (P.z · dP.x − P.x · dP.z) / (P.x² + P.z²)`,
-  `dlat = dP.y / sqrt(P.x² + P.z²)`; `du = dlon / 2π`, `dv = −dlat / π`; multiplied by
-  `dayTexSize` these give the footprint's two axes in texels. No derivative function is used, so
+  `dlat = dP.y / sqrt(P.x² + P.z²)`; `du = dlon / 2π`, `dv = −dlat / π`; multiplied by the
+  texture's size (`dayTexSize`, `nightTexSize` or `normalTexSize`) these give the footprint's two
+  axes in that texture's texels. No derivative function is used, so
   the discontinuity of `u` at ±180° never enters the footprint.
 - **Poles:** an equirectangular row repeats the same ground `1 / cos(lat)` times more often than at
   the equator, so the footprint along `u` grows without bound towards a pole. Up to `MAX_TAPS` times
@@ -234,11 +255,35 @@ footprint analytically and samples with an explicit level of detail (`textureLod
 - **Wrap:** each tap uses `u = fract(u)` and `v` clamped to half a texel inside the image. Qt's image
   textures in a `ShaderEffect` clamp to edge, so where a tap's bilinear footprint straddles the seam
   the result shows at most a one-texel step at the chosen level, not a line.
-- **Cost:** 0 texture samples for pixels off the globe (inside or outside the effect rect); 1 to
-  4 samples per globe pixel, 1 wherever the footprint is within 1.25 : 1.
+- **Shared tap count:** the ratio `major / minor` does not change when both texel axes scale by the
+  same factor, so textures of the same aspect ratio take the same `n`; the three shipped textures are
+  all 2 : 1, so a pixel takes the same `n` from each, and the normal-specular map (half the size)
+  samples one mip level coarser.
+- **Conditional sampling:** `textureLod` with an explicit level of detail is valid in non-uniform
+  control flow, so the shader samples a texture only where it can change the result (see below).
 
-The `Image` provides a full mip chain to the `ShaderEffect` (`mipmap: true`); Qt generates it on the
-upload.
+Each `Image` provides a full mip chain to the `ShaderEffect` (`mipmap: true`); Qt generates it on
+the upload.
+
+### Samples per pixel
+
+The day map is sampled for every globe pixel (the night side keeps 1.2 % of it). The
+normal-specular map is sampled only where `dayAmt > 0`: where `dayAmt` is 0 the lit colour is
+replaced entirely by the night colour and the glint is scaled by `dayAmt`, so relief and ocean mask
+cannot show; there the shader uses `N` and an ocean mask of 0. The night map is sampled only where
+`dayAmt < 1`, because the lights are scaled by `1 − dayAmt`. `smoothstep` is exactly 0 below and
+exactly 1 above its edges, so skipping a texture there changes no pixel. With `n` = 1 to 4 footprint
+taps (1 wherever the footprint is within 1.25 : 1):
+
+| Region | Condition | Textures sampled | Samples per pixel |
+|---|---|---|---|
+| Lit side | `sunN ≥ 0.14` (`dayAmt` = 1) | day, normal-specular | `2n` (2 to 8) |
+| Transition band | `−0.06 < sunN < 0.14` | day, normal-specular, night | `3n` (3 to 12) |
+| Night side | `sunN ≤ −0.06` (`dayAmt` = 0) | day, night | `2n` (2 to 8) |
+| Antialiased limb pixels | `0 < coverage < 1` | as the region of their shaded point | as that region |
+| Glow-only pixels | coverage 0, ray inside the shell | none | 0 |
+| Pixels outside the shell | `tca ≤ 0` or `m ≥ ATMOSPHERE_RADIUS` | none | 0 |
+| Background outside the effect rect | — | none (not drawn by the effect) | 0 |
 
 ## Colour
 
@@ -247,51 +292,106 @@ linear light and encodes the output to sRGB. Qt Quick uploads image textures as 
 does no colour conversion for a `ShaderEffect`, so the shader does both conversions itself, with
 the exact piecewise sRGB curves:
 
-- each filtered texel is decoded from sRGB to linear light, and the taps are averaged in linear
-  light;
+- each filtered texel of the day and night maps is decoded from sRGB to linear light, and the taps
+  are averaged in linear light;
+- the normal-specular map holds linear data (normal x and y, ocean mask), as upstream's normal and
+  specular textures do; its taps are averaged as they are;
 - shading happens in linear light;
 - the result is encoded from linear light to sRGB.
 
 Two small differences from upstream: Qt filters (bilinearly, between mip levels) and
 generates the mip chain on the encoded values, while hardware sRGB textures decode before filtering.
-Both affect only averages of differently coloured texels.
+Both affect only averages of differently coloured texels. For the night map this matters more than
+for the day map: averaging encoded values darkens a small bright light against a dark surround
+compared with averaging linear light, and the light threshold is applied after filtering, so at
+small globe sizes and grazing angles (coarse mip levels) fewer sparse lights pass the threshold
+than with upstream's sRGB textures.
 
 ## Shading
 
-Upstream's Earth fragment shader, in its order (`N` = surface normal, `day` from the day map in
-linear light):
+Upstream's Earth fragment shader, in its order (`N` = geometric surface normal, `V` = unit vector
+to the camera; `dayLinear`, `night` from the day and night maps in linear light; `ns` from the
+normal-specular map; `cloud`, `cloudShadow` and `eclipse` are the neutral
+[extension points](#extension-points)):
 
 ```
+T        = normalize((−N.z, 0, N.x) + 1e-5)        // relief: tangent frame on the sphere
+B        = N × T
+nm       = ns.rg · 2 − 1
+Nb       = normalize(N + 0.35 · (nm.x · T + nm.y · B))
+ocean    = ns.b
 sunN     = dot(N, sunDir)
-lit      = dot(surfaceNormal(N), sunDir)
+lit      = dot(Nb, sunDir)
 dayAmt   = smoothstep(−0.06, 0.14, sunN)
 twilight = smoothstep(−0.18, 0.0, sunN) · (1 − smoothstep(0.0, 0.22, sunN))
 day      = pow(dayLinear, 1.12) · 0.92
 color    = day · (0.04 + 0.95 · max(lit, 0)) · (1 − 0.35 · cloudShadow) · eclipse
-color   += specular · eclipse
+H        = normalize(sunDir + V)                   // ocean glint
+spec     = pow(max(dot(N, H), 0), 60) · ocean · (1 − cloud)
+color   += (1.0, 0.92, 0.78) · spec · 0.55 · dayAmt · eclipse
 color    = mix(color, color · (1.25, 0.75, 0.5) + (0.06, 0.02, 0.0), twilight · 0.6)
+nl       = dot(night, (0.3, 0.5, 0.2))             // city lights
+lights   = night · smoothstep(0.12, 0.45, nl) · (1.0, 0.8, 0.5) · 2.2 · (1 − 0.75 · cloud)
 color    = mix(color, day · 0.012, 1 − dayAmt)
-color   += nightLights · (1 − dayAmt)
-color   += atmosphereHaze
+color   += lights · (1 − dayAmt)
+fres     = pow(1 − max(dot(N, V), 0), 4)           // rim haze
+color   += (0.30, 0.55, 1.0) · fres · 0.6 · smoothstep(−0.05, 0.4, sunN)
 ```
 
 The day/night transition is soft over `sunN` from −0.06 to 0.14 (the Sun about 3.4° below to 8° above
 the horizon); the twilight tint peaks at the terminator. The night side keeps 1.2 % of the day map.
 
+- **Relief** bends only the lighting normal `lit`; `sunN`, the transition, the glint and the haze use
+  the geometric `N`, as upstream does.
+- **Ocean glint:** a Blinn-Phong highlight with exponent 60, only where the ocean mask is set, fading
+  out with `dayAmt`.
+- **City lights:** the night map also holds faint terrain; the threshold on its weighted brightness
+  (0.12 to 0.45 in linear light) lets only real lights through. The lights fade in across the
+  day/night transition with `1 − dayAmt` and are warm-tinted.
+- **Rim haze:** a Fresnel term towards the limb, blue, only on the lit side (`sunN` above −0.05).
+
+## Atmosphere
+
+Upstream draws the atmosphere as a second sphere of radius `ATMO` = 1.03 (back faces, additive,
+depth-tested against the opaque Earth, without depth writes). Here the same glow is computed in the
+same pass, `atmosphereGlow()`, for every pixel whose ray passes within `ATMOSPHERE_RADIUS` = 1.03 of
+the centre but does not fully cover the Earth (the shader's constant has the value of `camera.mjs`
+`ATMOSPHERE_RADIUS`, which sizes the effect rect to the shell). For the ray `d` from `camPos`:
+
+```
+t      = max(tca, 0)                          // closest approach along the ray
+closest = camPos + d · t
+h      = (|closest| − 1) / (ATMOSPHERE_RADIUS − 1)
+glow   = pow(clamp(1 − h, 0, 1), 3) · smoothstep(0.0, 0.08, t)
+s      = dot(normalize(closest), sunDir)
+lit    = smoothstep(−0.2, 0.25, s)
+col    = mix((1.0, 0.42, 0.18), (0.32, 0.6, 1.0), smoothstep(−0.06, 0.18, s))
+glowColor = col · glow · lit · 1.5
+```
+
+The ray's deepest point above the surface sets the strength, falling off cubically to zero at the
+shell's outer radius; the Sun's elevation there sets the colour, blue over the day side and warm at
+the terminator, and the brightness, dark over the night side.
+
+- **Composition:** upstream's back faces lie behind the Earth wherever the ray hits it, so a fully
+  covered pixel gets no glow. A pixel that misses the Earth shows the glow alone over the black
+  background; an antialiased limb pixel shows `color · coverage + glowColor · (1 − coverage)`.
+- **Camera inside the shell** (close views, `|camPos|` < 1.03): the effect rect is the whole item.
+  Rays that point away from the Earth (`tca ≤ 0`, every ray above the local horizontal) have
+  `t = 0` and no glow, as upstream's `smoothstep(0, 0.08, t)` makes them; the shader returns black
+  for them before any other work. Rays between the horizon and the horizontal glow, fading in over
+  the first 0.08 Earth radii of `t`.
+
 ## Extension points
 
 Functions in `shaders/earth.frag` with neutral values; they read no textures and fold away at
-compile time. Only the `dayMap` sampler is declared.
+compile time. No cloud map is loaded and no Moon position is passed.
 
 | Function | Neutral value | Upstream term it will carry |
 |---|---|---|
-| `surfaceNormal(N)` | `N` | relief: `N` bent by the normal map's tangent x/y (relief amount 0.35) |
-| `cloudCover(uv)` | 0 | cloud coverage `cloudAt(cloudMap, vUv) · cloudAmt` |
-| `cloudShadow(uv)` | 0 | cloud shadow, the cloud map offset towards the Sun by `sunDir.xy · 0.0015` |
-| `eclipse(P)` | 1 | `moonShadow(vPos)`, the Moon's umbra and penumbra |
-| `specular(N, V, uv, dayAmt, cloud)` | `vec3(0)` | ocean sun glint, Blinn-Phong exponent 60 with the specular (ocean) mask |
-| `nightLights(uv, cloud)` | `vec3(0)` | city lights from the night map, dimmed under clouds |
-| `atmosphereHaze(N, V, sunN)` | `vec3(0)` | the Fresnel rim haze on the lit side |
+| `cloudCover(uv)` | 0 | cloud coverage `cloudAt(cloudMap, vUv) · cloudAmt`; dims the glint by `1 − cloud` and the lights by `1 − 0.75 · cloud` |
+| `cloudShadow(uv)` | 0 | cloud shadow, the cloud map offset towards the Sun by `sunDir.xy · 0.0015`; darkens the lit colour by `1 − 0.35 · shadow` |
+| `eclipse(P)` | 1 | `moonShadow(vPos)`, the Moon's umbra and penumbra; scales the lit colour and the glint |
 
 ## Shader variants
 
@@ -304,8 +404,8 @@ variant.
 
 ## Textures
 
-The package ships the v1 texture set in `package/contents/textures/`. Only the day map is loaded;
-the others are not referenced and cost no memory.
+The package ships the v1 texture set in `package/contents/textures/`. The day map, the night map and
+the normal-specular map are loaded; `clouds.jpg` is not referenced and costs no memory.
 
 | File | Bytes | Pixels | Channels | Source (Earth Now `web/textures/`) |
 |---|---|---|---|---|
@@ -318,8 +418,18 @@ The normal map's blue channel is dropped because the shading reads only its x an
 is a lossless PNG because JPEG's colour transform would bleed the channels into each other. The
 static clouds use the same greyscale-JPEG form as the live clouds.
 
-GPU memory: Qt uploads the day map as RGBA8 with a full mip chain of 13 levels, 44739244 bytes
-(42.7 MiB) per screen.
+GPU memory: Qt uploads each loaded texture as RGBA8 (4 bytes per texel) with a full mip chain, down
+to 1×1. Each screen's view holds its own copy:
+
+| Texture | Pixels | Mip levels | Bytes (RGBA8, full mip chain) |
+|---|---|---|---|
+| `day.jpg` | 4096×2048 | 13 | 44739244 (42.7 MiB) |
+| `night.jpg` | 4096×2048 | 13 | 44739244 (42.7 MiB) |
+| `normal-specular.png` | 2048×1024 | 12 | 11184812 (10.7 MiB) |
+| Total per screen | | | 100663300 (96.0 MiB, 100.7 MB) |
+
+This is within the budget of at most 120 MB of GPU memory per screen
+([decisions.md](decisions.md)).
 
 `tools/build-textures.sh` produces the four files from Earth Now's files at commit
 `3688d667ab5c31df7db08966ccb49c839b381006`; it needs network access and runs in the dev shell:
@@ -341,7 +451,7 @@ A case pins its instant through the scheduler's clock: `motion: "fixed"` (the ca
 place), `timeScale: 0` (the clock stands still) and `clockStart` (the instant, ms since the Unix
 epoch).
 
-Reference cases (real day map), saved as `<case>-<orientation>.png` and compared with
+Reference cases (real textures), saved as `<case>-<orientation>.png` and compared with
 `tests/render/reference/`:
 
 | Case | View, instant (UTC), place | Shows |
@@ -354,12 +464,19 @@ Reference cases (real day map), saved as `<case>-<orientation>.png` and compared
 | `horizon` | Horizon, 2024-06-20 10:00, lat 45, lon 10 | the grazing Horizon view |
 | `side-view`, `side-view-mirrored` | Side View and its mirror, 2024-03-20 12:00, lat 28, lon −20 | the shifted globe |
 | `far-out` | Far Out, 2024-03-20 12:00, lat 28, lon 10 | the small globe |
+| `close-up-night-lights` | Close-up, 2024-03-20 22:00, lat 8, lon 29, looking north at Cairo (30, 31) | city lights on the night side |
+| `whole-earth-ocean-glint` | Whole Earth, 2024-03-20 22:00, over the sub-solar point (open Pacific) | the ocean glint |
+| `horizon-inside-shell` | Horizon with zoom 12 and pitch 75, 2024-06-20 10:00, lat 45, lon 10 | the camera inside the atmosphere shell: horizon glow and the black sky above |
 
 The Close-up cases stand 2° west of the ±180° meridian so that the meridian crosses the 2×2 pixel
 quads in which GPUs take derivatives; along a quad boundary a derivative-based seam would not show.
-At lat 68 the Close-up look-at direction meets the ground at the north pole.
+At lat 68 the Close-up look-at direction meets the ground at the north pole. A Close-up looks north
+and its frame centre meets the ground about 22° north of the camera place, so the Close-up cases that
+show a given place stand 22° south and 2° west of it.
 
-Assertions on rendered pixels, in both orientations:
+Geometry and day/night assertions replace the textures with fixtures (a fixture day map, the black
+night map and the flat normal-specular map without ocean), so neither lights nor glint appear in
+them. Assertions on rendered pixels, in both orientations:
 
 - **Terminator:** with a uniform grey day map, at the solstices 2024-06-20 20:51 and 2024-12-21 09:21,
   places within 70° of the module's sub-solar point (including one pole) are lit and places at least
@@ -369,14 +486,35 @@ Assertions on rendered pixels, in both orientations:
 - **Texture orientation:** a four-colour quadrant map shows north-west, north-east, south-west and
   south-east in the right places.
 - **Whole globe in frame:** in Whole Earth and Far Out the frame's outermost pixel ring is black,
-  the globe's bounding box keeps at least one pixel of margin, and its size is
-  `zoom · min(W, H)` within 2 pixels.
+  the bounding box of the non-black pixels (the globe and its glow ring) keeps at least one pixel of
+  margin, and its size lies between the Earth's projected diameter `zoom · min(W, H)` (less 2
+  pixels) and the shell's projected extent (the effect rect without its `LIMB_MARGIN_PX` padding,
+  plus 2 pixels).
 - **Side View framing:** the place under the camera lands at `(W/2 + shiftX · max(W, H)/2, H/2)`; the
   globe touches the frame edge on its side and the opposite quarter of the frame is black.
 - **Seam and pole:** the luminance contrast across the ±180° meridian is at most twice that across
   the ±170° and ±175° meridians (or 4/255); the pole pixel stays within 12/255 of its 3-pixel ring;
   and with a map whose band north of 78.75° is red over blue, the pixels at the pole are red.
-- **Silhouette and item rect:** in Side View and Close-up the image is lit 2 pixels inside the
-  projected limb and black 2 pixels outside; at least 75 % of the limb crossings show an
+- **Silhouette and item rect:** on the dark limb, where the haze and the glow are exactly zero (camera
+  over the antisolar point, every checked limb point at `sunN` below −0.2), in Side View and
+  Close-up with a uniform grey night map that lights the whole night side, the image is lit 2 pixels
+  inside the projected limb and black 2 pixels outside; at least 75 % of the limb crossings show an
   intermediate (antialiased) pixel; the effect item's geometry equals `globeScreenRect()` in every
-  reference case.
+  reference case, and it is the whole item in the case with the camera inside the shell.
+- **City lights:** at night, the 3×3 block at Cairo with the real night map is brighter by at least
+  30 in its maximum channel than with the black night map, and warm (red above blue); at local noon
+  the two differ by at most 2 per channel there; at a night point in the Sahara (lat 23, lon 12),
+  where the night map holds only faint terrain, they differ by at most 2.
+- **Ocean glint:** in Whole Earth over the sub-solar point, 1.5° from it, the real normal-specular
+  map is brighter by at least 40 in the maximum channel than the same map with its ocean mask
+  cleared (`no-ocean.png`) over the Pacific (2024-03-20 22:00), and differs by at most 2 per channel
+  over the Sahara (2024-06-20 12:00).
+- **Atmosphere glow:** in Whole Earth with zoom 0.9 over the equator 90° west of the sub-solar
+  point (the lit limb at `sunN` above 0.5, the dark limb below −0.5), one pixel outside the lit limb
+  is non-black and blue-dominant, two pixels outside the dark limb and two pixels outside the
+  projected shell are black.
+- **Camera inside the shell:** in `horizon-inside-shell` the camera distance is below 1.03, the
+  pixel 2 pixels above the projected horizon is non-black and blue-dominant, and a pixel whose ray
+  points 3° above the local horizontal is black.
+- **Texture gating:** right after the view is created, while a texture is still loading, the effect
+  is invisible and the view is not `ready`; both change once all three textures are loaded.

@@ -2,8 +2,12 @@
 // The rendered view: the Earth as it looks now, seen through one of the built-in views (or
 // custom camera parameters) and moving in one of the motion modes. Pure Qt Quick (no
 // Plasma imports), so plain Qt Quick tools can load it. One ShaderEffect draws the globe
-// (shaders/earth.frag); it covers only the globe's screen bounding box over a black
-// background. The renderer's time and camera inputs are written only by the
+// and its atmosphere (shaders/earth.frag); it covers only the screen bounding box of the
+// atmosphere shell over a black background. Three textures feed it, each loaded
+// asynchronously from contents/textures/: the day map (day.jpg), the night map with the
+// city lights (night.jpg) and the packed relief and ocean map (normal-specular.png). The
+// globe appears only once all three are loaded; each one reaching Image.Ready asks the
+// scheduler for a redraw. The renderer's time and camera inputs are written only by the
 // RedrawScheduler, which redraws when the picture has moved one device pixel and stops
 // while the view is paused. JavaScript runs only when an input changes, never per frame.
 // See docs/renderer.md and docs/pacing.md.
@@ -71,8 +75,10 @@ Item {
     readonly property date time: new Date(scheduler.timeMs)
     readonly property var cameraParams: scheduler.camera
 
-    // True once the day map is loaded and the globe is shown.
-    readonly property bool ready: dayImage.status === Image.Ready && earthEffect.visible
+    // True once all three textures are loaded and the globe is shown.
+    readonly property bool texturesReady: dayImage.status === Image.Ready && nightImage.status === Image.Ready
+        && normalSpecularImage.status === Image.Ready
+    readonly property bool ready: root.texturesReady && earthEffect.visible
 
     readonly property var sunDirection: {
         if (!isFinite(scheduler.timeMs))
@@ -134,12 +140,36 @@ Item {
         color: "black"
     }
 
-    // The day map as a texture source; only the day map is loaded.
+    // The texture sources (invisible): day map, night map, and the packed map with the
+    // normal map's x and y in red and green and the ocean mask in blue. Each loads
+    // asynchronously; reaching Image.Ready requests one redraw through the scheduler.
     Image {
         id: dayImage
         objectName: "dayMapImage"
         visible: false
         source: Qt.resolvedUrl("../textures/day.jpg")
+        mipmap: true
+        smooth: true
+        asynchronous: true
+        onStatusChanged: if (status === Image.Ready) scheduler.boost(0)
+    }
+
+    Image {
+        id: nightImage
+        objectName: "nightMapImage"
+        visible: false
+        source: Qt.resolvedUrl("../textures/night.jpg")
+        mipmap: true
+        smooth: true
+        asynchronous: true
+        onStatusChanged: if (status === Image.Ready) scheduler.boost(0)
+    }
+
+    Image {
+        id: normalSpecularImage
+        objectName: "normalSpecularImage"
+        visible: false
+        source: Qt.resolvedUrl("../textures/normal-specular.png")
         mipmap: true
         smooth: true
         asynchronous: true
@@ -154,12 +184,17 @@ Item {
         y: root.globeRect.y
         width: root.globeRect.width
         height: root.globeRect.height
-        visible: root.globeRect.width > 0 && root.globeRect.height > 0 && dayImage.status === Image.Ready
+        visible: root.globeRect.width > 0 && root.globeRect.height > 0 && root.texturesReady
         blending: false
         fragmentShader: Qt.resolvedUrl("../shaders/earth.frag.qsb")
 
         property Image dayMap: dayImage
         property vector2d dayTexSize: Qt.vector2d(Math.max(dayImage.sourceSize.width, 1), Math.max(dayImage.sourceSize.height, 1))
+        property Image nightMap: nightImage
+        property vector2d nightTexSize: Qt.vector2d(Math.max(nightImage.sourceSize.width, 1), Math.max(nightImage.sourceSize.height, 1))
+        property Image normalSpecularMap: normalSpecularImage
+        property vector2d normalTexSize: Qt.vector2d(Math.max(normalSpecularImage.sourceSize.width, 1),
+            Math.max(normalSpecularImage.sourceSize.height, 1))
         property vector3d camPos: root.vector3(root.frame.camPos)
         property vector3d camForward: root.vector3(root.frame.camForward)
         property vector3d camRight: root.vector3(root.frame.camRight)

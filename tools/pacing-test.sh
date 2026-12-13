@@ -4,7 +4,7 @@
 # xcb platform plugin on an Xvfb display, the OpenGL RHI and Mesa llvmpipe. The tests
 # count frames the scene graph actually swapped, so the offscreen platform (which falls
 # back to Qt Quick's software backend) is not used. Fails on a failing, erroring or
-# skipped test and on a test file that does not load. Writes its logs and fixture to
+# skipped test and on a test file that does not load. Writes its logs and fixtures to
 # build/pacing/. The X server picks its own free display, so runs in several worktrees
 # at the same time do not share or stop each other's display.
 #
@@ -32,8 +32,14 @@ earthlive_scratch_env build/scratch/pacing
 rm -rf "$out_dir"
 mkdir -p "$out_dir/fixtures"
 
-# Uniform mid-grey day map for the lit/dark checks (the render tests' grey.png).
+# Fixtures for the lit/dark checks and the texture-load redraw (the render tests' maps):
+# a uniform mid-grey day map, a black night map (no city lights) and a flat
+# normal-specular map without ocean; night-swap.png (black) is loaded only by the
+# texture-load redraw test, so it is never in Qt's pixmap cache when that test swaps it in.
 magick -size 64x32 xc:'#808080' -strip -define png:exclude-chunks=date,time "PNG24:$out_dir/fixtures/grey.png"
+magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$out_dir/fixtures/night-black.png"
+magick -size 64x32 xc:'#808000' -strip -define png:exclude-chunks=date,time "PNG24:$out_dir/fixtures/flat.png"
+magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$out_dir/fixtures/night-swap.png"
 
 export QT_QPA_PLATFORM=xcb
 export QSG_RHI_BACKEND=opengl

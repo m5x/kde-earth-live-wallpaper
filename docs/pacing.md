@@ -141,8 +141,8 @@ animation stops and the single-shot timer takes over from the last update.
 
 Callers in the package pass 0: every change of the place, a view parameter, `motion`, `orbitSpeed`,
 `sunOffset`, `maxFps`, `maxIntervalMs`, `clockStart`, `timeScale`, `pixelWidth`, `pixelHeight` (and
-with them the device pixel ratio), the item's `width` or `height`, and the day map reaching
-`Image.Ready`. Camera flights will pass their duration.
+with them the device pixel ratio), the item's `width` or `height`, and each of the three textures
+(day map, night map, normal-specular map) reaching `Image.Ready`. Camera flights will pass their duration.
 
 While a `FrameAnimation` runs in a window that is the only exposed window of its render thread's
 loop, Qt Quick's threaded render loop requests a new frame after every animation tick
@@ -267,10 +267,13 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   - **Resume:** exactly one update and one frame within 1.5 s, at the instant of the resume, for
     `pauseRequested` and for the item's visibility.
   - **Picture time after a pause:** a place on the equator at local solar noon (grey fixture day
-    map) is lit; after a 2 s pause at 21 600× time warp the first update shows the clock's instant
+    map, black night map, flat normal-specular map without ocean) is lit; after a 2 s pause at 21 600× time warp the first update shows the clock's instant
     (about 12 h later) and the place is dark.
   - **Orbit after a pause:** the camera longitude equals `cameraLonAt` at the resume instant.
   - **Boost, default motion, frame counter:** `boost(0)` renders one frame and re-arms the timer;
     `boost(400)` makes at most `0.4 · maxFps + 2` scheduler updates and hands over to the timer;
     a zoom or size change renders one frame; the default motion is `fixed`; the frame counter's
     frames per minute equals 60 times the frames the test counted in its 1000 ms period, within 60.
+  - **Texture load:** in a settled `fixed` real-time view, swapping the night map's source for a
+    fixture that loads asynchronously makes exactly one scheduler update once it is `Image.Ready`,
+    and a frame is rendered.

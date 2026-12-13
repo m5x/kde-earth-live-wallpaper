@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Headless pacing tests of the assembled EarthView (build/package, see tools/build.sh)
-// under Mesa llvmpipe on Xvfb (tools/pacing-test.sh, which also generates the fixture
-// build/pacing/fixtures/grey.png). Frames are counted with a SignalSpy
+// under Mesa llvmpipe on Xvfb (tools/pacing-test.sh, which also generates the fixtures
+// in build/pacing/fixtures/). Frames are counted with a SignalSpy
 // on the window's frameSwapped, i.e. frames the scene graph actually rendered.
 // - frame counts per motion mode at four screen sizes (time warp makes each computed
 //   interval about 100 ms), the frame-rate cap (30 and 60) and the maximum interval;
 // - pause: zero frames while paused, exactly one redraw on resume, the instant shown
 //   after a pause, the orbit after a pause, pause through visibility and window state;
-// - boost, the default motion and the debug frame counter.
+// - boost, one redraw when a texture finishes loading, the default motion and the debug
+//   frame counter.
 import QtQuick
 import QtQuick.Window
 import QtTest
@@ -81,18 +82,28 @@ Item {
             return { view: view, scheduler: scheduler };
         }
 
-        // Waits until the view shows the globe with the day map (or the fixture dayMap
-        // that replaces it) and has rendered a frame.
-        function waitShown(r, dayMap) {
+        // The three texture images of an EarthView, by the key a maps object uses.
+        readonly property var mapImages: ({ day: "dayMapImage", night: "nightMapImage", normalSpecular: "normalSpecularImage" })
+
+        function fixture(name) {
+            return Qt.resolvedUrl("../../build/pacing/fixtures/" + name).toString();
+        }
+
+        // Waits until the view shows the globe with its textures (any of { day, night,
+        // normalSpecular } in maps replaced by fixtures) and has rendered a frame.
+        function waitShown(r, maps) {
             frameSpy.target = r.view.Window.window;
             verify(frameSpy.valid, "the window does not expose frameSwapped");
-            const image = findChild(r.view, "dayMapImage");
-            verify(image, "Image 'dayMapImage' not found");
-            if (dayMap)
-                image.source = dayMap;
-            const expectedSource = dayMap ? dayMap : image.source.toString();
-            tryVerify(() => image.status === Image.Ready && image.source.toString() === expectedSource && r.view.ready, 30000,
-                "the view did not become ready");
+            const images = [];
+            for (const key in mapImages) {
+                const image = findChild(r.view, mapImages[key]);
+                verify(image, "Image '" + mapImages[key] + "' not found");
+                if (maps && maps[key])
+                    image.source = maps[key];
+                images.push({ image: image, source: maps && maps[key] ? maps[key] : image.source.toString() });
+            }
+            tryVerify(() => images.every(e => e.image.status === Image.Ready && e.image.source.toString() === e.source) && r.view.ready,
+                30000, "the view did not become ready");
             const effect = findChild(r.view, "earthEffect");
             verify(effect.status !== ShaderEffect.Error, "shader error: " + effect.log);
             frameSpy.clear();
@@ -352,14 +363,14 @@ Item {
 
         function test_timeAfterPause() {
             // A place on the equator at local solar noon at the March equinox, on the uniform
-            // grey fixture day map (lit and dark classes as in the render tests); 2 s of real
-            // time are 12 h.
+            // grey fixture day map without city lights or ocean (lit and dark classes as in
+            // the render tests); 2 s of real time are 12 h.
             const place = { lat: 0, lon: 20 };
             const noon = solarNoonAt(place.lon, Date.UTC(2024, 2, 20, 12, 0, 0));
             const timeScale = 12 * 3600 / 2;
             const r = create({ view: "wholeEarth", motion: "fixed", lat: place.lat, lon: place.lon, clockStart: noon,
                 timeScale: timeScale });
-            waitShown(r, Qt.resolvedUrl("../../build/pacing/fixtures/grey.png").toString());
+            waitShown(r, { day: fixture("grey.png"), night: fixture("night-black.png"), normalSpecular: fixture("flat.png") });
             const litValue = maxChannelAt(r.view, place.lat, place.lon);
             verify(litValue >= litMin, "the place is lit at noon: " + litValue);
 
@@ -447,6 +458,24 @@ Item {
             compare(countFrames(300), 1, "a setting change renders one frame");
             r.view.pixelHeight = 2000;
             compare(countFrames(300), 1, "a size change renders one frame");
+        }
+
+        // A texture that finishes loading requests exactly one redraw through the scheduler.
+        function test_textureLoadRedraws() {
+            // Fixed motion in real time: the next scheduled redraw is far beyond the window.
+            const r = create({ view: "wholeEarth", motion: "fixed" });
+            waitShown(r);
+            verify(r.scheduler.intervalMs > 5000);
+            settle(200);
+            const image = findChild(r.view, "nightMapImage");
+            const updatesBefore = r.scheduler.updateCount;
+            frameSpy.clear();
+            image.source = fixture("night-swap.png");
+            verify(image.status !== Image.Ready, "the swapped-in night map loads asynchronously");
+            tryVerify(() => image.status === Image.Ready && r.view.ready, 10000, "the night map did not load");
+            wait(300);
+            compare(r.scheduler.updateCount, updatesBefore + 1, "one scheduler update when the texture is ready");
+            verify(frameSpy.count >= 1, "a frame was rendered with the loaded texture");
         }
 
         // --- Defaults and frame counter -------------------------------------------------

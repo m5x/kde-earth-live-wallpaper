@@ -44,7 +44,8 @@ Every change must pass the gate. It runs, in order, and stops at the first failu
   `kpackagetool6` installs the built package into a scratch data directory and the gate checks that
   the installed package lists the plugin and contains the metadata, the configuration schema
   (`contents/config/main.xml`), the QML files (including `RedrawScheduler.qml`), the astronomy,
-  camera and pacing modules, the day map and one `.qsb` per shader source.
+  camera and pacing modules, the day map, the night map, the normal-specular map and one `.qsb` per
+  shader source.
 - **(e) Render:** `tools/render-test.sh`, the headless render tests described below.
 - **(f) Node tests:** `node --test` over `tests/node/**/*.test.mjs`.
 - **(g) QML tests:** `qmltestrunner -input tests/qml` with `QT_QPA_PLATFORM=offscreen`. These tests
@@ -127,15 +128,22 @@ tests share that one display, and the script prints it as `render-test: display 
 `pacing-test: display :<N>`. Xvfb's output is kept in `build/render/xvfb.log` or
 `build/pacing/xvfb.log` and printed when the run fails; its `xkbcomp` keysym warnings are harmless.
 
-`tools/render-test.sh` checks that the Xvfb display uses llvmpipe, generates the fixture day maps
-in `build/render/fixtures/` with ImageMagick (`grey.png`, uniform mid-grey; `quadrants.png`, red
-north-west, green north-east, blue south-west, yellow south-east; `polar.png`, a red band north of
-78.75° over blue), and runs `tests/render/tst_earthview.qml`. The test loads
-`build/package/contents/ui/EarthView.qml` and imports `camera.mjs` and `astronomy.mjs` from the same
-assembled package. Every case renders in a 16:9 landscape frame (320×180) and a 9:16 portrait frame
-(180×320); for each view it waits until the day map (or the fixture that replaces it through the
-`dayMapImage` item) is loaded, the view is `ready` and two frames have been rendered, then reads the
-grab. The reference cases save their grabs as `build/render/<case>-<orientation>.png`; the
+`tools/render-test.sh` checks that the Xvfb display uses llvmpipe, generates the fixture maps in
+`build/render/fixtures/` with ImageMagick, and runs `tests/render/tst_earthview.qml`:
+
+- day maps: `grey.png`, uniform mid-grey; `quadrants.png`, red north-west, green north-east, blue
+  south-west, yellow south-east; `polar.png`, a red band north of 78.75° over blue;
+- night maps: `night-black.png`, uniform black (no city lights); `night-grey.png`, a uniform grey
+  that passes the lights threshold, so the whole night side is lit;
+- normal-specular maps: `flat.png` (normal x and y at 0.5, no ocean); `no-ocean.png`, the shipped
+  map with its ocean mask (blue channel) cleared.
+
+The test loads `build/package/contents/ui/EarthView.qml` and imports `camera.mjs` and
+`astronomy.mjs` from the same assembled package. Every case renders in a 16:9 landscape frame
+(320×180) and a 9:16 portrait frame (180×320). A test can replace any of the three textures through
+the source of the `Image` items `dayMapImage`, `nightMapImage` and `normalSpecularImage`; for each
+view it waits until every texture (or its fixture) is loaded, the view is `ready` and two frames
+have been rendered, then reads the grab. The reference cases save their grabs as `build/render/<case>-<orientation>.png`; the
 assertion tests check rendered pixels against `camera.mjs` and `astronomy.mjs`. The cases and
 assertions are listed in [renderer.md](renderer.md#render-tests).
 
@@ -151,9 +159,12 @@ nix develop --command tools/render-test.sh --update-reference
 ```
 
 This replaces every reference image with the fresh grabs. Look at each new image before committing
-it: the globe where the case expects it, terminator and twilight where the Sun puts them, no line at
-the ±180° meridian or spot at the pole, and the whole globe inside the portrait Whole Earth and Far
-Out frames. An all-black or uniform image means rendering failed.
+it: the globe where the case expects it, terminator and twilight where the Sun puts them, city lights
+only on the night side and fading through the transition without faint-terrain speckle, the glint
+only on oceans, the blue rim haze on the lit limb, the glow ring blue over the day side, warm at the
+terminator and dark over the night side, no line at the ±180° meridian (day, night and relief) or
+spot at the pole, and the whole globe inside the portrait Whole Earth and Far Out frames. An
+all-black or uniform image means rendering failed.
 
 ## Pacing tests
 
@@ -162,8 +173,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
 - `tests/node/pacing.test.mjs` tests `package/contents/ui/pacing.mjs` in Node (gate step (f)).
 - `tools/pacing-test.sh` runs `tests/pacing/` with `qmltestrunner` in the render test's environment
   (xcb on `xvfb-run --auto-display`, the OpenGL RHI, Mesa llvmpipe, checked with `glxinfo`), logs
-  the scene graph setup (`QSG_INFO=1`), generates its grey fixture day map in
-  `build/pacing/fixtures/` and fails on a failing or skipped test and on a test file that does not
+  the scene graph setup (`QSG_INFO=1`), generates its fixtures in `build/pacing/fixtures/` (the
+  grey day map, the black night map and the flat normal-specular map of the render tests, and
+  `night-swap.png`, loaded only by the texture-load redraw test) and fails on a failing or skipped test and on a test file that does not
   load. The tests count frames
   with a `SignalSpy` on the window's `frameSwapped`, so they need a real scene graph: the
   `offscreen` platform does not work for them either. The full run takes about a minute because it
@@ -187,7 +199,8 @@ Measuring the cost on real hardware is described in [measurement.md](measurement
 
 The globe renderer (`EarthView.qml`, `camera.mjs`, `shaders/earth.frag`) is described in
 [renderer.md](renderer.md): coordinate conventions, the camera model and its orientation rule,
-colour handling, filtering, extension points, the textures and the render cases.
+colour handling, filtering and samples per pixel, shading, the atmosphere glow, extension points,
+the textures and their GPU memory, and the render cases.
 
 ## Textures
 

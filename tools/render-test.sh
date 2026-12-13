@@ -50,7 +50,7 @@ earthlive_scratch_env build/scratch/render
 rm -rf "$render_dir"
 mkdir -p "$fixture_dir"
 
-# Deterministic fixture day maps for the assertions: uniform mid-grey; four coloured
+# Deterministic fixture maps for the assertions. Day maps: uniform mid-grey; four coloured
 # quadrants (north-west red, north-east green, south-west blue, south-east yellow); and a
 # red band north of 78.75° (the top 8 of 128 rows) over blue.
 magick -size 64x32 xc:'#808080' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/grey.png"
@@ -62,6 +62,14 @@ magick -size 64x32 xc:black \
     -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/quadrants.png"
 magick -size 256x128 xc:'#0000ff' -fill '#ff0000' -draw 'rectangle 0,0 255,7' \
     -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/polar.png"
+# Night maps: uniform black (no city lights) and a uniform grey that passes the lights
+# threshold, so the whole night side glows. Normal-specular maps: flat (normal x, y at
+# 0.5, no ocean), and the shipped map with its ocean mask (blue) cleared.
+magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-black.png"
+magick -size 64x32 xc:'#959595' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-grey.png"
+magick -size 64x32 xc:'#808000' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/flat.png"
+magick build/package/contents/textures/normal-specular.png -channel B -evaluate set 0 +channel \
+    -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/no-ocean.png"
 
 export QT_QPA_PLATFORM=xcb
 export QSG_RHI_BACKEND=opengl

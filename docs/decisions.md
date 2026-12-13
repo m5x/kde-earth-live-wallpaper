@@ -176,6 +176,34 @@ In order:
 4. ISS
 5. 8K/Ultra detail
 
+## Night sky
+
+The decisions of the night-sky milestone. Upstream is Earth Now.
+
+- **Rendering:** the globe shader and its item stay as they are. The night sky is drawn by
+  additional `ShaderEffect` items over the whole view. Stars are mesh quads placed from a data
+  texture and added over the globe. No Qt Quick 3D.
+- **Frame pacing:** the sky's motion enters the one-pixel rule only while the view is dark
+  (upstream's `dark > 0.01`). This choice is to be confirmed by measurement on real hardware.
+- **Milky Way:** one BC1-compressed 4096×2048 map in a KTX 1.1 file, loaded when the view first gets
+  dark and kept once loaded. The GPU memory budgets stay 120 MB and 150 MB per screen. Loading on
+  AMD and Nvidia is to be verified on real hardware.
+- **Star positions:** stars stand at their true directions (at infinity), precessed to the date.
+  Proper motion is applied when the data is derived: the shipped positions are at the epoch J2030.0
+  in the J2000.0 equinox.
+- **Star image:** a pixel-integrated Gaussian with a sigma of at least 0.7 px; the final value is
+  set after viewing on the 4K screens. The star size follows the screen's device pixel ratio.
+- **Exposure:** how many stars and how much Milky Way show follows upstream's rules.
+- **Constellations and deep-sky objects:** figures, names and deep-sky objects follow upstream's
+  placement rules. Latin constellation names are shown in capitals and deep-sky objects with their
+  English common names, all translatable; designations (M57, NGC …) are not translated. Sizes
+  follow the scale factor.
+- **Settings:** a "Night sky" switch (stars and Milky Way), on by default, and a
+  "Constellations & deep-sky objects" switch, off by default.
+- **Data:** the Yale Bright Star Catalogue (Harvard TDC copy); d3-celestial (BSD 3-Clause) for the
+  figures, names and deep-sky objects; the Milky Way derived from Earth Now's processed images of
+  NASA SVS *Deep Star Maps 2020*.
+
 ## Distribution
 
 Public repository under MIT, with upstream credited.

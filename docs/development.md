@@ -58,14 +58,18 @@ Every change must pass the gate. Its steps:
   `RedrawScheduler.qml`, `CloudLayer.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
   `PlaceReadings.qml`, `InfoLine.qml`), the settings page (`config.qml` and the six section files in
   `contents/ui/settings/`), the astronomy, camera, pacing, clouds, config, flight, place, city-search,
-  settings-logic and info-line modules, the two data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`), the
-  day map, the night map, the normal-specular map, the bundled cloud map and one `.qsb` per shader
+  settings-logic and info-line modules, the generated sky names (`contents/ui/SkyNames.qml`), the
+  four data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
+  `contents/data/sky-labels.mjs`, `contents/data/sky-tables.mjs`), the day map, the night map, the
+  normal-specular map, the bundled cloud map, the night-sky textures (`contents/textures/star-table.png`,
+  `contents/textures/sky-lines.png`, `contents/textures/milkyway.ktx`) and one `.qsb` per shader
   source.
 - **(e) Render:** `tools/render-test.sh`, the headless render tests described below.
 - **(f) Node tests:** `node --test` over `tests/node/**/*.test.mjs`.
-- **(g) QML tests:** `qmltestrunner -input tests/qml` with `QT_QPA_PLATFORM=offscreen`. These tests
-  are non-visual, so the offscreen platform suffices. A failing test and a test file that does not
-  load (for example a broken import) both fail the step.
+- **(g) QML tests:** `qmltestrunner -input tests/qml` with `QT_QPA_PLATFORM=offscreen` and KI18n's
+  QML library preloaded ([Settings page](#settings-page)). These tests are non-visual, so the
+  offscreen platform suffices. A failing test and a test file that does not load (for example a
+  broken import) both fail the step.
 - **(h) Pacing:** `tools/pacing-test.sh`, the headless pacing tests described below.
 - **(i) Live clouds:** `tools/clouds-test.sh`, the live-cloud tests against a loopback server
   described below.
@@ -98,7 +102,7 @@ list above); every step but (c), (f) and (g) needs `build/package` from `tools/b
 ```sh
 nix develop --command bash -c 'tools/build.sh && tools/render-test.sh'      # (e)
 nix develop --command node --test 'tests/node/**/*.test.mjs'                # (f)
-nix develop --command env QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml   # (g)
+nix develop --command bash -c 'LD_PRELOAD="$EARTHLIVE_KI18N_QML_LIBRARY" QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml'   # (g)
 nix develop --command bash -c 'tools/build.sh && tools/pacing-test.sh'      # (h), every pacing file
 nix develop --command bash -c 'tools/build.sh && tools/pacing-test.sh tests/pacing/tst_flight.qml'
 nix develop --command bash -c 'tools/build.sh && tools/clouds-test.sh'      # (i)
@@ -209,6 +213,11 @@ cloud map through the view's `bundledCloudMap` with `cloudMode: "bundled"` (ever
 cloud map are loaded, the view is `ready` and two frames have been rendered, then reads the grab. The reference cases save their grabs as `build/render/<case>-<orientation>.png`; the
 assertion tests check rendered pixels against `camera.mjs` and `astronomy.mjs`. The cases and
 assertions are listed in [renderer.md](renderer.md#render-tests).
+
+After it, the script runs `tests/render/tst_skytextures.qml`, which checks that the shipped BC1 Milky
+Way map (`contents/textures/milkyway.ktx`) loads as a 4096×2048 image under the OpenGL RHI. A
+compressed texture does not load under the `offscreen` platform (the `Image` ends in `Image.Error`,
+because Qt Quick runs its software backend there), so this check is not part of step (g).
 
 The script then compares every grab with `tests/render/reference/<case>-<orientation>.png`: the
 sizes must match, and at most 0.5 % of the pixels may differ by more than 2 % in any channel. A
@@ -410,7 +419,7 @@ Every test calls `failOnWarning` for any message, and the script also fails on a
 log, on a failing or skipped test and on a test file that does not load. Logs, the template and the
 pseudo catalog are kept in `build/settings/`.
 
-The script and `tools/pacing-test.sh` preload KI18n's QML library (`LD_PRELOAD` with
+The script, `tools/pacing-test.sh` and gate step (g) preload KI18n's QML library (`LD_PRELOAD` with
 `EARTHLIVE_KI18N_QML_LIBRARY`). KI18n constructs a static language-change watcher when the library is
 loaded (ki18n `src/i18n-qml/klocalizedqmlcontext.cpp`); `qmltestrunner` loads it lazily on its QML
 type-loader thread, and the first `KI18nContext` then logs `QObject::installEventFilter(): Cannot
@@ -523,8 +532,9 @@ answers (gate step (g)).
 ## Textures
 
 `package/contents/textures/` holds the shipped textures; [renderer.md](renderer.md#textures) lists
-them and [`CREDITS.md`](../CREDITS.md) credits each file. They are produced from Earth Now's
-texture files at a pinned commit by:
+them and [`CREDITS.md`](../CREDITS.md) credits each file. The directory also holds the night-sky
+data textures, produced by `tools/build-sky.sh` ([Night-sky data](#night-sky-data)). The globe
+textures are produced from Earth Now's texture files at a pinned commit by:
 
 ```sh
 nix develop --command tools/build-textures.sh
@@ -553,6 +563,102 @@ outputs; running it again on the same dump must give byte-identical files. The p
 `tests/node/fixtures/geonames-sample.txt`. Commit the outputs and update the dump and SHA-256 in
 `CREDITS.md` and [place.md](place.md), never the download; never edit the generated files by hand. A
 new file in the data directory needs its row in `CREDITS.md`, or gate step (b) fails.
+
+## Night-sky data
+
+The night sky's data files are derived from three pinned sources (credited in
+[`CREDITS.md`](../CREDITS.md)): the Yale Bright Star Catalogue, 5th revised edition (Harvard TDC copy
+`bsc5.dat.gz`), d3-celestial at a pinned commit, and Earth Now's Milky Way textures at a pinned
+commit. No item in the package loads them.
+
+| File | Bytes | Content |
+|---|---|---|
+| `package/contents/textures/star-table.png` | 76052 | 9096 stars, 384×72 texels |
+| `package/contents/textures/sky-lines.png` | 5370 | 743 figure segments, 384×8 texels |
+| `package/contents/textures/milkyway.ktx` | 4194372 | the Milky Way, BC1 4096×2048, KTX 1.1, one mip level |
+| `package/contents/data/sky-labels.mjs` | 21194 | `NAMES` (89 constellation names) and `DSO` (130 deep-sky objects, 43 of them with a common name) |
+| `package/contents/data/sky-tables.mjs` | 1534 | the facts needed to read the three textures |
+| `package/contents/ui/SkyNames.qml` | 11756 | every constellation name and common name as a literal `tr.i18nc(...)` message, 132 messages |
+
+The PNGs are opaque 8-bit RGB: Qt Quick uploads every image that is not 32-bit as RGBA8 and
+premultiplies RGB by alpha (qtdeclarative `qsgplaintexture.cpp`), so a data texture must have no
+alpha channel. Their records:
+
+- **Star record:** 3 texels, 128 records per row (384 texels wide), sorted by V magnitude, then HR
+  (the catalogue order). Texel 0 is RA as 24 bits, `round(RA / 360° · 2^24) mod 2^24`; texel 1 is
+  Dec as 24 bits, `round((Dec + 90°) / 180° · (2^24 − 1))` (red = high byte); texel 2 is
+  `[round((V + 2) · 25), round((B−V + 0.5) · 100), 0]`, each clamped to 0–255. A star without B−V
+  gets 0.6, as upstream does.
+- **Segment record:** 4 texels, 96 segments per row (384 texels wide): RA and Dec of the first end,
+  then of the second end, 24 bits each as in the star record.
+- Every texel after the last record is zero.
+
+The Milky Way map follows the sky convention `u = RA / 360°` (RA grows to the right) and
+`v = 0.5 − Dec / 180°` (north at the top, the first data row is Dec +90°). It is upstream's Milky Way
+shader (band, wide map and tint) baked with 2×2 supersampling in linear light, divided by its
+maximum, sRGB-encoded to 8 bits and BC1-compressed (`GL_COMPRESSED_RGB_S3TC_DXT1_EXT`).
+
+`sky-tables.mjs` exports `STAR_EPOCH` (2030), `STAR_EQUINOX` (2000), `STAR_COUNT`,
+`STAR_RECORDS_PER_ROW` (128), `STAR_TEXELS_PER_RECORD` (3), `LINE_SEGMENT_COUNT`,
+`LINE_SEGMENTS_PER_ROW` (96), `LINE_TEXELS_PER_SEGMENT` (4) and `MILKY_WAY_SCALE`, the linear maximum
+the map was divided by. The renderer multiplies it back.
+
+**Epoch.** The star positions are in the J2000.0 equator and equinox at the epoch J2030.0 (Julian
+years). The catalogue's proper motions (`pmRA` = cos Dec · dRA/dt, `pmDE`, arcseconds per year) move
+each star by 30 years along its local east and north directions on the unit sphere. Only the star
+table is moved: the figure lines, names and deep-sky objects keep d3-celestial's J2000.0 positions,
+as upstream ships them. The precession to the date is the renderer's. The fastest catalogue star,
+HR 4550, moves 7.06″ per year, so 10 years from the epoch its shipped position is 70.6″ off.
+
+**Regenerating.** The files are produced by:
+
+```sh
+nix develop --command tools/build-sky.sh
+```
+
+The script needs network access; git and curl come from the host. The pins (URLs, commits, SHA-256
+values) and the fetch functions are in `tools/sky-sources.sh`. The catalogue's URL is plain HTTP,
+because the server's TLS certificate does not match its host name, so its integrity rests on the
+pinned SHA-256. Downloads go into the git-ignored `.scratch/sky/` and are reused when present; every
+source is checked against its SHA-256 on every run. The script prints each output's size and
+SHA-256. Two runs must give byte-identical files, which holds in the dev shell only: another Node
+build's zlib compresses the PNGs differently. A run takes about 30 s, most of it the Milky Way bake.
+Commit the outputs, never the downloads, and never edit the generated files by hand. The derivation
+is in `tools/sky/` (`stars.mjs`, `labels.mjs`, `milkyway.mjs`, `png.mjs`, `build.mjs`). A new file in
+the texture or data directory needs its row in `CREDITS.md`, or gate step (b) fails.
+
+**Reference values.** The tests compare the shipped files with upstream's own data, read from
+`tests/node/fixtures/sky-reference/`, so the gate needs no network:
+
+- `stars.bin`: Earth Now's `web/data/stars.bin`, verbatim (float32 RA, Dec, V, B−V per star at
+  J2000.0, in the order of the star table);
+- `sky.json`: Earth Now's `web/data/sky.json`, verbatim (figure lines, names, objects);
+- `proper-motion.json`: `[HR, pmRA, pmDE]` per star in table order, in integer milliarcseconds per
+  year.
+
+They are written by `nix develop --command tools/sky-reference.sh` (network, host git and curl),
+which verifies every source by SHA-256 and gives byte-identical output on every run.
+
+**Tests.**
+
+- `tests/node/sky.derive.test.mjs`: the derivation in `tools/sky/` on synthetic input: the
+  catalogue parser, the proper-motion propagation, the PNG writer, Python's `round(x, 3)`, the
+  generated `SkyNames.qml`, the BC1 encoder and the KTX 1.1 writer.
+- `tests/node/sky.stars.test.mjs`: the star table is an opaque 8-bit RGB PNG of the stated size;
+  every record moved back to J2000.0 is within 1e-4° of upstream's star, its magnitude within
+  0.02 and its B−V within 0.005; magnitudes do not decrease; the padding is zero; HR 4550 stands
+  30 years of its motion from its J2000.0 place.
+- `tests/node/sky.labels.test.mjs`: every segment equals upstream's within half a quantisation
+  step; the names and objects equal `sky.json`; `SkyNames.qml` holds every name as a literal message
+  and no designation; `tools/extract-messages.sh` extracts every name.
+- `tests/node/sky.milkyway.test.mjs`: the exact KTX 1.1 header, the scale, and the orientation
+  (the galactic centre is bright, the galactic poles and the mirrored positions are dark).
+- `tests/qml/tst_skydata.qml` (step (g)): Qt Quick imports both modules, creates `SkyNames.qml`
+  and loads the star table as an image.
+- `tests/render/tst_skytextures.qml` (step (e)): the Milky Way map loads under the OpenGL RHI.
+
+The shipped files are read by the test helpers in `tests/node/sky-files.mjs` (PNG reader, BC1
+decoder, KTX header reader, inverse propagation), which are written independently of `tools/sky/`.
 
 ## Astronomy module
 
@@ -695,10 +801,13 @@ when the tag is annotated, otherwise the tag's own line.
 - `build/release-stage/`: the files `tools/release-tarball.sh` packs into the tarball.
 - `build/scratch/`: `HOME` and the XDG directories used by the gate and its steps, the render,
   pacing (one per test file), live-cloud and settings tests, the README pictures and the release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the
-  repository, the fixture trees of `tests/node/measure.test.mjs` and the sample modules
-  `tests/node/geonames.test.mjs` writes.
+  repository, the fixture trees of `tests/node/measure.test.mjs`, the sample modules
+  `tests/node/geonames.test.mjs` writes and the translation template `tests/node/sky.labels.test.mjs`
+  writes (`node-sky/`).
 - `result`: the `nix build` output link.
 - `.scratch/textures/`: the texture sources `tools/build-textures.sh` downloads.
 - `.scratch/geonames/`: the GeoNames dump `tools/build-places.mjs` downloads.
+- `.scratch/sky/`: the night-sky sources `tools/build-sky.sh` and `tools/sky-reference.sh` download,
+  the partial clones they read them from and their staging directories.
 
 All of them are git-ignored.

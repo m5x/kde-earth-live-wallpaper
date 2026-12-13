@@ -4,6 +4,7 @@
 # OpenGL RHI. tests/render/tst_earthview.qml asserts rendered pixels and saves one grab
 # per reference case and orientation as build/render/<case>-<orientation>.png; this
 # script then compares every grab with tests/render/reference/<case>-<orientation>.png.
+# tests/render/tst_skytextures.qml then checks that the shipped BC1 Milky Way map loads.
 # The X server picks its own free display, so runs in several worktrees at the
 # same time do not share or stop each other's display.
 #
@@ -25,6 +26,8 @@ case "${1:-}" in
 esac
 
 test_file=tests/render/tst_earthview.qml
+# The night-sky textures that need the OpenGL RHI to load (the BC1 Milky Way map).
+sky_test_file=tests/render/tst_skytextures.qml
 reference_dir=tests/render/reference
 render_dir=build/render
 fixture_dir="$render_dir/fixtures"
@@ -97,8 +100,11 @@ xvfb-run --auto-display --error-file=>(cat >"$xvfb_log") bash -c '
     fi
     echo "render-test: display $DISPLAY"
     glxinfo -B | grep -E "OpenGL (renderer|version) string"
-    qmltestrunner -input "$1"
-' render "$test_file" >"$log" 2>&1 || status=$?
+    status=0
+    qmltestrunner -input "$1" || status=$?
+    qmltestrunner -input "$2" || status=$?
+    exit "$status"
+' render "$test_file" "$sky_test_file" >"$log" 2>&1 || status=$?
 # Let the log pipe drain; it closes once Xvfb has exited.
 wait "$!" || true
 cat "$log"

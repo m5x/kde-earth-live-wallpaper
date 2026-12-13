@@ -496,7 +496,9 @@ variant.
 
 ## Textures
 
-The package ships the v1 texture set in `package/contents/textures/`. The day map, the night map and
+The package ships the v1 texture set in `package/contents/textures/`. The directory also holds the
+night-sky data textures `star-table.png`, `sky-lines.png` and `milkyway.ktx`
+([development.md](development.md#night-sky-data)), which no item loads. The day map, the night map and
 the normal-specular map are always loaded; `clouds.jpg`, the bundled cloud map, is loaded in the
 cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](clouds.md)).
 

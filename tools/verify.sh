@@ -69,9 +69,11 @@ step_d() {
         contents/ui/config.qml contents/ui/settings/ViewSection.qml contents/ui/settings/PlaceSection.qml \
         contents/ui/settings/MotionSection.qml contents/ui/settings/CloudsSection.qml \
         contents/ui/settings/DisplaySection.qml contents/ui/settings/AboutSection.qml contents/ui/settingslogic.mjs \
-        contents/ui/infoline.mjs contents/ui/InfoLine.qml \
-        contents/data/cities.mjs contents/data/default-places.mjs contents/textures/day.jpg \
-        contents/textures/night.jpg contents/textures/normal-specular.png contents/textures/clouds.jpg; do
+        contents/ui/infoline.mjs contents/ui/InfoLine.qml contents/ui/SkyNames.qml \
+        contents/data/cities.mjs contents/data/default-places.mjs contents/data/sky-labels.mjs \
+        contents/data/sky-tables.mjs contents/textures/day.jpg contents/textures/night.jpg \
+        contents/textures/normal-specular.png contents/textures/clouds.jpg contents/textures/star-table.png \
+        contents/textures/sky-lines.png contents/textures/milkyway.ktx; do
         [ -f "$installed/$file" ] || fail "installed package lacks $file"
     done
     shopt -s nullglob
@@ -97,7 +99,9 @@ step_g() {
     earthlive_scratch_env build/scratch/gate-g
     # Non-visual tests: the offscreen platform suffices. qmltestrunner exits non-zero on a
     # failing test and on a test file that does not load (for example a broken import).
-    QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml
+    # KI18n's QML library is preloaded so that it starts on the main thread, as in
+    # tools/settings-test.sh (tests/qml/tst_skydata.qml creates a KI18nContext).
+    LD_PRELOAD="$EARTHLIVE_KI18N_QML_LIBRARY" QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml
 }
 
 step_h() {

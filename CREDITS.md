@@ -14,9 +14,10 @@ reference snapshot of its source is in [`reference/earth-now/`](reference/earth-
 
 ### Shipped textures
 
-Every file in the package's texture directory, `contents/textures/`. Each one is produced by
-[`tools/build-textures.sh`](tools/build-textures.sh) from Earth Now's `web/textures/` files at
-commit `3688d667ab5c31df7db08966ccb49c839b381006`, which the script fetches and verifies by SHA-256.
+The four globe textures in the package's texture directory, `contents/textures/`. Each one is
+produced by [`tools/build-textures.sh`](tools/build-textures.sh) from Earth Now's `web/textures/`
+files at commit `3688d667ab5c31df7db08966ccb49c839b381006`, which the script fetches and verifies by
+SHA-256. The night-sky textures in the same directory are listed under [Night sky](#night-sky).
 
 | Shipped file | Original source (via Earth Now `web/textures/<file>`) | Licence / required credit | Modification |
 |---|---|---|---|
@@ -30,7 +31,7 @@ The three.js copyright line is the one in the three.js licence file Earth Now sh
 
 ### Shipped data
 
-Every file in the package's data directory, `contents/data/`. Both are produced by
+The two place files in the package's data directory, `contents/data/`. Both are produced by
 [`tools/build-places.mjs`](tools/build-places.mjs) from the GeoNames dump
 `https://download.geonames.org/export/dump/cities15000.zip` with SHA-256
 `de2aeaeac5524509a16f7027684829a6e9dae9bc04087703a1bd33f29571e99d` ([docs/place.md](docs/place.md)).
@@ -39,6 +40,42 @@ Every file in the package's data directory, `contents/data/`. Both are produced 
 |---|---|---|---|
 | `contents/data/cities.mjs` | [GeoNames](https://www.geonames.org), dump `cities15000.zip` ("all cities with a population > 15000 or capitals", GeoNames readme) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Contains data from GeoNames (https://www.geonames.org), licensed under CC BY 4.0, modified." | Rows with a population of at least 20 000 kept; only name, ASCII name (omitted when equal to the name), country code, latitude, longitude and population kept; coordinates rounded to 2 decimals; sorted by population; encoded as a JavaScript module |
 | `contents/data/default-places.mjs` | [GeoNames](https://www.geonames.org), dump `cities15000.zip` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Contains data from GeoNames (https://www.geonames.org), licensed under CC BY 4.0, modified." | Reduced to the most populous city per time zone and per country code: name, country code, latitude and longitude rounded to 2 decimals; encoded as a JavaScript module |
+
+### Night sky
+
+The night-sky files are produced by [`tools/build-sky.sh`](tools/build-sky.sh) from three pinned
+sources, which the script fetches and verifies by SHA-256 ([`tools/sky-sources.sh`](tools/sky-sources.sh),
+[docs/development.md](docs/development.md#night-sky-data)): the Yale Bright Star Catalogue file
+`http://tdc-www.harvard.edu/catalogs/bsc5.dat.gz`, d3-celestial at commit
+`7e720a3de062059d4c5400a379146a601d9010e0` and Earth Now at commit
+`3688d667ab5c31df7db08966ccb49c839b381006`.
+
+| Shipped file | Original source | Licence / required credit | Modification |
+|---|---|---|---|
+| `contents/textures/star-table.png` | *Yale Bright Star Catalogue*, 5th revised edition (D. Hoffleit, W. H. Warren Jr., 1991), Harvard TDC copy `bsc5.dat.gz` | The TDC files carry no licence or copyright statement; a freely distributed astronomical catalogue | Positions moved by proper motion to the epoch J2030.0 (J2000.0 equinox); position, V magnitude and B−V of every star with a position, encoded as 24-bit RGB data texels in a PNG |
+| `contents/textures/sky-lines.png` | [d3-celestial](https://github.com/ofrohn/d3-celestial) by Olaf Frohn, `data/constellations.lines.json` | BSD 3-Clause, notice below | Figure segments rounded to 3 decimals as Earth Now's `design/stars/labels.py` (MIT, Henning Sobota) rounds them, encoded as 24-bit RGB data texels in a PNG |
+| `contents/data/sky-labels.mjs` | d3-celestial by Olaf Frohn, `data/constellations.json`, `data/messier.json`, `data/dsos.bright.json`; selection and English common names after Earth Now `design/stars/labels.py` (MIT, Henning Sobota) | BSD 3-Clause, notice below | Constellation names and deep-sky objects selected, positions rounded to 3 decimals, encoded as a JavaScript module |
+| `contents/ui/SkyNames.qml` | d3-celestial by Olaf Frohn, `data/constellations.json`; English common names after Earth Now `design/stars/labels.py` (MIT, Henning Sobota) | BSD 3-Clause, notice below | The Latin constellation names and the common names as translatable messages, generated as a QML file |
+| `contents/textures/milkyway.ktx` | NASA/Goddard Space Flight Center Scientific Visualization Studio, *Deep Star Maps 2020* ([SVS 4851](https://svs.gsfc.nasa.gov/4851/)); Earth Now `web/textures/milkyway.jpg`, `web/textures/milkyway-wide.jpg`, `web/textures/milkyway-tint.jpg` (Earth Now's derivation, MIT) | [NASA media usage guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/). Credit: "NASA/Goddard Space Flight Center Scientific Visualization Studio. Gaia DR2: ESA/Gaia/DPAC" | Earth Now's Milky Way shader baked from the three maps into one equirectangular 4096×2048 map, normalised to its maximum, BC1-compressed in a KTX 1.1 file |
+| `contents/data/sky-tables.mjs` | The record counts of `contents/textures/star-table.png` and `contents/textures/sky-lines.png` and the scale of `contents/textures/milkyway.ktx`; sources as for those files | As for those files | Generated as a JavaScript module |
+
+The d3-celestial licence (its `LICENSE` file at the pinned commit), which covers
+`contents/textures/sky-lines.png`, `contents/data/sky-labels.mjs` and `contents/ui/SkyNames.qml`:
+
+```text
+Copyright (c) 2015, Olaf Frohn
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
 
 ### Loaded at runtime
 
@@ -53,6 +90,15 @@ of the shipped textures above, the day map, the night lights, the normal-specula
 bundled cloud map, made by [`tools/readme-pictures.sh`](tools/readme-pictures.sh). They carry those
 textures' credits: "NASA Earth Observatory", "NASA Earth Observatory / Suomi NPP VIIRS" and the
 three.js licence.
+
+### Test reference data
+
+The files in `tests/node/fixtures/sky-reference/` in the repository (not part of the package) are the
+reference the night-sky tests compare the shipped files with, written by
+[`tools/sky-reference.sh`](tools/sky-reference.sh). `stars.bin` and `sky.json` are Earth Now's
+`web/data/` files (MIT); the figure lines, positions and Latin names in `sky.json` come from
+d3-celestial (BSD 3-Clause, notice above). `proper-motion.json` holds the proper motions of the
+*Yale Bright Star Catalogue*.
 
 ## Not affiliated
 

@@ -189,12 +189,60 @@ QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml
 - `tests/qml/tst_astronomy.qml` imports the module from QML and checks that Qt Quick evaluates it to
   the values Node gives.
 
+## Release tarball
+
+```sh
+nix build .#release
+```
+
+builds `result/io.github.m5x.earthlive-<Version>.tar.gz` and its SHA-256 file
+`result/io.github.m5x.earthlive-<Version>.tar.gz.sha256` (checked with `sha256sum -c`), where
+`<Version>` is `KPlugin.Version` in `package/metadata.json`. The tarball holds the built
+package (`metadata.json`, the QML and JavaScript files, the compiled `.qsb` shaders and any textures
+in `package/`) plus `LICENSE` and `CREDITS.md`, with `metadata.json` at the archive root, and
+installs with:
+
+```sh
+kpackagetool6 --type Plasma/Wallpaper --install io.github.m5x.earthlive-<Version>.tar.gz
+```
+
+`tools/release-tarball.sh` assembles the archive deterministically (sorted entries, owner 0, modes
+0755/0644, fixed timestamps), so rebuilding gives an identical file. The build then runs
+`tools/check-release-tarball.sh`: the archive must contain exactly the package's files plus
+`LICENSE` and `CREDITS.md`, nothing from `reference/` and no GLSL sources, and `kpackagetool6` must
+install, show and remove it in a scratch data directory. `nix flake check` builds and checks it as
+`checks.release`.
+
+## Continuous integration
+
+GitHub Actions runs two workflows. Neither contains project logic: both call the flake.
+
+- **`.github/workflows/ci.yml`** runs the gate, `nix develop --command tools/verify.sh`, on pushes
+  to `main`, on pull requests and on manual dispatch. Its token is read-only, and a newer run on the
+  same branch or pull request cancels the one in progress.
+- **`.github/workflows/release.yml`** runs on a tag `v<Version>`, where `<Version>` must equal
+  `KPlugin.Version` in `package/metadata.json`; otherwise the run fails. It runs
+  `nix build .#release` and attaches the tarball and its `.sha256` to the GitHub release for the
+  tag, creating the release when it does not exist. Only the publishing job holds
+  `contents: write`; the build job is read-only.
+
+Merges happen on the development host and are pushed to GitHub afterwards, so CI reports on `main`
+after the push; it does not gate merges. The badge in `README.md` shows the latest result on
+`main`.
+
+Every action is pinned to a full commit SHA, with its release tag in a trailing comment
+(`uses: owner/repo@<sha> # vX.Y.Z`). To update a pin, resolve the new tag's commit with
+`git ls-remote --tags https://github.com/<owner>/<repo>`: use the peeled `refs/tags/<tag>^{}` line
+when the tag is annotated, otherwise the tag's own line.
+
 ## Generated directories
 
 - `build/package/`: the assembled package with compiled shaders.
 - `build/render/`: the render test's grab, log and difference mask.
-- `build/scratch/`: `HOME` and the XDG directories used by the gate and the render test, so Qt
-  caches and the `kpackagetool6` test install stay inside the repository.
+- `build/release-stage/`: the files `tools/release-tarball.sh` packs into the tarball.
+- `build/scratch/`: `HOME` and the XDG directories used by the gate, the render test and the
+  release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the
+  repository.
 - `result`: the `nix build` output link.
 
 All of them are git-ignored.

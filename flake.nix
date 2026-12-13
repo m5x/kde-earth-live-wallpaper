@@ -99,6 +99,58 @@
             platforms = systems;
           };
         };
+
+        # The release tarball (installable with kpackagetool6) and its SHA-256,
+        # built from the default package and checked by installing it.
+        release =
+          let
+            plugin = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+            pluginDir = "${plugin}/share/plasma/wallpapers/${pluginId}";
+            gate = gateFor pkgs;
+          in
+          pkgs.stdenvNoCC.mkDerivation {
+            pname = "${pluginId}-release";
+            version = plugin.version;
+            src = lib.fileset.toSource {
+              root = ./.;
+              fileset = lib.fileset.unions [
+                ./LICENSE
+                ./CREDITS.md
+                ./tools/release-tarball.sh
+                ./tools/check-release-tarball.sh
+                ./tools/scratch-env.sh
+              ];
+            };
+            nativeBuildInputs = [
+              pkgs.coreutils
+              pkgs.findutils
+              pkgs.gnutar
+              pkgs.gzip
+            ];
+            nativeInstallCheckInputs = gate.tools ++ [
+              pkgs.gnused
+              pkgs.diffutils
+            ];
+            env = gate.env;
+            dontWrapQtApps = true;
+            dontConfigure = true;
+            buildPhase = ''
+              runHook preBuild
+              patchShebangs tools
+              tools/release-tarball.sh ${pluginDir} LICENSE CREDITS.md "$out" ${plugin.version}
+              runHook postBuild
+            '';
+            dontInstall = true;
+            doInstallCheck = true;
+            installCheckPhase = ''
+              runHook preInstallCheck
+              # kpackagetool6 picks the archive reader by MIME type; without the
+              # shared-mime-info database Qt sees a .tar.gz as plain application/gzip.
+              export XDG_DATA_DIRS="${pkgs.shared-mime-info}/share''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+              tools/check-release-tarball.sh "$out/${pluginId}-${plugin.version}.tar.gz" ${pluginDir}
+              runHook postInstallCheck
+            '';
+          };
       });
 
       devShells = forAllSystems (
@@ -142,6 +194,7 @@
             '';
           };
           package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+          release = self.packages.${pkgs.stdenv.hostPlatform.system}.release;
         }
       );
     };

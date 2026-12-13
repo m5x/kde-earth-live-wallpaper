@@ -14,12 +14,14 @@ cloud shadows, the eclipse shadow and the atmosphere have named
 
 ## Single pass
 
-`EarthView` is an `Item` with three children:
+`EarthView` is an `Item` with four children:
 
 - a black opaque `Rectangle` filling the item (the background);
 - `Image { objectName: "dayMapImage" }`, invisible, the texture source for the day map
   (`contents/textures/day.jpg`, `mipmap: true`, `asynchronous: true`);
-- `ShaderEffect { objectName: "earthEffect" }` with `blending: false`, which draws the globe.
+- `ShaderEffect { objectName: "earthEffect" }` with `blending: false`, which draws the globe;
+- `RedrawScheduler { objectName: "redrawScheduler" }`, a non-visual item without size that supplies
+  the time and camera ([pacing.md](pacing.md)).
 
 There is no mesh, no depth buffer, no MSAA, no `ShaderEffectSource`, no `layer` and no other render
 target. The effect is visible only when the day map is loaded and the globe is on screen; until then
@@ -47,8 +49,13 @@ square around the globe. In Close-up and Horizon the Earth fills the frame's wid
 part, and the sky above the shell is outside the rect. With a camera close enough that the shell
 fills the view (for example zoom 6 in Close-up), the rect is the whole item.
 
-JavaScript runs only through bindings when an input changes: the camera parameters, `time`, the
-item size or the screen's device pixel ratio. Nothing runs per frame.
+JavaScript runs only through bindings when an input changes: the time and camera written by the
+redraw scheduler, the item size or the screen's device pixel ratio. Nothing runs per frame.
+
+The renderer's time and camera inputs are written only by `RedrawScheduler.qml`, the view's redraw
+scheduler ([pacing.md](pacing.md)): it reads the clock, computes the camera for the motion mode
+from the place and the view parameters below, and requests exactly one frame per update. Nothing in
+the renderer reads the clock or binds the camera parameters to the shader directly.
 
 ## Coordinate conventions
 
@@ -72,9 +79,10 @@ item size or the screen's device pixel ratio. Nothing runs per frame.
 
 | Property | Meaning | Upstream |
 |---|---|---|
-| `time` | The instant shown (`date`). Defaults to the creation time: the renderer's only clock read. | — |
+| `time` | The instant shown (`date`, read-only), as last written by the scheduler. | — |
+| `cameraParams` | The camera used for it (read-only): the place's latitude, the motion's longitude and the parameters below. | — |
 | `view` | Built-in view id; selects the defaults of the parameters below. Unknown ids fall back to `wholeEarth`. | `ViewPreset` |
-| `lat`, `lon` | Place under the camera, degrees. Defaults: 28, 10 (upstream's default place). | `lat`, `lon` |
+| `lat`, `lon` | The place, degrees; the camera is above it in the `fixed` motion mode. Defaults: 28, 10 (upstream's default place). | `lat`, `lon` |
 | `zoom` | Size of the Earth: its silhouette radius relative to half the shorter screen side (pitch 0, no shift). | `zoom` |
 | `pitch` | Tilt of the view away from straight down towards `heading`, degrees. | `pitch` |
 | `heading` | Compass direction the camera faces, degrees (0 = north, 90 = east). | `heading` |
@@ -329,6 +337,9 @@ licences and credits are listed per file in [`CREDITS.md`](../CREDITS.md).
 
 `tests/render/tst_earthview.qml` renders every case in a 16:9 landscape frame (320×180) and a 9:16
 portrait frame (180×320); see [development.md](development.md#headless-rendering) for the harness.
+A case pins its instant through the scheduler's clock: `motion: "fixed"` (the camera stays above the
+place), `timeScale: 0` (the clock stands still) and `clockStart` (the instant, ms since the Unix
+epoch).
 
 Reference cases (real day map), saved as `<case>-<orientation>.png` and compared with
 `tests/render/reference/`:

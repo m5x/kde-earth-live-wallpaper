@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: MIT
+// Checks of tools/measure.sh against fixture /proc and /sys trees and stub nvidia-smi and
+// journalctl commands: every missing source prints "n/a" without failing, and the table
+// shows the values a fixture implies. The fixture formats follow the kernel's
+// documentation of /proc/<pid>/stat, smaps_rollup, DRM fdinfo (drm-usage-stats) and the
+// amdgpu sysfs files, and nvidia-smi's documented output (docs/measurement.md). They test
+// the parsing and the n/a paths, not real hardware. Everything is written below
+// build/scratch/measure-test/.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, rmSync, writeFileSync, symlinkSync, chmodSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const script = path.join(repo, "tools/measure.sh");
+const scratch = path.join(repo, "build/scratch/measure-test");
+
+// A bin directory with only the tools the script needs (no nvidia-smi, no journalctl).
+function toolDir(dir) {
+    mkdirSync(dir, { recursive: true });
+    for (const tool of ["bash", "awk", "cat", "date", "stat", "id", "getconf", "sleep", "sort", "basename", "dirname"]) {
+        const found = spawnSync("bash", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+        if (found)
+            symlinkSync(found, path.join(dir, tool));
+        else
+            assert.notEqual(tool, "bash", "bash is required");
+    }
+    return dir;
+}
+
+function clockTicks() {
+    const out = spawnSync("bash", ["-c", "getconf CLK_TCK"], { encoding: "utf8" }).stdout.trim();
+    return /^[1-9][0-9]*$/.test(out) ? Number(out) : 100;
+}
+
+function run(args, env) {
+    return new Promise((resolve) => {
+        const child = spawn(path.join(env.TOOLS, "bash"), [script, ...args], {
+            env: { PATH: env.PATH, EARTHLIVE_MEASURE_PROC: env.PROC, EARTHLIVE_MEASURE_SYS: env.SYS, HOME: scratch },
+        });
+        let stdout = "", stderr = "";
+        child.stdout.on("data", (d) => (stdout += d));
+        child.stderr.on("data", (d) => (stderr += d));
+        child.on("close", (code) => resolve({ code, stdout, stderr }));
+    });
+}
+
+// Rows of the Markdown table as { metric: { value, source } }.
+function table(stdout) {
+    const rows = {};
+    for (const line of stdout.split("\n")) {
+        const m = /^\| (.+?) \| (.+?) \| (.+?) \|$/.exec(line);
+        if (m && m[1] !== "metric" && m[1] !== "---")
+            rows[m[1]] = { value: m[2], source: m[3] };
+    }
+    return rows;
+}
+
+function write(file, content, mode) {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, content);
+    if (mode)
+        chmodSync(file, mode);
+}
+
+// /proc/<pid>/stat with the given utime and stime (fields 14 and 15); the command name
+// contains a space and a parenthesis, as the kernel allows.
+function statLine(pid, comm, utime, stime) {
+    const after = ["S", 1, pid, pid, 0, -1, 4194560, 100, 0, 0, 0, utime, stime, 0, 0, 20, 0, 12, 0, 1000];
+    return `${pid} (${comm}) ${after.join(" ")}\n`;
+}
+
+test("every source missing: exit 0 and every metric n/a", async () => {
+    const root = path.join(scratch, "empty");
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(path.join(root, "proc"), { recursive: true });
+    mkdirSync(path.join(root, "sys"), { recursive: true });
+    const tools = toolDir(path.join(root, "bin"));
+    const r = await run(["smoke", "1"], { TOOLS: tools, PATH: tools, PROC: path.join(root, "proc"), SYS: path.join(root, "sys") });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /^## smoke \(1 s\)$/m);
+    const rows = table(r.stdout);
+    assert.ok(Object.keys(rows).length >= 13, r.stdout);
+    for (const [metric, row] of Object.entries(rows))
+        assert.equal(row.value, "n/a", `${metric}: ${row.value}`);
+    for (const metric of ["plasmashell CPU %", "plasmashell PSS MiB", "kscreenlocker_greet CPU %", "AMD GPU busy %",
+        "AMD GPU power W", "NVIDIA GPU busy %", "NVIDIA GPU power W", "frames per minute"])
+        assert.ok(metric in rows, `row ${metric}`);
+});
+
+test("usage errors exit 2", async () => {
+    const root = path.join(scratch, "usage");
+    rmSync(root, { recursive: true, force: true });
+    const tools = toolDir(path.join(root, "bin"));
+    for (const args of [[], ["label"], ["label", "0"], ["label", "x"], ["--delay", "label", "2"]]) {
+        const r = await run(args, { TOOLS: tools, PATH: tools, PROC: root, SYS: root });
+        assert.equal(r.code, 2, `${args.join(" ")}: ${r.stdout}`);
+    }
+});
+
+test("fixture tree: the table shows the values the fixtures imply", async () => {
+    const root = path.join(scratch, "fixture");
+    rmSync(root, { recursive: true, force: true });
+    const proc = path.join(root, "proc"), sys = path.join(root, "sys");
+    const tools = toolDir(path.join(root, "bin"));
+    const stubs = path.join(root, "stubs");
+
+    // plasmashell (pid 4242): 1000 + 500 ticks, then 100 more while the run lasts.
+    write(path.join(proc, "4242/comm"), "plasmashell\n");
+    write(path.join(proc, "4242/stat"), statLine(4242, "plasma shell)", 1000, 500));
+    write(path.join(proc, "4242/smaps_rollup"),
+        "55d0c0de0000-7ffd0000f000 ---p 00000000 00:00 0                          [rollup]\nRss:              307200 kB\nPss:              204800 kB\nPss_Anon:         102400 kB\n");
+    // Two open DRM files of client 7 (counted once) and one of client 8, plus a non-DRM fd.
+    const drm = (id, vram) => `pos:\t0\nflags:\t02100002\nmnt_id:\t26\nino:\t1037\ndrm-driver:\tamdgpu\ndrm-client-id:\t${id}\ndrm-pdev:\t0000:03:00.0\ndrm-memory-vram:\t${vram}\ndrm-memory-gtt:\t2048 KiB\n`;
+    write(path.join(proc, "4242/fdinfo/12"), drm(7, "51200 KiB"));
+    write(path.join(proc, "4242/fdinfo/13"), drm(7, "51200 KiB"));
+    write(path.join(proc, "4242/fdinfo/14"), drm(8, "10 MiB"));
+    write(path.join(proc, "4242/fdinfo/3"), "pos:\t0\nflags:\t02\nmnt_id:\t15\nino:\t42\n");
+    // Another user's process is ignored only by owner; an unrelated process by name.
+    write(path.join(proc, "77/comm"), "kwin_wayland\n");
+    write(path.join(proc, "77/stat"), statLine(77, "kwin_wayland", 5, 5));
+
+    // AMD card1 with busy % and power; card0 without amdgpu files; a connector directory.
+    write(path.join(sys, "class/drm/card1/device/gpu_busy_percent"), "17\n");
+    write(path.join(sys, "class/drm/card1/device/hwmon/hwmon3/power1_average"), "23000000\n");
+    mkdirSync(path.join(sys, "class/drm/card0/device"), { recursive: true });
+    write(path.join(sys, "class/drm/card1-DP-1/device/gpu_busy_percent"), "99\n");
+
+    write(path.join(stubs, "nvidia-smi"), `#!${path.join(tools, "bash")}
+case "$*" in
+    *--query-gpu=utilization.gpu,power.draw*) printf '12, 45.50\\n3, [N/A]\\n' ;;
+    "-q -d PIDS") cat <<'EOF'
+
+==============NVSMI LOG==============
+
+Attached GPUs                             : 1
+GPU 00000000:01:00.0
+    Processes
+        GPU instance ID                   : N/A
+        Compute instance ID               : N/A
+        Process ID                        : 4242
+            Type                          : G
+            Name                          : /usr/bin/plasmashell
+            Used GPU Memory               : 123 MiB
+EOF
+    ;;
+    *) exit 1 ;;
+esac
+`, 0o755);
+    write(path.join(stubs, "journalctl"), `#!${path.join(tools, "bash")}
+case "$*" in
+    "--user --since @"*" --until @"*" -o cat") ;;
+    *) exit 1 ;;
+esac
+cat <<'EOF'
+qml: earthlive-pacing app=plasmashell screen=DP-1 fpm=3.0 updates_pm=3.0 interval_ms=20536.1 paused=false reasons=-
+qml: earthlive-pacing app=plasmashell screen=DP-1 fpm=2.0 updates_pm=2.0 interval_ms=20536.1 paused=false reasons=-
+qml: earthlive-pacing app=plasmashell screen=DP-2 fpm=2.9 updates_pm=2.9 interval_ms=20536.1 paused=false reasons=-
+js: earthlive-pacing app=kscreenlocker_greet screen=DP-1 fpm=0.0 updates_pm=2.9 interval_ms=20536.1 paused=false reasons=-
+an unrelated line fpm=99
+EOF
+`, 0o755);
+
+    const pending = run(["fixture", "3"], { TOOLS: tools, PATH: `${stubs}:${tools}`, PROC: proc, SYS: sys });
+    // The lock screen starts during the run; plasmashell uses 100 ticks of CPU.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    // The kernel truncates comm to 15 characters (TASK_COMM_LEN).
+    write(path.join(proc, "5151/comm"), "kscreenlocker_g\n");
+    write(path.join(proc, "5151/stat"), statLine(5151, "kscreenlocker_g", 40, 10));
+    write(path.join(proc, "5151/smaps_rollup"), "Rss: 1 kB\nPss:               51200 kB\n");
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    write(path.join(proc, "4242/stat"), statLine(4242, "plasma shell)", 1060, 540));
+    const r = await pending;
+    assert.equal(r.code, 0, r.stderr);
+    const rows = table(r.stdout);
+
+    // 100 ticks over the measured span of at least 3 s (three 1-second sleeps).
+    const cpu = Number(rows["plasmashell CPU %"].value);
+    const maxCpu = 100 / clockTicks() / 3 * 100;
+    assert.ok(cpu > maxCpu * 0.6 && cpu <= maxCpu + 1e-9, `plasmashell CPU ${cpu}, at most ${maxCpu}`);
+    assert.match(rows["plasmashell CPU %"].source, /^\/proc\/4242\/stat, 3 s$/);
+    assert.equal(rows["plasmashell PSS MiB"].value, "200.0");
+    assert.equal(rows["plasmashell GPU memory MiB (AMD)"].value, "60.0");
+    assert.equal(rows["plasmashell GPU memory (NVIDIA)"].value, "123 MiB");
+
+    assert.equal(rows["kscreenlocker_greet CPU %"].value, "0.00");
+    assert.match(rows["kscreenlocker_greet CPU %"].source, /part of the run/);
+    assert.equal(rows["kscreenlocker_greet PSS MiB"].value, "50.0");
+    assert.equal(rows["kscreenlocker_greet GPU memory MiB (AMD)"].value, "n/a");
+    assert.equal(rows["kscreenlocker_greet GPU memory (NVIDIA)"].value, "n/a");
+
+    assert.equal(rows["AMD GPU busy % (card1)"].value, "17.0");
+    assert.equal(rows["AMD GPU power W (card1)"].value, "23.00");
+    assert.ok(!("AMD GPU busy % (card0)" in rows));
+    assert.ok(!Object.keys(rows).some((k) => k.includes("card1-DP-1")));
+    assert.equal(rows["NVIDIA GPU busy % (gpu 0)"].value, "12.0");
+    assert.equal(rows["NVIDIA GPU busy % (gpu 1)"].value, "3.0");
+    assert.equal(rows["NVIDIA GPU power W (gpu 0)"].value, "45.50");
+    assert.ok(!("NVIDIA GPU power W (gpu 1)" in rows), "[N/A] power is skipped");
+
+    assert.equal(rows["frames per minute (app=plasmashell screen=DP-1)"].value, "2.50");
+    assert.equal(rows["frames per minute (app=plasmashell screen=DP-2)"].value, "2.90");
+    assert.equal(rows["frames per minute (app=kscreenlocker_greet screen=DP-1)"].value, "0.00");
+    assert.equal(Object.keys(rows).filter((k) => k.startsWith("frames per minute")).length, 3);
+});

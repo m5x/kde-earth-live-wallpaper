@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+                          http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="Motion" type="String">
+      <label>Camera motion: fixed (stay above the place), orbit or sun.</label>
+      <default>fixed</default>
+    </entry>
+    <entry name="DebugFrameCounter" type="Bool">
+      <label>Log frames per minute to the journal (docs/pacing.md).</label>
+      <default>false</default>
+    </entry>
+  </group>
+</kcfg>

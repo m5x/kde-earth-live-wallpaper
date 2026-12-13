@@ -92,7 +92,13 @@ Item {
             frameSpy.target = root.Window.window;
             verify(frameSpy.valid, "the test window does not expose frameSwapped");
 
-            const initial = Object.assign({ width: size.width, height: size.height }, props);
+            // props.time is the instant to show: the scheduler's clock starts there and stands
+            // still, and the camera stays above the place (lat, lon).
+            const initial = Object.assign({ width: size.width, height: size.height, motion: "fixed", timeScale: 0 }, props);
+            if (props.time !== undefined) {
+                initial.clockStart = props.time.getTime();
+                delete initial.time;
+            }
             const view = createTemporaryObject(component, root, initial);
             verify(view, "EarthView could not be instantiated");
             const image = findChild(view, "dayMapImage");

@@ -1,0 +1,276 @@
+# Frame pacing and pause
+
+Earth Live draws a new frame only when the picture has moved by one device pixel, at most
+`maxFps` times per second and at least once per `maxIntervalMs`, and draws nothing while it is
+paused. Three files implement this:
+
+- `package/contents/ui/pacing.mjs`: pure functions and constants (motion modes, the redraw interval,
+  the pause predicate). No clock reads, no state; Node tests it directly.
+- `package/contents/ui/RedrawScheduler.qml`: the scheduler. It is the only reader of the clock and
+  the only source of the renderer's time and camera inputs.
+- `package/contents/ui/EarthView.qml`: the public API (below); the renderer
+  ([renderer.md](renderer.md)) reads the scheduler's `timeMs` and `camera`.
+
+Each `EarthView` instance (one per screen on the desktop, one per screen on the lock screen)
+schedules itself from the wall clock. Instances share nothing and never wake each other.
+
+The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`: `desiredFps`,
+`schedule`, `frame`, `targetLon`, `targetLat`), with four deliberate differences:
+
+- **Wall-clock motion.** The camera longitude is a function of the instant, never a sum of
+  per-frame steps (upstream adds `speed · dt` every frame), so the picture is right after any pause.
+- **No 0.2 fps floor.** Upstream draws at least every 5 s. Here a still camera redraws when the
+  terminator has moved one pixel; `maxIntervalMs` bounds how stale the picture can get.
+- **Shorter side.** The globe's pixel radius is `zoom` times half of the shorter side, as the camera
+  model sizes the globe (`frameGeometry` in `camera.mjs`), instead of upstream's `innerHeight`. A
+  portrait and a landscape screen of the same size pace identically.
+- **Default motion `fixed`** (stay above the place); upstream's default is `orbit`.
+
+## Public API
+
+| `EarthView` property | Default | Meaning |
+|---|---|---|
+| `motion` | `"fixed"` | `fixed`, `orbit` or `sun`; any other value acts as `fixed`. |
+| `orbitSpeed` | 0.4 | Orbit speed, degrees of longitude per second; positive moves east. |
+| `sunOffset` | −55 | `sun` mode: camera longitude relative to the sub-solar point, degrees east. |
+| `maxFps` | 30 | Upper bound of the redraw rate; 60 is supported. |
+| `maxIntervalMs` | 60000 | Longest time between two redraws. |
+| `clockStart` | NaN | Instant (ms since the Unix epoch) the clock shows when it (re)starts; NaN = now. |
+| `timeScale` | 1 | Simulated seconds per real second; 0 freezes the clock. |
+| `pixelWidth`, `pixelHeight` | `width`, `height` × `Screen.devicePixelRatio` | Size in device pixels used for pacing. |
+| `pauseRequested` | false | Explicit pause (wrapper, later network code, tests). |
+| `paused`, `pauseReasons` | — | Read-only: whether the view is paused and why. |
+| `debugFrameCounter` | false | Logs frames per minute to the journal. |
+| `debugLogPeriodMs` | 60000 | Period of the frame-counter log line. |
+| `boost(durationMs)` | — | Transition hook (below). |
+
+`clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override and `debugLogPeriodMs` exist for
+tests; the wallpaper leaves them at their defaults. The wallpaper wrapper (`main.qml`) sets `motion`
+and `debugFrameCounter` from its configuration (`contents/config/main.xml`, group `General`, entries
+`Motion` and `DebugFrameCounter`); there is no settings page.
+
+The scheduler's read-only state, used by the tests and the frame counter: `timeMs`, `camera`,
+`intervalMs` (last computed interval), `timerRunning`, `timerIntervalMs`, `boosting`,
+`framesPerMinute`, `counterRunning`, `updateCount`, `orbitOriginMs`, `orbitBaseLon`.
+
+## Clock
+
+`now() = simStart + (Date.now() − realStart) · timeScale`, in ms since the Unix epoch. The clock
+starts at `clockStart` (or the real time) when the scheduler starts and whenever `clockStart`
+changes. A `timeScale` change re-bases it (`simStart = now()`, `realStart = Date.now()`), so the
+shown time continues without a jump. `RedrawScheduler.qml` is the only file in the package that reads
+the clock.
+
+## Motion modes
+
+`cameraLonAt` in `pacing.mjs`; the camera latitude is the place's latitude in every mode
+(upstream's `targetLat`), and the view parameters (zoom, pitch, heading, tilt, fov, shift) are the
+user's.
+
+- **`fixed`** (default): `lon = wrap180(placeLon)`. The camera stays above the place; the picture
+  changes only because the Earth turns under the sunlight.
+- **`orbit`**: `lon = wrap180(orbitBaseLon + orbitSpeed · (t − orbitOriginMs) / 1000)`. The orbit
+  origin is set to (now, place longitude) when the scheduler starts, when `motion` becomes `orbit`
+  and when the place changes; the camera then jumps to the place (there are no camera flights). When
+  `orbitSpeed` changes, the origin is re-based to the current camera longitude, so the camera
+  continues without a jump.
+- **`sun`**: `lon = wrap180(subsolarLon(t) + sunOffset)` with `subsolarOfDate` from
+  `astronomy.mjs`. With the default −55° the camera stands 55° west of the sub-solar point, so the
+  day side and the terminator are both in view.
+
+## Redraw interval
+
+`redrawIntervalMs` in `pacing.mjs`:
+
+- `radius = min(zoom, 12) · min(pixelWidth, pixelHeight) / 2 · (1 + 2 · sin(pitch))` device pixels.
+  `zoom · min(W, H) / 2` is the globe's silhouette radius in the camera model; the pitch factor is
+  upstream's allowance for the faster apparent motion of a tilted view's nearby surface, and the zoom
+  clamp is upstream's.
+- `degPerSec`: `orbit` → `|orbitSpeed|`; `sun` → `360 / 86164` (one sidereal day, upstream's
+  `SIDEREAL_DEG_PER_SEC`); `fixed` → `360 / 86400` (the terminator's speed over the surface, one
+  solar day).
+- `pxPerRealSec = degPerSec · π/180 · radius · |timeScale|`; the raw interval is
+  `1000 / pxPerRealSec` ms (infinite when nothing moves).
+- The interval is the raw one clamped to `[1000 / maxFps, maxIntervalMs]`.
+
+Computed with `pacing.mjs` for the Whole Earth view (zoom 0.62, pitch 0), the defaults and a device
+pixel ratio of 1:
+
+| Screen | Radius (px) | `orbit` | `fixed` | `sun` |
+|---|---|---|---|---|
+| 1920×1080 | 334.8 | 427.8 ms, 140.24 fpm | 41.07 s, 1.461 fpm | 40.96 s, 1.465 fpm |
+| 2560×1440 | 446.4 | 320.9 ms, 186.99 fpm | 30.80 s, 1.948 fpm | 30.72 s, 1.953 fpm |
+| 3840×2160 | 669.6 | 213.9 ms, 280.48 fpm | 20.54 s, 2.922 fpm | 20.48 s, 2.930 fpm |
+| 2160×3840 | 669.6 | 213.9 ms, 280.48 fpm | 20.54 s, 2.922 fpm | 20.48 s, 2.930 fpm |
+
+fpm = frames per minute. Other views at 3840×2160: Close-up (zoom 2.2, pitch 20) 35.8 ms /
+3436.6 ms / 3427.3 ms (orbit / fixed / sun); Horizon (zoom 4.2, pitch 66) reaches the 30 fps cap in
+`orbit` and takes 1072.3 ms in `fixed`; Far Out (zoom 0.3) 442.1 ms / 42 441.3 ms / 42 325.4 ms.
+No default view reaches `maxIntervalMs` at these sizes; a frozen clock (`timeScale` 0) or a still
+orbit (`orbitSpeed` 0) waits exactly `maxIntervalMs`.
+
+## Scheduling
+
+`update()` is the one place that sets the renderer inputs. Unless the view is paused it takes
+`t = now()`, sets `timeMs = t` and the camera for `t`, emits `frameRequested` (the view calls
+`update()` on its `ShaderEffect`, so every scheduler update renders exactly one frame, also when the
+values did not change), computes the interval from the values just applied, and re-arms one
+single-shot `Timer` with it. The timer is armed in whole milliseconds rounded up, so the rate never
+exceeds `maxFps` on average, and shortened by how late the previous firing was (by at most half an
+interval), so the redraws keep the computed rate on average. Under the headless test setup the
+timer fired about 8 ms late per 33 ms interval before this compensation (24.5 instead of 30 frames
+per second).
+
+A QML `Timer` is a `QPauseAnimationJob` (qtdeclarative `src/qmlmeta/types/qqmltimer.cpp`). When only
+pause jobs run in a thread, `QQmlAnimationTimer::restartAnimationTimer`
+(`src/qml/animations/qabstractanimationjob.cpp`) and `QUnifiedTimer::localRestart` (qtbase
+`src/corelib/animation/qabstractanimation.cpp`) stop the animation driver and start one system timer
+for the time until the closest job finishes: precise below 2000 ms, coarse (a few per cent of
+slack) from 2000 ms. A waiting scheduler therefore costs no per-frame ticks. If another animation
+runs in the same thread (for example a panel animation in plasmashell), the timer is advanced by that
+animation's ticks instead; that cost belongs to the other animation.
+
+### Boost
+
+`boost(durationMs)` is the hook for transitions. It posts one immediate update with `Qt.callLater`
+(a posted event, coalesced when called several times in one event-loop turn). For
+`durationMs > 0` it also stops the single-shot timer and runs a `FrameAnimation` until the
+duration has passed; each animation tick updates when at least `1000 / maxFps − 4` ms have passed
+since the last update (4 ms of tolerance for vsync jitter). When the duration has passed, the
+animation stops and the single-shot timer takes over from the last update.
+
+Callers in the package pass 0: every change of the place, a view parameter, `motion`, `orbitSpeed`,
+`sunOffset`, `maxFps`, `maxIntervalMs`, `clockStart`, `timeScale`, `pixelWidth`, `pixelHeight` (and
+with them the device pixel ratio), the item's `width` or `height`, and the day map reaching
+`Image.Ready`. Camera flights will pass their duration.
+
+While a `FrameAnimation` runs in a window that is the only exposed window of its render thread's
+loop, Qt Quick's threaded render loop requests a new frame after every animation tick
+(`QSGThreadedRenderLoop::polishAndSync`, qtdeclarative
+`src/quick/scenegraph/qsgthreadedrenderloop.cpp`), so during a boost frames follow the display's
+refresh rate while scheduler updates follow `maxFps`. In the headless test, a 400 ms boost at
+`maxFps` 30 made 11 to 14 scheduler updates and 31 to 41 swapped frames (Xvfb has no vsync).
+
+## Pause
+
+`pauseState` in `pacing.mjs` combines the signals below; any one pauses the view and adds its
+reason to `pauseReasons`. When `paused` becomes true the scheduler stops the single-shot timer and
+ends any boost (so the `FrameAnimation` stops): nothing wakes up while paused, and an update posted
+before the pause does nothing. When it becomes false the scheduler makes one synchronous update at
+`now()` (so it coalesces with any frame the state change itself causes) and then schedules
+normally. Settings changed while paused take effect with that update. `paused` is public so that
+later network code can honour it.
+
+### Signals
+
+| Signal (QML expression) | Reason | Source | Desktop (plasmashell) | Lock screen (kscreenlocker_greet) |
+|---|---|---|---|---|
+| The scheduler item's effective `visible` (false when the view or an ancestor is invisible) | `item-hidden` | Qt `Item::visible` | Used; the pause is confirmed by the headless tests; whether plasmashell ever hides the wallpaper item is to be confirmed on real hardware | Used; to be confirmed on real hardware |
+| `Window.window === null` | `no-window` | Qt `Window` attached type: `window` | Used; whether the item is ever outside a window while it exists is to be confirmed on real hardware | Used; to be confirmed on real hardware |
+| `Window.visibility === Window.Hidden` | `window-hidden` | Qt `Window` attached type: "If the item is not shown in any window, the value will be Hidden" | Used; the pause is confirmed by the headless tests (xcb). plasma-workspace `shell/desktopview.cpp` `DesktopView::setScreenToFollow` hides and re-shows the layer-shell window when it moves to another output | Used. kscreenlocker `greeter/greeterapp.cpp` shows one `QQuickView` per screen and does not hide it while locked |
+| `Window.visibility === Window.Minimized` | `window-minimized` | `QWindow::Visibility` | Used; a layer-shell desktop window is not minimized in normal use, to be confirmed on real hardware | Used; to be confirmed on real hardware |
+| `Application.state === Qt.ApplicationSuspended` | `app-suspended` | `Qt::ApplicationState` | Used, but never raised: Qt's `wayland` and `xcb` platform plugins lack `QPlatformIntegration::ApplicationState` (`QWaylandIntegration::hasCapability`, `QXcbIntegration::hasCapability` in qtbase), so `QGuiApplicationPrivate::processFocusWindowEvent` reports only Active and Inactive | Same |
+| `Application.state === Qt.ApplicationHidden` | `app-hidden` | same | Used, never raised (same reason) | Same |
+| `pauseRequested` | `requested` | this component | Used | Used |
+
+Not used:
+
+- `Application.state === Qt.ApplicationInactive` and `Window.active`: they only say that no window
+  of the process has keyboard focus, which is the normal state of a desktop wallpaper.
+- Window exposure: `QWindow::isExposed()` and `QQuickWindow::exposeEvent()` have no QML property or
+  signal (the `Window` attached type lists `active`, `activeFocusItem`, `contentItem`, `height`,
+  `visibility`, `width` and `window`).
+- libplasma's `WallpaperItem` exposes `pluginName`, `configuration`, `contextualActions`, `loading`
+  and `accentColor` (its QML type information in the dev shell) and nothing about the screen being
+  off, the session being locked or the desktop being covered.
+- The greeter's `org.kde.kscreenlocker` `LockscreenState` singleton is provided by the greeter
+  process (kscreenlocker `greeter/greeterapp.cpp`), not by plasmashell, so the same package cannot
+  rely on it on the desktop.
+- Screen off (DPMS), session locked and desktop covered have no QML signal on either host.
+
+Detection of maximized or fullscreen windows (task-manager models, window lists) is not built, nor a
+heuristic that pauses when frames stop being swapped; the latter is an option once measurements on
+real hardware show a remaining cost.
+
+### Compositor baseline
+
+On Wayland, a surface that the compositor does not show (covered, locked, screens off) gets no frame
+callbacks. QtWayland waits for a callback for at most 100 ms (`mFrameCallbackTimeout`,
+`QT_WAYLAND_FRAME_CALLBACK_TIMEOUT`), then marks the window not exposed
+(`QWaylandWindow::calculateExposure`, qtbase `src/plugins/platforms/wayland/qwaylandwindow.cpp`),
+and the threaded render loop stops rendering it (`QSGThreadedRenderLoop::exposureChanged` →
+`handleObscurity`). The scheduler's timer is not tied to exposure: it keeps firing at the computed
+interval and runs the update's JavaScript (a few property writes and bindings) without a frame
+being drawn. Nothing in pure QML reports this state, so its remaining cost is what the measurement
+on real hardware ([measurement.md](measurement.md)) quantifies. Whether KWin withholds frame
+callbacks from the desktop's layer-shell surfaces while locked, covered or with the screens off is to
+be confirmed on real hardware.
+
+When Earth Live is also the lock-screen wallpaper, locking starts a second set of instances in the
+greeter process (one per screen) while the desktop instances keep their own schedulers; to be
+confirmed on real hardware.
+
+## Timers in the package
+
+All in `RedrawScheduler.qml`; nothing else in the package has a `Timer`, `FrameAnimation`,
+`Behavior` or running animation.
+
+| Object | Interval | Runs | Why it is not polling |
+|---|---|---|---|
+| Redraw `Timer` (`repeat: false`) | the redraw interval, `1000 / maxFps` … `maxIntervalMs` | re-armed by every update; stopped while paused or boosting | it fires only when the picture has moved one device pixel (or the maximum interval has passed) |
+| Boost `FrameAnimation` | every animation tick (vsync) | only while a `boost(durationMs > 0)` lasts and the view is not paused | bounded by the transition's duration |
+| Debug log `Timer` (`repeat: true`) | `debugLogPeriodMs`, default 60000 ms | only while `debugFrameCounter` is true | off by default; one log line per period |
+
+## Frame counter
+
+With `debugFrameCounter` true, a `Connections` on the window's `frameSwapped` counts the frames the
+window actually swapped and the scheduler counts its updates; every `debugLogPeriodMs` one line is
+written with `console.info` and the counts restart:
+
+```text
+earthlive-pacing app=<Application.name> screen=<Screen.name> fpm=<frames per minute> updates_pm=<updates per minute> interval_ms=<current interval> paused=<true|false> reasons=<comma-separated reasons or ->
+```
+
+`app` tells the desktop (`plasmashell`, set by `KAboutData` in plasma-workspace `shell/main.cpp`)
+from the lock screen (`kscreenlocker_greet`, `QCoreApplication::setApplicationName` in kscreenlocker
+`greeter/main.cpp`), which can show an instance on the same screen name. The window counts frames,
+so two instances in one window would count the same frames; each screen has its own window on both
+hosts. The counter keeps logging while paused (the measurement needs the zero). With the counter
+off there is no connection to `frameSwapped`, no log timer and no per-period counting.
+
+`frameSwapped` is emitted on the scene graph's render thread (`QQuickWindow::frameSwapped`); QML
+receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
+`src/qml/qml/qqmldata.cpp`) marshals signals emitted from another thread to the object's thread.
+
+## Tests
+
+- `tests/node/pacing.test.mjs`: the one-pixel rule for each motion mode at the four sizes above,
+  equal pacing of landscape and portrait frames (also at a non-zero pitch), the 30 and 60 fps caps,
+  the maximum interval, the pitch factor and zoom clamp, time warp, the wall-clock motion modes,
+  the pause predicate and input validation. Expected values are derived in the test.
+- `tests/pacing/tst_pacing.qml` (run by `tools/pacing-test.sh` on Xvfb with Mesa llvmpipe in a
+  192×108 window) counts frames the window actually swapped:
+  - **Per motion mode and size:** the four sizes are simulated with `pixelWidth`/`pixelHeight`, and
+    `timeScale` is chosen so that the computed interval is 100 ms (neither clamp binds); 2000 ms are
+    counted. The count must lie within `[expected · 0.8 − 1, expected · 1.1 + 1]` of the expected
+    20 frames. In the runs made for this document every case counted 19 to 21 frames, i.e. a
+    measured rate (normalised to the simulated clock) within 5 % of the computed frames per minute
+    in the table above.
+  - **Caps:** orbit at 3 °/s with `maxFps` 30 and at 6 °/s with `maxFps` 60 at 3840×2160: at most
+    `2 · maxFps + 1` and at least `0.8 · 2 · maxFps − 1` frames in 2000 ms; measured 58 to 59 and
+    113 to 117.
+  - **Maximum interval:** a frozen clock and Far Out arm the timer with `maxIntervalMs`; with
+    `maxIntervalMs` 300 the count over 2000 ms is in the band (measured 6).
+  - **Pause:** zero frames in 2000 ms with `pauseRequested`, with the item hidden, and with the view
+    in a hidden window; the timer stopped, no boost, the time input unchanged. On Xvfb without a
+    window manager `showMinimized()` reports `Minimized` and pauses the view as well.
+  - **Resume:** exactly one update and one frame within 1.5 s, at the instant of the resume, for
+    `pauseRequested` and for the item's visibility.
+  - **Picture time after a pause:** a place on the equator at local solar noon (grey fixture day
+    map) is lit; after a 2 s pause at 21 600× time warp the first update shows the clock's instant
+    (about 12 h later) and the place is dark.
+  - **Orbit after a pause:** the camera longitude equals `cameraLonAt` at the resume instant.
+  - **Boost, default motion, frame counter:** `boost(0)` renders one frame and re-arms the timer;
+    `boost(400)` makes at most `0.4 · maxFps + 2` scheduler updates and hands over to the timer;
+    a zoom or size change renders one frame; the default motion is `fixed`; the frame counter's
+    frames per minute equals 60 times the frames the test counted in its 1000 ms period, within 60.

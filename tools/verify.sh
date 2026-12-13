@@ -46,8 +46,9 @@ listed=$(kpackagetool6 --type Plasma/Wallpaper --list)
 grep -qx "$plugin_id" <<<"$listed" ||
     fail "kpackagetool6 --list does not show $plugin_id"
 installed="$XDG_DATA_HOME/plasma/wallpapers/$plugin_id"
-for file in metadata.json contents/ui/main.qml contents/ui/EarthView.qml contents/ui/astronomy.mjs \
-    contents/ui/camera.mjs contents/textures/day.jpg; do
+for file in metadata.json contents/config/main.xml contents/ui/main.qml contents/ui/EarthView.qml \
+    contents/ui/RedrawScheduler.qml contents/ui/astronomy.mjs contents/ui/camera.mjs contents/ui/pacing.mjs \
+    contents/textures/day.jpg; do
     [ -f "$installed/$file" ] || fail "installed package lacks $file"
 done
 shopt -s nullglob
@@ -69,6 +70,9 @@ step "(g) QML tests"
 # Non-visual tests: the offscreen platform suffices. qmltestrunner exits non-zero on a
 # failing test and on a test file that does not load (for example a broken import).
 QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml
+
+step "(h) headless pacing tests"
+tools/pacing-test.sh
 
 end=$(date +%s)
 echo

@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: MIT
-// The rendered view: the Earth as it looks at `time`, seen through one of the built-in
-// views (or custom camera parameters). Pure Qt Quick (no Plasma imports), so plain Qt
-// Quick tools can load it. One ShaderEffect draws the globe (shaders/earth.frag); it
-// covers only the globe's screen bounding box over a black background. JavaScript runs
-// only when an input changes, never per frame. See docs/renderer.md.
+// The rendered view: the Earth as it looks now, seen through one of the built-in views (or
+// custom camera parameters) and moving in one of the motion modes. Pure Qt Quick (no
+// Plasma imports), so plain Qt Quick tools can load it. One ShaderEffect draws the globe
+// (shaders/earth.frag); it covers only the globe's screen bounding box over a black
+// background. The renderer's time and camera inputs are written only by the
+// RedrawScheduler, which redraws when the picture has moved one device pixel and stops
+// while the view is paused. JavaScript runs only when an input changes, never per frame.
+// See docs/renderer.md and docs/pacing.md.
 import QtQuick
 import QtQuick.Window
 import "camera.mjs" as Camera
 import "astronomy.mjs" as Astronomy
+import "pacing.mjs" as Pacing
 
 Item {
     id: root
-
-    // The instant shown. The default is the creation time; this is the renderer's only
-    // clock read. Assign it to show another instant.
-    property date time: new Date()
 
     // Built-in view (camera.mjs VIEWS): wholeEarth, closeUp, horizon, sideView,
     // sideViewMirrored, farOut. Selecting a view applies its camera parameters; assigning
@@ -34,33 +34,96 @@ Item {
     property real shiftX: root.preset.shiftX
     property real shiftY: root.preset.shiftY
 
+    // Motion (pacing.mjs): "fixed" stays above the place, "orbit" circles at orbitSpeed
+    // degrees per second (positive = east), "sun" keeps the camera sunOffset degrees east
+    // of the sub-solar point. The camera latitude is the place's in every mode.
+    property string motion: Pacing.DEFAULT_MOTION
+    property real orbitSpeed: Pacing.DEFAULT_ORBIT_SPEED
+    property real sunOffset: Pacing.DEFAULT_SUN_OFFSET
+    // Frame-rate limits: at most maxFps redraws per second, at least one per maxIntervalMs.
+    property real maxFps: Pacing.DEFAULT_MAX_FPS
+    property real maxIntervalMs: Pacing.DEFAULT_MAX_INTERVAL_MS
+
+    // Clock: the instant shown when the clock (re)starts, ms since the Unix epoch (NaN =
+    // now), and simulated seconds per real second (0 freezes the picture). Tests use both.
+    property real clockStart: NaN
+    property real timeScale: 1
+    // Size in device pixels used for pacing; tests override it to simulate a large screen.
+    property real pixelWidth: root.width * Screen.devicePixelRatio
+    property real pixelHeight: root.height * Screen.devicePixelRatio
+
+    // Pause: request it explicitly, or let the view's visibility and window state pause it.
+    // While paused nothing wakes up; resuming redraws once at the current instant.
+    property bool pauseRequested: false
+    readonly property bool paused: scheduler.paused
+    readonly property var pauseReasons: scheduler.pauseReasons
+
+    // Debug: log frames per minute to the journal every debugLogPeriodMs (docs/pacing.md).
+    property bool debugFrameCounter: false
+    property int debugLogPeriodMs: 60000
+
+    // Transition hook: redraw now and, for durationMs > 0, at the frame rate for that long.
+    function boost(durationMs) {
+        scheduler.boost(durationMs === undefined ? 0 : durationMs);
+    }
+
+    // The instant shown and the camera used for it, as written by the scheduler.
+    readonly property date time: new Date(scheduler.timeMs)
+    readonly property var cameraParams: scheduler.camera
+
     // True once the day map is loaded and the globe is shown.
     readonly property bool ready: dayImage.status === Image.Ready && earthEffect.visible
 
-    readonly property var cameraParams: ({
-            lat: root.lat,
-            lon: root.lon,
-            zoom: root.zoom,
-            pitch: root.pitch,
-            heading: root.heading,
-            tilt: root.tilt,
-            fov: root.fov,
-            shiftX: root.shiftX,
-            shiftY: root.shiftY
-        })
     readonly property var sunDirection: {
-        const subsolar = Astronomy.subsolarOfDate(root.time.getTime());
+        if (!isFinite(scheduler.timeMs))
+            return Astronomy.latLonToVec(0, 0);
+        const subsolar = Astronomy.subsolarOfDate(scheduler.timeMs);
         return Astronomy.latLonToVec(subsolar.lat, subsolar.lon);
     }
-    readonly property var globeRect: Camera.globeScreenRect(root.cameraParams, root.width, root.height)
+    readonly property var globeRect: root.cameraParams ? Camera.globeScreenRect(root.cameraParams, root.width, root.height)
+        : ({ x: 0, y: 0, width: 0, height: 0 })
     readonly property var frame: Camera.shaderUniforms({
-            params: root.cameraParams,
+            params: root.cameraParams ? root.cameraParams : Camera.VIEWS.wholeEarth,
             sunDir: root.sunDirection,
             width: root.width,
             height: root.height,
             devicePixelRatio: Screen.devicePixelRatio,
             rect: root.globeRect
         })
+
+    // The only source of the renderer's time and camera inputs (timeMs, camera). Each of
+    // its updates renders exactly one frame, also when the values did not change.
+    RedrawScheduler {
+        id: scheduler
+        objectName: "redrawScheduler"
+
+        placeLat: root.lat
+        placeLon: root.lon
+        zoom: root.zoom
+        pitch: root.pitch
+        heading: root.heading
+        tilt: root.tilt
+        fov: root.fov
+        shiftX: root.shiftX
+        shiftY: root.shiftY
+        motion: root.motion
+        orbitSpeed: root.orbitSpeed
+        sunOffset: root.sunOffset
+        maxFps: root.maxFps
+        maxIntervalMs: root.maxIntervalMs
+        pixelWidth: root.pixelWidth
+        pixelHeight: root.pixelHeight
+        clockStart: root.clockStart
+        timeScale: root.timeScale
+        pauseRequested: root.pauseRequested
+        debugFrameCounter: root.debugFrameCounter
+        debugLogPeriodMs: root.debugLogPeriodMs
+
+        onFrameRequested: earthEffect.update()
+    }
+
+    onWidthChanged: scheduler.boost(0)
+    onHeightChanged: scheduler.boost(0)
 
     function vector3(v) {
         return Qt.vector3d(v.x, v.y, v.z);
@@ -80,6 +143,7 @@ Item {
         mipmap: true
         smooth: true
         asynchronous: true
+        onStatusChanged: if (status === Image.Ready) scheduler.boost(0)
     }
 
     ShaderEffect {

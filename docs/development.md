@@ -42,13 +42,15 @@ Every change must pass the gate. It runs, in order, and stops at the first failu
   `QML_IMPORT_PATH`; `-W 0` turns every warning, including unresolved imports, into a failure.
 - **(d) Package:** `tools/check-metadata.mjs` validates `package/metadata.json`, then
   `kpackagetool6` installs the built package into a scratch data directory and the gate checks that
-  the installed package lists the plugin and contains the metadata, the QML files, the astronomy and
-  camera modules, the day map and one `.qsb` per shader source.
+  the installed package lists the plugin and contains the metadata, the configuration schema
+  (`contents/config/main.xml`), the QML files (including `RedrawScheduler.qml`), the astronomy,
+  camera and pacing modules, the day map and one `.qsb` per shader source.
 - **(e) Render:** `tools/render-test.sh`, the headless render tests described below.
 - **(f) Node tests:** `node --test` over `tests/node/**/*.test.mjs`.
 - **(g) QML tests:** `qmltestrunner -input tests/qml` with `QT_QPA_PLATFORM=offscreen`. These tests
   are non-visual, so the offscreen platform suffices. A failing test and a test file that does not
   load (for example a broken import) both fail the step.
+- **(h) Pacing:** `tools/pacing-test.sh`, the headless pacing tests described below.
 
 The gate ends with `gate: PASS (<seconds>s)`. It reads the working tree directly, including files
 not yet tracked by git, writes only below `build/`, and needs no network access once the dev shell
@@ -145,6 +147,33 @@ This replaces every reference image with the fresh grabs. Look at each new image
 it: the globe where the case expects it, terminator and twilight where the Sun puts them, no line at
 the ±180° meridian or spot at the pole, and the whole globe inside the portrait Whole Earth and Far
 Out frames. An all-black or uniform image means rendering failed.
+
+## Pacing tests
+
+The redraw scheduler and the motion modes are described in [pacing.md](pacing.md). Their tests:
+
+- `tests/node/pacing.test.mjs` tests `package/contents/ui/pacing.mjs` in Node (gate step (f)).
+- `tools/pacing-test.sh` runs `tests/pacing/` with `qmltestrunner` in the render test's environment
+  (xcb on `xvfb-run -a`, the OpenGL RHI, Mesa llvmpipe, checked with `glxinfo`), logs the scene
+  graph setup (`QSG_INFO=1`), generates its grey fixture day map in `build/pacing/fixtures/` and
+  fails on a failing or skipped test and on a test file that does not load. The tests count frames
+  with a `SignalSpy` on the window's `frameSwapped`, so they need a real scene graph: the
+  `offscreen` platform does not work for them either. The full run takes about a minute because it
+  counts frames over real time.
+- `tests/node/measure.test.mjs` runs `tools/measure.sh` against fixture `/proc` and `/sys` trees
+  in `build/scratch/measure-test/` with stub `nvidia-smi` and `journalctl` commands (gate step (f)).
+
+`EarthView` has inputs for tests that the wallpaper leaves at their defaults:
+
+- `clockStart` (ms since the Unix epoch) sets the instant the scheduler's clock shows, and
+  `timeScale` (simulated seconds per real second) warps it: the pacing tests simulate minutes in
+  seconds, and a render test pins an instant with `motion: "fixed"`, `timeScale: 0` and
+  `clockStart`.
+- `pixelWidth`/`pixelHeight` override the size in device pixels used for pacing, so a small test
+  window paces like a large screen.
+- `debugLogPeriodMs` shortens the frame counter's log period.
+
+Measuring the cost on real hardware is described in [measurement.md](measurement.md).
 
 ## Renderer
 
@@ -287,10 +316,11 @@ when the tag is annotated, otherwise the tag's own line.
 
 - `build/package/`: the assembled package with compiled shaders.
 - `build/render/`: the render tests' grabs, log, difference masks and `fixtures/`.
+- `build/pacing/`: the pacing tests' log and `fixtures/`.
 - `build/release-stage/`: the files `tools/release-tarball.sh` packs into the tarball.
-- `build/scratch/`: `HOME` and the XDG directories used by the gate, the render test and the
-  release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the
-  repository.
+- `build/scratch/`: `HOME` and the XDG directories used by the gate, the render and pacing tests
+  and the release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the
+  repository, and the fixture trees of `tests/node/measure.test.mjs`.
 - `result`: the `nix build` output link.
 - `.scratch/textures/`: the texture sources `tools/build-textures.sh` downloads.
 

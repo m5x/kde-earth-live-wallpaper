@@ -491,8 +491,8 @@ the terminator, and the brightness, dark over the night side.
 
 ## Night sky
 
-With `nightSky` on (the default; configuration entry `NightSky`,
-[camera.md](camera.md#configuration-entries)), `EarthView` loads `NightSky.qml` above the globe item. It is the container of the night-sky items and
+With `nightSky` on (the default; the settings page's [Night sky](settings.md#night-sky) switch,
+configuration entry `NightSky`, [camera.md](camera.md#configuration-entries)), `EarthView` loads `NightSky.qml` above the globe item. It is the container of the night-sky items and
 holds their shared inputs: the camera uniforms for the whole view (`camera.mjs` `shaderUniforms()`
 with the item's full rect), the sky matrix of the instant (`sky.mjs` `skyMatrix()`: precession from
 J2000.0 to the date, then the rotation by −GMST) and upstream's exposure for the camera (`sky.mjs`
@@ -662,8 +662,9 @@ drawn and costs nothing.
 
 ## Constellations and deep-sky objects
 
-With `skyLabels` on (configuration entry `SkyLabels`, off by default,
-[camera.md](camera.md#configuration-entries)) and the night sky on, `NightSky` loads `SkyLabels.qml`
+With `skyLabels` on (the settings page's
+[Show constellations & deep-sky objects](settings.md#constellations-and-deep-sky-objects) switch,
+configuration entry `SkyLabels`, off by default, [camera.md](camera.md#configuration-entries)) and the night sky on, `NightSky` loads `SkyLabels.qml`
 over the stars (a synchronous `Loader`, `skyLabelsLoader`, declared after the Milky Way and the star
 field, so it draws on top). It draws the constellation figures, the constellation names and the
 deep-sky objects as Earth Now draws them (`web/index.html` lines 1668–1811, `buildSkyLabels` and

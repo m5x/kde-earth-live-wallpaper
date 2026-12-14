@@ -299,10 +299,12 @@ The pictures in `README.md` are renders of the product made by the same harness:
 `xvfb-run --auto-display` display (xcb, the OpenGL RHI, Mesa llvmpipe, checked with `glxinfo`, printed
 as `readme-pictures: display :<N>`; Xvfb's output in `build/readme-pictures/xvfb.log`, shown on
 failure). The test loads `build/package/contents/ui/EarthView.qml` with the shipped textures and the
-bundled cloud map (`cloudMode: "bundled"`, so nothing contacts the live-cloud server) and the night sky
-off (`nightSky: false`: the pictures show the globe alone), pins the instant
+bundled cloud map (`cloudMode: "bundled"`, so nothing contacts the live-cloud server) and otherwise
+the product default (the night sky on, the constellations off), pins the instant
 with `motion: "fixed"`, `timeScale: 0` and `clockStart`, waits until the view is `ready`, the
-normal-specular map and the bundled cloud map are loaded and two frames have been rendered, asserts the
+normal-specular map and the bundled cloud map are loaded, the night sky is `ready` (its star table
+loaded) and its Milky Way map has settled (`milkyWayImage` not loading and, once loaded, shown), and
+two frames have been rendered, asserts the
 OpenGL RHI and that the grab is neither all black nor uniform, and saves it losslessly as
 `build/readme-pictures/raw/<name>.png`. The info line is left off, because its text depends on the
 fonts. Three cases, each 1280×720, whose views, places and instants the README's captions state:
@@ -392,7 +394,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   every `WallpaperView` configuration), so those views draw and pace as the globe alone; only the
   night-sky tests (the `night-sky-*` and `milky-way-*` render cases, `tst_starfield.qml`,
   `tst_milkyway.qml` in `tests/render/` and `tests/pacing/`, `tst_skypacing.qml`,
-  `test_nightSkyEntry`) turn it on, and the settings test's view keeps the page's default (on).
+  `test_nightSkyEntry`) turn it on, the settings test's views follow the page (on by default) and the
+  README pictures (`tests/readme/tst_readme_pictures.qml`) show the product default (on).
   `NightSky.sizeScale` (default: the device pixel ratio) stands in for another ratio in
   `tst_starfield.qml` and `tst_skylabels.qml`.
 - `skyLabels` (default `false`) switches the constellations on; only the constellations' tests (the
@@ -483,13 +486,18 @@ shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable un
 
 1. `tests/settings/tst_settingspage.qml` under `LANG=C.UTF-8`: the page loads in both protocols with
    exactly one `cfg_` property per entry; each control, clicked, typed or dragged, changes its entry
-   (desktop: unsaved changes and Apply; screen locker: an immediate write); a `WallpaperView` fed with
-   the applied configuration shows the view, place, motion, cloud mode, frame-rate cap, frame counter
-   and info line chosen (its live clouds pointed at a loopback address where nothing listens);
-   Defaults restores the documented defaults in the page and its controls; the place search finds
+   (desktop: unsaved changes and Apply; screen locker: an immediate write), the two night-sky switches
+   included; the constellations switch is unavailable while the night sky is off, a click on it writes
+   nothing, and switching the night sky off and on keeps its value (also when the screen locker's
+   configuration switches the night sky off); a `WallpaperView` fed with the applied configuration
+   shows the view, place, motion, cloud mode, frame-rate cap, frame counter, info line and
+   constellations chosen (its live clouds pointed at a loopback address where nothing listens), and
+   with the night sky switched off on the page it loads nothing of the night sky, with the
+   constellations switched on it loads them; Defaults restores the documented defaults in the page and
+   its controls, the night sky on and the constellations off included; the place search finds
    Prague (Down, Return), `lodz` and `łódź` find Łódź, a nonsense query says so, Escape clears; quick
    places and manual coordinates (`91`, `abc`, empty and `50,5` rejected); the EUMETSAT notice, the
-   Earth Now credit, the "not affiliated" paragraph of `CREDITS.md` and `clouds.matteason.co.uk` are
+   Earth Now credit, the sky data credit, the "not affiliated" paragraph of `CREDITS.md` and `clouds.matteason.co.uk` are
    visible in every cloud mode; nothing extends beyond the page at 30 grid units (the desktop dialog's
    minimum) and at 640 px; and it writes one screenshot per section,
    `build/screenshots/settings-{view,place,motion,clouds,display,about}.png`.
@@ -592,7 +600,9 @@ first in `XDG_DATA_DIRS` and `LOCALE_ARCHIVE` set to `EARTHLIVE_TEST_LOCALE_ARCH
 `de_DE.UTF-8` locale). It checks that every visible text of the page except bare numbers contains
 `⟦`, that the info line's separator, Sun and live-clouds parts are translated, that coordinates and
 the date use the German formats (`50,09° N`, `20.03.26 14:05`) and that the latitude field accepts
-`50,5`. For the night sky it checks that every constellation name and every common name of
+`50,5`. With the night sky off it checks that the two night-sky switches (the unavailable
+constellations switch included), their explanations, their form labels and the sky data credit are
+translated. For the night sky it checks that every constellation name and every common name of
 `SkyNames.qml` is translated (a name the extraction missed would stay untranslated), that
 `SkyLabels.qml` created without a frame logs no warning, shows `⟦Orion⟧` in capitals and
 `M57 ⟦Ring Nebula⟧`, keeps a designation-only object's bare designation and translates no

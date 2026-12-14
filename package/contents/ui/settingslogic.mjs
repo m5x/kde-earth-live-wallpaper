@@ -149,3 +149,29 @@ export function useCoordinates(lat, lon, name) {
 export function useDefaultPlace() {
     return { PlaceChosen: false };
 }
+
+// --- Display --------------------------------------------------------------------------------
+
+/**
+ * Whether the night sky switch shows on: the wallpaper's own rule (config.mjs), so only
+ * NightSky false is off and a missing or other value keeps the night sky on.
+ */
+export function nightSkyOn(values) {
+    return settingsFromValues(values).nightSky;
+}
+
+/**
+ * Whether the constellations switch shows on: the wallpaper's own rule (config.mjs), so only
+ * SkyLabels true is on. The stored choice is shown whether or not the night sky is on.
+ */
+export function skyLabelsOn(values) {
+    return settingsFromValues(values).skyLabels;
+}
+
+/**
+ * Whether the constellations switch can be used: only while the night sky is on, since the
+ * wallpaper draws the constellations only over the night sky.
+ */
+export function skyLabelsAvailable(values) {
+    return nightSkyOn(values);
+}

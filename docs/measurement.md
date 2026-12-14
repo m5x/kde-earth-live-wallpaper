@@ -14,9 +14,13 @@ and DPMS commands below are untested.
 
 The settings page, the info line, the "maximum quality" setting and the translations have their own
 list of items to confirm on real hardware, with steps: [hardware-checklist.md](hardware-checklist.md).
-The checks of the night sky's Milky Way map, that it loads on AMD and Nvidia under OpenGL and Vulkan
-and how much GPU memory it takes once loaded, are listed there too
-([section 9](hardware-checklist.md#9-the-milky-way-map)).
+The night sky's by-eye checks are listed there too: the two night-sky switches on both settings pages
+(sections 1 and 2), the sky names in each host's language (section 5), the Milky Way map loading on
+AMD and Nvidia under OpenGL and Vulkan and its GPU memory once loaded
+([section 9](hardware-checklist.md#9-the-milky-way-map)), the star image at 100 % and 200 % scale
+([section 10](hardware-checklist.md#10-star-image)) and the constellation labels
+([section 11](hardware-checklist.md#11-constellation-labels)). The scenarios that price the night sky
+are [below](#night-sky-scenarios).
 
 ## Install the build under test
 
@@ -52,6 +56,25 @@ for (var i = 0; i < all.length; i++) {
 }'
 ```
 
+The night sky, the constellations and a chosen place are set the same way, inside the loop, for
+example the night sky on, the constellations off and the camera over 50.09° N, 14.40° E:
+
+```sh
+busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
+var all = desktops();
+for (var i = 0; i < all.length; i++) {
+    var d = all[i];
+    d.currentConfigGroup = ["Wallpaper", "io.github.m5x.earthlive", "General"];
+    d.writeConfig("NightSky", true);
+    d.writeConfig("SkyLabels", false);
+    d.writeConfig("PlaceChosen", true);
+    d.writeConfig("PlaceLatitude", 50.09);
+    d.writeConfig("PlaceLongitude", 14.40);
+}'
+```
+
+`PlaceChosen` false returns to the default place.
+
 The plain-colour baseline:
 
 ```sh
@@ -81,6 +104,15 @@ kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group i
     --group General --key DebugFrameCounter true
 ```
 
+The night sky, the constellations and a chosen place, each with its own key:
+
+```sh
+for kv in NightSky=true SkyLabels=false PlaceChosen=true PlaceLatitude=50.09 PlaceLongitude=14.40; do
+    kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive \
+        --group General --key "${kv%%=*}" "${kv#*=}"
+done
+```
+
 A plain colour:
 
 ```sh
@@ -101,6 +133,8 @@ journalctl --user -f -o cat | grep earthlive-pacing
 earthlive-pacing app=plasmashell screen=DP-1 fpm=2.9 updates_pm=2.9 interval_ms=20536.1 paused=false reasons=-
 ```
 
+This example is the default view on a 3840×2160 screen by day or with the night sky off; while the
+view is dark the night sky's stars shorten the interval ([below](#night-sky-scenarios)).
 [pacing.md](pacing.md#frame-counter) explains the fields. `app=plasmashell` lines come from the
 desktop, `app=kscreenlocker_greet` lines from the lock screen. The greeter's standard error is
 forwarded to its parent, KWin (kscreenlocker `ksldapp.cpp`: `QProcess::ForwardedErrorChannel`), so
@@ -153,6 +187,35 @@ input wakes the screens; alternatively lock the session and wait until the scree
 a `--delay` longer than the power-management timeout. In scenario 6 the table also lists the lock
 screen's process; it starts when the session locks, so its CPU row covers only the samples in which
 it ran and says so.
+
+### Night-sky scenarios
+
+These scenarios price the night sky. Each runs with the desktop script above (`Motion`, `NightSky`,
+`SkyLabels`, `PlaceChosen`, `PlaceLatitude`, `PlaceLongitude`) and the frame counter on, in Whole
+Earth. Whether the camera's place is by day, dark or in deep night depends on the time of the run;
+this prints, for the latitude 50.09° and every 15° of longitude, upstream's darkness (`dark`) and deep
+night (`deep`) under the camera at this moment (`package/contents/ui/sky.mjs` `exposureAt`):
+
+```sh
+nix develop --command node --input-type=module -e 'import { exposureAt } from "./package/contents/ui/sky.mjs"; const t = Date.now(); for (let lon = -180; lon <= 180; lon += 15) { const e = exposureAt(50.09, lon, t); console.log(String(lon).padStart(4), "dark", e.dark.toFixed(2), "deep", e.deep.toFixed(2)); }'
+```
+
+A place by day has `dark` 0.00; a dark place that is not deep night has `dark` above 0.01 and `deep`
+0.00; a place in deep night has `deep` near 1.00. Set `PlaceLongitude` (and `PlaceLatitude` 50.09) to
+one of them, and re-run the command if the run lasts long enough for the place to cross into another
+state. The expected frames per minute are computed from the pacing model for Whole Earth with the
+default settings ([pacing.md](pacing.md#rates-with-the-sky)); "landscape" is the 3840×2160 screen,
+"portrait" the 2160×3840 one.
+
+| # | Scenario | Set-up | Command | Expected `fpm` (landscape / portrait) |
+|---|---|---|---|---|
+| 8a | `fixed`, night sky on, by day | `Motion` `fixed`, `NightSky` true, a place with `dark` 0.00 | `tools/measure.sh sky-day 300 > sky-day.md` | 2.92 / 2.92, the same as 2b by day |
+| 8b | `fixed`, night sky on, dark but not deep night | as 8a, a place with `dark` above 0.01 and `deep` 0.00 | `tools/measure.sh sky-dark 300 > sky-dark.md` | 18.60 / 18.71; prices the pacing rule with the stars alone |
+| 8c | `fixed`, night sky on, deep night | as 8a, a place with `deep` near 1.00 | `tools/measure.sh sky-deep 300 > sky-deep.md` | 18.60 / 18.71, as 8b; the GPU busy and power rows against 8b price the Milky Way's pass |
+| 8d | `fixed`, night sky off, deep night | as 8c with `NightSky` false | `tools/measure.sh sky-off-deep 300 > sky-off-deep.md` | 2.92 / 2.92; every row of 8c against 8d prices the whole night sky at night |
+| 8e | `fixed`, constellations on, deep night | as 8c with `SkyLabels` true | `tools/measure.sh sky-labels 300 > sky-labels.md` | 18.60 / 18.71, as 8c; the `plasmashell CPU %` against 8c prices the labels |
+| 8f | `orbit`, night sky on, one full orbit | `Motion` `orbit` (default speed), `NightSky` true | `tools/measure.sh sky-orbit 900 > sky-orbit.md` | per minute near 1800 while the camera is over the dark side and 280.48 by day (2a's rate); 972.53 / 972.71 over the whole orbit, which is dark for 45.6 % of its 15 minutes when it starts above the default place at 00:00 UTC on 20 March 2026 (the share follows the season) |
+| 8g | GPU memory once the Milky Way map has loaded | 8c and 8d in Whole Earth; then `View` `closeUp` with `Clouds` `live` in deep night, night sky on and off | the `… GPU memory` rows of 8c, 8d and the Close-up runs | the differences of [renderer.md](renderer.md#textures)'s night-sky table; [hardware-checklist.md section 9](hardware-checklist.md#9-the-milky-way-map) checks that the map stays BC1 |
 
 ## The table
 

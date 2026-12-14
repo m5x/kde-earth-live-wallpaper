@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: MIT
-// The Display section of the settings page: the info line on the wallpaper and the "maximum
+// The Display section of the settings page: the info line on the wallpaper, the night sky (the
+// stars and the Milky Way), the constellations and deep-sky objects over it, and the "maximum
 // quality" switch (60 frames per second during camera motion instead of 30), each with what it
-// costs. Both are off by default (docs/decisions.md "Defaults"). See docs/settings.md.
+// costs. The night sky is on by default, the others are off (docs/decisions.md "Defaults"). The
+// constellations switch can be used only while the night sky is on; turning the night sky off
+// keeps the constellations choice. See docs/settings.md.
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.ki18n
+import "../settingslogic.mjs" as Logic
 
 Kirigami.FormLayout {
     id: section
@@ -45,6 +49,47 @@ Kirigami.FormLayout {
         font: Kirigami.Theme.smallFont
         text: tr.i18nc("@info",
             "Shows your place, the date and time, where the Sun is overhead and whether the clouds are live, at the bottom left of the wallpaper. It changes once a minute, so a still camera then redraws at least once a minute.")
+    }
+
+    QQC2.Switch {
+        id: nightSkySwitch
+        objectName: "nightSkySwitch"
+        Kirigami.FormData.label: tr.i18nc("@label", "Night sky:")
+        text: tr.i18nc("@option:check", "Show the stars and the Milky Way")
+        checked: Logic.nightSkyOn(section.values)
+        onToggled: section.writeRequested({ NightSky: checked })
+    }
+
+    QQC2.Label {
+        objectName: "nightSkyHelp"
+        Layout.fillWidth: true
+        Layout.maximumWidth: section.textWidth
+        wrapMode: Text.WordWrap
+        font: Kirigami.Theme.smallFont
+        text: tr.i18nc("@info",
+            "Draws the stars at their true places, turning with the real sky, and the Milky Way when the view is dark. While the view is dark, the moving stars make a still camera redraw more often.")
+    }
+
+    // A single "&" before a space: the Plasma style (Kirigami MnemonicData) shows it as a plain "&"
+    // ("One & Two"), while an escaped "&&" would show doubled there.
+    QQC2.Switch {
+        id: skyLabelsSwitch
+        objectName: "skyLabelsSwitch"
+        Kirigami.FormData.label: tr.i18nc("@label", "Constellations:")
+        text: tr.i18nc("@option:check", "Show constellations & deep-sky objects")
+        checked: Logic.skyLabelsOn(section.values)
+        enabled: Logic.skyLabelsAvailable(section.values)
+        onToggled: section.writeRequested({ SkyLabels: checked })
+    }
+
+    QQC2.Label {
+        objectName: "skyLabelsHelp"
+        Layout.fillWidth: true
+        Layout.maximumWidth: section.textWidth
+        wrapMode: Text.WordWrap
+        font: Kirigami.Theme.smallFont
+        text: tr.i18nc("@info",
+            "Draws the constellation figures with their names and marks nebulae, star clusters and galaxies. Available while the night sky is on.")
     }
 
     QQC2.Switch {

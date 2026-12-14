@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The About section of the settings page: Earth Live as a port of Earth Now, the credits of the
-// imagery and the city list, the "not affiliated" statement, the licence and where the full
+// imagery, the sky data and the city list, the "not affiliated" statement, the licence and where the full
 // credits are (all as in CREDITS.md), and an advanced switch for the frame-counter log
 // (docs/pacing.md "Frame counter"). Links open the browser only when clicked.
 // See docs/settings.md.
@@ -53,6 +53,15 @@ Kirigami.FormLayout {
         wrapMode: Text.WordWrap
         text: tr.i18nc("@info",
             "Earth imagery: NASA Earth Observatory (Blue Marble: Next Generation, Reto Stöckli) and NASA Earth Observatory / Suomi NPP VIIRS (Black Marble 2016). Relief, ocean and built-in cloud maps: three.js example textures (MIT).")
+    }
+
+    QQC2.Label {
+        objectName: "skyCredit"
+        Layout.fillWidth: true
+        Layout.maximumWidth: section.textWidth
+        wrapMode: Text.WordWrap
+        text: tr.i18nc("@info",
+            "Stars: Yale Bright Star Catalogue. Milky Way: NASA/Goddard Space Flight Center Scientific Visualization Studio (Deep Star Maps 2020), Gaia DR2: ESA/Gaia/DPAC, via Earth Now. Constellations and deep-sky objects: d3-celestial (BSD 3-Clause).")
     }
 
     QQC2.Label {

@@ -86,6 +86,27 @@ Item {
             compare(host.page.cfg_PlaceName, "⟦⟦50,50° N⟧, ⟦14,40° E⟧⟧");
         }
 
+        // The Display section's night-sky texts, with the night sky off so the unavailable
+        // constellations switch is covered too.
+        function test_nightSkyTextsAreTranslated() {
+            const host = createHost({ NightSky: false });
+            const nightSky = findChild(host.page, "nightSkySwitch");
+            const labels = findChild(host.page, "skyLabelsSwitch");
+            verify(!labels.enabled, "the constellations switch is unavailable");
+            compare(nightSky.text, "⟦Show the stars and the Milky Way⟧");
+            compare(labels.text, "⟦Show constellations & deep-sky objects⟧");
+            for (const name of ["nightSkyHelp", "skyLabelsHelp", "skyCredit"]) {
+                const text = findChild(host.page, name).text;
+                verify(text.indexOf("⟦") === 0 && text.lastIndexOf("⟧") === text.length - 1, name + ": " + text);
+            }
+            const texts = visibleTexts(host.page).map(t => t.text);
+            for (const label of ["Night sky:", "Constellations:"]) {
+                verify(texts.indexOf("⟦" + label + "⟧") >= 0, "the form label " + label + " is translated");
+                verify(!texts.some(t => t.indexOf(label) >= 0 && t.indexOf("⟦" + label + "⟧") < 0),
+                    "the form label " + label + " shows only translated");
+            }
+        }
+
         function test_infoLineIsTranslated() {
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/InfoLine.qml"));
             compare(component.status, Component.Ready, component.errorString());

@@ -20,17 +20,22 @@ per section), `package/contents/ui/settingslogic.mjs` (what each control writes)
 Earth Live redraws only when the picture has moved by one pixel, and draws nothing while the
 wallpaper is covered or paused ([pacing.md](pacing.md)). Redraws per minute for each view, motion and
 screen are computed in [pacing.md](pacing.md#redraw-interval); for the default (Whole Earth, stay
-above your place) they are 1.46 on a 1920×1080 screen and 2.92 on a 3840×2160 screen by day. While
-the view is dark the night sky's stars set the pace in most views: 9.30 on 1920×1080 and 18.60 on
-3840×2160 ([pacing.md](pacing.md#the-schedulers-sky-term)). Settings that change the cost:
+above your place) they are 1.46 on a 1920×1080 screen and 2.92 on a 3840×2160 screen by day or with
+the night sky off. While the view is dark the night sky's stars set the pace in most views: 9.30 on
+1920×1080 and 18.60 on 3840×2160. Over a whole day at Prague Castle that averages 4.92 and 9.83
+redraws per minute (from 6.92 at midsummer to 12.49 at midwinter on 3840×2160), because the view is
+dark for 44 % of the day on average ([pacing.md](pacing.md#rates-with-the-sky)). Settings that change
+the cost:
 
 | Setting | Effect on the cost |
 |---|---|
-| View | Closer views move faster across the screen and redraw more often (Close-up on 3840×2160: 17.46 per minute standing still, Horizon 55.95). |
-| Motion | Orbit redraws far more often than the other two (Whole Earth on 3840×2160: 280.48 per minute). |
+| View | Closer views move faster across the screen and redraw more often (on 3840×2160 standing still, by day or with the night sky off: Close-up 17.46 per minute, Horizon 55.95; while dark: Close-up 21.98, Horizon unchanged). |
+| Motion | Orbit redraws far more often than the other two (Whole Earth on 3840×2160: 280.48 per minute by day or with the night sky off, up to the cap of 30 per second while dark). Follow the Sun redraws as often with the night sky as without it: against a camera that follows the Sun the sky barely moves. |
 | Orbit speed | Proportional to the speed until the frame-rate cap is reached. |
 | Clouds | Live clouds make a few small requests a day ([clouds.md](clouds.md#requests-and-bytes-per-day)); no redraw unless a new map arrives. |
 | Info line | At most one extra redraw per minute ([below](#info-line)). |
+| Night sky | On by default. While the view is dark, the turning stars make the default view redraw 9.30 instead of 1.46 times a minute on 1920×1080 and 18.60 instead of 2.92 on 3840×2160; over a day at Prague Castle that averages 4.92 and 9.83. An orbit in Whole Earth redraws about 30 times per second (1799.62 per minute on 3840×2160, just under the cap of 1800) while the camera is over the dark side, so a full orbit on 3840×2160 averages 972.53 instead of 280.48 per minute. Follow the Sun and Horizon are unchanged. In deep night the Milky Way adds one more pass over the visible sky to each redraw; the graphics memory of the stars and the Milky Way is listed in [renderer.md](renderer.md#textures). Switched off, the wallpaper redraws as without it ([below](#night-sky)). |
+| Constellations & deep-sky objects | Off by default. No extra redraws: they are laid out in the redraws the night sky makes anyway, at about 2 ms of processor time each (1.75 and 1.80 ms on average, measured on the development computer in night Horizon at 1920×1080); their graphics memory is listed in [renderer.md](renderer.md#textures) ([below](#constellations-and-deep-sky-objects)). |
 | Maximum quality | Raises the cap from 30 to 60 redraws per second during camera flights and fast motion; a still camera is unaffected ([below](#maximum-quality)). |
 
 Changing a view, a fine-tuning value, the place or the motion makes the camera fly to the new
@@ -132,10 +137,40 @@ the minute, where the Sun is overhead, and "Live clouds" while a live cloud map 
 system's formats. On a narrow screen the line wraps upwards instead of being cut off.
 
 Cost: the line changes once a minute, on the minute, in the same frame as a redraw of the globe, so
-a still camera redraws at least once a minute and at every minute boundary: 2 instead of 1.46
-redraws per minute on a 1920×1080 screen, 3 instead of 2.92 on a 3840×2160 screen
-([pacing.md](pacing.md#info-line)). While the line is off, or the wallpaper is covered or paused, it
+a still camera redraws at least once a minute and at every minute boundary: by day or with the night
+sky off, 2 instead of 1.46 redraws per minute on a 1920×1080 screen, 3 instead of 2.92 on a
+3840×2160 screen ([pacing.md](pacing.md#info-line)). While the line is off, or the wallpaper is covered or paused, it
 costs nothing: no timer runs for it and it is not even loaded.
+
+### Night sky
+
+| Control | Entry | Default |
+|---|---|---|
+| Night sky: Show the stars and the Milky Way | `NightSky` | on |
+
+The 9096 stars of the Yale Bright Star Catalogue around the Earth, at their true places for the date and each in its colour,
+turning with the real sky; few show by day and all of them by night. In deep night the Milky Way
+shows behind them ([renderer.md](renderer.md#night-sky)).
+
+Cost: while the view is dark the moving stars set the pace, so a still camera redraws more often:
+9.30 instead of 1.46 times a minute on a 1920×1080 screen and 18.60 instead of 2.92 on a 3840×2160
+screen in the default view ([costs](#costs-at-a-glance)). By day it costs no extra redraw. Switched
+off, nothing of the night sky is loaded and the wallpaper draws and redraws exactly as without it.
+
+### Constellations and deep-sky objects
+
+| Control | Entry | Default |
+|---|---|---|
+| Constellations: Show constellations & deep-sky objects | `SkyLabels` | off |
+
+The constellation figures with their names, and nebulae, star clusters and galaxies marked with
+their symbols and names, over the stars; over the day side they fade
+([renderer.md](renderer.md#constellations-and-deep-sky-objects)). The switch is unavailable while the
+night sky is off, and keeps its value: switching the night sky off does not change it, and switching
+the night sky on again brings the constellations back as they were.
+
+Cost: no extra redraws, about 2 ms of processor time per redraw while the night sky is shown
+([costs](#costs-at-a-glance)). Off, nothing of them is loaded, drawn or computed.
 
 ### Maximum quality
 
@@ -150,8 +185,9 @@ power while that motion lasts. A still camera and slow motion are not affected.
 
 ## About
 
-The credits (Earth Now by Henning Sobota, NASA imagery, three.js textures, GeoNames), the "not
-affiliated" statement and the licence, as in [`CREDITS.md`](../CREDITS.md), with links that open in
+The credits (Earth Now by Henning Sobota, NASA imagery, three.js textures, the night sky's data: the
+Yale Bright Star Catalogue, the NASA/Goddard Milky Way map with Gaia DR2 and d3-celestial, and
+GeoNames), the "not affiliated" statement and the licence, as in [`CREDITS.md`](../CREDITS.md), with links that open in
 the browser when clicked.
 
 | Control | Entry | Default |
@@ -167,17 +203,6 @@ The frame counter writes one line per minute to the journal for measuring the co
 - `PlaceChosen` is written by the search, the quick places and the coordinates (on) and by **Use the
   Default Place** (off); `PlaceName`, `PlaceLatitude` and `PlaceLongitude` are written together with
   it.
-- `NightSky` (the stars and the Milky Way around the Earth, on by default,
-  [renderer.md](renderer.md#night-sky)) has no control yet: the page keeps its value, and **Defaults**
-  sets it back to on. It can be switched off through the configuration
-  ([camera.md](camera.md#configuration-entries)); off, the wallpaper draws and redraws as without the
-  night sky.
-- `SkyLabels` (the constellation figures with their names, and the nebulae, star clusters and galaxies
-  marked with their symbols and names, off by default,
-  [renderer.md](renderer.md#constellations-and-deep-sky-objects)) has no control yet: the page keeps
-  its value, and **Defaults** sets it back to off. It can be switched on through the configuration;
-  it shows only while the night sky is on, and while it is off nothing of it is loaded, drawn or
-  computed.
 
 Every entry of `main.xml` has a property on the page, and the page offers nothing the wallpaper does
 not read.
@@ -185,6 +210,7 @@ not read.
 ## Languages
 
 The page, the info line and the night sky's names are in English (the constellation names in Latin);
-every text is translatable without code changes, the constellation names and the deep-sky objects'
-common names included; designations such as M57 stay as they are
+every text is translatable without code changes: the page's texts, the night-sky switches and the sky
+credit, the constellation names and the deep-sky objects' common names; designations such as M57 stay
+as they are
 ([development.md](development.md#translations)).

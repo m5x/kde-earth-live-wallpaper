@@ -29,8 +29,9 @@ portrait. Plasma runs one wallpaper instance per screen, so memory budgets are p
 
 The globe is one fragment shader on a `ShaderEffect` sized to its bounding box: it intersects the
 view ray with the sphere and composes surface, clouds and atmosphere in a single pass. The night sky
-is drawn by additional `ShaderEffect` items over the whole view; the stars are mesh quads placed from
-a data texture and added over the globe. Whether a mesh renderer is used for the 3D ISS model is
+(the stars, the Milky Way and the constellation figures) is drawn by additional `ShaderEffect` items
+over the whole view; the stars are mesh quads placed from a data texture and added over the globe.
+The constellation names and the deep-sky objects' symbols are Qt Quick `Text` and `Shape` items. Whether a mesh renderer is used for the 3D ISS model is
 decided at the ISS milestone.
 
 The Earth's size is defined relative to half of the shorter screen side, and the field of view
@@ -165,6 +166,8 @@ A fresh install starts with:
 - Clouds: live clouds on.
 - Maximum frame rate: 30 frames per second, with the "maximum quality" switch off.
 - Info line: off.
+- Night sky (stars and Milky Way): on.
+- Constellations and deep-sky objects: off.
 
 ## Languages
 
@@ -185,8 +188,9 @@ In order:
 
 The decisions of the night-sky milestone. Upstream is Earth Now.
 
-- **Rendering:** the globe shader and its item stay as they are. The night sky is drawn by
-  additional `ShaderEffect` items over the whole view. Stars are mesh quads placed from a data
+- **Rendering:** the globe shader and its item stay as they are. The stars, the Milky Way and the
+  constellation figures are drawn by additional `ShaderEffect` items over the whole view; the names
+  and the deep-sky symbols are `Text` and `Shape` items. Stars are mesh quads placed from a data
   texture and added over the globe. No Qt Quick 3D.
 - **Frame pacing:** the sky's motion enters the one-pixel rule only while the view is dark
   (upstream's `dark > 0.01`). This choice is to be confirmed by measurement on real hardware.
@@ -204,7 +208,7 @@ The decisions of the night-sky milestone. Upstream is Earth Now.
   English common names, all translatable; designations (M57, NGC …) are not translated. Sizes
   follow the scale factor.
 - **Settings:** a "Night sky" switch (stars and Milky Way), on by default, and a
-  "Constellations & deep-sky objects" switch, off by default.
+  "Show constellations & deep-sky objects" switch, off by default.
 - **Data:** the Yale Bright Star Catalogue (Harvard TDC copy); d3-celestial (BSD 3-Clause) for the
   figures, names and deep-sky objects; the Milky Way derived from Earth Now's processed images of
   NASA SVS *Deep Star Maps 2020*.

@@ -5,11 +5,13 @@
 // - the page loads in both protocols and has exactly one cfg_ property per main.xml entry;
 // - each control changes the entry it is meant to, through real input (desktop: unsaved changes;
 //   screen locker: an immediate write into the configuration);
-// - the wallpaper honours what the page wrote (WallpaperView fed with the applied configuration);
+// - the constellations switch is unavailable while the night sky is off and keeps its value;
+// - the wallpaper honours what the page wrote (WallpaperView fed with the applied configuration),
+//   the night sky and the constellations included;
 // - the screen locker's Defaults restores the documented defaults in the page and its controls;
 // - place search through the UI, quick places and validated manual coordinates;
-// - shipped copy: the EUMETSAT notice, the Earth Now credit, the "not affiliated" statement of
-//   CREDITS.md and the live-cloud server, in every cloud mode;
+// - shipped copy: the EUMETSAT notice, the Earth Now credit, the sky data credit, the "not
+//   affiliated" statement of CREDITS.md and the live-cloud server, in every cloud mode;
 // - no horizontal overflow at the desktop dialog's minimum width;
 // - screenshots of each section in build/screenshots/.
 import QtQuick
@@ -192,6 +194,10 @@ Item {
                 { tag: "clouds live", initial: { Clouds: "off" }, click: "cloudsLive", expect: { Clouds: "live" } },
                 { tag: "info line", click: "infoLineSwitch", expect: { InfoLine: true } },
                 { tag: "maximum quality", click: "maximumQualitySwitch", expect: { MaximumQuality: true } },
+                { tag: "night sky off", click: "nightSkySwitch", expect: { NightSky: false } },
+                { tag: "night sky on", initial: { NightSky: false }, click: "nightSkySwitch", expect: { NightSky: true } },
+                { tag: "sky labels on", click: "skyLabelsSwitch", expect: { SkyLabels: true } },
+                { tag: "sky labels off", initial: { SkyLabels: true }, click: "skyLabelsSwitch", expect: { SkyLabels: false } },
                 { tag: "frame counter", click: "frameCounterSwitch", expect: { DebugFrameCounter: true } },
                 { tag: "default place", initial: { PlaceChosen: true, PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03 },
                     click: "useDefaultPlace", expect: { PlaceChosen: false } }
@@ -243,6 +249,61 @@ Item {
             }
         }
 
+        // --- The constellations need the night sky -------------------------------------------
+
+        function test_skyLabelsNeedTheNightSky_data() {
+            return [{ tag: "desktop" }, { tag: "kcm" }];
+        }
+
+        function test_skyLabelsNeedTheNightSky(data) {
+            const host = createHost(data.tag, { NightSky: false, SkyLabels: true });
+            const labels = find(host, "skyLabelsSwitch");
+            const nightSky = find(host, "nightSkySwitch");
+            verify(!nightSky.checked, "the night sky switch shows off");
+            verify(labels.visible, "the constellations switch stays visible");
+            verify(!labels.enabled, "the constellations switch is unavailable with the night sky off");
+            verify(labels.checked, "it keeps showing the stored choice");
+            mouseClick(labels);
+            compare(cfg(host, "SkyLabels"), true, "a click on the unavailable switch writes nothing");
+            verify(labels.checked);
+            if (data.tag === "kcm")
+                compare(host.map.value("SkyLabels"), true);
+            else
+                verify(!host.unsavedChanges, "no unsaved change from the unavailable switch");
+
+            click(host, "nightSkySwitch");
+            compare(cfg(host, "NightSky"), true);
+            verify(labels.enabled, "the constellations switch is available with the night sky on");
+            verify(labels.checked, "the constellations choice is back");
+            compare(cfg(host, "SkyLabels"), true);
+
+            click(host, "nightSkySwitch");
+            compare(cfg(host, "NightSky"), false);
+            verify(!labels.enabled, "unavailable again with the night sky off");
+            verify(labels.checked);
+            compare(cfg(host, "SkyLabels"), true, "turning the night sky off keeps the constellations choice");
+            if (data.tag === "kcm") {
+                compare(host.map.value("NightSky"), false);
+                compare(host.map.value("SkyLabels"), true);
+                verify(host.mapWrites.indexOf("SkyLabels") < 0, "the night sky switch never writes SkyLabels");
+
+                // A write through the configuration (as the screen locker's Defaults does)
+                // switches the availability without user input.
+                click(host, "nightSkySwitch");
+                verify(labels.enabled);
+                host.map.insert("NightSky", false);
+                host.map.valueChanged("NightSky", false);
+                compare(cfg(host, "NightSky"), false);
+                verify(!nightSky.checked);
+                verify(!labels.enabled, "an external NightSky false makes the switch unavailable");
+                verify(labels.checked);
+            } else {
+                host.saveConfig();
+                compare(host.map.value("NightSky"), false);
+                compare(host.map.value("SkyLabels"), true, "the stored constellations choice is kept on Apply");
+            }
+        }
+
         // --- The wallpaper honours the page ----------------------------------------------------
 
         function test_runtimeHonoursThePage() {
@@ -256,6 +317,7 @@ Item {
             click(host, "infoLineSwitch");
             click(host, "maximumQualitySwitch");
             click(host, "frameCounterSwitch");
+            click(host, "skyLabelsSwitch");
             click(host, "quick_europe");
             host.saveConfig();
             verify(!host.unsavedChanges);
@@ -287,7 +349,49 @@ Item {
             compare(view.maxFps, 60);
             verify(view.debugFrameCounter);
             verify(view.nightSky, "the page's default keeps the night sky on");
+            verify(view.skyLabels, "the constellations switch reaches the view");
             verify(findChild(wallpaper, "infoLineLoader").active);
+            wait(300);
+            holder.visible = false;
+            holder.destroy();
+        }
+
+        function test_runtimeHonoursTheNightSkySwitches_data() {
+            return [{ tag: "labels on", click: "skyLabelsSwitch", nightSky: true, skyLabels: true },
+                { tag: "night sky off", click: "nightSkySwitch", nightSky: false, skyLabels: false }];
+        }
+
+        function test_runtimeHonoursTheNightSkySwitches(data) {
+            // Clouds off: nothing contacts the live-cloud server.
+            const host = createHost("desktop", { Clouds: "off" });
+            click(host, data.click);
+            host.saveConfig();
+            verify(!host.unsavedChanges);
+            const values = host.values();
+            compare(values.NightSky, data.nightSky);
+            compare(values.SkyLabels, data.skyLabels);
+
+            const holder = Qt.createQmlObject("import QtQuick; Item { visible: false; width: 192; height: 108 }", root, "holder");
+            const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
+            compare(component.status, Component.Ready, component.errorString());
+            const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values });
+            const view = findChild(wallpaper, "earthView");
+            verify(view);
+            compare(view.nightSky, data.nightSky);
+            compare(view.skyLabels, data.skyLabels);
+            holder.visible = true;
+            tryVerify(() => !view.paused, 2000);
+            const scheduler = findChild(view, "redrawScheduler");
+            tryVerify(() => scheduler.updateCount >= 2 && view.texturesReady, 30000, "the view has updated twice with its textures");
+            const loader = findChild(view, "nightSkyLoader");
+            if (data.nightSky) {
+                tryVerify(() => loader.active && loader.item !== null, 5000, "the night sky is loaded");
+                tryVerify(() => findChild(view, "skyLabels") !== null, 5000, "the constellations are loaded");
+            } else {
+                verify(!loader.active && loader.item === null, "nothing of the night sky is loaded");
+                compare(findChild(view, "nightSky"), null, "no NightSky item");
+                compare(findChild(view, "skyLabels"), null, "no SkyLabels item");
+            }
             wait(300);
             holder.visible = false;
             holder.destroy();
@@ -297,7 +401,7 @@ Item {
 
         function test_defaults() {
             const host = createHost("kcm", { View: "horizon", Motion: "sun", Clouds: "off", InfoLine: true, PlaceChosen: true,
-                PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03 });
+                PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03, NightSky: false, SkyLabels: true });
             slide(host, "pitchSlider", 0.3);
             click(host, "maximumQualitySwitch");
             click(host, "frameCounterSwitch");
@@ -311,6 +415,8 @@ Item {
             compare(cfg(host, "Clouds"), "live");
             compare(cfg(host, "MaximumQuality"), false);
             compare(cfg(host, "InfoLine"), false);
+            compare(cfg(host, "NightSky"), true);
+            compare(cfg(host, "SkyLabels"), false);
             verify(find(host, "viewWholeEarth").checked);
             verify(find(host, "motionFixed").checked);
             verify(find(host, "cloudsLive").checked);
@@ -325,6 +431,9 @@ Item {
             verify(!find(host, "infoLineSwitch").checked);
             verify(!find(host, "maximumQualitySwitch").checked);
             verify(!find(host, "frameCounterSwitch").checked);
+            verify(find(host, "nightSkySwitch").checked);
+            verify(!find(host, "skyLabelsSwitch").checked);
+            verify(find(host, "skyLabelsSwitch").enabled);
             verify(!find(host, "resetToView").enabled);
             verify(!find(host, "useDefaultPlace").visible);
         }
@@ -440,6 +549,11 @@ Item {
             const notice = find(host, "eumetsatNotice");
             compare(notice.text, "Contains modified EUMETSAT data");
             verify(notice.visible && notice.height > 0, "the notice is visible in mode " + data.mode);
+            verify(all.indexOf("Yale Bright Star Catalogue") >= 0, "the star catalogue is credited");
+            verify(all.indexOf("d3-celestial") >= 0, "the constellation data is credited");
+            verify(all.indexOf("Gaia DR2: ESA/Gaia/DPAC") >= 0, "the Milky Way map is credited");
+            const sky = find(host, "skyCredit");
+            verify(sky.visible && sky.height > 0, "the sky credit is visible in mode " + data.mode);
         }
 
         // --- Layout ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
-# To be confirmed on real hardware: settings page, info line and Milky Way map
+# To be confirmed on real hardware: settings page, info line and night sky
 
-The settings page, the info line, the "maximum quality" setting, the translations and the night
-sky's Milky Way map are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
+The settings page, the info line, the "maximum quality" setting, the translations and the night sky
+(its switches, the star image, the Milky Way map and the constellation labels) are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
 `tools/render-test.sh`; [development.md](development.md)). The development host has no Plasma session
 and renders with Mesa llvmpipe only, so the items below have not been exercised in Plasma's own hosts
 or on a real GPU. Each item lists its steps and the expected result; record the outcome next to it.
@@ -30,17 +30,30 @@ systemctl --user restart plasma-plasmashell
    **Search** type `prag`, press Down and Return: the active-place line shows Prague.
 7. Expected: every change takes effect only on Apply or OK, as described in
    [settings.md](settings.md).
+8. The night sky's switches, in a dark view (a real night at the place, or a chosen place found as in
+   [measurement.md](measurement.md#night-sky-scenarios)): the Display section shows **Night sky:
+   Show the stars and the Milky Way** (on) and **Constellations: Show constellations & deep-sky
+   objects** (off), the latter showing a single `&`, not `&&`. Switch the constellations on
+   and apply: the figures and names appear. Switch the night sky off: the constellations switch greys
+   out at once and keeps its tick; apply: the stars, the Milky Way and the constellations disappear.
+   Switch the night sky on again and apply: the stars and the constellations come back, and the
+   constellations switch is available and still ticked.
 
 ## 2. The page in System Settings → Screen Locking → Configure Appearance…
 
 1. Open **System Settings → Screen Locking → Configure Appearance…** and choose Wallpaper type **Earth Live**.
 2. Change several settings (a view, a quick place, **Show the info line**): **Apply** becomes
    available at once.
-3. Press **Defaults**, then **Apply**: the page shows Whole Earth, the default place line, Stay above
-   your place, Live clouds, info line off, maximum quality off and frame counter off, and
+3. Switch **Show constellations & deep-sky objects** on, then **Night sky** off: **Apply** becomes
+   available after each, and the constellations switch greys out, still ticked, when the night sky
+   goes off.
+4. Press **Defaults**, then **Apply**: the page shows Whole Earth, the default place line, Stay above
+   your place, Live clouds, info line off, night sky on, constellations off (and available), maximum
+   quality off and frame counter off, and
    `kreadconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive --group General --key View`
-   prints `wholeEarth` (or nothing, which means the default).
-4. Expected: the page loads without errors (`journalctl --user -b | grep -i earthlive` shows no QML
+   prints `wholeEarth` (or nothing, which means the default); the same command with `--key NightSky`
+   prints `true` and with `--key SkyLabels` prints `false` (or nothing for either).
+5. Expected: the page loads without errors (`journalctl --user -b | grep -i earthlive` shows no QML
    warning from `config.qml` or `contents/ui/settings/`).
 
 ## 3. The info line on the desktop
@@ -51,8 +64,10 @@ systemctl --user restart plasma-plasmashell
    Region & Language**; it changes exactly when the clock's minute changes; on the portrait screen it
    stays inside the screen and wraps upwards if it is wider than the screen.
 3. With the frame counter on ([measurement.md](measurement.md#check-the-frame-counter)), a still
-   camera (Whole Earth, Stay above your place) logs `updates_pm` of 3 on a 3840×2160 screen with the
-   line on (2.9 with it off), see [pacing.md](pacing.md#info-line).
+   camera (Whole Earth, Stay above your place) by day or with the night sky off logs `updates_pm` of
+   3 on a 3840×2160 screen with the line on (2.9 with it off), see [pacing.md](pacing.md#info-line).
+   While the view is dark with the night sky on, it logs about 18.6 (the night sky's 18.60 per
+   minute), see [settings.md](settings.md#costs-at-a-glance).
 
 ## 4. The info line on the lock screen
 
@@ -82,14 +97,19 @@ systemctl --user restart plasma-plasmashell
 
 2. Desktop: `systemctl --user stop plasma-plasmashell; LANGUAGE=de plasmashell --replace &`, open the
    settings page and switch the info line on. Expected: every text of the page and of the line is
-   wrapped in `⟦ ⟧`.
+   wrapped in `⟦ ⟧`, the two night-sky switches and their explanations included. Switch **Show
+   constellations & deep-sky objects** on in a dark view: every constellation name and every common
+   name of a deep-sky object on the wallpaper is wrapped in `⟦ ⟧`, while designations such as M57 or
+   IC 2391 stay plain.
 3. Remove the copy in `~/.local/share/locale` and repeat step 2: expected the same, because
    plasmashell registers the package's `contents/locale/` (if the page opened before the wallpaper was
    loaded shows English texts, note it).
 4. Lock screen and System Settings with only the package copy, then with the user copy: start
    `LANGUAGE=de systemsettings kcm_screenlocker` and lock the session after
-   `systemctl --user set-environment LANGUAGE=de`. Expected: with the user copy both show `⟦ ⟧`
-   texts; record whether they do with only the package copy.
+   `systemctl --user set-environment LANGUAGE=de`, with `SkyLabels` true for the lock screen
+   ([measurement.md](measurement.md#configure-the-lock-screen)) and the lock screen's place dark.
+   Expected: with the user copy both show `⟦ ⟧` texts, the constellation and object names on the
+   locked screen included and designations plain; record whether they do with only the package copy.
 5. Clean up: `rm -r package/contents/locale ~/.local/share/locale/de/LC_MESSAGES/plasma_wallpaper_io.github.m5x.earthlive.mo`,
    `systemctl --user unset-environment LANGUAGE`, `tools/dev-install.sh`.
 
@@ -136,3 +156,30 @@ tests load it under llvmpipe only.
    2. Expected: the difference is about 4.0 MiB plus the star table and star meshes (1.35 MiB) per
       screen; a difference near 32 MiB per screen for the map means the driver decompressed BC1 to
       RGBA8.
+
+## 10. Star image
+
+The star image is a pixel-integrated Gaussian with a sigma of 0.7 logical pixels for the faintest
+stars, scaled with the screen's device pixel ratio ([renderer.md](renderer.md#night-sky)); the
+headless tests run at a ratio of 1 and stand in for 2.
+
+1. Show a view in deep night with the night sky on (Whole Earth, then Horizon), on the landscape and
+   the portrait 4K screen, at 100 % and at 200 % scale (**System Settings → Display & Monitor →
+   Scale**).
+2. Expected, on each screen and scale: the stars are round and sharp; brighter stars are larger and
+   coloured; over several minutes they glide as the sky turns, without flicker, twinkling or stepping
+   from pixel to pixel; at 200 % each star covers about twice the width in device pixels that it
+   covers at 100 %, while the globe keeps its size on the screen.
+3. Record whether the faintest stars look right at sigma 0.7, or should be sharper or softer
+   ([decisions.md](decisions.md#night-sky): the final value is set after viewing on the 4K screens).
+
+## 11. Constellation labels
+
+1. Switch **Show constellations & deep-sky objects** on, in Horizon and in Whole Earth, on both 4K
+   screens at 100 % and at 200 % scale, once in deep night and once with the view's place by day.
+2. Expected: the constellation names (in capitals) and the object names are legible at both scales,
+   with a font size of 10 logical pixels at both scales, so 20 device pixels at 200 %
+   ([renderer.md](renderer.md#constellations-and-deep-sky-objects)); no two names overlap; a name
+   or symbol the Earth's edge would cut is left out, so nothing is drawn over the Earth's disc; the
+   figures' lines are thin and even; over the day side the names, symbols and lines are fainter than in
+   deep night.

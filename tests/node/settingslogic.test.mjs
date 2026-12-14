@@ -131,3 +131,43 @@ test("coordinate validation: the ends are valid, beyond them and non-numbers are
         { PlaceChosen: true, PlaceName: "33.87° S, 151.21° E", PlaceLatitude: -33.87, PlaceLongitude: 151.21 });
     assert.deepEqual(logic.useCoordinates(91, 0, "x"), {});
 });
+
+test("night sky switch: on unless NightSky is false, as the wallpaper reads it", () => {
+    const on = [{}, { NightSky: true }, { NightSky: null }, { NightSky: "no" }, { NightSky: 0 },
+        { NightSky: "" }, { NightSky: NaN }, { NightSky: undefined }, { NightSky: "false" }];
+    for (const values of on) {
+        assert.equal(logic.nightSkyOn(values), true, JSON.stringify(values));
+        assert.equal(logic.nightSkyOn(values), settingsFromValues(values).nightSky);
+    }
+    assert.equal(logic.nightSkyOn({ NightSky: false }), false);
+    assert.equal(logic.nightSkyOn({ NightSky: false, SkyLabels: true }), false);
+});
+
+test("constellations switch: on only for SkyLabels true, as the wallpaper reads it", () => {
+    for (const values of [{ SkyLabels: true }, { SkyLabels: true, NightSky: false }])
+        assert.equal(logic.skyLabelsOn(values), true, JSON.stringify(values));
+    for (const values of [{}, { SkyLabels: "true" }, { SkyLabels: 1 }, { SkyLabels: null },
+        { SkyLabels: false }, { SkyLabels: NaN }, { SkyLabels: "" }]) {
+        assert.equal(logic.skyLabelsOn(values), false, JSON.stringify(values));
+        assert.equal(logic.skyLabelsOn(values), settingsFromValues(values).skyLabels);
+    }
+});
+
+test("constellations switch is available exactly while the night sky is on", () => {
+    const rows = [{}, { NightSky: true }, { NightSky: null }, { NightSky: "no" }, { NightSky: 0 },
+        { NightSky: "" }, { NightSky: NaN }, { NightSky: false }, { NightSky: false, SkyLabels: true },
+        { NightSky: true, SkyLabels: true }, { SkyLabels: true }];
+    for (const values of rows)
+        assert.equal(logic.skyLabelsAvailable(values), logic.nightSkyOn(values), JSON.stringify(values));
+    assert.equal(logic.skyLabelsAvailable({ NightSky: false, SkyLabels: true }), false);
+    assert.equal(logic.skyLabelsAvailable({ SkyLabels: false }), true);
+});
+
+test("the display helpers leave their input unchanged", () => {
+    for (const fn of [logic.nightSkyOn, logic.skyLabelsOn, logic.skyLabelsAvailable]) {
+        const values = { NightSky: false, SkyLabels: true, View: "horizon" };
+        const before = structuredClone(values);
+        fn(values);
+        assert.deepEqual(values, before, fn.name);
+    }
+});

@@ -4,23 +4,24 @@
 
 **Earth Live** is a wallpaper for the KDE Plasma 6 desktop and lock screen that shows the Earth as it
 looks right now: real sunlight and twilight for the current moment, city lights on the night side, the
-atmosphere and live clouds. It is a port of [Earth Now](https://github.com/Hensobo/earth-now), a live
+atmosphere, live clouds and the stars around it. It is a port of [Earth Now](https://github.com/Hensobo/earth-now), a live
 wallpaper for macOS by Henning Sobota, written in pure QML and GLSL.
 
-![Whole Earth above Prague Castle on 20 March 2024 at 17:30 UTC: the line between day and night runs over Europe and Africa, with city lights east of it](docs/images/earth-live-whole-earth.jpg)
+![Whole Earth above Prague Castle on 20 March 2024 at 17:30 UTC: the line between day and night runs over Europe and Africa, with city lights east of it and faint stars around the globe](docs/images/earth-live-whole-earth.jpg)
 
 *Whole Earth above Prague Castle (50.09° N, 14.40° E), 2024-03-20 17:30 UTC.*
 
-![Side View above the Atlantic on 20 June 2024 at 19:00 UTC: North America in daylight, the evening line over Western Europe and Africa](docs/images/earth-live-side-view.jpg)
+![Side View above the Atlantic on 20 June 2024 at 19:00 UTC: North America in daylight, the evening line over Western Europe and Africa, faint stars in the black space beside the globe](docs/images/earth-live-side-view.jpg)
 
 *Side View, globe on the right, above 28° N, 20° W, 2024-06-20 19:00 UTC.*
 
-![Horizon view above northern Italy on 20 June 2024 at 18:00 UTC: the curved horizon with the atmosphere's glow, dusk on the right](docs/images/earth-live-horizon.jpg)
+![Horizon view above northern Italy on 20 June 2024 at 18:00 UTC: the curved horizon with the atmosphere's glow, dusk on the right and stars in the sky above](docs/images/earth-live-horizon.jpg)
 
 *Horizon above 45° N, 10° E, 2024-06-20 18:00 UTC.*
 
 The pictures are software-rendered, headless, by Earth Live's own renderer (Mesa llvmpipe) with the
-built-in cloud map, at 1280×720. They are regenerated with
+built-in cloud map and otherwise the default settings (the night sky on, the constellations off), at
+1280×720. They are regenerated with
 `nix develop --command tools/readme-pictures.sh --update`, and the project's checks fail unless the
 renderer produces them byte for byte ([docs/development.md](docs/development.md#readme-pictures)).
 
@@ -36,10 +37,11 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   clouds.
 - **The night sky:** 9096 stars of the Yale Bright Star Catalogue around the Earth, at their true
   places for the date and each in its colour; few show by day and all of them by night, and they
-  glide smoothly as the sky turns. In deep night the Milky Way shows behind them. It is on by
-  default and can be switched off with the configuration entry `NightSky`
-  ([docs/camera.md](docs/camera.md#configuration-entries)); the settings page has no switch for it,
-  and the pictures above show the globe without it.
+  glide smoothly as the sky turns with the real sky. In deep night the Milky Way shows behind them.
+  On by default, with a switch to turn it off. Optionally, the **constellations and deep-sky
+  objects**: the constellation figures with their names, and nebulae, star clusters and galaxies
+  marked with their names, fading out over the day side. The names are translatable (constellation
+  names in Latin, object names in English); catalogue designations such as M57 stay as they are.
 - **Five views:** Whole Earth, Close-up, Horizon, Side View (globe on the left or right) and Far Out,
   each fine-tunable (zoom, pitch, heading, rotation, field of view, horizontal and vertical framing).
   Landscape and portrait screens show the same globe with the same perspective. When you change the
@@ -66,6 +68,7 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   | QML module | Provided by | Why a Plasma desktop has it |
   |---|---|---|
   | `QtQml`, `QtQuick`, `QtQuick.Window`, `QtQuick.Layouts`, `QtQuick.Controls` | Qt Declarative | Plasma's desktop settings dialogs import them |
+  | `QtQuick.Shapes` (the constellation figures and object marks) | Qt Declarative | Kirigami's own scrollable pages import it (`PullDownIndicator.qml`), and so does Plasma's Users settings module |
   | `org.kde.kirigami` | Kirigami (KDE Frameworks) | the same dialogs import it |
   | `org.kde.ki18n` | KI18n (KDE Frameworks, built with its QML support) | Plasma's lock screen and desktop views import it |
   | `org.kde.plasma.plasmoid` | libplasma | Plasma's own wallpapers (Image, Plain Color) import it |
@@ -209,16 +212,21 @@ setting, its default and its cost.
 - **Place:** the active place, city search, quick places, coordinates and **Use the Default Place**.
 - **Motion:** stay above your place, orbit (speed and direction) or follow the Sun.
 - **Clouds:** Live, Built-in or Off, with the notice the live maps require.
-- **Display:** the info line and the "maximum quality" switch.
+- **Display:** the info line, **Night sky** (the stars and the Milky Way, on by default),
+  **Show constellations & deep-sky objects** (off by default; available while the night sky is on)
+  and the "maximum quality" switch.
 - **About:** credits, licence, and a frame counter for measuring the cost.
 
 ## Efficiency
 
 Earth Live draws a new frame only when the picture has moved by one device pixel, timed from the
 clock, and draws nothing in between. With the default Whole Earth view above your place that is
-1.461 frames per minute on a 1920×1080 screen and 2.922 on a 3840×2160 screen by day; while the view
-is dark the stars of the night sky set the pace, 9.302 and 18.603 frames per minute, so that they
-glide instead of jumping (switching the night sky off keeps the rate of the day). An orbit or a close
+1.461 frames per minute on a 1920×1080 screen and 2.922 on a 3840×2160 screen by day or with the
+night sky off; while the view is dark the stars of the night sky set the pace, 9.302 and 18.603
+frames per minute, so that they glide instead of jumping. Over a day at Prague Castle that averages
+4.92 and 9.83 frames per minute, depending on the season ([docs/settings.md](docs/settings.md#costs-at-a-glance),
+[docs/pacing.md](docs/pacing.md#rates-with-the-sky)). Switching the night sky off keeps the rate of
+the day; the constellations add no redraws. An orbit or a close
 view draws more often, and camera flights draw at up to 30 frames per second (60 with "maximum
 quality") for a few seconds. When the wallpaper's window is hidden, the redraw timer stops entirely.
 When the desktop is covered, locked or the screens are off, no Qt Quick signal says so: a Wayland
@@ -279,6 +287,10 @@ Thank you, Henning, for making it and for publishing it under a licence that all
 - Day map: NASA Earth Observatory. City lights: NASA Earth Observatory / Suomi NPP VIIRS.
 - Built-in cloud map and normal map: three.js example textures (MIT). City list: contains data from
   [GeoNames](https://www.geonames.org), licensed under CC BY 4.0, modified.
+- Night sky: stars from the Yale Bright Star Catalogue. Milky Way: NASA/Goddard Space Flight Center
+  Scientific Visualization Studio (Deep Star Maps 2020), Gaia DR2: ESA/Gaia/DPAC, via Earth Now.
+  Constellations and deep-sky objects: [d3-celestial](https://github.com/ofrohn/d3-celestial) by Olaf
+  Frohn (BSD 3-Clause).
 
 Earth Live is an independent open-source project. It is not affiliated with, endorsed or sponsored
 by NASA, EUMETSAT, NOAA, CelesTrak, Solar System Scope, GeoNames, KDE or the Earth Now project.

@@ -5,8 +5,8 @@
 // tools/readme-pictures.sh encodes them as JPEG and compares them byte for byte with
 // docs/images/<name>.jpg. The README's captions state the same views, places and instants.
 // The clouds are the bundled map, so no case can reach the live-cloud server; the info line
-// is left off, because its text depends on the fonts. The pictures show the globe without the
-// night sky.
+// is left off, because its text depends on the fonts. Everything else is the product default:
+// the night sky on (the stars and the Milky Way) and the constellations off.
 import QtQuick
 import QtTest
 
@@ -58,8 +58,7 @@ Item {
                 motion: "fixed",
                 timeScale: 0,
                 clockStart: new Date(data.time).getTime(),
-                cloudMode: "bundled",
-                nightSky: false
+                cloudMode: "bundled"
             });
             verify(view, "EarthView could not be instantiated");
             const effect = findChild(view, "earthEffect");
@@ -75,6 +74,15 @@ Item {
                 && clouds.front.source.toString() === view.bundledCloudMap.toString(),
                 60000, "the view did not become ready");
             verify(effect.status !== ShaderEffect.Error, "shader error: " + effect.log);
+            // The night sky drawn (its star table loaded) and its Milky Way map settled: not loading
+            // and, once loaded, shown by an update.
+            verify(view.nightSky, "the night sky is on by default");
+            verify(!view.skyLabels, "the constellations are off by default");
+            tryVerify(() => findChild(view, "nightSky") !== null && findChild(view, "nightSky").ready, 60000,
+                "the night sky did not become ready");
+            const milkyWay = findChild(view, "milkyWay"), milkyWayImage = findChild(view, "milkyWayImage");
+            tryVerify(() => milkyWayImage.status !== Image.Loading && (milkyWayImage.status !== Image.Ready || milkyWay.shown),
+                60000, "the Milky Way map did not settle");
 
             // Two frames rendered with everything loaded.
             for (let i = 0; i < 2; ++i) {

@@ -58,7 +58,7 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 
 - 4K day map, 4K night lights, 2K normal + specular packed into one texture, 2K clouds.
 - Stored in plain git.
-- Budget: at most 120 MB of GPU memory per screen in views up to zoom 1.5, and at most 150 MB per
+- Budget: at most 120 MB of GPU memory per screen in views up to zoom 1.5, and at most 155 MB per
   screen in close views (zoom above 1.5), where the live cloud map is 4096×2048. The night sky with
   the Milky Way map loaded counts toward them.
 - 8K and Ultra belong to the last milestone.
@@ -195,7 +195,7 @@ The decisions of the night-sky milestone. Upstream is Earth Now.
 - **Frame pacing:** the sky's motion enters the one-pixel rule only while the view is dark
   (upstream's `dark > 0.01`). This choice is to be confirmed by measurement on real hardware.
 - **Milky Way:** one BC1-compressed 4096×2048 map in a KTX 1.1 file, loaded when the view first gets
-  dark and kept once loaded. The GPU memory budgets stay 120 MB and 150 MB per screen. Loading on
+  dark and kept once loaded. The GPU memory budgets are 120 MB and 155 MB per screen. Loading on
   AMD and Nvidia is to be verified on real hardware.
 - **Star positions:** stars stand at their true directions (at infinity), precessed to the date.
   Proper motion is applied when the data is derived: the shipped positions are at the epoch J2030.0

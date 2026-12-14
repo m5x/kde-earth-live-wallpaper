@@ -12,13 +12,15 @@
 // ray that passes the Earth inside the shell of radius ATMOSPHERE_RADIUS gets the
 // atmosphere glow, as upstream's atmosphere material does; rays outside the shell are
 // black. Each texture is sampled only where it can change the result; glow-only and black
-// pixels take no texture samples. The eclipse shadow is a neutral term. See
-// docs/renderer.md.
+// pixels take no texture samples. During a solar eclipse the Moon's shadow darkens the surface
+// and the cloud shell (upstream's umbra and penumbra); outside one a uniform flag skips it.
+// See docs/renderer.md.
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006, web/index.html, the Earth material with its
-// cloud terms, the cloud material (cloudMat, cloudAt) and the atmosphere material fragment
-// shaders), Copyright (c) 2026 Henning Sobota, MIT License; full text in LICENSE.
+// cloud terms and its eclipse shadow (occult, moonShadow), the cloud material (cloudMat,
+// cloudAt) and the atmosphere material fragment shaders), Copyright (c) 2026 Henning Sobota,
+// MIT License; full text in LICENSE.
 //
 // Frame: Earth-fixed, as astronomy.mjs latLonToVec (y = north pole, lon 0 → +x,
 // lon +90° east → −z), unit sphere = the Earth. The camera arrives as uniforms computed by
@@ -51,6 +53,12 @@ layout(std140, binding = 0) uniform buf {
     vec2 normalTexSize; // normal-specular map size in texels
     float cloudsOn;     // 1 when a cloud map is bound (cloud mode live or bundled), else 0
     vec2 cloudTexSize;  // cloud map size in texels
+    // The solar eclipse, from shadow.mjs eclipseUniforms for the scheduler's instant.
+    vec3 moonPos;       // the Moon's centre, Earth-fixed, Earth equatorial radii
+    vec3 sunPos;        // the Sun's centre, Earth-fixed, Earth equatorial radii
+    float sunRadius;    // the Sun's angular radius at the Earth, rad
+    float eclipseOn;    // 1 while a solar eclipse is in progress, else 0
+    float eclipseCos;   // cos of the largest Sun–Moon separation that hides any sunlight
 };
 
 layout(binding = 1) uniform sampler2D dayMap;             // sRGB colour
@@ -88,12 +96,68 @@ vec3 linearToSrgb(vec3 c)
     return mix(high, low, vec3(lessThanEqual(c, vec3(0.0031308))));
 }
 
-// --- Neutral terms ------------------------------------------------------------------
-// Neutral values; each names the upstream term it will carry. They read no textures and
-// fold away at compile time.
+// --- Solar eclipse (upstream's occult and moonShadow) --------------------------------
+// The geometry differs from upstream's: the Sun–Moon separation is taken from the cross and
+// dot products (acos of a value near 1 steps coarser than the umbra in float32), the Sun's
+// direction is from the point to the Sun's centre (the Sun's parallax), and the point is lifted
+// to the WGS 84 ellipsoid (the maps are geodetic). The radii are the Moon's k and the Sun's
+// true angular radius. Outside an eclipse (eclipseOn 0) both terms return 1.0 before any work.
 
-// Solar eclipse: upstream's moonShadow(vPos) (the Earth) and occult() (the clouds).
-float eclipse(vec3 P) { return 1.0; }
+const float MOON_RADIUS = 0.2725076;            // the Moon's radius, Earth equatorial radii
+const float WGS84_E2 = 0.00669437999014;        // WGS 84 first eccentricity squared
+// The deepest darkening, upstream's 0.985: the umbra keeps 1.5 % of the light.
+const float ECLIPSE_DEPTH = 0.985;
+// Upstream's exponent of the hidden fraction at the surface: it widens the dark core around the
+// umbra. Martin confirms the look on the 4K screens; the clouds take the fraction linearly.
+const float ECLIPSE_SURFACE_EXPONENT = 0.6;
+
+// The fraction of the Sun's disc a sphere covers, from their angular radii ab (the Moon) and
+// as (the Sun) and the separation of their centres, radians: upstream's smoothstep from first
+// contact (sep = ab + as) to full overlap (sep = |ab − as|), at most (ab / as)².
+float occult(float ab, float as, float sep)
+{
+    if (sep >= ab + as)
+        return 0.0;
+    float total = min(1.0, (ab * ab) / (as * as));
+    float t = clamp((ab + as - sep) / max(ab + as - abs(ab - as), 1e-6), 0.0, 1.0);
+    return total * t * t * (3.0 - 2.0 * t);
+}
+
+// The hidden fraction of the Sun at the surface point with unit normal P, 0 outside the
+// penumbra. The cheap angular pre-test returns 0 where the separation exceeds the largest that
+// hides any sunlight (eclipseCos).
+float sunHidden(vec3 P)
+{
+    vec3 Pe = vec3(P.x, (1.0 - WGS84_E2) * P.y, P.z) * inversesqrt(1.0 - WGS84_E2 * P.y * P.y);
+    vec3 toM = moonPos - Pe;
+    float dm = length(toM);
+    vec3 u = toM / dm;
+    vec3 s = normalize(sunPos - Pe);
+    float c = dot(u, s);
+    if (c < eclipseCos)
+        return 0.0;
+    float sep = atan(length(cross(u, s)), c);
+    return occult(asin(min(MOON_RADIUS / dm, 1.0)), sunRadius, sep);
+}
+
+// The solar eclipse at the surface: 1 − 0.985 · hidden^0.6, exactly 1.0 where nothing is hidden.
+float eclipse(vec3 P)
+{
+    if (eclipseOn < 0.5)
+        return 1.0;
+    float hidden = sunHidden(P);
+    if (hidden <= 0.0)
+        return 1.0;
+    return 1.0 - ECLIPSE_DEPTH * pow(hidden, ECLIPSE_SURFACE_EXPONENT);
+}
+
+// The solar eclipse at the cloud shell, unit normal N: 1 − 0.985 · hidden, no exponent.
+float eclipseCloud(vec3 N)
+{
+    if (eclipseOn < 0.5)
+        return 1.0;
+    return 1.0 - ECLIPSE_DEPTH * sunHidden(N);
+}
 
 // --- Surface terms (upstream's Earth material) --------------------------------------
 
@@ -256,7 +320,7 @@ vec4 cloudShell(vec3 d, float qLen, float tca, float m, float shellCoverage)
     float a = cloudAt(sphereUv(Ns), duvX, duvY);
 
     float sunN = dot(Ns, sunDir);
-    float light = smoothstep(-0.12, 0.25, sunN) * eclipse(Ns);
+    float light = smoothstep(-0.12, 0.25, sunN) * eclipseCloud(Ns);
     vec3 col = mix(vec3(0.02, 0.025, 0.04), vec3(1.0), light);
     // Clouds at the terminator lit warm.
     float tw = smoothstep(-0.12, 0.02, sunN) * (1.0 - smoothstep(0.02, 0.2, sunN));

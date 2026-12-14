@@ -77,6 +77,16 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+### Coefficient tables
+
+Tables of coefficients in the package's code, transcribed from pinned sources
+([docs/development.md](docs/development.md#shadow-module)).
+
+| Shipped file | Original source | Licence / required credit | Modification |
+|---|---|---|---|
+| `contents/ui/shadow.mjs` | The Moon's tables 47.A and 47.B of Meeus, *Astronomical Algorithms*, chapter 47, as transcribed in [soniakeys/meeus](https://github.com/soniakeys/meeus) (commit `bfbd9ac2c7f709c94f1dee190c633d24a723f628`, `v3/moonposition/moonposition.go`) | MIT License, Copyright 2013 Sonia Keys (the file; the repository's licence reads Copyright 2018 Sonia Keys). The permission notice is the same text as in [`LICENSE`](LICENSE) ([soniakeys/meeus licence](https://github.com/soniakeys/meeus/blob/master/LICENSE)) | The 60 + 60 rows rewritten as JavaScript arrays with the same numbers |
+| `contents/ui/shadow.mjs` | VSOP87 (Bretagnon & Francou) for the Earth, truncated to 51 terms, and the ecliptic-to-equator rotation, from [Astronomy Engine](https://github.com/cosinekitty/astronomy) by Don Cross (commit `865d3da7d8112bbc7911238052c6af4aaf877181`, `source/js/astronomy.js`) | MIT License, Copyright (c) 2019-2025 Don Cross <cosinekitty@gmail.com>. The permission notice is the same text as in [`LICENSE`](LICENSE) ([Astronomy Engine licence](https://github.com/cosinekitty/astronomy/blob/master/LICENSE)) | The Earth's series copied with the same numbers; the evaluation rewritten in the module |
+
 ### Loaded at runtime
 
 | Content | Source | Licence / notice |
@@ -107,6 +117,13 @@ the Moon, the Sun and the planets from the Earth's centre, the raw responses of
 the Moon, the Sun, Mercury and Venus from the DE441 ephemeris, Mars to Neptune from the system
 solutions the response headers name), written with their queries by
 [`tools/horizons-reference.mjs`](tools/horizons-reference.mjs).
+
+The file `tests/node/fixtures/solar-eclipses.json` in the repository (not part of the package) is the
+reference the solar-eclipse tests compare the shadow module with: the central lines, the greatest
+eclipses, ΔT and the polynomial Besselian elements of the solar eclipses of 2023-10-14, 2024-04-08
+and 2026-08-12 from the [NASA Eclipse Web Site](https://eclipse.gsfc.nasa.gov/) by Fred Espenak,
+written by [`tools/eclipse-reference.mjs`](tools/eclipse-reference.mjs). The pages grant permission to
+reproduce the data with this acknowledgment: "Eclipse Predictions by Fred Espenak, NASA's GSFC".
 
 ## Not affiliated
 

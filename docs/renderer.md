@@ -16,8 +16,8 @@ The renderer draws the day map with diffuse sunlight and relief from the normal 
 shadows, the sun glint on the oceans, the soft day/night transition with the twilight tint, the dark
 night side with the city lights, the atmospheric rim haze on the lit side, the
 [cloud layer](#clouds) over the surface, and the [atmosphere glow](#atmosphere) around the globe.
-The eclipse shadow is a neutral term with a named [extension point](#extension-points) in the
-shader. Where the cloud map comes from (live, bundled or none) is described in
+During a solar eclipse the Moon's umbra and penumbra darken the surface and the cloud shell
+([Solar eclipse](#solar-eclipse)); outside one a uniform flag skips the term. Where the cloud map comes from (live, bundled or none) is described in
 [clouds.md](clouds.md).
 
 ## Single pass
@@ -204,7 +204,9 @@ uniforms.
 ### Uniforms
 
 `shaderUniforms()` returns what `EarthView` binds to the effect, except the texture sizes, which
-`EarthView` takes from the loaded images, and `cloudsOn`, which comes from the cloud layer:
+`EarthView` takes from the loaded images, `cloudsOn`, which comes from the cloud layer, and the
+eclipse uniforms, which are `shadow.mjs` `eclipseUniforms(shadowGeometry(t))` for the scheduler's
+instant `t` (the neutral values of `eclipseUniforms(null)` with the `solarEclipse` input off):
 
 | Uniform | Value |
 |---|---|
@@ -218,6 +220,11 @@ uniforms.
 | `normalTexSize` | the normal-specular map's size in texels (from the loaded image) |
 | `cloudsOn` | 1 when the cloud layer's front image is `Image.Ready` and the cloud mode is not `off`, else 0 |
 | `cloudTexSize` | the cloud map's size in texels (from the front cloud image; 1×1 when none) |
+| `moonPos` | the Moon's centre, Earth-fixed, Earth equatorial radii |
+| `sunPos` | the Sun's centre, Earth-fixed, Earth equatorial radii |
+| `sunRadius` | the Sun's angular radius at the Earth, radians |
+| `eclipseOn` | 1 while a solar eclipse is in progress (`shadowGeometry(t).inProgress`), else 0 |
+| `eclipseCos` | the cosine of the largest Sun–Moon separation that hides any sunlight from any point of the Earth, `asin(k / (length(moonPos) − 1)) + sunRadius + 0.002`, `k` = 0.2725076 |
 
 In the shader, `(a, b) = planeMap.xy + qt_TexCoord0 · planeMap.zw`. Every value is finite for every
 view, at the poles, at ±180° and for an empty rect or an item without area.
@@ -244,7 +251,7 @@ view, at the poles, at ±180° and for an empty rect or an item without area.
 5. **Texture coordinate** as in [Coordinate conventions](#coordinate-conventions).
 6. **Filtering**, see [below](#filtering); each texture is sampled only where it contributes, see
    [Samples per pixel](#samples-per-pixel).
-7. **Shading**, see [below](#shading).
+7. **Shading**, see [below](#shading), with the [solar eclipse](#solar-eclipse) term.
 8. **Output:** upstream's draw order. Without cloud at the pixel (shell alpha 0) the shaded linear
    colour and the glow are blended by coverage, `color · coverage + glow · (1 − coverage)` (the glow
    is zero for fully covered pixels), and encoded to sRGB. With cloud, the encoded surface
@@ -323,7 +330,8 @@ taps (1 wherever the footprint is within 1.25 : 1):
 | Pixels outside the shell | `tca ≤ 0` or `m ≥ ATMOSPHERE_RADIUS` | none | 0 |
 | Background outside the effect rect | — | none (not drawn by the effect) | 0 |
 
-This is also the work with the cloud mode `off` (`cloudsOn` 0: no cloud sample anywhere).
+This is also the work with the cloud mode `off` (`cloudsOn` 0: no cloud sample anywhere). The
+[solar eclipse](#solar-eclipse) term samples no texture, during an eclipse or outside one.
 
 With clouds (`cloudsOn` 1) the cloud map is sampled up to three times per pixel, each time only where
 it contributes:
@@ -380,7 +388,7 @@ than with upstream's sRGB textures.
 Upstream's Earth fragment shader, in its order (`N` = geometric surface normal, `V` = unit vector
 to the camera; `dayLinear`, `night` from the day and night maps in linear light; `ns` from the
 normal-specular map; `cloud` and `shadow` from the cloud map, 0 with the cloud mode `off`;
-`eclipse` is the neutral [extension point](#extension-points)):
+`eclipse` is the [solar eclipse](#solar-eclipse) term at the surface, 1 outside an eclipse):
 
 ```
 T        = normalize((−N.z, 0, N.x) + 1e-5)        // relief: tangent frame on the sphere
@@ -426,6 +434,58 @@ the horizon); the twilight tint peaks at the terminator. The night side keeps 1.
 - **Clouds over the glint and the lights:** the glint vanishes under full cover (`1 − cloud`), the
   lights keep a quarter (`1 − 0.75 · cloud`), before the [cloud shell](#clouds) covers both.
 
+## Solar eclipse
+
+Upstream's eclipse shading (`occult()` and `moonShadow()`), with its geometry made precise enough for
+the shadow to fall where it falls on the Earth ([decisions.md](decisions.md#planets-and-moon)). The
+positions come from `package/contents/ui/shadow.mjs` ([development.md](development.md#shadow-module));
+`P` is the unit normal of the shaded point, `k` = 0.2725076 the Moon's radius in Earth equatorial
+radii:
+
+```
+Pe      = (P.x, (1 − e²) · P.y, P.z) / sqrt(1 − e² · P.y²)   // the point on the WGS 84 ellipsoid
+u       = normalize(moonPos − Pe)                             // to the Moon's centre
+s       = normalize(sunPos − Pe)                              // to the Sun's centre
+sep     = atan(|u × s|, u · s)                                // their separation
+ab      = asin(min(k / |moonPos − Pe|, 1))                    // the Moon's angular radius
+total   = min(1, ab² / sunRadius²)
+t       = clamp((ab + sunRadius − sep) / max(ab + sunRadius − |ab − sunRadius|, 1e−6), 0, 1)
+hidden  = sep ≥ ab + sunRadius ? 0 : total · t² · (3 − 2t)   // occult(): the Sun's hidden fraction
+eclipse      = hidden > 0 ? 1 − 0.985 · hidden^0.6 : 1        // at the surface
+eclipseCloud = 1 − 0.985 · hidden                             // at the cloud shell
+```
+
+- **Look:** upstream's shading: the umbra keeps 1.5 % of the light (`ECLIPSE_DEPTH` 0.985), and the
+  surface takes the hidden fraction with the exponent 0.6 (`ECLIPSE_SURFACE_EXPONENT`, one named
+  constant), which widens the dark core around the umbra; the cloud shell takes it linearly. The
+  surface term scales the lit colour and the glint ([Shading](#shading)), the cloud term the shell's
+  light ([Clouds](#clouds)). Martin confirms the look on the 4K screens
+  ([hardware-checklist.md](hardware-checklist.md)).
+- **Geometry:** the separation from the cross and the dot product, because in float32
+  `acos(u · s)` next to 1 steps by about 3.5·10⁻⁴ rad (`acos(1 − 2⁻²⁴)`), more than the umbra's
+  angular radius; the
+  direction to the Sun's centre from the point rather than the parallel `sunDir` (the Sun's parallax
+  moves the shadow by tens of kilometres); the point lifted to the WGS 84 ellipsoid (`e²` =
+  0.00669437999014), because the maps are geodetic and the sphere would move the shadow by tens of
+  kilometres; the Moon's `k` and the Sun's true angular radius instead of upstream's 0.2727 and
+  0.004653. Upstream's `occult()` and its constants are kept as they are.
+- **Flag and pre-test:** `eclipseOn` is 0 outside an eclipse, and both terms return 1.0 before any
+  other work. During an eclipse, `u · s < eclipseCos` means the point is outside the penumbra and
+  nothing is hidden. Where nothing is hidden the surface term is exactly 1.0, not `pow(0, 0.6)`.
+- **Limb pixels** shade the sphere point closest to their ray, as the surface does; the cloud shell
+  uses its own unit normal `Ns`. A camera inside the cloud shell draws no shell and so no cloud term.
+- **Precision:** the separation and the positions need `highp`: in a 16-bit `mediump` float `moonPos`
+  (about 56 to 64 Earth radii) would step by 0.03 Earth radii, about 200 km. The term is `highp` in every compiled target ([Shader
+  variants](#shader-variants)).
+
+**Cost per pixel**, static counts of the compiled SPIR-V (`qsb -x spirv.100`, disassembled with
+`spirv-dis`): `occult` 17 arithmetic operations and 4 library calls, `sunHidden` 12 and 8
+(InverseSqrt, two Length, Normalize, Cross, Atan2, FMin, Asin), `eclipse` 6 and Pow, `eclipseCloud`
+4. Outside an eclipse each term costs one uniform comparison and branch. During an eclipse, outside
+the penumbra the pre-test stops each term after 10 operations and 3 calls; inside the penumbra a
+globe pixel with the cloud shell does 68 operations and 25 calls for both terms. No texture is
+sampled. The compiled `earth.frag.qsb` is 15725 bytes.
+
 ## Clouds
 
 Upstream draws the clouds as a sphere of radius 1.006 (`SphereGeometry(1.006, …)`, front faces only,
@@ -438,7 +498,7 @@ t       = tca − sqrt(R² − m²)                 // the ray enters the shell 
 Ns      = (camPos + t · d) / R                 // for m ≥ R (limb pixels): the shell point closest to the ray
 a       = cloudAt(uv(Ns))                      // footprint-filtered at the shell point
 sunNs   = dot(Ns, sunDir)
-light   = smoothstep(−0.12, 0.25, sunNs) · eclipse
+light   = smoothstep(−0.12, 0.25, sunNs) · eclipseCloud(Ns)   // the solar eclipse at the shell
 col     = mix((0.02, 0.025, 0.04), (1, 1, 1), light)
 tw      = smoothstep(−0.12, 0.02, sunNs) · (1 − smoothstep(0.02, 0.2, sunNs))
 col     = mix(col, (1.0, 0.62, 0.38), tw · 0.7)   // clouds at the terminator lit warm
@@ -453,6 +513,8 @@ the horizon. The shell is composited over the surface, and the glow over both (s
 - **Camera inside the cloud shell** (`|camPos|` ≤ 1.006, very close views): upstream's front faces
   are then behind the camera and its back faces culled, so no shell is drawn; the shader takes no
   shell sample. The surface's cloud shadow and cover remain.
+- **Solar eclipse:** the shell's light is scaled by `eclipseCloud(Ns)`, the hidden fraction of the Sun
+  at the shell point taken linearly ([Solar eclipse](#solar-eclipse)).
 - **No drift:** upstream lets its static clouds drift slowly in longitude; the bundled clouds here stand
   still over the map ([decisions.md](decisions.md#bundled-clouds)), so nothing in the cloud layer
   depends on time and the clouds never cause a redraw of their own.
@@ -780,14 +842,18 @@ out once per redraw.
 
 ## Extension points
 
-Functions in `shaders/earth.frag` with neutral values; they read no textures and fold away at
-compile time. No Moon position is passed.
+Functions in `shaders/earth.frag` that carry an upstream term and return 1 outside it; they read no
+textures.
 
-| Function | Neutral value | Upstream term it will carry |
+| Function | Value outside an eclipse | Upstream term it carries |
 |---|---|---|
-| `eclipse(P)` | 1 | `moonShadow(vPos)`, the Moon's umbra and penumbra, at the surface (scales the lit colour and the glint) and at the cloud shell (upstream's `occult()` term in the clouds' light) |
+| `eclipse(P)` | 1 | `moonShadow(vPos)`, the Moon's umbra and penumbra at the surface (scales the lit colour and the glint) |
+| `eclipseCloud(N)` | 1 | upstream's `occult()` term in the clouds' light, at the cloud shell |
 
 ## Shader variants
+
+`shaders/earth.frag` is one shader: the [solar eclipse](#solar-eclipse) is switched by the uniform
+`eclipseOn`, not by a compiled variant, so no pipeline is compiled when an eclipse starts or ends.
 
 `tools/build.sh` compiles every shader to SPIR-V, GLSL 150, GLSL 120 and GLSL 100 es; the star
 field's vertex shader `shaders/stars.vert` is compiled with `-b` (the batchable variant Qt Quick needs
@@ -800,6 +866,18 @@ and `texture2DLodEXT` with `GL_EXT_shader_texture_lod` (and `highp`) in the GLSL
 OpenGL ES 2.0 context without that extension cannot run the shader. The headless render test runs on
 Mesa llvmpipe in an OpenGL 4.6 compatibility-profile context, where Qt selects the GLSL 150
 variant.
+
+The eclipse term is `highp` in every target of `earth.frag.qsb`: the GLSL 100 es variant declares
+`precision highp float` (and `highp int`), the GLSL 120 and 150 variants carry no precision
+qualifiers (their floats are full precision), and the SPIR-V has no `RelaxedPrecision` decoration.
+To repeat the check after `tools/build.sh`:
+
+```sh
+nix develop --command qsb -d build/package/contents/shaders/earth.frag.qsb | grep -n "precision"
+nix build --inputs-from . nixpkgs#spirv-tools -o .scratch/spirv-tools
+nix develop --command qsb -x spirv.100 -o .scratch/earth.spv build/package/contents/shaders/earth.frag.qsb
+.scratch/spirv-tools/bin/spirv-dis .scratch/earth.spv | grep -c RelaxedPrecision   # prints 0
+```
 
 ## Textures
 
@@ -964,6 +1042,9 @@ Reference cases (real textures), saved as `<case>-<orientation>.png` and compare
 | `milky-way-horizon` | Horizon, 2024-03-20 00:00, lat 20, lon 0, night sky on | deep night: the galactic band across the sky |
 | `sky-labels-whole-earth-night` | as `night-sky-whole-earth-night`, constellations on | figure lines, names and deep-sky objects around the night side |
 | `sky-labels-horizon-night` | as `night-sky-horizon-night`, constellations on | Lyra, Hercules, Cygnus and their clusters and nebulae above the horizon |
+| `eclipse-whole-earth` | Whole Earth, 2024-04-08 18:17:18.3 (NASA's greatest eclipse), over its point (25°17.2′ N, 104°08.3′ W) | the Moon's umbra and penumbra on the surface |
+| `eclipse-close-up` | Close-up, same instant, standing 22° south and 2° west of the greatest-eclipse point | the shadow seen obliquely |
+| `eclipse-clouds-whole-earth` | as `eclipse-whole-earth`, bundled clouds | the shadow on the cloud shell |
 
 The cases without clouds render exactly as with the cloud layer absent. Each `night-sky-*` and
 `milky-way-*` case waits until the night sky is drawn and its Milky Way map has settled (not loading
@@ -973,7 +1054,7 @@ drawn. Each `milky-way-*` case is rendered again with the all-black fixture map:
 the globe's item at least 18 % are brighter with the shipped map and the brightest by at least 11
 levels (half the smallest measured values, 36.4 % and 22). Each `sky-labels-*` case also waits until
 the constellations are ready (shown, line table loaded) and asserts that at least one name or object
-is shown.
+is shown. Each `eclipse-*` case asserts that the eclipse is in progress (`eclipseOn` 1).
 
 The Close-up cases stand 2° west of the ±180° meridian so that the meridian crosses the 2×2 pixel
 quads in which GPUs take derivatives; along a quad boundary a derivative-based seam would not show.
@@ -1044,6 +1125,28 @@ in the test from upstream's constants:
   per channel.
 - **Glint under clouds:** at the specular point under full cover, an all-ocean and an all-land
   specular mask give identical pixels; without clouds the ocean is brighter by at least 40.
+
+`tests/render/tst_eclipse.qml` asserts the [solar eclipse](#solar-eclipse) at 4K: 3840×2160 and
+2160×3840 frames at NASA's instant of greatest eclipse of 2024-04-08 (18:17:18.3 UT), `motion:
+"fixed"`, a frozen clock, the cloud mode `off` and the night sky off, in Whole Earth over the
+published greatest-eclipse point and in Close-up standing 22° south and 2° west of it. With the
+uniform fixture maps (grey day map, black night map, flat normal map) each frame is grabbed with the
+eclipse and again on the same view with the `solarEclipse` input off:
+
+- **Umbra centre:** the umbra is the flat floor of the eclipse/no-eclipse brightness ratio in linear
+  light (the pixels within 15 % of the lowest ratio, within 150 pixels of the published point). The
+  ratio is taken of the light the eclipse term scales: the rim haze, which the shader adds after that
+  term and which grows towards the horizon, is computed per pixel as `earth.frag` computes it and
+  removed from both grabs (blue channel). The umbra's centroid lies within 1.1 pixels of the
+  published point projected with `camera.mjs` in Whole Earth and within 2.8 pixels in Close-up (the
+  measured 1.07 and 2.71 pixels, the same in both orientations, rounded up at 0.1 pixel).
+- **Outside the penumbra nothing changes:** every fourth pixel in each direction whose shaded point
+  lies more than 0.01 Earth radii outside the penumbral cone (the cone touching the Sun and the Moon
+  externally) is identical in both grabs.
+
+Each frame is grabbed once more with the shipped maps, without assertions. All grabs are saved in
+`build/render/eclipse-4k/` (not compared with references) for viewing on the 4K screens. The window
+is 3840×3840, so `tools/render-test.sh` gives its Xvfb display a 3840×3840 screen.
 
 `tests/render/tst_starfield.qml` asserts the [star field](#night-sky) in a 960×540 landscape and a
 540×960 portrait frame with the real textures, the cloud mode `off`, `motion: "fixed"` and a frozen

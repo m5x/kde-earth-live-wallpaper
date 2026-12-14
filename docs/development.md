@@ -194,7 +194,10 @@ printed when the run fails; its `xkbcomp` keysym warnings are harmless.
 
 `tools/render-test.sh` checks that the Xvfb display uses llvmpipe, generates the fixtures in
 `build/render/fixtures/`, and runs every `tests/render/tst_*.qml` file, one after another, on its one
-display. The fixture maps come from ImageMagick:
+display, whose screen is 3840×3840 at 24 bits: `tests/render/tst_eclipse.qml` renders 3840×2160 and
+2160×3840 frames of the solar eclipse in a 3840×3840 window and saves its grabs in
+`build/render/eclipse-4k/` ([renderer.md](renderer.md#render-tests)); they are not compared with
+references, and only the PNGs directly in `build/render/` are. The fixture maps come from ImageMagick:
 
 - day maps: `grey.png`, uniform mid-grey; `quadrants.png`, red north-west, green north-east, blue
   south-west, yellow south-east; `polar.png`, a red band north of 78.75° over blue;
@@ -382,6 +385,10 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   night, the night sky off and switched off and on, a load finishing while paused, and a missing and a
   truncated map ([pacing.md](pacing.md#tests)). Qt ends the truncated map's load in `Image.Error`
   (`Invalid values in header of KTX file`).
+- `tests/pacing/tst_eclipse.qml` tests the scheduler's eclipse term at the greatest eclipse of
+  2024-04-08: the interval and frame counts per view, size and motion, today's rate before P1 and
+  with the eclipse input off, the shadow out of frame, a pause, and the info line's notice switching
+  on the minute across P1 and P4 ([pacing.md](pacing.md#tests)).
 - `tests/pacing/tst_skylabels.qml` tests the constellations' cost in updates, layouts and frames: one
   layout per scheduler update in a running night orbit at the night sky's interval, nothing in a
   settled view, switching them on, pausing with them on and switching them off while paused, and no
@@ -409,6 +416,12 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   README pictures (`tests/readme/tst_readme_pictures.qml`) show the product default (on).
   `NightSky.sizeScale` (default: the device pixel ratio) stands in for another ratio in
   `tst_starfield.qml` and `tst_skylabels.qml`.
+- `solarEclipse` (default `true`) draws and paces the solar eclipse; off, the view draws and paces
+  exactly as without it. The helpers whose views run at the real clock and assert the globe's rates
+  pin it off, as they pin the night sky: `create()` of `tests/pacing/tst_pacing.qml` and of
+  `tests/pacing/tst_maxquality.qml` (on the `WallpaperView`'s inner `earthView`). The tests with a
+  pinned instant leave it on: no eclipse is in progress within two days of any of those instants
+  (`tests/node/shadow.test.mjs`), so the term adds nothing there.
 - `skyLabels` (default `false`) switches the constellations on; only the constellations' tests (the
   `sky-labels-*` render cases, `tst_skylabels.qml` in `tests/render/` and `tests/pacing/`,
   `test_skyLabelsEntry`, the translation pass) turn it on, so no other test helper needs to pin it.
@@ -527,7 +540,8 @@ Settings link the library and load it on their main thread at start.
 
 ## Translations
 
-The package ships in English. Every user-visible text of the settings page and the info line, and every
+The package ships in English. Every user-visible text of the settings page and the info line (its
+solar-eclipse notice included), and every
 constellation name and common name of a deep-sky object in the night sky, is a message of the
 translation domain `plasma_wallpaper_io.github.m5x.earthlive`, so a translation is a compiled catalog
 dropped into place, without code changes.
@@ -1036,6 +1050,104 @@ Steps (f) and (g) run them:
 - `tests/qml/tst_sky.qml` imports `sky.mjs` and `pacing.mjs` from QML and checks that Qt Quick
   evaluates a star direction, the exposure, the per-day cache and the interval with the sky to the
   values Node gives.
+
+## Shadow module
+
+`package/contents/ui/shadow.mjs` computes the solar eclipse's shadow: where the Moon and the Sun
+stand for the Moon's shadow on the Earth, whether a solar eclipse is in progress anywhere on the
+Earth, the shader's eclipse uniforms ([renderer.md](renderer.md#solar-eclipse)) and the ground points
+the redraw scheduler follows ([pacing.md](pacing.md#solar-eclipse)). It has the [module
+form](#module-form) of the astronomy module, imports `./astronomy.mjs` and `./sky.mjs`
+(`precessionMatrixOfCenturies`), and takes its time arguments as the astronomy module does
+([Time argument](#time-argument)): a `Date` or a finite number of milliseconds (UT), anything else
+throws `TypeError`; it never reads the clock. Lighting the Earth stays with `subsolarOfDate`; this
+model serves the shadow only ([decisions.md](decisions.md#planets-and-moon)).
+
+**Frame and units:** the Earth-fixed `latLonToVec` frame ([Earth-fixed frame](#earth-fixed-frame)),
+lengths in Earth equatorial radii (WGS 84 `a` = 6378.137 km), angles in radians. The Moon and the Sun
+are taken in the mean equator and equinox of date and turned to the Earth with `gmstDegOfDate`, as
+`subsolarOfDate` and `moonFromEarth` are; the series are evaluated at TT = UT + ΔT.
+
+- `deltaTSeconds(time)`: ΔT = TT − UT in seconds, the polynomial of Espenak & Meeus (NASA,
+  "Polynomial expressions for Delta T") for 2005–2050, `62.92 + 0.32217 u + 0.005589 u²` with
+  `u = y − 2000` and `y` the decimal year; used unchanged outside 2005–2050.
+- `shadowMoonCentre(time)`: the Moon's centre, `{ x, y, z }`: Meeus, *Astronomical Algorithms*,
+  chapter 47, all 60 terms of table 47.A (longitude, distance) and of table 47.B (latitude) with the
+  additive terms and the eccentricity factor, turned to the equator by the mean obliquity of date.
+- `shadowSunCentre(time)`: the Sun's centre, `{ x, y, z }`: the heliocentric Earth of VSOP87 truncated
+  to 51 terms, turned from the J2000 ecliptic to the J2000 equator, reversed, shifted by the annual
+  aberration (20.49552″ along the Earth's velocity) and precessed to the date.
+- `shadowGeometry(time)`: `{ moon, sun, sunRadius, offAxis, l1, inProgress }`: the two centres, the
+  Sun's angular radius at the Earth's centre (from the IAU nominal solar radius 695 700 km), the
+  Moon's distance from the Earth–Sun axis and `l1`, the penumbra's radius in the fundamental plane,
+  `k + z · tan f1` (`z` the Moon's distance along the axis, `f1` the half-angle of the cone touching
+  the Sun and the Moon externally). `inProgress` is true while the Moon is on the Sun's side and
+  `offAxis < 1 + l1`: the penumbra touches the Earth.
+- `solarEclipseInProgress(time)`: `shadowGeometry(time).inProgress`; the info line's notice.
+- `eclipseUniforms(geometry)`: `{ moonPos, sunPos, sunRadius, eclipseOn, eclipseCos }` for
+  `earth.frag`; `eclipseOn` is 1 exactly while `inProgress`; `eclipseCos` is the cosine of
+  `asin(k / (|moon| − 1)) + sunRadius + ECLIPSE_CUTOFF_MARGIN` (0.002 rad). `null` gives the neutral
+  uniforms (no eclipse, a Moon opposite the Sun).
+- `shadowContour(geometry)`: the ground points of the shadow on the unit sphere: `[]` outside an
+  eclipse; during one the axis, then the half-overlap line and the umbra's edge in
+  `CONTOUR_DIRECTIONS` (12) directions each, `null` where a line misses the Earth.
+- Constants: `MOON_RADIUS` (k = 0.2725076 Earth radii), `SUN_RADIUS_KM` (695 700), `WGS84_A_KM`,
+  `WGS84_F`, `ECLIPSE_CUTOFF_MARGIN`, `CONTOUR_DIRECTIONS`.
+
+**Coefficient tables** (their text equals the sources' tokens; credits in `CREDITS.md`):
+
+| Table | Source | Commit | SHA-256 of the file |
+|---|---|---|---|
+| Meeus 47.A and 47.B | [soniakeys/meeus](https://github.com/soniakeys/meeus) `v3/moonposition/moonposition.go`, MIT | `bfbd9ac2c7f709c94f1dee190c633d24a723f628` | `3dfcb327899e796aff9c8c713e7de0bd14e44e1a2dc097057d58d72ec9265f30` |
+| VSOP87 Earth, 51 terms, and the ecliptic-to-equator rotation | [cosinekitty/astronomy](https://github.com/cosinekitty/astronomy) (Astronomy Engine) `source/js/astronomy.js`, MIT | `865d3da7d8112bbc7911238052c6af4aaf877181` | `ef52423af0e61e555e1f5321a0576ffabf55ea5080daf84940d9d1f60394d779` |
+
+The raw files are at `https://raw.githubusercontent.com/<repository>/<commit>/<path>`.
+
+**Accuracy** (`tests/node/shadow.test.mjs` against NASA's central lines, the shadow's centre being
+the axis's point on the WGS 84 ellipsoid): over every two-minute row, at most 24.0 km (mean 1.3 km)
+for 2024-04-08, 60.5 km (mean 22.7 km) for 2026-08-12 and 14.5 km (mean 2.2 km) for 2023-10-14; at
+seven instants along each path (three before the greatest eclipse, the greatest eclipse, three
+after) at most 1.6, 43.1 and 4.0 km. The largest errors lie at the ends of the paths, where the
+shadow grazes the Earth at sunrise or sunset, and along the polar path of 2026. In 2026 the last row
+(18:32 UT), on the limb, is not met by the axis. The ΔT polynomial gives 74.0, 75.5 and 73.8 s at the
+three greatest eclipses, 3.4 to 4.1 s more than the ΔT of NASA's predictions (70.6, 71.4 and 70.5 s).
+The rule "in progress" turns on 20 to 40 s before P1 and off 11 to 30 s after P4. The shadow's Moon
+lies within 0.0244 Earth radii of `moonPositionEarthFixed` and the shadow's Sun within 29.4″ of
+`subsolarOfDate`'s direction over 2000–2050.
+
+**Fixture:** `tests/node/fixtures/solar-eclipses.json` holds, per eclipse, the URLs, retrieval
+times and SHA-256 of NASA's path table and Besselian-element page, the published polynomial
+Besselian elements, ΔT, greatest eclipse and every central-line row, and P1 and P4, which the pages do
+not publish and which are derived from the elements (marked `"derived"`). Refresh it in the dev shell
+with network access (6 requests to `eclipse.gsfc.nasa.gov`, no other host):
+
+```sh
+nix develop --command node tools/eclipse-reference.mjs
+```
+
+Nothing is written unless every page loads and parses. A refresh that changes the data is a new
+measurement: run `tests/node/shadow.test.mjs` and set its bounds from the values it prints.
+
+### Shadow tests
+
+Steps (f) and (g) run them:
+
+- `tests/node/shadow.test.mjs`: the shadow's centre against every central-line row of the three
+  eclipses (bounds as above, rounded up at 0.1 km, and the 2026 row beside the limb); the rule's first
+  and last instants in 5 s steps within 40 s before P1 and 35 s after P4, never after P1 or before
+  P4, and the notice's first and last minute (the info line's minute ticks) within 60 s of P1 and
+  P4; no eclipse in progress within two days of every instant the other tests pin, at a new Moon
+  without a solar eclipse and at a full Moon; wherever the shader's formula, evaluated in double
+  precision with the WGS 84 lift over a 3° grid of the Earth and a 0.2° grid around the point nearest
+  the axis (points with `sunN` > −0.12), hides sunlight in the 10 minutes around P1 and P4 and at the
+  greatest eclipse, the flag is on and the pre-test passes; the frame against `astronomy.mjs`; ΔT
+  against NASA's within 4.1 s; the uniforms and the contour; input handling and that no function reads
+  the clock.
+- `tests/node/pacing.eclipse.test.mjs` tests the eclipse section of `pacing.mjs` ([Pacing
+  tests](#pacing-tests)).
+- `tests/qml/tst_shadow.qml` imports `shadow.mjs` from QML and checks that Qt Quick evaluates
+  `shadowGeometry`, `solarEclipseInProgress`, `eclipseUniforms` and `shadowContour` at the greatest
+  eclipse of 2024-04-08 and at 2024-03-20 12:00 UTC to the values Node gives (relative 1e-9).
 
 ## Sky layout module
 

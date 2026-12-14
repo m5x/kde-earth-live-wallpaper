@@ -5,7 +5,7 @@ Earth Live draws a new frame only when the picture has moved by one device pixel
 paused. Three files implement this:
 
 - `package/contents/ui/pacing.mjs`: pure functions and constants (motion modes, the redraw interval,
-  the sky's pacing model, the pause predicate). No clock reads, no state; Node tests it directly.
+  the sky's pacing model, the solar eclipse's pacing term, the pause predicate). No clock reads, no state; Node tests it directly.
 - `package/contents/ui/RedrawScheduler.qml`: the scheduler. It is the only reader of the clock and
   the only source of the renderer's time and camera inputs; it also runs the camera flights
   (`package/contents/ui/flight.mjs`, [camera.md](camera.md#camera-flights)).
@@ -51,10 +51,11 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `minuteTicks` | false | The info line's minute ticks: a redraw at least on every minute boundary of the clock ([below](#info-line)). |
 | `minuteMs` | — | Read-only: the start of the minute of the instant shown (ms since the Unix epoch), written by each update while `minuteTicks` is true; NaN otherwise. |
 | `nightSky` | true | The night sky ([renderer.md](renderer.md#night-sky)); while it is on and the view is dark, the stars' motion enters the redraw interval ([below](#the-schedulers-sky-term)). Off, the view draws and redraws as without it. |
+| `solarEclipse` | true | Test input: the solar eclipse ([renderer.md](renderer.md#solar-eclipse)); while it is on, the shadow is drawn during an eclipse and its motion enters the redraw interval while it is in frame ([below](#solar-eclipse)). Off, the view draws and redraws exactly as without the eclipse. The wallpaper leaves it on. |
 | `skyLabels` | false | The constellation figures, names and deep-sky objects, drawn while the night sky is on ([renderer.md](renderer.md#constellations-and-deep-sky-objects)); laid out once per scheduler update, with no update of their own beyond the switch and their line table loading. Off, nothing of them exists. |
 
-`clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override and `debugLogPeriodMs` exist for
-tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
+`clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override, `solarEclipse` and
+`debugLogPeriodMs` exist for tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
 configuration (`contents/config/main.xml`, group `General`) to `WallpaperView.qml`, which sets the
 view, the camera parameters, the place, `motion`, `orbitSpeed`, `cloudMode`, `maxFps` (60 with
 `MaximumQuality`, otherwise 30), `minuteTicks` (with `InfoLine`), `nightSky` (with `NightSky`),
@@ -250,6 +251,80 @@ equal the computed ones (for example 18.603 frames per minute in Whole Earth `fi
 Whole Earth in `orbit`; the globe binds in Horizon and in `sun`. By day (2024-06-20 11:00 UTC) and
 with the night sky off the interval equals the globe's and the counts are its 20 frames.
 
+## Solar eclipse
+
+While a solar eclipse is in progress, the Moon's shadow moves over the globe
+([renderer.md](renderer.md#solar-eclipse)). Its motion enters the one-pixel rule only then, and only
+while the shadow is in frame ([decisions.md](decisions.md#planets-and-moon)); at every other time the
+redraw interval is the one without the eclipse.
+
+**In progress** (`shadow.mjs` `solarEclipseInProgress`, [development.md](development.md#shadow-module)):
+the Moon's centre lies on the Sun's side of the Earth within `1 + l1` Earth radii of the Earth–Sun
+axis, `l1` the penumbra's radius in the fundamental plane. This holds from 20 to 40 s before the first
+penumbral contact P1 to 11 to 30 s after the last, P4, for the eclipses of 2023-10-14, 2024-04-08 and
+2026-08-12. The same rule switches the shader's flag and the info line's notice.
+
+**Contour:** the points of the shadow that carry contrast (`shadow.mjs` `shadowContour`): the axis
+(the line from the Sun's centre through the Moon's), the half-overlap line (the Sun–Moon separation
+equal to the Moon's angular radius) and the umbra's edge, each in 12 directions around the axis, on
+the unit sphere. The penumbra's outer edge, where the darkening fades to nothing, carries no contrast
+and is left out.
+
+**Rule** (`pacing.mjs`, the one place that holds it): `ECLIPSE_PACING = { thresholdPx: 1, stepMs:
+10000 }`. `eclipsePxPerSec` projects each contour point at the instant with the camera of the instant
+and at the instant plus `stepMs` with the camera of that later instant (so the camera's own motion in
+`orbit` and `sun` counts), keeps the points in frame on the globe's visible side at both instants and
+returns the largest image speed in device pixels per simulated second. `eclipseIntervalMs` is
+`1000 · thresholdPx / (speed · |timeScale|)`, clamped to `[1000 / maxFps, maxIntervalMs]`, and
+`Infinity` when no eclipse is in progress, no contour point is visible or the clock stands still.
+
+### The scheduler's eclipse term
+
+`RedrawScheduler.qml` has a `solarEclipse` input (off by default and then without any effect), which
+`EarthView` passes through. After each update `computeInterval` takes today's interval (the globe's,
+or the globe's and the [sky's](#the-schedulers-sky-term)) and, while `solarEclipse` is true, the
+shorter of it and `eclipseIntervalMs` for the update's instant, its target camera and the target
+camera `stepMs` later. Outside an eclipse and with the shadow out of frame the eclipse term is
+`Infinity` and the interval is exactly today's. Like the sky term it is evaluated at each update, so
+it starts at most one interval late (in Whole Earth at 3840×2160 in `fixed` the globe's 20.5 s). A
+change of `solarEclipse` calls `boost(0)`. While paused no update runs, so the eclipse makes no frame.
+
+Cost per update, measured in Node (v24.22.3 on an AMD Ryzen 9 5900X, median of five runs of 20 000):
+outside an eclipse the view's shadow geometry and uniforms and the scheduler's term take 10.2 µs;
+during the 2024 eclipse with the shadow in frame 34.3 µs.
+
+### Rates with the eclipse
+
+Frames per minute at the greatest eclipse of 2024-04-08 (18:17:18.3 UTC) with the camera over its
+point, today → with the eclipse (`pacing.mjs` at real time):
+
+| View | `fixed` 3840×2160 | `fixed` 2160×3840 | `orbit` 3840×2160 | `sun` 3840×2160 |
+|---|---|---|---|---|
+| Whole Earth | 2.92 → 5.67 | 2.92 → 5.67 | 280.48 → 320.70 | 2.93 → 7.29 |
+| Close-up | 17.46 → 28.28 | 17.46 → 30.39 | 1676.05 (unchanged) | 17.51 → 21.38 |
+| Horizon | 55.95 → 61.73 | 55.95 (unchanged) | 1800.00 (unchanged) | 56.11 (unchanged) |
+| Side View | 5.89 → 13.28 | 5.89 → 13.28 | 565.49 → 753.49 | 5.91 → 16.44 |
+| Side View mirrored | 5.89 → 13.28 | 5.89 → 13.11 | 565.49 → 753.49 | 5.91 → 16.44 |
+| Far Out | 1.41 → 2.54 | 1.41 → 2.54 | 135.72 → 143.13 | 1.42 → 3.31 |
+
+Over whole eclipses, in one-minute steps from P1 to P4 with the camera over the greatest-eclipse
+point in `fixed` at 3840×2160: the minutes the shadow is in frame, the peak and the mean frames per
+minute while it is (today's rate in brackets):
+
+| View | 2024-04-08 (total) | 2026-08-12 (total) | 2023-10-14 (annular) |
+|---|---|---|---|
+| Whole Earth (2.92) | 253 min, peak 61.6, mean 12.1 | 190 min, peak 135.2, mean 19.6 | 280 min, peak 107.7, mean 12.1 |
+| Close-up (17.46) | 149 min, peak 29.7, mean 27.5 | 108 min, peak 437.7, mean 67.0 | 170 min, peak 42.4, mean 23.9 |
+| Horizon (55.95) | 127 min, peak 117.1, mean 66.6 | 96 min, peak 106.9, mean 63.5 | 153 min, peak 87.9, mean 59.6 |
+| Side View (5.89) | 251 min, peak 100.2, mean 19.4 | 190 min, peak 278.8, mean 41.4 | 268 min, peak 73.2, mean 15.1 |
+| Side View mirrored (5.89) | 240 min, peak 37.9, mean 15.8 | 184 min, peak 244.4, mean 36.9 | 279 min, peak 201.9, mean 21.3 |
+| Far Out (1.41) | 253 min, peak 30.2, mean 6.1 | 190 min, peak 64.1, mean 9.0 | 280 min, peak 53.3, mean 6.0 |
+
+The peaks are brief: they come where a contour point runs along the limb. Measured as the pacing
+tests measure (`tests/pacing/tst_eclipse.qml`, the time warp making each interval 100 ms), every
+view in `fixed` at both sizes and Whole Earth in `orbit` and `sun` counted 19 or 20 frames in
+2000 ms against the expected 20.
+
 ## Scheduling
 
 `update()` is the one place that sets the renderer inputs. Unless the view is paused it takes
@@ -258,7 +333,8 @@ sets `timeMs = t` and the camera for `t` (during a camera flight the flight's ca
 target camera), emits `frameRequested` (the view calls
 `update()` on its `ShaderEffect` and, with the night sky on, on the night-sky items, so every
 scheduler update renders exactly one frame, also when the values did not change), computes the
-interval from the values just applied ([with the night sky](#the-schedulers-sky-term)), and re-arms one
+interval from the values just applied ([with the night sky](#the-schedulers-sky-term) and
+[the eclipse](#the-schedulers-eclipse-term)), and re-arms one
 single-shot `Timer` with it. The timer is armed in whole milliseconds rounded up, so the rate never
 exceeds `maxFps` on average, and shortened by how late the previous firing was (by at most half an
 interval), so the redraws keep the computed rate on average. Under the headless test setup the
@@ -294,7 +370,7 @@ Callers in the package pass 0: every change of `orbitSpeed`, `maxFps`, `maxInter
 `minuteTicks` becoming true, the
 item's `width` or `height`, each of the three textures (day map, night map, normal-specular map)
 reaching `Image.Ready`, each new cloud map shown (the bundled map, or a new live map after its swap),
-each `cloudMode` change, each `nightSky` change, the star table reaching `Image.Ready` (once per
+each `cloudMode` change, each `nightSky` change, each `solarEclipse` change, the star table reaching `Image.Ready` (once per
 `NightSky` item) and the Milky Way map reaching `Image.Ready` (once per `NightSky` item, after the
 first dark update requested it; [renderer.md](renderer.md#milky-way)), each `skyLabels` change and the
 constellations' line table reaching `Image.Ready` (once per `SkyLabels` item;
@@ -379,6 +455,13 @@ depending on where the counted minutes fall). The headless window swapped exactl
 frame per scheduler update, with and without the line; the frame counter on real hardware reports
 both counts ([measurement.md](measurement.md)).
 
+**Solar-eclipse notice.** While a solar eclipse is in progress anywhere on the Earth (`shadow.mjs`
+`solarEclipseInProgress` at `minuteMs`), the line ends with "Solar eclipse in progress", also when
+the shadow is not in frame. The notice is part of the line's binding on `minuteMs`, so it appears and
+disappears on the minute ticks: at the first minute boundary at which the eclipse is in progress and
+at the first one at which it is not. It adds no timer and no update; with the shadow out of frame
+the updates per minute stay those of the table above.
+
 ## Pause
 
 `pauseState` in `pacing.mjs` combines the signals below; any one pauses the view and adds its
@@ -446,7 +529,8 @@ In `RedrawScheduler.qml` and `CloudLayer.qml`; nothing else in the package has a
 `FrameAnimation`. The info line adds none either: it has no timer object of its own, and the redraw
 `Timer` fires on its minute boundaries (the row below). The night-sky items (`NightSky.qml`,
 `StarField.qml`, `MilkyWay.qml`, `SkyLabels.qml`) add none: they change only on the scheduler's
-updates. `SkyLabels.qml` lays its names and symbols out once per update, flight ticks included, and
+updates. The solar eclipse adds none: its shadow and its notice change only on the scheduler's updates
+and its minute ticks. `SkyLabels.qml` lays its names and symbols out once per update, flight ticks included, and
 from no change handler or `Qt.callLater`. The settings page has no
 timer.
 
@@ -501,8 +585,17 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   variants, invalid `dark`), the interval per view, motion mode, orientation and `maxFps`, and that no
   function reads the clock. `tests/qml/tst_sky.qml` checks that Qt Quick evaluates
   `redrawIntervalWithSkyMs` to the Node value.
+- `tests/node/pacing.eclipse.test.mjs`: the eclipse section. The term is `Infinity` at instants
+  without an eclipse (every view, both 4K orientations) and during an eclipse with the camera over
+  the shadow's antipode; at the greatest eclipse of 2024-04-08 in Whole Earth over its point the
+  shadow's speed (0.0945 px/s at 3840×2160) is at least that of NASA's published central line between
+  18:16 and 18:18 UT projected with `camera.mjs` (0.0870 px/s), and the interval is its one-pixel
+  time; the clamps, the time scale (also negative) and a frozen clock; in `orbit` and `sun` the
+  camera's motion enters the speed, which is never below the axis point's computed in the test with
+  the same two cameras; invalid inputs throw; no clock read.
 - `tests/pacing/tst_pacing.qml` (run by `tools/pacing-test.sh` on Xvfb with Mesa llvmpipe in a
-  192×108 window, every view with the cloud mode `off` and the night sky off) counts frames the
+  192×108 window, every view with the cloud mode `off`, the night sky off and the `solarEclipse`
+  input off, so that the cases at the real clock count the globe alone also during an eclipse) counts frames the
   window actually swapped:
   - **Per motion mode and size:** the four sizes are simulated with `pixelWidth`/`pixelHeight`, and
     `timeScale` is chosen so that the computed interval is 100 ms (neither clamp binds); 2000 ms are
@@ -567,7 +660,8 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   - **Screenshots:** the line over the Close-up view in a 1280×720 and a 720×1280 window
     (`build/screenshots/wallpaper-infoline-landscape.png`, `…-portrait.png`), 32 px from the left
     and 28 px above the bottom; narrower than the text, it wraps upwards and keeps its margins.
-- `tests/pacing/tst_maxquality.qml`: the "maximum quality" setting through `WallpaperView`: `maxFps`
+- `tests/pacing/tst_maxquality.qml`: the "maximum quality" setting through `WallpaperView` (the
+  view's `solarEclipse` input off, as the still camera runs at the real clock): `maxFps`
   60 when on, 30 when off, absent or not a boolean; an orbit at 3°/s at a simulated 11520×6480 (raw
   interval 9.5 ms) made 116 updates in 2000 ms when on and 58 when off; an antipodal flight
   (5691 ms) made 343 updates when on (341.4 at 60 per second) and 172 when off (170.7 at 30); a still
@@ -632,6 +726,23 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   - **Off:** with the constellations off, no `SkyLabels`, `SkyNames` or line table object exists and
     the night orbit keeps the night sky's interval and frame count; with the night sky off and the
     constellations on, none exists either and the interval is the globe's.
+- `tests/pacing/tst_eclipse.qml`: the [scheduler's eclipse term](#the-schedulers-eclipse-term), with
+  the setup of `tst_pacing.qml`, the clock starting at the greatest eclipse of 2024-04-08 and the
+  camera over its point:
+  - **Per view, size and motion:** every view in `fixed` at 3840×2160 and 2160×3840 and Whole Earth in
+    `orbit` and `sun` at 3840×2160: the scheduler's interval equals the shorter of `redrawIntervalMs`
+    and `eclipseIntervalMs` computed in the test for the instant of its last update, and the frame
+    count over 2000 ms lies in the band (19 or 20 of 20 measured); in Whole Earth the eclipse sets the
+    interval.
+  - **Today's rate:** before P1 on the same day and at the greatest eclipse with `solarEclipse` off,
+    the interval equals `redrawIntervalMs` and the count is 20.
+  - **Out of frame:** with the camera over the shadow's antipode the interval is the globe's.
+  - **Pause:** zero frames and no update in 2000 ms, the timer stopped, no boost.
+  - **Notice:** through `WallpaperView` with the info line on, above Prague in `fixed` at 3840×2160,
+    the shadow out of frame, one simulated minute per 2 s across P1 and across P4: the notice appears
+    at 15:42:00 and disappears at 20:53:00 UTC (the first minute boundaries at which the eclipse is and
+    is no longer in progress, at most 150 ms real late), with one text change per boundary and 3
+    updates per simulated minute, `framesPerMinuteWithMinuteTicks` of the globe's interval.
 - `tests/clouds/tst_liveclouds.qml` ([clouds.md](clouds.md#tests)) checks the cloud layer's share:
   a live-cloud check that finds the same map makes no scheduler update, a new map exactly one, and a
   paused view runs neither cloud timer.

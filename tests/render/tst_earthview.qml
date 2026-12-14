@@ -17,7 +17,9 @@
 // hold their pixel assertions); the Milky Way cases also check that the Milky Way is in view, and
 // the day-side case that its map is not loaded. The sky-labels cases show the constellation figures,
 // names and deep-sky objects too (tests/render/tst_skylabels.qml holds their pixel assertions) and
-// check that a name or an object is shown.
+// check that a name or an object is shown. The eclipse cases show the total solar eclipse of
+// 2024-04-08 at NASA's instant of greatest eclipse (tests/render/tst_eclipse.qml holds the
+// umbra's pixel assertions at 4K).
 // Fixtures (build/render/fixtures/: day maps grey.png, quadrants.png, polar.png; night maps
 // night-black.png, night-grey.png; normal-specular maps flat.png, ocean.png, no-ocean.png;
 // cloud maps clouds-none.png, clouds-full.png, clouds-patch.png; Milky Way map milkyway-black.ktx)
@@ -374,6 +376,19 @@ Item {
             ];
         }
 
+        // Reference cases at the total solar eclipse of 2024-04-08, NASA's instant of greatest
+        // eclipse (18:17:18.3 UT at 25°17.2′ N, 104°08.3′ W): the Moon's shadow on the surface, in
+        // Whole Earth over the point and in Close-up, and on the bundled clouds' shell.
+        function eclipseReferenceCases() {
+            const time = "2024-04-08T18:17:18.300Z", point = { lat: 25 + 17.2 / 60, lon: -(104 + 8.3 / 60) };
+            return [
+                { name: "eclipse-whole-earth", time: time, view: "wholeEarth", lat: point.lat, lon: point.lon },
+                Object.assign({ name: "eclipse-close-up", time: time, view: "closeUp" }, closeUpCamera(point)),
+                { name: "eclipse-clouds-whole-earth", time: time, view: "wholeEarth", lat: point.lat, lon: point.lon,
+                    extra: { cloudMode: "bundled" } }
+            ];
+        }
+
         function caseProps(c) {
             return Object.assign({ time: new Date(c.time), view: c.view, lat: c.lat, lon: c.lon }, c.extra || {});
         }
@@ -384,7 +399,7 @@ Item {
 
         function test_reference_data() {
             const rows = [];
-            for (const c of referenceCases().concat(cloudReferenceCases(), nightSkyReferenceCases()))
+            for (const c of referenceCases().concat(cloudReferenceCases(), nightSkyReferenceCases(), eclipseReferenceCases()))
                 for (const o of orientations)
                     rows.push({ tag: c.name + "-" + o.name, c: c, size: o });
             return rows;
@@ -424,6 +439,8 @@ Item {
                     + JSON.stringify(labels.shownSymbolIds));
                 verify(labels.shownIds.length + labels.shownSymbolIds.length >= 1, data.tag + ": a name or an object is shown");
             }
+            if (data.c.name.startsWith("eclipse-"))
+                compare(r.view.eclipseUniforms.eclipseOn, 1, data.tag + ": the eclipse is in progress");
             if (data.c.milkyWay === "unloaded") {
                 const image = findChild(r.view, "milkyWayImage");
                 compare(image.source.toString(), "", data.tag + ": the Milky Way map is not requested");

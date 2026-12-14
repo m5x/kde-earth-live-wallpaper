@@ -24,8 +24,12 @@ above your place) they are 1.46 on a 1920×1080 screen and 2.92 on a 3840×2160 
 the night sky off. While the view is dark the night sky's stars set the pace in most views: 9.30 on
 1920×1080 and 18.60 on 3840×2160. Over a whole day at Prague Castle that averages 4.92 and 9.83
 redraws per minute (from 6.92 at midsummer to 12.49 at midwinter on 3840×2160), because the view is
-dark for 44 % of the day on average ([pacing.md](pacing.md#rates-with-the-sky)). Settings that change
-the cost:
+dark for 44 % of the day on average ([pacing.md](pacing.md#rates-with-the-sky)). During a solar
+eclipse, for the few hours a year the Moon's shadow is in frame, the default view on 3840×2160 redraws
+5.67 times a minute at the greatest eclipse of 2024-04-08 instead of 2.92, and 12.1 on average while
+the shadow of that eclipse was in frame (19.6 for the eclipse of 2026-08-12), so that the shadow
+glides by one pixel at a time; at every other time the rates are unchanged
+([pacing.md](pacing.md#rates-with-the-eclipse)). Settings that change the cost:
 
 | Setting | Effect on the cost |
 |---|---|
@@ -132,14 +136,17 @@ built-in clouds.
 | Show the info line | `InfoLine` | off |
 
 A line of text at the bottom left of the wallpaper, as in Earth Now: your place, the date and time to
-the minute, where the Sun is overhead, and "Live clouds" while a live cloud map is shown, for example
-`Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.0° N, 29.4° W`. Dates and numbers follow your
+the minute, where the Sun is overhead, "Live clouds" while a live cloud map is shown, and "Solar
+eclipse in progress" while the Moon's shadow falls anywhere on the Earth, for example
+`Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.0° N, 29.4° W`. The eclipse notice shows from the
+first partial eclipse anywhere on the Earth to the last, also when the shadow is on the far side of
+the globe, and appears and disappears on the minute. Dates and numbers follow your
 system's formats. On a narrow screen the line wraps upwards instead of being cut off.
 
 Cost: the line changes once a minute, on the minute, in the same frame as a redraw of the globe, so
 a still camera redraws at least once a minute and at every minute boundary: by day or with the night
 sky off, 2 instead of 1.46 redraws per minute on a 1920×1080 screen, 3 instead of 2.92 on a
-3840×2160 screen ([pacing.md](pacing.md#info-line)). While the line is off, or the wallpaper is covered or paused, it
+3840×2160 screen ([pacing.md](pacing.md#info-line)). The eclipse notice adds no redraw. While the line is off, or the wallpaper is covered or paused, it
 costs nothing: no timer runs for it and it is not even loaded.
 
 ### Night sky

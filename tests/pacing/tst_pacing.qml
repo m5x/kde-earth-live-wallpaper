@@ -92,10 +92,11 @@ Item {
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/EarthView.qml"));
             compare(component.status, Component.Ready, "EarthView.qml failed to load: " + component.errorString());
             const parent = parentItem ? parentItem : root;
-            // Clouds and the night sky off: the frame counts are those of the globe alone, and no
-            // view can reach a live-cloud server.
+            // Clouds, the night sky and the solar eclipse off: the frame counts are those of the
+            // globe alone, also at the real clock during an eclipse, and no view can reach a
+            // live-cloud server.
             const view = createTemporaryObject(component, parent,
-                Object.assign({ width: parent.width, height: parent.height, cloudMode: "off", nightSky: false }, props));
+                Object.assign({ width: parent.width, height: parent.height, cloudMode: "off", nightSky: false, solarEclipse: false }, props));
             verify(view, "EarthView could not be instantiated");
             const scheduler = findChild(view, "redrawScheduler");
             verify(scheduler, "RedrawScheduler 'redrawScheduler' not found");

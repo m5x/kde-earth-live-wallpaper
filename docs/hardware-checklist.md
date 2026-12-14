@@ -1,7 +1,8 @@
-# To be confirmed on real hardware: settings page, info line and night sky
+# To be confirmed on real hardware: settings page, info line, night sky and solar eclipse
 
-The settings page, the info line, the "maximum quality" setting, the translations and the night sky
-(its switches, the star image, the Milky Way map and the constellation labels) are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
+The settings page, the info line, the "maximum quality" setting, the translations, the night sky
+(its switches, the star image, the Milky Way map and the constellation labels) and the solar eclipse
+(the shadow's look and its notice) are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
 `tools/render-test.sh`; [development.md](development.md)). The development host has no Plasma session
 and renders with Mesa llvmpipe only, so the items below have not been exercised in Plasma's own hosts
 or on a real GPU. Each item lists its steps and the expected result; record the outcome next to it.
@@ -183,3 +184,34 @@ headless tests run at a ratio of 1 and stand in for 2.
    or symbol the Earth's edge would cut is left out, so nothing is drawn over the Earth's disc; the
    figures' lines are thin and even; over the day side the names, symbols and lines are fainter than in
    deep night.
+
+## 12. Solar eclipse
+
+The wallpaper always shows the present, so the shadow and its notice can be seen in Plasma only
+while a real solar eclipse is in progress; [measurement.md](measurement.md#solar-eclipse-scenarios)
+lists the next ones with their times and prints where the shadow is.
+
+Before a real eclipse:
+
+1. Run `nix develop --command tools/render-test.sh` and view the grabs of
+   `build/render/eclipse-4k/` at 100 % on both 4K screens: `wholeEarth-landscape.png`,
+   `closeUp-landscape.png` on the landscape screen, `wholeEarth-portrait.png`,
+   `closeUp-portrait.png` on the portrait screen (the total eclipse of 2024-04-08 at its greatest
+   eclipse, the shipped maps, rendered with Mesa llvmpipe).
+2. Expected: a soft half-shadow over a wide area of the Americas and the Pacific, darkest in a core
+   around the umbra over Mexico; record whether the core's look, with upstream's exponent 0.6
+   (`ECLIPSE_SURFACE_EXPONENT` in `shaders/earth.frag`, [renderer.md](renderer.md#solar-eclipse)),
+   is kept, or whether the linear fraction (a sharper, smaller dark spot) is wanted instead.
+
+During a real eclipse, on both 4K screens:
+
+1. Set the desktop with the desktop script of measurement.md: `Motion` `fixed`, the place at the
+   printed shadow axis, the clouds live, the info line on.
+2. Expected: the shadow's core over the printed point, with the look recorded above; the half-shadow
+   fades out smoothly on the ground and darkens the clouds as well (on the clouds without the core's
+   exponent); the shadow moves smoothly, without visible jumps; away from the shadow the globe looks
+   as on any other day.
+3. With the info line on, the line ends with "Solar eclipse in progress" on the desktop and on the
+   lock screen (section 4's set-up), also with the place on the far side of the Earth from the
+   shadow; with a catalog installed (section 5) the notice is translated in both hosts. It disappears
+   on the minute after the eclipse has ended.

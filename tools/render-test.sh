@@ -12,10 +12,14 @@
 # against the figure segments, which this script decodes from the assembled line table into
 # build/render/fixtures/lines.mjs (tests/render/lines-fixture.mjs), and against skylayout.mjs;
 # tests/render/tst_milkyway.qml asserts the Milky Way against fixture maps that this script
-# writes as BC1 KTX files (tests/render/milkyway-fixtures.mjs). The script then compares
-# every grab with tests/render/reference/<case>-<orientation>.png. The X server picks its
-# own free display, so runs in several worktrees at the same time do not share or stop each
-# other's display.
+# writes as BC1 KTX files (tests/render/milkyway-fixtures.mjs);
+# tests/render/tst_eclipse.qml asserts the solar eclipse's umbra against NASA's greatest-eclipse
+# point in 3840×2160 and 2160×3840 frames and saves its grabs in build/render/eclipse-4k/, which
+# are not compared with references. The script then compares every grab directly in
+# build/render/ with tests/render/reference/<case>-<orientation>.png. The X screen is
+# 3840×3840 at 24 bits, large enough for the 4K frames in both orientations. The X server
+# picks its own free display, so runs in several worktrees at the same time do not share or
+# stop each other's display.
 #
 # Usage: tools/render-test.sh [--update-reference]
 #   --update-reference  copy every fresh grab over its reference image (inspect them
@@ -57,7 +61,7 @@ fail() {
 earthlive_scratch_env build/scratch/render
 
 rm -rf "$render_dir"
-mkdir -p "$fixture_dir"
+mkdir -p "$fixture_dir" "$render_dir/eclipse-4k"
 
 # Deterministic fixture maps for the assertions. Day maps: uniform mid-grey; four coloured
 # quadrants (north-west red, north-east green, south-west blue, south-east yellow); and a
@@ -105,7 +109,7 @@ shopt -u nullglob
 export QT_QPA_PLATFORM=xcb
 export QSG_RHI_BACKEND=opengl
 
-# One Xvfb display for the renderer probe and every test file. --auto-display lets
+# One Xvfb display of 3840×3840 for the renderer probe and every test file. --auto-display lets
 # the X server bind the first free display itself (Xvfb -displayfd), so
 # concurrent runs from several worktrees each get their own display; with a
 # failed server start xvfb-run reports DISPLAY ":" without a number. Xvfb's
@@ -113,7 +117,7 @@ export QSG_RHI_BACKEND=opengl
 # file on exit; the log holds harmless xkbcomp keysym warnings and is shown only
 # on failure.
 status=0
-xvfb-run --auto-display --error-file=>(cat >"$xvfb_log") bash -c '
+xvfb-run --auto-display --server-args="-screen 0 3840x3840x24" --error-file=>(cat >"$xvfb_log") bash -c '
     if [ "$DISPLAY" = ":" ]; then
         echo "render-test: xvfb-run did not report a display number" >&2
         exit 1

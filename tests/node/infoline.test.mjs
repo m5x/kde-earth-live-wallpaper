@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Checks of package/contents/ui/infoline.mjs: the composition of the info line (with and
-// without the place, with and without live clouds, the separator and texts from the translator)
+// without the place, with and without live clouds and the solar-eclipse notice, the separator and
+// texts from the translator)
 // and the coordinate format (one decimal, hemisphere from the value as shown, the locale's
 // number format passed in).
 import { test } from "node:test";
@@ -13,12 +14,14 @@ const EN = {
     separator: "  ·  ",
     sunOverhead: (lat, lon) => "Sun overhead at " + lat + ", " + lon,
     liveClouds: "Live clouds",
+    solarEclipse: "Solar eclipse in progress",
 };
 // A stub with recognisable texts, to show that every text comes from the translator.
 const MARKED = {
     separator: " | ",
     sunOverhead: (lat, lon) => "[sun " + lat + " " + lon + "]",
     liveClouds: "[live]",
+    solarEclipse: "[eclipse]",
 };
 
 const C_NUMBER = (value, decimals) => value.toFixed(decimals);
@@ -35,6 +38,16 @@ test("place, date and time, sun overhead; live clouds only while a live map is s
         "Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W", "only true shows live clouds");
 });
 
+test("the solar-eclipse notice only while true, after the live-clouds note", () => {
+    assert.equal(composeInfoLine(Object.assign({}, PARTS, { solarEclipse: true }), EN),
+        "Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W  ·  Solar eclipse in progress");
+    assert.equal(composeInfoLine(Object.assign({}, PARTS, { liveClouds: true, solarEclipse: true }), EN),
+        "Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W  ·  Live clouds  ·  Solar eclipse in progress");
+    for (const value of [false, "yes", 1, undefined])
+        assert.equal(composeInfoLine(Object.assign({}, PARTS, { solarEclipse: value }), EN),
+            "Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W", String(value));
+});
+
 test("an empty or missing place is omitted", () => {
     for (const placeName of ["", "   ", undefined, null, 42]) {
         assert.equal(composeInfoLine(Object.assign({}, PARTS, { placeName: placeName }), EN),
@@ -44,8 +57,8 @@ test("an empty or missing place is omitted", () => {
 });
 
 test("the separator and every text come from the translator", () => {
-    assert.equal(composeInfoLine(Object.assign({}, PARTS, { liveClouds: true }), MARKED),
-        "Prague | 20 03 2026 14:05 | [sun 0.1° S 32.6° W] | [live]");
+    assert.equal(composeInfoLine(Object.assign({}, PARTS, { liveClouds: true, solarEclipse: true }), MARKED),
+        "Prague | 20 03 2026 14:05 | [sun 0.1° S 32.6° W] | [live] | [eclipse]");
 });
 
 test("coordinates: one decimal, hemisphere from the sign, the magnitude without a sign", () => {

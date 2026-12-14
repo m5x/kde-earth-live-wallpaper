@@ -52,6 +52,9 @@ Item {
             verify(wallpaper, "WallpaperView could not be instantiated");
             const view = findChild(wallpaper, "earthView");
             verify(view, "EarthView 'earthView' not found");
+            // The still camera's interval and frame count are the globe's alone, also at the real
+            // clock during a solar eclipse.
+            view.solarEclipse = false;
             const scheduler = findChild(view, "redrawScheduler");
             frameSpy.target = view.Window.window;
             tryVerify(() => view.ready, 30000, "the view did not become ready");

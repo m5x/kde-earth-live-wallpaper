@@ -116,6 +116,16 @@ Item {
             compare(line.text, "Prague⟦  ·  ⟧20.03.26 14:05⟦  ·  ⟧⟦Sun overhead at ⟦0,0° N⟧, ⟦29,4° W⟧⟧⟦  ·  ⟧⟦Live clouds⟧");
             const fallback = createTemporaryObject(component, root, { placeSource: "fallback", minuteMs: Date.UTC(2026, 2, 20, 14, 5, 0) });
             verify(fallback.text.indexOf("⟦Prague Castle⟧") === 0, fallback.text);
+            // The solar-eclipse notice: at a minute of the total solar eclipse of 2024-04-08, and not
+            // an hour before its first penumbral contact (15:42 UT).
+            const eclipse = createTemporaryObject(component, root, { placeName: "Prague", placeSource: "chosen",
+                minuteMs: Date.UTC(2024, 3, 8, 18, 17, 0) });
+            console.log("translation: info line during the eclipse \"" + eclipse.text + "\"");
+            verify(eclipse.text.endsWith("⟦  ·  ⟧⟦Solar eclipse in progress⟧"), eclipse.text);
+            const before = createTemporaryObject(component, root, { placeName: "Prague", placeSource: "chosen",
+                minuteMs: Date.UTC(2024, 3, 8, 14, 42, 0) });
+            verify(before.text.indexOf("Solar eclipse") < 0, before.text);
+            verify(before.text.endsWith("⟧⟧"), before.text);
         }
     
         // The night sky's names. Like the info line, SkyNames.qml and SkyLabels.qml run here without a

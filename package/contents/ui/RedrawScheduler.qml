@@ -3,7 +3,9 @@
 // the renderer's time and camera inputs (its read-only `timeMs` and `camera`). After each
 // update it re-arms one single-shot Timer with the time until the picture moves one
 // device pixel (pacing.mjs): the globe's interval or, with the night sky on and the view dark
-// at the update's instant, the shorter of the globe's and the sky's; a FrameAnimation runs only while a boost lasts; every pause
+// at the update's instant, the shorter of the globe's and the sky's; with the solar eclipse on,
+// while an eclipse is in progress and its shadow in frame at the update's instant, the shorter
+// of that and the shadow's; a FrameAnimation runs only while a boost lasts; every pause
 // signal stops both. Non-visual: an Item only so that the Window and Screen attached
 // properties and the effective visibility of the view are available. A change of the
 // camera's target (place, view parameters, motion, sun offset) starts a camera flight
@@ -65,6 +67,11 @@ Item {
     // pacing.mjs SKY_PACING.darkAbove), the night sky's motion enters the one-pixel rule. Off by
     // default and then without any effect on the schedule.
     property bool nightSky: false
+
+    // Solar eclipse: while true, a solar eclipse is in progress and the shadow is in frame
+    // (pacing.mjs eclipseIntervalMs), the shadow's motion enters the one-pixel rule. Off by
+    // default and then without any effect on the schedule.
+    property bool solarEclipse: false
 
     // Debug frame counter: off by default and then without any cost.
     property bool debugFrameCounter: false
@@ -191,11 +198,31 @@ Item {
 
     // The redraw interval after an update: the globe's (pacing.mjs redrawIntervalMs) or, with the
     // night sky on, redrawIntervalWithSkyMs for the update's instant and target camera, which adds
-    // the sky's term while the view is dark there (sky.mjs exposureAt).
+    // the sky's term while the view is dark there (sky.mjs exposureAt). With the solar eclipse on,
+    // the shorter of that and the eclipse's term (pacing.mjs eclipseIntervalMs, Infinity unless an
+    // eclipse is in progress with the shadow in frame) for the update's instant, its target camera
+    // and the target camera ECLIPSE_PACING.stepMs later.
     function computeInterval(safe) {
         const s = safe ? safe : root.inputs();
         if (!(root.pixelWidth > 0 && root.pixelHeight > 0 && isFinite(root.pixelWidth) && isFinite(root.pixelHeight)))
             return s.maxIntervalMs;
+        const base = root.baseInterval(s);
+        if (!root.solarEclipse || !isFinite(priv.timeMs) || priv.targetCamera === null)
+            return base;
+        return Math.min(base, Pacing.eclipseIntervalMs({
+            timeMs: priv.timeMs,
+            camera: priv.targetCamera,
+            cameraLater: root.targetAt(priv.timeMs + Pacing.ECLIPSE_PACING.stepMs, s),
+            pixelWidth: root.pixelWidth,
+            pixelHeight: root.pixelHeight,
+            maxFps: s.maxFps,
+            maxIntervalMs: s.maxIntervalMs,
+            timeScale: priv.timeScale
+        }));
+    }
+
+    // The globe's interval, or the globe's and the sky's (see computeInterval).
+    function baseInterval(s) {
         if (root.nightSky && isFinite(priv.timeMs) && priv.targetCamera !== null) {
             const dark = Sky.exposureAt(priv.targetCamera.lat, priv.targetCamera.lon, priv.timeMs).dark;
             return Pacing.redrawIntervalWithSkyMs({
@@ -421,6 +448,7 @@ Item {
     onShiftYChanged: root.requestFlight()
     onSunOffsetChanged: root.requestFlight()
     onNightSkyChanged: root.boost(0)
+    onSolarEclipseChanged: root.boost(0)
     onMaxFpsChanged: root.boost(0)
     onMaxIntervalMsChanged: root.boost(0)
     // On: one update, so the minute value is there at once. Off: no update; the minute value is

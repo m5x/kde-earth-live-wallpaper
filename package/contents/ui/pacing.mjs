@@ -2,11 +2,13 @@
 //
 // Frame pacing for Earth Live: where the camera looks in each motion mode, how long the
 // picture can stand still before it moves one device pixel, how fast the sky moves against
-// the camera (the sky section), and when the view is paused.
+// the camera (the sky section), how fast the solar eclipse's shadow moves in the frame (the
+// eclipse section), and when the view is paused.
 // Every function is pure: no clock reads, no state. RedrawScheduler.qml is the only
 // caller in the package; it reads the clock, passes the instant in and arms its timer
 // with the globe interval (redrawIntervalMs) or, with the night sky on, with
-// redrawIntervalWithSkyMs.
+// redrawIntervalWithSkyMs, and with the eclipse on, with the shorter of that and
+// eclipseIntervalMs.
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006): desiredFps, targetLon and targetLat in the
@@ -24,12 +26,14 @@
 // - The default motion is "fixed" (stay above the place); upstream's default is "orbit".
 //
 // The file is an ECMAScript module that Node imports natively and QML imports with
-// `import "pacing.mjs" as Pacing`. It imports cameraBasis and frameGeometry from
-// ./camera.mjs and GMST_HOURS_PER_DAY from ./astronomy.mjs (the sky section). No top-level
+// `import "pacing.mjs" as Pacing`. It imports cameraBasis, frameGeometry and projectToScreen
+// from ./camera.mjs, GMST_HOURS_PER_DAY from ./astronomy.mjs (the sky section), and
+// shadowGeometry and shadowContour from ./shadow.mjs (the eclipse section). No top-level
 // await, no `import.meta`.
 
 import { GMST_HOURS_PER_DAY } from "./astronomy.mjs";
-import { cameraBasis, frameGeometry } from "./camera.mjs";
+import { cameraBasis, frameGeometry, projectToScreen } from "./camera.mjs";
+import { shadowGeometry, shadowContour } from "./shadow.mjs";
 
 // --- Constants ----------------------------------------------------------------------
 
@@ -305,6 +309,92 @@ export function redrawIntervalWithSkyMs({ motion, speed, camera, pixelWidth, pix
         motion: motion, speed: speed, camera: camera, pixelWidth: pixelWidth, pixelHeight: pixelHeight,
         maxFps: maxFps, maxIntervalMs: maxIntervalMs, timeScale: timeScale, rule: rule,
     }));
+}
+
+// --- Eclipse ------------------------------------------------------------------------
+// While a solar eclipse is in progress (shadow.mjs), the Moon's shadow moves over the globe.
+// Its ground points that carry contrast (shadow.mjs shadowContour: the axis, the half-overlap
+// line and the umbra's edge) enter the one-pixel rule while one of them is in frame on the
+// globe's visible side.
+
+/**
+ * The eclipse's pacing rule, the only place that holds it: the fastest visible contour point
+ * may move thresholdPx device pixels between two redraws; its speed is the distance it moves
+ * over stepMs of simulated time. Confirmed in docs/decisions.md, "Planets and Moon"; to be
+ * confirmed on real hardware.
+ */
+export const ECLIPSE_PACING = Object.freeze({ thresholdPx: 1, stepMs: 10000 });
+
+function checkEclipseRule(rule) {
+    if (rule === null || typeof rule !== "object")
+        throw new TypeError("rule must be an object { thresholdPx, stepMs }");
+    positive("rule.thresholdPx", rule.thresholdPx);
+    positive("rule.stepMs", rule.stepMs);
+    return rule;
+}
+
+/**
+ * The device-pixel position of a ground point (unit sphere, or null) when it lies on the
+ * globe's side facing the camera and inside the frame, else null.
+ */
+function visibleOnScreen(p, camera, position, pixelWidth, pixelHeight) {
+    if (p === null)
+        return null;
+    if (p.x * (position.x - p.x) + p.y * (position.y - p.y) + p.z * (position.z - p.z) <= 0)
+        return null;
+    const s = projectToScreen(p, camera, pixelWidth, pixelHeight);
+    return s.inFront && s.x >= 0 && s.x <= pixelWidth && s.y >= 0 && s.y <= pixelHeight ? s : null;
+}
+
+/**
+ * Device pixels per second of simulated time that the fastest visible point of the shadow's
+ * contour moves: each contour point (shadow.mjs shadowContour) at timeMs seen with camera, and
+ * the same point at timeMs + rule.stepMs seen with cameraLater (the camera of that instant, so
+ * the camera's motion counts; camera when omitted); only points in frame on the globe's visible
+ * side at both instants count. 0 when no eclipse is in progress or no contour point is visible.
+ * camera and cameraLater are camera.mjs params objects; pixelWidth and pixelHeight are the
+ * view's full size in device pixels.
+ */
+export function eclipsePxPerSec({ timeMs, camera, cameraLater, pixelWidth, pixelHeight, rule = ECLIPSE_PACING }) {
+    finite("timeMs", timeMs);
+    checkCamera(camera);
+    const later = cameraLater === undefined ? camera : checkCamera(cameraLater);
+    positive("pixelWidth", pixelWidth);
+    positive("pixelHeight", pixelHeight);
+    checkEclipseRule(rule);
+    const a = shadowContour(shadowGeometry(timeMs));
+    if (a.length === 0)
+        return 0;
+    const b = shadowContour(shadowGeometry(timeMs + rule.stepMs));
+    const posA = cameraBasis(camera).position, posB = cameraBasis(later).position;
+    let best = 0;
+    for (let i = 0; i < a.length && i < b.length; i++) {
+        const sa = visibleOnScreen(a[i], camera, posA, pixelWidth, pixelHeight);
+        if (sa === null)
+            continue;
+        const sb = visibleOnScreen(b[i], later, posB, pixelWidth, pixelHeight);
+        if (sb !== null)
+            best = Math.max(best, Math.hypot(sb.x - sa.x, sb.y - sa.y));
+    }
+    return best / (rule.stepMs / 1000);
+}
+
+/**
+ * The eclipse's term of the redraw interval, real milliseconds: until the fastest visible
+ * contour point has moved rule.thresholdPx device pixels (eclipsePxPerSec times |timeScale|),
+ * clamped to [1000 / maxFps, maxIntervalMs]; Infinity when no eclipse is in progress, no
+ * contour point is visible or the clock stands still. Unrounded.
+ */
+export function eclipseIntervalMs({ timeMs, camera, cameraLater, pixelWidth, pixelHeight, maxFps, maxIntervalMs, timeScale = 1, rule = ECLIPSE_PACING }) {
+    positive("maxFps", maxFps);
+    positive("maxIntervalMs", maxIntervalMs);
+    finite("timeScale", timeScale);
+    const pxPerRealSec = eclipsePxPerSec({
+        timeMs: timeMs, camera: camera, cameraLater: cameraLater, pixelWidth: pixelWidth, pixelHeight: pixelHeight, rule: rule,
+    }) * Math.abs(timeScale);
+    if (!(pxPerRealSec > 0))
+        return Infinity;
+    return Math.min(maxIntervalMs, Math.max(1000 / maxFps, 1000 * rule.thresholdPx / pxPerRealSec));
 }
 
 // --- Pause --------------------------------------------------------------------------

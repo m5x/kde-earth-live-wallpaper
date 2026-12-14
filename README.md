@@ -42,6 +42,11 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   objects**: the constellation figures with their names, and nebulae, star clusters and galaxies
   marked with their names, fading out over the day side. The names are translatable (constellation
   names in Latin, object names in English); catalogue designations such as M57 stay as they are.
+- **Solar eclipses:** during a solar eclipse the Moon's shadow falls on the globe where it really
+  falls, a soft half-shadow with a dark core on the ground and on the clouds: for the eclipses of
+  2023 and 2024 within a few kilometres of NASA's predicted central line, more where the shadow
+  grazes the Earth at sunrise or sunset or crosses the polar regions. The info line says "Solar
+  eclipse in progress" while the eclipse lasts anywhere on the Earth.
 - **Five views:** Whole Earth, Close-up, Horizon, Side View (globe on the left or right) and Far Out,
   each fine-tunable (zoom, pitch, heading, rotation, field of view, horizontal and vertical framing).
   Landscape and portrait screens show the same globe with the same perspective. When you change the
@@ -54,8 +59,8 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
 - **Adaptive frame rate with pause:** a new frame only when the picture has moved by one pixel, at
   most 30 frames per second (60 with the "maximum quality" switch), and nothing drawn while the
   wallpaper is hidden ([Efficiency](#efficiency)).
-- **An optional info line** at the bottom left: your place, the date and time, and where the Sun is
-  overhead.
+- **An optional info line** at the bottom left: your place, the date and time, where the Sun is
+  overhead, and a notice during a solar eclipse.
 - **A settings page** on the desktop and on the lock screen, in English; every text is translatable.
 
 ## Requirements
@@ -226,7 +231,10 @@ night sky off; while the view is dark the stars of the night sky set the pace, 9
 frames per minute, so that they glide instead of jumping. Over a day at Prague Castle that averages
 4.92 and 9.83 frames per minute, depending on the season ([docs/settings.md](docs/settings.md#costs-at-a-glance),
 [docs/pacing.md](docs/pacing.md#rates-with-the-sky)). Switching the night sky off keeps the rate of
-the day; the constellations add no redraws. An orbit or a close
+the day; the constellations add no redraws. During a solar eclipse, while the Moon's shadow is in
+frame, its motion sets the pace too, so that it glides: 5.67 instead of 2.922 frames per minute on a
+3840×2160 screen at the greatest eclipse of 2024-04-08, for a few hours a year
+([docs/pacing.md](docs/pacing.md#rates-with-the-eclipse)). An orbit or a close
 view draws more often, and camera flights draw at up to 30 frames per second (60 with "maximum
 quality") for a few seconds. When the wallpaper's window is hidden, the redraw timer stops entirely.
 When the desktop is covered, locked or the screens are off, no Qt Quick signal says so: a Wayland

@@ -17,10 +17,12 @@
 // `import.meta`.
 
 /**
- * The info line: the place (omitted when empty), the date and time, where the Sun is overhead
- * and, when a live cloud map is shown, the live-clouds note, joined with tr.separator.
- * parts: { placeName, dateTimeText, sunLatText, sunLonText, liveClouds }.
- * tr: { separator, sunOverhead(latText, lonText), liveClouds } with the translated texts.
+ * The info line: the place (omitted when empty), the date and time, where the Sun is overhead,
+ * when a live cloud map is shown the live-clouds note, and while a solar eclipse is in progress
+ * the eclipse notice (upstream's order), joined with tr.separator.
+ * parts: { placeName, dateTimeText, sunLatText, sunLonText, liveClouds, solarEclipse }.
+ * tr: { separator, sunOverhead(latText, lonText), liveClouds, solarEclipse } with the translated
+ * texts.
  */
 export function composeInfoLine(parts, tr) {
     const p = parts || {};
@@ -31,6 +33,8 @@ export function composeInfoLine(parts, tr) {
     items.push(tr.sunOverhead(p.sunLatText, p.sunLonText));
     if (p.liveClouds === true)
         items.push(tr.liveClouds);
+    if (p.solarEclipse === true)
+        items.push(tr.solarEclipse);
     return items.join(tr.separator);
 }
 

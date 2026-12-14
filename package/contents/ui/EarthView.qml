@@ -13,10 +13,12 @@
 // (NightSky.qml); it is loaded and drawn only from the scheduler's updates, the Milky Way map only
 // once the view has been dark. With the constellations on too (skyLabels), the night sky also draws
 // the constellation figures, names and deep-sky objects (SkyLabels.qml), laid out once per
-// scheduler update. The star table, the Milky Way map and the constellations' line table reaching
+// scheduler update. While a solar eclipse is in progress, the globe shows the Moon's shadow: its
+// geometry comes from shadow.mjs for the scheduler's instant, once per scheduler update. The star table, the Milky Way map and the constellations' line table reaching
 // Image.Ready each ask the scheduler for a redraw. The renderer's time and camera inputs are written
 // only by the RedrawScheduler, which redraws when the picture has moved one device pixel (with
-// the night sky on and the view dark, when a star has) and stops while the view is paused. A change of the camera's target
+// the night sky on and the view dark, when a star has; during a solar eclipse with the shadow in
+// frame, when the shadow has) and stops while the view is paused. A change of the camera's target
 // (place, view, camera parameters, motion) makes the camera fly to it (docs/camera.md).
 // JavaScript runs only when an input changes and during a camera flight, never per frame
 // otherwise. See docs/renderer.md and docs/pacing.md.
@@ -28,6 +30,7 @@ import "camera.mjs" as Camera
 import "astronomy.mjs" as Astronomy
 import "pacing.mjs" as Pacing
 import "clouds.mjs" as Clouds
+import "shadow.mjs" as Shadow
 
 Item {
     id: root
@@ -110,6 +113,12 @@ Item {
     // the next scheduler update.
     property bool skyLabels: false
 
+    // Solar eclipse (docs/renderer.md "Shading"): while a solar eclipse is in progress, the globe
+    // shows the Moon's shadow and, while the shadow is in frame, its motion enters the redraw
+    // interval (docs/pacing.md). Test input: the wallpaper leaves it true; false draws and paces
+    // exactly as without the eclipse. A change takes effect with the next scheduler update.
+    property bool solarEclipse: true
+
     // Debug: log frames per minute to the journal every debugLogPeriodMs (docs/pacing.md).
     property bool debugFrameCounter: false
     property int debugLogPeriodMs: 60000
@@ -139,6 +148,11 @@ Item {
         const subsolar = Astronomy.subsolarOfDate(scheduler.timeMs);
         return Astronomy.latLonToVec(subsolar.lat, subsolar.lon);
     }
+    // The shadow's geometry for the scheduler's instant (null with the eclipse input off as of
+    // the last scheduler update) and the shader's eclipse uniforms from it.
+    readonly property var shadowGeometry: priv.solarEclipseActive && isFinite(scheduler.timeMs)
+        ? Shadow.shadowGeometry(scheduler.timeMs) : null
+    readonly property var eclipseUniforms: Shadow.eclipseUniforms(root.shadowGeometry)
     readonly property var globeRect: root.cameraParams ? Camera.globeScreenRect(root.cameraParams, root.width, root.height)
         : ({ x: 0, y: 0, width: 0, height: 0 })
     readonly property var frame: Camera.shaderUniforms({
@@ -179,10 +193,13 @@ Item {
         debugFrameCounter: root.debugFrameCounter
         debugLogPeriodMs: root.debugLogPeriodMs
         nightSky: root.nightSky
+        solarEclipse: root.solarEclipse
 
-        // One frame per update. The night sky and the constellations follow the nightSky and
-        // skyLabels inputs only here, so a change while paused draws nothing until the next update.
+        // One frame per update. The night sky, the constellations and the eclipse follow the
+        // nightSky, skyLabels and solarEclipse inputs only here, so a change while paused draws
+        // nothing until the next update.
         onFrameRequested: {
+            priv.solarEclipseActive = root.solarEclipse;
             priv.nightSkyActive = root.nightSky;
             priv.skyLabelsActive = root.skyLabels;
             earthEffect.update();
@@ -199,6 +216,8 @@ Item {
         // The skyLabels input as of the last scheduler update: whether the night sky's SkyLabels
         // item exists (with the night sky on).
         property bool skyLabelsActive: false
+        // The solarEclipse input as of the last scheduler update: whether the shadow is computed.
+        property bool solarEclipseActive: false
     }
 
     onWidthChanged: scheduler.boost(0)
@@ -297,6 +316,11 @@ Item {
         property vector2d cloudTexSize: Qt.vector2d(Math.max(cloudLayer.front.sourceSize.width, 1),
             Math.max(cloudLayer.front.sourceSize.height, 1))
         property real cloudsOn: cloudLayer.cloudsOn ? 1 : 0
+        property vector3d moonPos: root.vector3(root.eclipseUniforms.moonPos)
+        property vector3d sunPos: root.vector3(root.eclipseUniforms.sunPos)
+        property real sunRadius: root.eclipseUniforms.sunRadius
+        property real eclipseOn: root.eclipseUniforms.eclipseOn
+        property real eclipseCos: root.eclipseUniforms.eclipseCos
     }
 
     // The night sky over the globe (NightSky.qml), loaded only while the night sky is on as of

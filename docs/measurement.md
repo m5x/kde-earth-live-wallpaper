@@ -20,7 +20,9 @@ AMD and Nvidia under OpenGL and Vulkan and its GPU memory once loaded
 ([section 9](hardware-checklist.md#9-the-milky-way-map)), the star image at 100 % and 200 % scale
 ([section 10](hardware-checklist.md#10-star-image)) and the constellation labels
 ([section 11](hardware-checklist.md#11-constellation-labels)). The scenarios that price the night sky
-are [below](#night-sky-scenarios).
+are [below](#night-sky-scenarios). The solar eclipse's look and notice are checked by eye in
+[section 12](hardware-checklist.md#12-solar-eclipse); the scenarios that price it are
+[below](#solar-eclipse-scenarios).
 
 ## Install the build under test
 
@@ -216,6 +218,42 @@ default settings ([pacing.md](pacing.md#rates-with-the-sky)); "landscape" is the
 | 8e | `fixed`, constellations on, deep night | as 8c with `SkyLabels` true | `tools/measure.sh sky-labels 300 > sky-labels.md` | 18.60 / 18.71, as 8c; the `plasmashell CPU %` against 8c prices the labels |
 | 8f | `orbit`, night sky on, one full orbit | `Motion` `orbit` (default speed), `NightSky` true | `tools/measure.sh sky-orbit 900 > sky-orbit.md` | per minute near 1800 while the camera is over the dark side and 280.48 by day (2a's rate); 972.53 / 972.71 over the whole orbit, which is dark for 45.6 % of its 15 minutes when it starts above the default place at 00:00 UTC on 20 March 2026 (the share follows the season) |
 | 8g | GPU memory once the Milky Way map has loaded | 8c and 8d in Whole Earth; then `View` `closeUp` with `Clouds` `live` in deep night, night sky on and off | the `… GPU memory` rows of 8c, 8d and the Close-up runs | the differences of [renderer.md](renderer.md#textures)'s night-sky table; [hardware-checklist.md section 9](hardware-checklist.md#9-the-milky-way-map) checks that the map stays BC1 |
+
+### Solar-eclipse scenarios
+
+These scenarios price the solar eclipse's shadow and its pacing term. The wallpaper always shows the
+present, so they can run only while a real solar eclipse is in progress: the next ones, with the
+times at which `package/contents/ui/shadow.mjs` holds an eclipse in progress anywhere on the Earth
+(UTC; the dates are those of NASA's catalogue):
+
+| Eclipse | In progress |
+|---|---|
+| 2027-02-06, annular | 12:56:53 to 19:02:05 |
+| 2027-08-02, total | 07:29:37 to 12:43:25 |
+| 2028-01-26, annular | 12:06:07 to 18:09:26 |
+| 2028-07-22, total | 00:27:08 to 05:23:42 |
+
+This prints whether an eclipse is in progress now, where the shadow's axis meets the globe, and the
+frames per minute the pacing model expects for Whole Earth in `fixed` above the place `LAT`, `LON`
+(default 50.09, 14.40) on both 4K screens, with and without the eclipse (`shadow.mjs`, `pacing.mjs`);
+`T` (ms since the Unix epoch) evaluates another instant instead of the present:
+
+```sh
+LAT=<latitude> LON=<longitude> nix develop --command node --input-type=module -e 'import { shadowGeometry, shadowContour } from "./package/contents/ui/shadow.mjs"; import { eclipseIntervalMs, redrawIntervalMs, framesPerMinute } from "./package/contents/ui/pacing.mjs"; import { VIEWS } from "./package/contents/ui/camera.mjs"; const t = Number(process.env.T ?? Date.now()), g = shadowGeometry(t), a = shadowContour(g)[0]; const axis = a ? { lat: Math.asin(a.y) * 180 / Math.PI, lon: Math.atan2(-a.z, a.x) * 180 / Math.PI } : null; console.log("solar eclipse in progress:", g.inProgress, axis ? "; shadow axis at " + axis.lat.toFixed(2) + ", " + axis.lon.toFixed(2) : ""); const lat = Number(process.env.LAT ?? 50.09), lon = Number(process.env.LON ?? 14.40), lim = { maxFps: 30, maxIntervalMs: 60000 }; for (const [w, h] of [[3840, 2160], [2160, 3840]]) { const cam = Object.assign({ lat, lon }, VIEWS.wholeEarth); const globe = redrawIntervalMs(Object.assign({ motion: "fixed", speed: 0.4, zoom: cam.zoom, pitch: cam.pitch, pixelWidth: w, pixelHeight: h }, lim)); const e = eclipseIntervalMs(Object.assign({ timeMs: t, camera: cam, cameraLater: cam, pixelWidth: w, pixelHeight: h }, lim)); console.log(w + "x" + h + ": expected fpm " + framesPerMinute(Math.min(globe, e)).toFixed(2) + " at " + lat + ", " + lon + " (without the eclipse " + framesPerMinute(globe).toFixed(2) + ")"); }'
+```
+
+Each scenario runs with the desktop script above (`Motion` `fixed`, `NightSky` false, `PlaceChosen`
+true, `PlaceLatitude` and `PlaceLongitude`), the frame counter on, in Whole Earth. Re-run the command
+at the start and the end of a run: the expected rate changes as the shadow moves.
+
+| # | Scenario | Set-up | Command | Expected `fpm` |
+|---|---|---|---|---|
+| 9a | `fixed`, the shadow in frame | the place at the printed shadow axis (or any place whose expected rate is above 2.92) | `tools/measure.sh eclipse-in-frame 300 > eclipse-in-frame.md` | as printed for that place, for example 5.67 / 5.67 at the greatest eclipse of 2024-04-08 over its point; the GPU busy and power rows against 9b price the shadow's term in the shader and its redraws |
+| 9b | `fixed`, the shadow out of frame | the place at the shadow axis's antipode, by day elsewhere if the antipode is dark | `tools/measure.sh eclipse-out-of-frame 300 > eclipse-out-of-frame.md` | 2.92 / 2.92, as 2b by day: outside the frame the eclipse adds no redraw |
+
+The difference 9b against 2b by day (at any time without an eclipse) prices the shader's flag during
+an eclipse with nothing of the shadow drawn; outside an eclipse the flag costs one uniform branch per
+term and nothing else ([renderer.md](renderer.md#solar-eclipse)).
 
 ## The table
 

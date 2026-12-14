@@ -228,6 +228,38 @@ test("viewPreset returns the named view and falls back to wholeEarth", () => {
         assert.equal(camera.viewPreset(id), camera.VIEWS.wholeEarth);
 });
 
+test("the Earth & Moon view has an id but no preset: its camera comes from earthmoon.mjs", () => {
+    assert.equal(camera.EARTH_MOON_VIEW, "earthMoon");
+    assert.ok(!Object.prototype.hasOwnProperty.call(camera.VIEWS, camera.EARTH_MOON_VIEW));
+    assert.equal(camera.viewPreset(camera.EARTH_MOON_VIEW), camera.VIEWS.wholeEarth);
+});
+
+test("paramsFromBasis inverts cameraBasis and frameGeometry, and rejects invalid bases", () => {
+    for (const params of [paramsOf("closeUp", 50, 14), paramsOf("horizon", -20, 170, { heading: 135, tilt: -7 }),
+        paramsOf("wholeEarth", 0, 0), paramsOf("farOut", 60, -60)]) {
+        const p = Object.assign({}, params, { shiftX: 0, shiftY: 0 });
+        const b = camera.cameraBasis(p);
+        const focal = camera.frameGeometry(p, 1280, 720).focal;
+        const back = camera.paramsFromBasis({ position: b.position, forward: b.forward, up: b.up, focal }, 1280, 720);
+        const b2 = camera.cameraBasis(back);
+        for (const key of ["position", "forward", "right", "up"])
+            assert.ok(vlen(vsub(b[key], b2[key])) < 1e-9, key);
+        assert.ok(Math.abs(camera.frameGeometry(back, 1280, 720).focal / focal - 1) < 1e-9);
+        assert.equal(back.shiftX, 0);
+        assert.equal(back.shiftY, 0);
+    }
+    const b = camera.cameraBasis(paramsOf("closeUp", 50, 14));
+    const basis = { position: b.position, forward: b.forward, up: b.up, focal: 1000 };
+    const bad = (over, w = 1280, h = 720) => () => camera.paramsFromBasis(Object.assign({}, basis, over), w, h);
+    assert.throws(bad({ position: vscale(vnorm(b.position), 1.001) }), RangeError);
+    assert.throws(bad({ position: { x: 0, y: 3, z: 0 } }), RangeError);
+    assert.throws(bad({ forward: vscale(b.forward, 1.01) }), RangeError);
+    assert.throws(bad({ up: b.forward }), RangeError);
+    assert.throws(bad({ focal: -1 }), RangeError);
+    assert.throws(bad({}, 1280, 0), RangeError);
+    assert.throws(bad({ up: null }), RangeError);
+});
+
 // --- Agreement with upstream ----------------------------------------------------------
 
 test("on landscape frames every point projects to upstream's pixel", () => {

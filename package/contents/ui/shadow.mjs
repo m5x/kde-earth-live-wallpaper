@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 //
-// The solar eclipse's shadow for Earth Live: where the Moon and the Sun stand for the
-// Moon's shadow on the Earth at an instant, whether a solar eclipse is in progress anywhere
-// on the Earth, the shader's eclipse uniforms, and the ground points of the shadow the
-// redraw scheduler follows. Lighting the Earth stays with astronomy.mjs subsolarOfDate; this
+// The eclipses for Earth Live: where the Moon and the Sun stand for the Moon's shadow on the
+// Earth at an instant, whether a solar eclipse is in progress anywhere on the Earth, the
+// shader's eclipse uniforms, the ground points of the shadow the redraw scheduler follows, and
+// the Earth's shadow on the Moon (whether a lunar eclipse is in progress, the geometry of the
+// Moon's eclipse shading). Lighting the Earth stays with astronomy.mjs subsolarOfDate; this
 // module serves the shadow only (docs/decisions.md, "Planets and Moon").
 //
 // Frame and units: the Earth-fixed frame of astronomy.mjs latLonToVec (y = north pole,
@@ -39,6 +40,13 @@
 // - The rule "an eclipse is in progress": the Moon's centre within 1 + l1 Earth radii of the
 //   Earth–Sun axis, on the Sun's side of the Earth, with l1 the radius of the penumbra in the
 //   fundamental plane of the Besselian elements.
+// - Lunar eclipses (the section "Lunar eclipse"): the Earth's shadow at the Moon with Danjon's
+//   rule, the shadow's angular radii seen from the Earth's centre from the Moon's parallax
+//   enlarged by 1/85, the Sun's semi-diameter and the Sun's parallax, as on NASA's lunar-eclipse
+//   figures (F. Espenak, NASA's GSFC, eclipse.gsfc.nasa.gov; the contacts of 2025-03-14 and
+//   2025-09-07 in tests/node/fixtures/lunar-eclipses.json). The same Moon and Sun as the solar
+//   eclipse. The geometry feeds the info line's notice (U1–U4) and the lunar-eclipse term of
+//   shaders/body.frag (skybodies.mjs).
 //
 // The file is an ECMAScript module that Node imports natively and QML imports with
 // `import "shadow.mjs" as Shadow`. It imports ./astronomy.mjs and ./sky.mjs. No top-level
@@ -61,6 +69,13 @@ export const SUN_RADIUS_KM = 695700;
 export const ECLIPSE_CUTOFF_MARGIN = 0.002;
 /** Directions per contour line of shadowContour. */
 export const CONTOUR_DIRECTIONS = 12;
+/** Danjon's enlargement of the Earth's shadow by its atmosphere: the Earth's parallax times 1 + 1/85. */
+export const DANJON_ENLARGEMENT = 1 + 1 / 85;
+/**
+ * Margin of lunarShadowGeometry's penumbral flag beyond the penumbra's edge plus the Moon's radius,
+ * Earth radii at the Moon's distance (tests/node/shadow.lunar.test.mjs "the flag never cuts").
+ */
+export const LUNAR_FLAG_MARGIN = 0.01;
 
 const AU_EARTH_RADII = AU_KM / WGS84_A_KM;
 const SUN_RADIUS_EARTH_RADII = SUN_RADIUS_KM / WGS84_A_KM;
@@ -405,4 +420,48 @@ export function shadowContour(geometry) {
         }
     }
     return points;
+}
+
+// --- Lunar eclipse --------------------------------------------------------------------
+
+/**
+ * The Earth's shadow at the Moon at the UT instant: { moon, sun, offAxis, umbraRadius,
+ * penumbraRadius, moonRadius, sunRadiusAtMoon, inProgress, penumbral }. moon and sun are
+ * shadowMoonCentre and shadowSunCentre. Lengths in Earth radii at the Moon's distance: offAxis is
+ * the Moon's centre's distance from the anti-solar axis through the Earth's centre; umbraRadius
+ * and penumbraRadius are |moon| · tan ρ with Danjon's rule (as NASA's lunar-eclipse figures):
+ * ρU = k·πM − sS + πS and ρP = k·πM + sS + πS, k = DANJON_ENLARGEMENT, πM the Moon's
+ * parallax, sS the Sun's semi-diameter and πS the Sun's parallax, all seen from the Earth's
+ * centre; moonRadius is MOON_RADIUS. sunRadiusAtMoon is the Sun's angular radius seen from the
+ * Moon's centre (rad). inProgress (the info line's notice) is true while the Moon is on the
+ * anti-solar side and offAxis < umbraRadius + moonRadius: from the umbra's first contact U1 to its
+ * last U4. penumbral (the shader's flag) is true while offAxis < penumbraRadius + moonRadius +
+ * LUNAR_FLAG_MARGIN on the anti-solar side: whenever the shading can darken any point of the Moon.
+ */
+export function lunarShadowGeometry(time) {
+    const moon = shadowMoonCentre(time), sun = shadowSunCentre(time);
+    const moonDistance = length(moon), sunDistance = length(sun);
+    const along = -dot(moon, sun) / sunDistance;
+    const offAxis = Math.sqrt(Math.max(0, moonDistance * moonDistance - along * along));
+    const parallaxMoon = Math.asin(1 / moonDistance);
+    const sunSemiDiameter = Math.asin(SUN_RADIUS_EARTH_RADII / sunDistance);
+    const parallaxSun = Math.asin(1 / sunDistance);
+    const umbraRadius = moonDistance * Math.tan(DANJON_ENLARGEMENT * parallaxMoon - sunSemiDiameter + parallaxSun);
+    const penumbraRadius = moonDistance * Math.tan(DANJON_ENLARGEMENT * parallaxMoon + sunSemiDiameter + parallaxSun);
+    return {
+        moon: moon,
+        sun: sun,
+        offAxis: offAxis,
+        umbraRadius: umbraRadius,
+        penumbraRadius: penumbraRadius,
+        moonRadius: MOON_RADIUS,
+        sunRadiusAtMoon: Math.asin(SUN_RADIUS_EARTH_RADII / length(sub(sun, moon))),
+        inProgress: along > 0 && offAxis < umbraRadius + MOON_RADIUS,
+        penumbral: along > 0 && offAxis < penumbraRadius + MOON_RADIUS + LUNAR_FLAG_MARGIN,
+    };
+}
+
+/** Whether a lunar eclipse's umbral phase (U1 to U4) is in progress at the UT instant. */
+export function lunarEclipseInProgress(time) {
+    return lunarShadowGeometry(time).inProgress;
 }

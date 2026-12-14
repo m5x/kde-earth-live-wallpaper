@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import * as config from "../../package/contents/ui/config.mjs";
-import { VIEWS, shaderUniforms, globeScreenRect } from "../../package/contents/ui/camera.mjs";
+import { VIEWS, shaderUniforms, globeScreenRect, EARTH_MOON_VIEW } from "../../package/contents/ui/camera.mjs";
 import { redrawIntervalMs, cameraLonAt, DEFAULT_ORBIT_SPEED, DEFAULT_MAX_FPS, MAXIMUM_QUALITY_FPS } from "../../package/contents/ui/pacing.mjs";
 
 const KEYS = config.CAMERA_KEYS;
@@ -42,17 +42,35 @@ test("absent entries give the defaults: Whole Earth, not tuned, no place, orbit 
 });
 
 test("each configuration view selects its camera values", () => {
-    assert.deepEqual(config.CONFIG_VIEWS, ["wholeEarth", "closeUp", "horizon", "sideView", "farOut"]);
+    assert.deepEqual(config.CONFIG_VIEWS, ["wholeEarth", "closeUp", "horizon", "sideView", "farOut", "earthMoon"]);
     for (const view of config.CONFIG_VIEWS) {
         const s = config.settingsFromValues({ View: view });
         assert.equal(s.view, view);
         assert.equal(s.viewId, view);
-        assert.deepEqual(s.camera, cameraOf(view));
+        assert.deepEqual(s.camera, cameraOf(view === EARTH_MOON_VIEW ? "wholeEarth" : view));
     }
 });
 
+test("the Earth & Moon view: never fine-tuned, the Whole Earth values kept unused", () => {
+    assert.equal(EARTH_MOON_VIEW, "earthMoon");
+    const stored = { View: "earthMoon", FineTuned: true, Zoom: 3, Pitch: 40, Heading: 90, Tilt: -10, Fov: 50, ShiftX: 1, ShiftY: -1,
+        SideViewLeft: true };
+    for (const values of [{ View: "earthMoon" }, stored, Object.assign({}, stored, { Zoom: "abc", Fov: Infinity })]) {
+        const s = config.settingsFromValues(values);
+        assert.equal(s.view, "earthMoon");
+        assert.equal(s.viewId, "earthMoon", "SideViewLeft does not mirror it");
+        assert.equal(s.fineTuned, false, "FineTuned is ignored in the view");
+        assert.deepEqual(s.camera, cameraOf("wholeEarth"));
+    }
+    assert.deepEqual(config.selectViewWrites("earthMoon"), { View: "earthMoon", FineTuned: false });
+    // Leaving the view restores the stored fine-tuning.
+    const back = config.settingsFromValues(Object.assign({}, stored, { View: "closeUp" }));
+    assert.equal(back.fineTuned, true);
+    assert.equal(back.camera.zoom, 3);
+});
+
 test("unknown or non-string views fall back to Whole Earth", () => {
-    for (const view of ["sideViewMirrored", "WholeEarth", "", 42, null, {}, ["closeUp"]]) {
+    for (const view of ["sideViewMirrored", "WholeEarth", "earthmoon", "earthMoon ", "", 42, null, {}, ["closeUp"], ["earthMoon"]]) {
         const s = config.settingsFromValues({ View: view });
         assert.equal(s.view, "wholeEarth", String(view));
         assert.deepEqual(s.camera, cameraOf("wholeEarth"));

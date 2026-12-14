@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Writes the Milky Way fixture maps of the render tests (tests/render/tst_milkyway.qml) as BC1
+// Writes the Milky Way fixture maps of the render tests (tests/render/tst_*.qml) as BC1
 // KTX 1.1 files in the shipped map's form, encoded with the derivation's own BC1 encoder and KTX
 // writer (tools/sky/milkyway.mjs), in the map convention u = RA / 360°, v = 0.5 − Dec / 180°:
 // - milkyway-black.ktx: 64×32, every texel black, so the Milky Way adds exactly nothing;
+// - milkyway-white.ktx: 64×32, every texel white, so the Milky Way lights the whole sky
+//   (tests/render/tst_earthmoon.qml: no sky light shows through the Moon);
 // - milkyway-spot.ktx: 1024×512, black with one white disc of SPOT_RADIUS around the J2000.0
 //   position (SPOT_RA, SPOT_DEC); a texel is white when its centre lies within SPOT_RADIUS of
 //   the position on the sphere.
@@ -41,6 +43,7 @@ function write(name, width, height, white) {
 }
 
 write("milkyway-black.ktx", 64, 32, () => false);
+write("milkyway-white.ktx", 64, 32, () => true);
 
 const spot = unit(SPOT_RA, SPOT_DEC);
 const cosRadius = Math.cos(SPOT_RADIUS * DEG);

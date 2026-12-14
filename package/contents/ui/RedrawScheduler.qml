@@ -14,8 +14,11 @@
 // (flight.mjs): the shown camera approaches the target over wall-clock time while the
 // boost runs, and the boost ends when the flight has settled. With minuteTicks (the info
 // line) the single-shot timer is also armed to fire at the next minute boundary of the clock,
-// so the minute value changes on the minute with no timer of its own. See docs/pacing.md and
-// docs/camera.md.
+// so the minute value changes on the minute with no timer of its own. In the Earth & Moon view
+// (earthMoon) the target is that view's own camera (earthmoon.mjs): the place, the view
+// parameters and the motion do not move it, a change of them posts no update, entering and leaving
+// the view is a cut (no flight), and the interval is the view's own (pacing.mjs
+// earthMoonIntervalMs, with the eclipse's term). See docs/pacing.md and docs/camera.md.
 import QtQuick
 import QtQuick.Window
 import "pacing.mjs" as Pacing
@@ -24,6 +27,7 @@ import "sky.mjs" as Sky
 import "skybodies.mjs" as SkyBodies
 import "config.mjs" as Config
 import "flight.mjs" as Flight
+import "earthmoon.mjs" as EarthMoon
 
 Item {
     id: root
@@ -76,6 +80,12 @@ Item {
     // (pacing.mjs eclipseIntervalMs), the shadow's motion enters the one-pixel rule. Off by
     // default and then without any effect on the schedule.
     property bool solarEclipse: false
+
+    // The Earth & Moon view: while true, the target camera is earthmoon.mjs earthMoonParams for the
+    // instant and the view's size; the place, the view parameters, the motion, the orbit speed and
+    // the sun offset do not move it and their changes post no update; switching it is a cut. Off by
+    // default and then without any effect.
+    property bool earthMoon: false
 
     // Debug frame counter: off by default and then without any cost.
     property bool debugFrameCounter: false
@@ -132,8 +142,11 @@ Item {
     readonly property real flightDurationMs: priv.flightDurationMs
     readonly property real flightStartReal: priv.flightStartReal
     // The target camera of the last update (the camera shown once no flight is in progress):
-    // the inputs made safe by Config.safeInputs, the longitude of the motion mode.
+    // the inputs made safe by Config.safeInputs, the longitude of the motion mode; in the Earth &
+    // Moon view that view's camera.
     readonly property var targetCamera: priv.targetCamera
+    // The earthMoon input as of the last update.
+    readonly property bool earthMoonActive: priv.earthMoonActive
     // The Moon's day term: its image speed in device pixels per simulated second as of the last
     // update (skybodies.mjs moonImageSpeed; 0 when the term was not evaluated or the Moon is not in
     // frame and visible), and how often the term has been evaluated (only with the night sky on in
@@ -191,8 +204,11 @@ Item {
     }
 
     // The target camera at the instant timeMs: the place's latitude, the motion's
-    // longitude and the view parameters, all made safe.
+    // longitude and the view parameters, all made safe; in the Earth & Moon view its own camera
+    // for the instant and the view's size (earthmoon.mjs).
     function targetAt(timeMs, safe) {
+        if (root.earthMoon)
+            return EarthMoon.earthMoonParams(timeMs, root.pixelWidth, root.pixelHeight);
         return {
             lat: safe.placeLat,
             lon: root.cameraLon(timeMs, safe),
@@ -214,11 +230,13 @@ Item {
     // the shorter of that and the eclipse's term (pacing.mjs eclipseIntervalMs, Infinity unless an
     // eclipse is in progress with the shadow in frame) for the update's instant, its target camera
     // and the target camera ECLIPSE_PACING.stepMs later.
+    // In the Earth & Moon view the base is the view's own interval (earthMoonInterval) instead of
+    // the globe's, the sky's and the Moon's terms.
     function computeInterval(safe) {
         const s = safe ? safe : root.inputs();
         if (!(root.pixelWidth > 0 && root.pixelHeight > 0 && isFinite(root.pixelWidth) && isFinite(root.pixelHeight)))
             return s.maxIntervalMs;
-        const base = root.baseInterval(s);
+        const base = root.earthMoon ? root.earthMoonInterval(s) : root.baseInterval(s);
         if (!root.solarEclipse || !isFinite(priv.timeMs) || priv.targetCamera === null)
             return base;
         return Math.min(base, Pacing.eclipseIntervalMs({
@@ -231,6 +249,26 @@ Item {
             maxIntervalMs: s.maxIntervalMs,
             timeScale: priv.timeScale
         }));
+    }
+
+    // The Earth & Moon view's interval (pacing.mjs earthMoonIntervalMs) for the update's instant,
+    // its target camera and the target camera EARTH_MOON_PACING.stepMs later, with the stars' term
+    // while the night sky is on and the view is dark at the target camera (sky.mjs exposureAt).
+    function earthMoonInterval(s) {
+        if (!isFinite(priv.timeMs) || priv.targetCamera === null)
+            return s.maxIntervalMs;
+        const dark = Sky.exposureAt(priv.targetCamera.lat, priv.targetCamera.lon, priv.timeMs).dark;
+        return Pacing.earthMoonIntervalMs({
+            timeMs: priv.timeMs,
+            camera: priv.targetCamera,
+            cameraLater: root.targetAt(priv.timeMs + Pacing.EARTH_MOON_PACING.stepMs, s),
+            pixelWidth: root.pixelWidth,
+            pixelHeight: root.pixelHeight,
+            skyTerm: root.nightSky && Pacing.skyEntersPacing(dark),
+            maxFps: s.maxFps,
+            maxIntervalMs: s.maxIntervalMs,
+            timeScale: priv.timeScale
+        });
     }
 
     // The globe's interval, or the globe's and the sky's or the Moon's (see computeInterval).
@@ -284,7 +322,8 @@ Item {
     // interval), so the redraws keep the computed rate on average.
     // During a flight the camera is the flight's camera for the wall-clock time since the
     // flight started; the update at or after the settle instant shows the exact target and
-    // ends the flight.
+    // ends the flight. A pending cut (entering or leaving the Earth & Moon view) comes first: it
+    // cancels any pending or running flight and shows the target directly.
     function update(lateMs) {
         if (!priv.started || root.paused)
             return;
@@ -292,8 +331,13 @@ Item {
         const realNow = Date.now();
         const safe = root.inputs();
         const target = root.targetAt(t, safe);
-        if (priv.flightPending)
+        priv.earthMoonActive = root.earthMoon;
+        if (priv.cutPending) {
+            priv.cutPending = false;
+            root.cancelFlight();
+        } else if (priv.flightPending) {
             root.beginFlight(target, realNow);
+        }
         priv.timeMs = t;
         if (root.minuteTicks)
             priv.minuteMs = Pacing.minuteFloor(t);
@@ -395,8 +439,11 @@ Item {
     // paused it is a plain redraw request (the next update shows the target: no flight at
     // start-up or on resume). Otherwise the flight starts with the next update, which is
     // posted like a boost(0); several changes in one event-loop turn make one flight to the
-    // final target.
+    // final target. In the Earth & Moon view the target does not depend on these changes: no
+    // flight and no update.
     function requestFlight() {
+        if (root.earthMoon)
+            return;
         if (priv.started && !root.paused)
             priv.flightPending = true;
         root.boost(0);
@@ -462,6 +509,16 @@ Item {
             priv.orbitBaseLon = root.cameraLon(t);
         priv.orbitOriginMs = t;
         priv.orbitSpeed = root.inputs().orbitSpeed;
+        if (!root.earthMoon)
+            root.boost(0);
+    }
+    // Entering or leaving the Earth & Moon view: a cut with the next update (see update()), which
+    // wins over a flight requested in the same event-loop turn; while paused, the resume update
+    // makes it.
+    onEarthMoonChanged: {
+        if (!priv.started)
+            return;
+        priv.cutPending = true;
         root.boost(0);
     }
     onEffectiveMotionChanged: if (priv.started) { if (root.effectiveMotion === "orbit") root.resetOrbit(); root.requestFlight(); }
@@ -545,6 +602,10 @@ Item {
         property real flightDurationMs: 0
         property real flightUntilReal: 0
         property var targetCamera: null
+        // A cut is pending (the earthMoon input changed): the next update shows the target
+        // without a flight.
+        property bool cutPending: false
+        property bool earthMoonActive: false
         // Debug frame counter.
         property int framesInPeriod: 0
         property int updatesInPeriod: 0

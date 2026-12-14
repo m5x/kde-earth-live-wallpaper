@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
-// The View section of the settings page: the five built-in views, the Side View's Earth
+// The View section of the settings page: the six built-in views, the Side View's Earth
 // position, and the fine-tuning sliders (zoom, pitch, heading, rotation, field of view,
 // horizontal and vertical framing) with a reset to the selected view. The sliders show the camera
 // the wallpaper uses (config.mjs settingsFromValues); moving one fine-tunes the view
-// (settingslogic.mjs fineTune: the first move copies the view's values). Ranges, the logarithmic
-// zoom slider and the labels follow Earth Now's viewSection and cameraSection (app/main.swift).
-// See docs/settings.md.
+// (settingslogic.mjs fineTune: the first move copies the view's values). The Earth & Moon view
+// places its own camera: there the sliders and the reset are disabled and the note says why.
+// Ranges, the logarithmic zoom slider and the labels follow Earth Now's viewSection and
+// cameraSection (app/main.swift). See docs/settings.md.
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
@@ -30,6 +31,8 @@ Kirigami.FormLayout {
 
     readonly property var settings: Config.settingsFromValues(section.values)
     readonly property var camera: section.settings.camera
+    // The Earth & Moon view places its own camera: fine-tuning does not apply to it.
+    readonly property bool earthMoon: section.settings.view === "earthMoon"
 
     function number(value, decimals) {
         return Number(value).toLocaleString(Qt.locale(), 'f', decimals);
@@ -94,6 +97,16 @@ Kirigami.FormLayout {
         onToggled: if (checked) section.writeRequested(Logic.selectView(section.values, "farOut"))
     }
 
+    QQC2.RadioButton {
+        objectName: "viewEarthMoon"
+        QQC2.ButtonGroup.group: viewGroup
+        // The "&" is shown as is: KDE's desktop style (Kirigami MnemonicData) takes "&" only before
+        // a letter or "&" as a mnemonic marker, so "&&" would show two ampersands.
+        text: tr.i18nc("@option:radio built-in view", "Earth & Moon")
+        checked: section.earthMoon
+        onToggled: if (checked) section.writeRequested(Logic.selectView(section.values, "earthMoon"))
+    }
+
     RowLayout {
         Kirigami.FormData.label: tr.i18nc("@label:chooser where the globe is in the Side View", "Earth position:")
         visible: section.settings.view === "sideView"
@@ -129,7 +142,9 @@ Kirigami.FormLayout {
         Layout.fillWidth: true
         Layout.maximumWidth: section.textWidth
         wrapMode: Text.WordWrap
-        text: section.settings.fineTuned
+        text: section.earthMoon
+            ? tr.i18nc("@info", "The Earth & Moon view places its own camera; fine-tuning does not apply to it.")
+            : section.settings.fineTuned
             ? tr.i18nc("@info", "Fine-tuned: the camera uses the values below instead of the view's own.")
             : tr.i18nc("@info", "Moving a slider fine-tunes the selected view.")
     }
@@ -141,6 +156,7 @@ Kirigami.FormLayout {
         QQC2.Slider {
             objectName: "zoomSlider"
             Layout.fillWidth: true
+            enabled: !section.earthMoon
             from: 0
             to: 1
             value: Logic.sliderFromZoom(section.camera.zoom)
@@ -160,6 +176,7 @@ Kirigami.FormLayout {
         QQC2.Slider {
             objectName: "pitchSlider"
             Layout.fillWidth: true
+            enabled: !section.earthMoon
             from: Config.RANGES.pitch[0]
             to: Config.RANGES.pitch[1]
             value: section.camera.pitch
@@ -179,6 +196,7 @@ Kirigami.FormLayout {
         QQC2.Slider {
             objectName: "headingSlider"
             Layout.fillWidth: true
+            enabled: !section.earthMoon
             from: Config.RANGES.heading[0]
             to: Config.RANGES.heading[1]
             value: section.camera.heading
@@ -198,6 +216,7 @@ Kirigami.FormLayout {
         QQC2.Slider {
             objectName: "tiltSlider"
             Layout.fillWidth: true
+            enabled: !section.earthMoon
             from: Config.RANGES.tilt[0]
             to: Config.RANGES.tilt[1]
             value: section.camera.tilt
@@ -217,6 +236,7 @@ Kirigami.FormLayout {
         QQC2.Slider {
             objectName: "fovSlider"
             Layout.fillWidth: true
+            enabled: !section.earthMoon
             from: Config.RANGES.fov[0]
             to: Config.RANGES.fov[1]
             value: section.camera.fov
@@ -236,6 +256,7 @@ Kirigami.FormLayout {
         QQC2.Slider {
             objectName: "shiftXSlider"
             Layout.fillWidth: true
+            enabled: !section.earthMoon
             from: Config.RANGES.shiftX[0]
             to: Config.RANGES.shiftX[1]
             value: section.camera.shiftX
@@ -255,6 +276,7 @@ Kirigami.FormLayout {
         QQC2.Slider {
             objectName: "shiftYSlider"
             Layout.fillWidth: true
+            enabled: !section.earthMoon
             from: Config.RANGES.shiftY[0]
             to: Config.RANGES.shiftY[1]
             value: section.camera.shiftY
@@ -271,7 +293,7 @@ Kirigami.FormLayout {
         objectName: "resetToView"
         text: tr.i18nc("@action:button", "Reset to View")
         icon.name: "edit-reset"
-        enabled: section.settings.fineTuned
+        enabled: section.settings.fineTuned && !section.earthMoon
         onClicked: section.writeRequested(Logic.resetToView())
     }
 }

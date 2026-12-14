@@ -8,6 +8,8 @@
 // - the constellations switch is unavailable while the night sky is off and keeps its value;
 // - the wallpaper honours what the page wrote (WallpaperView fed with the applied configuration),
 //   the night sky and the constellations included;
+// - the Earth & Moon view: fine-tuning disabled with its note, the Place and Motion notes, nothing
+//   written by a slide attempt, the radio's text with its ampersand;
 // - the screen locker's Defaults restores the documented defaults in the page and its controls;
 // - place search through the UI, quick places and validated manual coordinates;
 // - shipped copy: the EUMETSAT notice, the Earth Now credit, the sky data credit, the "not
@@ -172,6 +174,7 @@ Item {
                 { tag: "view horizon", initial: { FineTuned: true }, click: "viewHorizon", expect: { View: "horizon", FineTuned: false } },
                 { tag: "view side", initial: { FineTuned: true }, click: "viewSideView", expect: { View: "sideView", FineTuned: false } },
                 { tag: "view far out", initial: { FineTuned: true }, click: "viewFarOut", expect: { View: "farOut", FineTuned: false } },
+                { tag: "view earth moon", initial: { FineTuned: true }, click: "viewEarthMoon", expect: { View: "earthMoon", FineTuned: false } },
                 { tag: "view whole earth", initial: { View: "closeUp" }, click: "viewWholeEarth", expect: { View: "wholeEarth" } },
                 { tag: "earth left", initial: { View: "sideView" }, click: "earthLeft", expect: { SideViewLeft: true } },
                 { tag: "earth right", initial: { View: "sideView", SideViewLeft: true }, click: "earthRight", expect: { SideViewLeft: false } },
@@ -395,6 +398,66 @@ Item {
             wait(300);
             holder.visible = false;
             holder.destroy();
+        }
+
+        // --- The Earth & Moon view ----------------------------------------------------------
+
+        function test_earthMoonView_data() {
+            return [{ tag: "desktop" }, { tag: "kcm" }];
+        }
+
+        // The view places its own camera: fine-tuning disabled with its note, the notes in Place and
+        // Motion, and nothing written by an attempt to slide; another view brings all back.
+        function test_earthMoonView(data) {
+            const sliders = ["zoomSlider", "pitchSlider", "headingSlider", "tiltSlider", "fovSlider", "shiftXSlider", "shiftYSlider"];
+            const host = createHost(data.tag, { View: "earthMoon", FineTuned: true, Zoom: 3 });
+            const radio = find(host, "viewEarthMoon");
+            verify(radio.checked);
+            compare(radio.text, "Earth & Moon");
+            compare(radio.contentItem.text, "Earth & Moon", "the radio shows the ampersand as is");
+            for (const name of sliders)
+                verify(find(host, name).visible && !find(host, name).enabled, name + " is disabled");
+            verify(!find(host, "resetToView").enabled, "the reset is disabled");
+            compare(find(host, "fineTunedNote").text, "The Earth & Moon view places its own camera; fine-tuning does not apply to it.");
+            const placeNote = find(host, "placeOwnCameraNote"), motionNote = find(host, "motionOwnCameraNote");
+            verify(placeNote.visible && placeNote.height > 0, "the Place note is shown");
+            verify(motionNote.visible && motionNote.height > 0, "the Motion note is shown");
+            compare(placeNote.text, "The Earth & Moon view places its own camera: the place does not move it.");
+            compare(motionNote.text, "The Earth & Moon view places its own camera: the motion does not move it.");
+            verify(find(host, "placeSearch").enabled && find(host, "motionOrbit").enabled, "the place and the motion stay enabled");
+
+            // A slide attempt on a disabled slider writes nothing.
+            const writes = host.mapWrites.length;
+            for (const name of sliders) {
+                const slider = find(host, name);
+                const value = slider.value;
+                mouseClick(slider, slider.width * 0.8, slider.height / 2);
+                compare(slider.value, value, name + " did not move");
+            }
+            compare(cfg(host, "FineTuned"), true, "FineTuned unchanged");
+            compare(cfg(host, "Zoom"), 3, "Zoom unchanged");
+            if (data.tag === "kcm")
+                compare(host.mapWrites.length, writes, "no write into the configuration");
+            else
+                verify(!host.unsavedChanges, "no unsaved change");
+
+            // Another view: fine-tuning back, the notes gone.
+            click(host, "viewWholeEarth");
+            compare(cfg(host, "View"), "wholeEarth");
+            for (const name of sliders)
+                verify(find(host, name).enabled, name + " is enabled again");
+            verify(!placeNote.visible && !motionNote.visible, "the notes are hidden in Whole Earth");
+            compare(find(host, "fineTunedNote").text, "Moving a slider fine-tunes the selected view.");
+        }
+
+        function test_earthMoonDefaults() {
+            const host = createHost("kcm", { View: "earthMoon" });
+            host.defaults(11);
+            compare(cfg(host, "View"), "wholeEarth");
+            verify(find(host, "viewWholeEarth").checked);
+            verify(!find(host, "viewEarthMoon").checked);
+            verify(find(host, "zoomSlider").enabled);
+            verify(!find(host, "placeOwnCameraNote").visible);
         }
 
         // --- Defaults ----------------------------------------------------------------------------

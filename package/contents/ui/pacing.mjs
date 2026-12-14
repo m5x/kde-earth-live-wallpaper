@@ -3,12 +3,14 @@
 // Frame pacing for Earth Live: where the camera looks in each motion mode, how long the
 // picture can stand still before it moves one device pixel, how fast the sky moves against
 // the camera (the sky section), how fast the solar eclipse's shadow moves in the frame (the
-// eclipse section), and when the view is paused.
+// eclipse section), how fast the Earth & Moon view's picture moves (the Earth & Moon section),
+// and when the view is paused.
 // Every function is pure: no clock reads, no state. RedrawScheduler.qml is the only
 // caller in the package; it reads the clock, passes the instant in and arms its timer
 // with the globe interval (redrawIntervalMs) or, with the night sky on, with
 // redrawIntervalWithSkyMs (with the Moon's day term while the Moon is in frame by day), and with
-// the eclipse on, with the shorter of that and eclipseIntervalMs.
+// the eclipse on, with the shorter of that and eclipseIntervalMs. In the Earth & Moon view it
+// arms it with earthMoonIntervalMs (and the eclipse's term) instead.
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006): desiredFps, targetLon and targetLat in the
@@ -27,11 +29,12 @@
 //
 // The file is an ECMAScript module that Node imports natively and QML imports with
 // `import "pacing.mjs" as Pacing`. It imports cameraBasis, frameGeometry and projectToScreen
-// from ./camera.mjs, GMST_HOURS_PER_DAY from ./astronomy.mjs (the sky section), and
+// from ./camera.mjs, GMST_HOURS_PER_DAY (the sky section) and moonPositionEarthFixed (the Earth &
+// Moon section) from ./astronomy.mjs, and
 // shadowGeometry and shadowContour from ./shadow.mjs (the eclipse section). No top-level
 // await, no `import.meta`.
 
-import { GMST_HOURS_PER_DAY } from "./astronomy.mjs";
+import { GMST_HOURS_PER_DAY, moonPositionEarthFixed } from "./astronomy.mjs";
 import { cameraBasis, frameGeometry, projectToScreen } from "./camera.mjs";
 import { shadowGeometry, shadowContour } from "./shadow.mjs";
 
@@ -460,6 +463,128 @@ export function eclipseIntervalMs({ timeMs, camera, cameraLater, pixelWidth, pix
     if (!(pxPerRealSec > 0))
         return Infinity;
     return Math.min(maxIntervalMs, Math.max(1000 / maxFps, 1000 * rule.thresholdPx / pxPerRealSec));
+}
+
+// --- Earth & Moon ----------------------------------------------------------------------
+// The Earth & Moon view (earthmoon.mjs) places its own camera, which follows the Moon; the
+// motion mode and the globe's zoom do not describe how its picture moves. Its own image speed
+// enters the one-pixel rule instead: the Earth's surface at the centre of its disc, the Moon's
+// centre and, while the view is dark with the night sky on, the stars.
+
+/**
+ * The Earth & Moon view's pacing rule, the only place that holds it: the fastest of its moving
+ * points may move thresholdPx device pixels between two redraws; each speed is the distance its
+ * image moves over stepMs of simulated time, the camera of that instant included. Confirmed in
+ * docs/decisions.md, "Planets and Moon"; to be confirmed on real hardware.
+ */
+export const EARTH_MOON_PACING = Object.freeze({ thresholdPx: 1, stepMs: 60000 });
+
+function checkEarthMoonRule(rule) {
+    if (rule === null || typeof rule !== "object")
+        throw new TypeError("rule must be an object { thresholdPx, stepMs }");
+    positive("rule.thresholdPx", rule.thresholdPx);
+    positive("rule.stepMs", rule.stepMs);
+    return rule;
+}
+
+/** The image of an Earth-fixed direction (a point at infinity) for camera: { x, y } device pixels, or null behind. */
+function directionToScreen(d, cam, frame) {
+    const depth = d.x * cam.forward.x + d.y * cam.forward.y + d.z * cam.forward.z;
+    if (!(depth > 0))
+        return null;
+    const a = (d.x * cam.right.x + d.y * cam.right.y + d.z * cam.right.z) / depth;
+    const b = (d.x * cam.up.x + d.y * cam.up.y + d.z * cam.up.z) / depth;
+    return { x: frame.centerX + a * frame.focal, y: frame.centerY - b * frame.focal };
+}
+
+/**
+ * Device pixels per second of simulated time that the fastest sky point in the frame moves
+ * between two cameras: at the nine samples of skyPxPerRad (corners, edge midpoints, centre), the
+ * sky direction of the sample under camera is turned by the sky's rotation against the Earth over
+ * stepMs (GMST_DEG_PER_SEC; the stars' Earth-fixed longitude decreases) and projected with
+ * cameraLater (the camera stepMs later). For a camera that does not move this equals
+ * skyPxPerRad · GMST_DEG_PER_SEC in radians up to the step's curvature.
+ */
+export function skyPxPerSecBetween({ camera, cameraLater, stepMs, pixelWidth, pixelHeight }) {
+    checkCamera(camera);
+    checkCamera(cameraLater);
+    positive("stepMs", stepMs);
+    positive("pixelWidth", pixelWidth);
+    positive("pixelHeight", pixelHeight);
+    const cam = cameraBasis(camera), later = cameraBasis(cameraLater);
+    const frame = frameGeometry(camera, pixelWidth, pixelHeight), frameLater = frameGeometry(cameraLater, pixelWidth, pixelHeight);
+    const angle = -GMST_DEG_PER_SEC * DEG * stepMs / 1000;
+    const c = Math.cos(angle), s = Math.sin(angle);
+    let best = 0;
+    for (let i = 0; i < SAMPLE_FRACTIONS.length; i++) {
+        for (let j = 0; j < SAMPLE_FRACTIONS.length; j++) {
+            const x = SAMPLE_FRACTIONS[i] * pixelWidth, y = SAMPLE_FRACTIONS[j] * pixelHeight;
+            const a = (x - frame.centerX) / frame.focal, b = (frame.centerY - y) / frame.focal;
+            const d = {
+                x: cam.forward.x + a * cam.right.x + b * cam.up.x,
+                y: cam.forward.y + a * cam.right.y + b * cam.up.y,
+                z: cam.forward.z + a * cam.right.z + b * cam.up.z,
+            };
+            // Ry(angle): the sky turned about the Earth's axis.
+            const turned = { x: c * d.x + s * d.z, y: d.y, z: -s * d.x + c * d.z };
+            const p = directionToScreen(turned, later, frameLater);
+            if (p !== null)
+                best = Math.max(best, Math.hypot(p.x - x, p.y - y));
+        }
+    }
+    return best / (stepMs / 1000);
+}
+
+/**
+ * Device pixels per second of simulated time that the Earth & Moon view's picture moves: the
+ * fastest of the Earth's surface point under the camera (the unit vector of camera's position, an
+ * Earth-fixed point) projected with camera and with cameraLater, the Moon's centre
+ * (astronomy.mjs moonPositionEarthFixed at timeMs and timeMs + stepMs) projected with each, and
+ * with skyTerm skyPxPerSecBetween. camera and cameraLater are the view's camera.mjs parameters at
+ * timeMs and timeMs + stepMs; pixelWidth and pixelHeight are the view's full size in device pixels.
+ */
+export function earthMoonPxPerSec({ timeMs, camera, cameraLater, stepMs = EARTH_MOON_PACING.stepMs, pixelWidth, pixelHeight, skyTerm = false }) {
+    finite("timeMs", timeMs);
+    checkCamera(camera);
+    checkCamera(cameraLater);
+    positive("stepMs", stepMs);
+    positive("pixelWidth", pixelWidth);
+    positive("pixelHeight", pixelHeight);
+    if (typeof skyTerm !== "boolean")
+        throw new TypeError("skyTerm must be a boolean, got " + skyTerm);
+    const seconds = stepMs / 1000;
+    const moved = (p, q) => (p.inFront && q.inFront ? Math.hypot(q.x - p.x, q.y - p.y) : 0);
+    const position = cameraBasis(camera).position;
+    const r = Math.hypot(position.x, position.y, position.z);
+    const surface = { x: position.x / r, y: position.y / r, z: position.z / r };
+    let best = moved(projectToScreen(surface, camera, pixelWidth, pixelHeight), projectToScreen(surface, cameraLater, pixelWidth, pixelHeight));
+    best = Math.max(best, moved(projectToScreen(moonPositionEarthFixed(timeMs), camera, pixelWidth, pixelHeight),
+        projectToScreen(moonPositionEarthFixed(timeMs + stepMs), cameraLater, pixelWidth, pixelHeight)));
+    best /= seconds;
+    if (skyTerm) {
+        best = Math.max(best, skyPxPerSecBetween({
+            camera: camera, cameraLater: cameraLater, stepMs: stepMs, pixelWidth: pixelWidth, pixelHeight: pixelHeight,
+        }));
+    }
+    return best;
+}
+
+/**
+ * The Earth & Moon view's redraw interval, real milliseconds: until its picture has moved
+ * rule.thresholdPx device pixels (earthMoonPxPerSec with rule.stepMs, times |timeScale|), clamped
+ * to [1000 / maxFps, maxIntervalMs]; maxIntervalMs without motion. Unrounded.
+ */
+export function earthMoonIntervalMs({ timeMs, camera, cameraLater, pixelWidth, pixelHeight, skyTerm = false, maxFps, maxIntervalMs, timeScale = 1, rule = EARTH_MOON_PACING }) {
+    positive("maxFps", maxFps);
+    positive("maxIntervalMs", maxIntervalMs);
+    finite("timeScale", timeScale);
+    checkEarthMoonRule(rule);
+    const pxPerRealSec = earthMoonPxPerSec({
+        timeMs: timeMs, camera: camera, cameraLater: cameraLater, stepMs: rule.stepMs,
+        pixelWidth: pixelWidth, pixelHeight: pixelHeight, skyTerm: skyTerm,
+    }) * Math.abs(timeScale);
+    const raw = pxPerRealSec > 0 ? 1000 * rule.thresholdPx / pxPerRealSec : Infinity;
+    return Math.min(maxIntervalMs, Math.max(1000 / maxFps, raw));
 }
 
 // --- Pause --------------------------------------------------------------------------

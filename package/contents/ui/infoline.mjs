@@ -19,10 +19,12 @@
 /**
  * The info line: the place (omitted when empty), the date and time, where the Sun is overhead,
  * when a live cloud map is shown the live-clouds note, and while a solar eclipse is in progress
- * the eclipse notice (upstream's order), joined with tr.separator.
- * parts: { placeName, dateTimeText, sunLatText, sunLonText, liveClouds, solarEclipse }.
- * tr: { separator, sunOverhead(latText, lonText), liveClouds, solarEclipse } with the translated
- * texts.
+ * the solar-eclipse notice (upstream's order), or while a lunar eclipse is in progress (the umbra
+ * on the Moon) the lunar-eclipse notice at the same place (the two never coincide), joined with
+ * tr.separator.
+ * parts: { placeName, dateTimeText, sunLatText, sunLonText, liveClouds, solarEclipse, lunarEclipse }.
+ * tr: { separator, sunOverhead(latText, lonText), liveClouds, solarEclipse, lunarEclipse } with the
+ * translated texts.
  */
 export function composeInfoLine(parts, tr) {
     const p = parts || {};
@@ -35,6 +37,8 @@ export function composeInfoLine(parts, tr) {
         items.push(tr.liveClouds);
     if (p.solarEclipse === true)
         items.push(tr.solarEclipse);
+    if (p.lunarEclipse === true)
+        items.push(tr.lunarEclipse);
     return items.join(tr.separator);
 }
 

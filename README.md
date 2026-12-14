@@ -51,10 +51,15 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   2023 and 2024 within a few kilometres of NASA's predicted central line, more where the shadow
   grazes the Earth at sunrise or sunset or crosses the polar regions. The info line says "Solar
   eclipse in progress" while the eclipse lasts anywhere on the Earth.
-- **Five views:** Whole Earth, Close-up, Horizon, Side View (globe on the left or right) and Far Out,
-  each fine-tunable (zoom, pitch, heading, rotation, field of view, horizontal and vertical framing).
-  Landscape and portrait screens show the same globe with the same perspective. When you change the
-  view or the place, the camera flies there smoothly.
+- **Lunar eclipses:** during a lunar eclipse the Earth's shadow darkens the Moon and makes it glow
+  red, wherever the Moon shows; the info line says "Lunar eclipse in progress" while the Earth's dark
+  shadow touches the Moon.
+- **Six views:** Whole Earth, Close-up, Horizon, Side View (globe on the left or right), Far Out and
+  Earth & Moon. The first five are fine-tunable (zoom, pitch, heading, rotation, field of view,
+  horizontal and vertical framing); Earth & Moon shows the Earth and the Moon side by side from far
+  out, as they are now, and places its own camera, so it is not fine-tunable. Landscape and portrait
+  screens show the same globe with the same perspective. When you change the view or the place, the
+  camera flies there smoothly; into and out of Earth & Moon the picture cuts.
 - **Your place:** the camera stands above your place. By default it is derived offline from your
   system's time zone or region; you can search 27 610 cities offline, pick one of eight quick places,
   or enter coordinates.
@@ -64,7 +69,7 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   most 30 frames per second (60 with the "maximum quality" switch), and nothing drawn while the
   wallpaper is hidden ([Efficiency](#efficiency)).
 - **An optional info line** at the bottom left: your place, the date and time, where the Sun is
-  overhead, and a notice during a solar eclipse.
+  overhead, and a notice during a solar or lunar eclipse.
 - **A settings page** on the desktop and on the lock screen, in English; every text is translatable.
 
 ## Requirements
@@ -216,8 +221,8 @@ These paths and the lock screen's network block are taken from the Plasma 6.8 so
 **Settings**, in the same page on both: [docs/settings.md](docs/settings.md) describes every
 setting, its default and its cost.
 
-- **View:** the five views, the side of the globe in Side View, and fine-tuning sliders with
-  **Reset to View**.
+- **View:** the six views, the side of the globe in Side View, and fine-tuning sliders with
+  **Reset to View** (not for Earth & Moon, which places its own camera).
 - **Place:** the active place, city search, quick places, coordinates and **Use the Default Place**.
 - **Motion:** stay above your place, orbit (speed and direction) or follow the Sun.
 - **Clouds:** Live, Built-in or Off, with the notice the live maps require.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Checks of package/contents/ui/infoline.mjs: the composition of the info line (with and
-// without the place, with and without live clouds and the solar-eclipse notice, the separator and
+// without the place, with and without live clouds and the solar- and lunar-eclipse notices, the separator and
 // texts from the translator)
 // and the coordinate format (one decimal, hemisphere from the value as shown, the locale's
 // number format passed in).
@@ -15,6 +15,7 @@ const EN = {
     sunOverhead: (lat, lon) => "Sun overhead at " + lat + ", " + lon,
     liveClouds: "Live clouds",
     solarEclipse: "Solar eclipse in progress",
+    lunarEclipse: "Lunar eclipse in progress",
 };
 // A stub with recognisable texts, to show that every text comes from the translator.
 const MARKED = {
@@ -22,6 +23,7 @@ const MARKED = {
     sunOverhead: (lat, lon) => "[sun " + lat + " " + lon + "]",
     liveClouds: "[live]",
     solarEclipse: "[eclipse]",
+    lunarEclipse: "[lunar]",
 };
 
 const C_NUMBER = (value, decimals) => value.toFixed(decimals);
@@ -46,6 +48,18 @@ test("the solar-eclipse notice only while true, after the live-clouds note", () 
     for (const value of [false, "yes", 1, undefined])
         assert.equal(composeInfoLine(Object.assign({}, PARTS, { solarEclipse: value }), EN),
             "Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W", String(value));
+});
+
+test("the lunar-eclipse notice only while true, at the solar notice's place", () => {
+    assert.equal(composeInfoLine(Object.assign({}, PARTS, { lunarEclipse: true }), EN),
+        "Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W  ·  Lunar eclipse in progress");
+    assert.equal(composeInfoLine(Object.assign({}, PARTS, { liveClouds: true, lunarEclipse: true }), EN),
+        "Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W  ·  Live clouds  ·  Lunar eclipse in progress");
+    for (const value of [false, "yes", 1, undefined, null])
+        assert.equal(composeInfoLine(Object.assign({}, PARTS, { lunarEclipse: value }), EN),
+            "Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W", String(value));
+    assert.equal(composeInfoLine(Object.assign({}, PARTS, { lunarEclipse: true }), MARKED),
+        "Prague | 20 03 2026 14:05 | [sun 0.1° S 32.6° W] | [lunar]", "the text comes from the translator");
 });
 
 test("an empty or missing place is omitted", () => {

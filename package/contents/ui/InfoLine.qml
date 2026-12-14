@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT
 // The info line on the wallpaper: the place, the date and time to the minute, where the Sun is
-// overhead, "Live clouds" while a live cloud map is shown and "Solar eclipse in progress" while a
-// solar eclipse is in progress anywhere on the Earth (shadow.mjs, evaluated for the shown minute;
-// infoline.mjs composes it). Laid
+// overhead, "Live clouds" while a live cloud map is shown, "Solar eclipse in progress" while a
+// solar eclipse is in progress anywhere on the Earth and "Lunar eclipse in progress" while the
+// Earth's umbra touches the Moon, from its first to its last contact (shadow.mjs, evaluated for the
+// shown minute in every view; infoline.mjs composes it). Laid
 // out as Earth Now's HUD (#hud in web/index.html): bottom left, 32 px from the left and 28 px
 // from the bottom, 13 px medium weight, white at 55 % opacity, line height 1.5; a translucent
 // dark outline keeps it readable over clouds, and on a narrow (portrait) screen it wraps upwards
 // instead of being clipped. Dates and numbers follow the given locale (the system locale), texts
 // go through the package's translation domain. The text changes only when minuteMs (written by
 // the redraw scheduler on the minute), the place or the live-cloud state changes: no timer, no
-// animation, no clock read; the eclipse notice switches on the minute ticks. WallpaperView loads it only while the info line is switched on.
+// animation, no clock read; the eclipse notices switch on the minute ticks. WallpaperView loads it only while the info line is switched on.
 // See docs/settings.md.
 import QtQuick
 import org.kde.ki18n
@@ -48,13 +49,15 @@ Item {
                 (t) => tr.i18nc("@info longitude east, %1 degrees", "%1° E", t),
                 (t) => tr.i18nc("@info longitude west, %1 degrees", "%1° W", t), formatNumber),
             liveClouds: root.liveCloudsShown,
-            solarEclipse: Shadow.solarEclipseInProgress(root.minuteMs)
+            solarEclipse: Shadow.solarEclipseInProgress(root.minuteMs),
+            lunarEclipse: Shadow.lunarEclipseInProgress(root.minuteMs)
         }, {
             separator: tr.i18nc("@info info line separator", "  ·  "),
             sunOverhead: (lat, lon) => tr.i18nc("@info %1 latitude, %2 longitude of the sub-solar point",
                 "Sun overhead at %1, %2", lat, lon),
             liveClouds: tr.i18nc("@info the cloud map shown is the live one", "Live clouds"),
-            solarEclipse: tr.i18nc("@info the Moon's shadow is on the Earth now", "Solar eclipse in progress")
+            solarEclipse: tr.i18nc("@info the Moon's shadow is on the Earth now", "Solar eclipse in progress"),
+            lunarEclipse: tr.i18nc("@info the Earth's shadow is on the Moon now", "Lunar eclipse in progress")
         });
     }
 

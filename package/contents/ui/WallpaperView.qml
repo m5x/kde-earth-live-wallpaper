@@ -3,7 +3,8 @@
 // General) into the EarthView's inputs. Pure Qt Quick (no Plasma imports), so plain Qt Quick
 // tools can load it with a plain JavaScript object as the configuration. config.mjs validates
 // every entry (docs/camera.md); a change of the view, a fine-tuning value, the place or the
-// motion makes the camera fly to the new target. While no place is chosen, DefaultPlace.qml
+// motion makes the camera fly to the new target; into and out of the Earth & Moon view, which places
+// its own camera, it is a cut. While no place is chosen, DefaultPlace.qml
 // (loaded only then) derives one offline (docs/place.md). The EarthView is created once the
 // place is known, so the first frame shows it and no flight follows start-up. The info line
 // (InfoLine.qml) is loaded above it only while it is switched on.

@@ -19,6 +19,7 @@
 
 import { RANGES, CAMERA_KEYS, CAMERA_ENTRIES, selectViewWrites, resetToViewWrites, startFineTuningWrites,
     settingsFromValues, toFiniteNumber } from "./config.mjs";
+import { EARTH_MOON_VIEW } from "./camera.mjs";
 
 /** The orbit speed slider's magnitude range, degrees per second (upstream's 0.02 … 3). */
 export const SPEED_RANGE = Object.freeze([0.02, 3]);
@@ -42,11 +43,12 @@ export function selectView(values, viewId, left) {
  * Moving a fine-tuning control of the camera parameter param (a config.mjs CAMERA_KEYS key) to
  * value: clamped to RANGES. Not yet fine-tuned: the current view's seven values first (so the
  * other parameters keep them), the moved parameter, and FineTuned true. Already fine-tuned: only
- * the moved parameter. An unknown parameter or a non-finite value writes nothing.
+ * the moved parameter. An unknown parameter or a non-finite value writes nothing, and so does
+ * any move in the Earth & Moon view, which places its own camera.
  */
 export function fineTune(values, param, value) {
     const number = toFiniteNumber(value);
-    if (CAMERA_KEYS.indexOf(param) < 0 || number === null)
+    if (CAMERA_KEYS.indexOf(param) < 0 || number === null || settingsFromValues(values).view === EARTH_MOON_VIEW)
         return {};
     const clamped = Math.min(RANGES[param][1], Math.max(RANGES[param][0], number));
     const writes = settingsFromValues(values).fineTuned ? {} : startFineTuningWrites(values);

@@ -44,7 +44,9 @@ Read-only state for the user interface:
   [matteason/live-cloud-maps](https://github.com/matteason/live-cloud-maps). The maps change every
   three hours.
 - **Resolution:** `2048x1024`, and `4096x2048` for close views, those with `zoom` above 1.5
-  (upstream's `cfg.zoom > 1.5`): of the built-in views, Close-up and Horizon.
+  (upstream's `cfg.zoom > 1.5`): of the built-in views, Close-up and Horizon. The Earth & Moon view
+  uses the zoom of its own camera (about 0.3), so it shows the `2048x1024` map whatever the stored
+  fine-tuning says.
 - **Size:** one HEAD request per resolution, made by hand outside the gate, returned
   `content-type: image/jpeg`, a strong quoted `ETag` that differs per resolution,
   `cache-control: public, max-age=7200, must-revalidate`, and `content-length` 408948 for

@@ -53,10 +53,12 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `nightSky` | true | The night sky ([renderer.md](renderer.md#night-sky)); while it is on and the view is dark, the stars' motion enters the redraw interval ([below](#the-schedulers-sky-term)), and while it is on and the view is not dark, the Moon's motion does while the Moon is in frame ([below](#the-moons-day-term)). Off, the view draws and redraws as without it. |
 | `skyMoonMap` | `contents/textures/moon-sky.jpg` | Test input: the Moon map of the night sky ([renderer.md](renderer.md#the-moon-and-the-planets)); the wallpaper leaves it at its default. |
 | `solarEclipse` | true | Test input: the solar eclipse ([renderer.md](renderer.md#solar-eclipse)); while it is on, the shadow is drawn during an eclipse and its motion enters the redraw interval while it is in frame ([below](#solar-eclipse)). Off, the view draws and redraws exactly as without the eclipse. The wallpaper leaves it on. |
+| `lunarEclipse` | true | Test input: the lunar eclipse ([renderer.md](renderer.md#lunar-eclipse)); while it is on, the Moon of the night sky and of the Earth & Moon view shows the Earth's shadow during an eclipse. Off, both Moons are drawn without the eclipse term. The wallpaper leaves it on. |
+| `earthMoon` | — | Read-only: `view` is `earthMoon`, the [Earth & Moon view](#the-earth--moon-view), which places its own camera and paces at its own image speed. |
 | `skyLabels` | false | The constellation figures, names and deep-sky objects, drawn while the night sky is on ([renderer.md](renderer.md#constellations-and-deep-sky-objects)); laid out once per scheduler update, with no update of their own beyond the switch and their line table loading. Off, nothing of them exists. |
 
-`clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override, `solarEclipse`, `skyMoonMap` and
-`debugLogPeriodMs` exist for tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
+`clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override, `solarEclipse`, `lunarEclipse`,
+`skyMoonMap` and `debugLogPeriodMs` exist for tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
 configuration (`contents/config/main.xml`, group `General`) to `WallpaperView.qml`, which sets the
 view, the camera parameters, the place, `motion`, `orbitSpeed`, `cloudMode`, `maxFps` (60 with
 `MaximumQuality`, otherwise 30), `minuteTicks` (with `InfoLine`), `nightSky` (with `NightSky`),
@@ -72,13 +74,15 @@ flights `flying`, `flightDurationMs`, `flightStartReal` (real ms since the Unix 
 `targetCamera` (the safe target camera of the last update), and for [the Moon's day
 term](#the-moons-day-term) `moonPxPerSec` (the Moon's image speed as of the last update, device
 pixels per simulated second; 0 when the term was not evaluated or the Moon is not in frame and
-visible) and `moonTermCount` (how often the term has been evaluated).
+visible) and `moonTermCount` (how often the term has been evaluated), and `earthMoonActive` (the
+scheduler's `earthMoon` input as of the last update).
 
 `pacing.mjs` exports, besides the globe's functions, the sky section (`SKY_PACING`,
 `skyEntersPacing`, `skyDegPerSec`, `skyPxPerRad`, `skyIntervalMs`, `redrawIntervalWithSkyMs`), the
 Moon's day term (`MOON_PACING`, `moonEntersPacing`, `moonIntervalMs` and the optional `moon` argument
-of `redrawIntervalWithSkyMs`) and the eclipse section (`ECLIPSE_PACING`, `eclipsePxPerSec`,
-`eclipseIntervalMs`).
+of `redrawIntervalWithSkyMs`), the eclipse section (`ECLIPSE_PACING`, `eclipsePxPerSec`,
+`eclipseIntervalMs`) and the Earth & Moon section (`EARTH_MOON_PACING`, `skyPxPerSecBetween`,
+`earthMoonPxPerSec`, `earthMoonIntervalMs`).
 
 ## Clock
 
@@ -386,6 +390,64 @@ tests measure (`tests/pacing/tst_eclipse.qml`, the time warp making each interva
 view in `fixed` at both sizes and Whole Earth in `orbit` and `sun` counted 19 or 20 frames in
 2000 ms against the expected 20.
 
+## The Earth & Moon view
+
+In the [Earth & Moon view](camera.md#the-earth--moon-view) the camera moves with the Moon and the
+picture changes with the Earth's rotation, the Moon's orbit and, at night, the stars; the view's own
+image speed enters the one-pixel rule.
+
+**Rule** (`pacing.mjs`, the one place that holds it): `EARTH_MOON_PACING = { thresholdPx: 1, stepMs:
+60000 }`. `earthMoonPxPerSec` takes the view's camera at the instant and `stepMs` later and returns
+the fastest image speed, in device pixels per simulated second, of:
+
+- the Earth's surface point under the camera (an Earth-fixed point) projected with both cameras;
+- the Moon's centre (`astronomy.mjs` `moonPositionEarthFixed` at the instant and `stepMs` later)
+  projected with each;
+- with `skyTerm`, the stars: `skyPxPerSecBetween` takes the sky directions of the nine frame samples
+  of `skyPxPerRad` under the first camera, turns them by the sky's rotation against the Earth over
+  `stepMs` and projects them with the later camera (for two equal cameras it equals
+  `skyPxPerRad · skyDegPerSec`).
+
+`earthMoonIntervalMs` is `1000 · thresholdPx / (speed · |timeScale|)`, clamped to
+`[1000 / maxFps, maxIntervalMs]`, and `maxIntervalMs` with a frozen clock.
+
+**In the scheduler** (`RedrawScheduler.qml`, input `earthMoon`): while it is true, `targetAt` returns
+the view's camera (`earthmoon.mjs` `earthMoonParams` for the instant and the pixel size), and
+`computeInterval` takes `earthMoonIntervalMs` for the update's instant, its target camera and the
+target camera `stepMs` later, with `skyTerm` while the night sky is on and the view is dark at the
+target camera (`sky.mjs` `exposureAt` at its `lat`/`lon`, `skyEntersPacing`), and the shorter of that
+and the [eclipse term](#the-schedulers-eclipse-term). The globe's motion-based terms, the sky's and
+the Moon's day term are not evaluated in this view; outside it the interval is exactly the one
+without the view.
+
+**Entering, leaving and ignored entries:** entering or leaving the view is a cut: one update, no
+flight frames ([camera.md](camera.md#the-earth--moon-view)); entering, the Moon map's readiness costs
+one more update. In the view a change of a camera parameter, the place, the motion, the orbit speed
+or the sun offset posts no update (zero frames); a size change re-fits with one update. While paused
+nothing runs, and the update on resume makes a pending cut.
+
+**Rates**, frames per minute at 3840×2160 / 2160×3840 (`pacing.mjs` at real time, the default
+`maxIntervalMs` of 60 s binding in portrait):
+
+| Instant | Image speed (px/s) | Night sky off, or by day | With the stars |
+|---|---|---|---|
+| Gibbous, 2026-01-29 18:00 UTC | 0.0203 / 0.0114 | 1.22 / 1.00 (0.68 unclamped) | the camera is not dark |
+| Total lunar eclipse, 2025-03-14 06:58:41.7 UT | 0.0215 / 0.0121 | 1.29 / 1.00 (0.73 unclamped) | the camera is not dark |
+| Total lunar eclipse, 2025-09-07 18:11:43 UT | 0.0223 / 0.0125 | 1.34 / 1.00 (0.75 unclamped) | the camera is not dark |
+| Crescent in deep night, 2026-01-21 18:00 UTC | 0.0215 / 0.0121 | 1.29 / 1.00 | 8.01 / 4.54 (stars 0.133 / 0.076 px/s) |
+
+Over the synodic month around 2025-03-14 (hourly) the view moves at most 0.0231 / 0.0130 px/s
+(1.39 / 1.00 frames per minute); the stars enter in 307 of 711 hours (where the camera, opposite the
+Moon, is over the night side), raising the rate to 7.93 to 9.61 / 4.56 to 5.42 frames per minute. At the greatest eclipses of
+2025-03-14 and 2025-09-07 the camera stands over the day side, so the stars do not enter there. The
+Earth's shadow moves across the view's Moon at 0.031 (2025-03-14) to 0.037 px/s (2025-09-07) at
+3840×2160 and 0.017 to 0.021 px/s at 2160×3840; it is not a term of the rule, which would give 1.85 to
+2.20 / 1.04 to 1.24 frames per minute during an eclipse instead of 1.29 to 1.34 / 1.00.
+
+Measured as the pacing tests measure (`tests/pacing/tst_earthmoon.qml`, the time warp making each
+interval 100 ms): at the gibbous Moon and the 2025-03-14 eclipse at both sizes and at the crescent
+with the stars, 19 or 20 frames in 2000 ms against the expected 20.
+
 ## Scheduling
 
 `update()` is the one place that sets the renderer inputs. Unless the view is paused it takes
@@ -523,6 +585,15 @@ disappears on the minute ticks: at the first minute boundary at which the eclips
 at the first one at which it is not. It adds no timer and no update; with the shadow out of frame
 the updates per minute stay those of the table above.
 
+**Lunar-eclipse notice.** From the umbra's first contact with the Moon (U1) to its last (U4)
+(`shadow.mjs` `lunarEclipseInProgress` at `minuteMs`), the line ends with "Lunar eclipse in
+progress", in every view, at the solar notice's place (the two never coincide). It switches on the
+minute ticks in the same way, adds no timer and no update; measured through `WallpaperView` in Whole
+Earth and in the Earth & Moon view with the clock warped across U1 and U4 of 2025-03-14
+(`tests/pacing/tst_earthmoon.qml`), the notice appears at 05:10 UT (NASA's U1 05:09:33) and
+disappears at 08:48 UT (U4 08:47:48), with 3 and 2 updates per simulated minute, the views' rates with
+the minute ticks.
+
 ## Pause
 
 `pauseState` in `pacing.mjs` combines the signals below; any one pauses the view and adds its
@@ -591,7 +662,8 @@ In `RedrawScheduler.qml` and `CloudLayer.qml`; nothing else in the package has a
 `Timer` fires on its minute boundaries (the row below). The night-sky items (`NightSky.qml`,
 `StarField.qml`, `MilkyWay.qml`, `SkyBodies.qml`, `SkyLabels.qml`) add none: they change only on the
 scheduler's updates; the Moon's day term is evaluated inside the scheduler's update. The solar eclipse adds none: its shadow and its notice change only on the scheduler's updates
-and its minute ticks. `SkyLabels.qml` lays its names and symbols out once per update, flight ticks included, and
+and its minute ticks; nor do the lunar eclipse and the Earth & Moon view, whose camera, Moon and
+notice change only on the scheduler's updates and its minute ticks. `SkyLabels.qml` lays its names and symbols out once per update, flight ticks included, and
 from no change handler or `Qt.callLater`. The settings page has no
 timer.
 
@@ -831,6 +903,38 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     at 15:42:00 and disappears at 20:53:00 UTC (the first minute boundaries at which the eclipse is and
     is no longer in progress, at most 150 ms real late), with one text change per boundary and 3
     updates per simulated minute, `framesPerMinuteWithMinuteTicks` of the globe's interval.
+- `tests/node/pacing.earthmoon.test.mjs`: the [Earth & Moon section](#the-earth--moon-view). The
+  interval at the gibbous instant and at the 2025-03-14 greatest eclipse at both orientations equals
+  the one recomputed in the test from `earthMoonCamera` projections (a path separate from the
+  parameters); the fastest image speed over the month stays within the measured bound; the stars'
+  term raises the rate in deep night and the scheduler's gate leaves it off by day;
+  `skyPxPerSecBetween` of two equal cameras equals `skyPxPerRad · skyDegPerSec`; a frozen clock gives
+  `maxIntervalMs`, the time scale scales, the clamps hold, invalid inputs throw; no clock read. It
+  prints the design's figures next to the measured ones.
+- `tests/pacing/tst_earthmoon.qml`: the [Earth & Moon view](#the-earth--moon-view), with the setup of
+  `tst_pacing.qml` and fixture copies of the Moon map written by `tools/pacing-test.sh`
+  (`build/pacing/fixtures/moon-view-<n>.jpg`, each loaded by one case, so the map loads
+  asynchronously where a case counts its update):
+  - **Rate:** the gibbous Moon and the 2025-03-14 eclipse at 3840×2160 and 2160×3840, and the
+    crescent in deep night with the night sky on: the scheduler's interval is `earthMoonIntervalMs`
+    computed in the test within 2 %, the count over 2000 ms lies in the band (19 or 20 of 20).
+  - **Cut:** entering from Whole Earth at a frozen clock makes one update showing the view's camera,
+    no flight, one more update when the Moon map is ready, then zero frames in 2000 ms; leaving to
+    Whole Earth and to Close-up makes one update showing the target, no flight, the Moon item hidden
+    and its map's source cleared; a camera entry and the view changed in one event-loop turn, in both
+    orders and both directions, give the same.
+  - **Ignored entries:** in the view, a change of `zoom`, `pitch`, `heading`, `tilt`, `fov`, `shiftX`,
+    `shiftY`, `lat`, `lon`, `motion` (to `orbit` and to `sun`), `orbitSpeed` or `sunOffset` gives zero
+    frames and updates in 2000 ms, no flight and an unchanged camera; swapping `pixelWidth` and
+    `pixelHeight` gives one update, no flight and the portrait fit.
+  - **Pause:** zero frames in 2000 ms, the timer stopped, no boost; leaving and entering the view
+    while paused make one update on resume and no flight; a Moon map that becomes ready while paused
+    draws nothing until the update on resume; a missing map logs one warning and costs no update.
+  - **Notice:** through `WallpaperView` with the info line on (Prague, `fixed`, 3840×2160) in Whole
+    Earth and in the Earth & Moon view, one simulated minute per 2 s across U1 and U4 of 2025-03-14:
+    the lunar-eclipse notice appears at 05:10:00 and disappears at 08:48:00 UT, at most 150 ms real
+    late, and the updates per simulated minute are `framesPerMinuteWithMinuteTicks` of the view's
+    interval (3 in Whole Earth, 2 in the Earth & Moon view).
 - `tests/clouds/tst_liveclouds.qml` ([clouds.md](clouds.md#tests)) checks the cloud layer's share:
   a live-cloud check that finds the same map makes no scheduler update, a new map exactly one, and a
   paused view runs neither cloud timer.

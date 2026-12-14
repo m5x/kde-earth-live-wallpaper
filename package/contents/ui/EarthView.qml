@@ -16,13 +16,20 @@
 // figures, names and deep-sky objects and the names of the Moon and the planets (SkyLabels.qml),
 // laid out once per scheduler update. While a solar eclipse is in progress, the globe shows the
 // Moon's shadow: its geometry comes from shadow.mjs for the scheduler's instant, once per scheduler
-// update. The star table, the Milky Way map, the Moon map and the constellations' line table
-// reaching Image.Ready each ask the scheduler for a redraw. The renderer's time and camera inputs
+// update; during a lunar eclipse the Moon shows the Earth's shadow (shadow.mjs
+// lunarShadowGeometry). The Earth & Moon view (view "earthMoon") places its own camera
+// (earthmoon.mjs): the globe and the night sky follow it through the ordinary camera parameters,
+// and a second ShaderEffect above the night sky draws the Moon (shaders/body.frag, the night sky's
+// Moon geometry and map) at its true distance, size, phase and orientation; its map is loaded only
+// in that view, where the night sky's Moon is not drawn. The star table, the Milky Way map, the
+// Moon maps and the constellations' line table reaching Image.Ready each ask the scheduler for a
+// redraw. The renderer's time and camera inputs
 // are written only by the RedrawScheduler, which redraws when the picture has moved one device
 // pixel (with the night sky on and the view dark, when a star has; with the night sky on, by day,
-// when the Moon in frame has; during a solar eclipse with the shadow in frame, when the shadow has)
-// and stops while the view is paused. A change of the camera's target
-// (place, view, camera parameters, motion) makes the camera fly to it (docs/camera.md).
+// when the Moon in frame has; during a solar eclipse with the shadow in frame, when the shadow has;
+// in the Earth & Moon view, when that view's picture has) and stops while the view is paused. A
+// change of the camera's target (place, view, camera parameters, motion) makes the camera fly to
+// it, except into and out of the Earth & Moon view, which is a cut (docs/camera.md).
 // JavaScript runs only when an input changes and during a camera flight, never per frame
 // otherwise. See docs/renderer.md and docs/pacing.md.
 pragma ComponentBehavior: Bound
@@ -34,16 +41,20 @@ import "astronomy.mjs" as Astronomy
 import "pacing.mjs" as Pacing
 import "clouds.mjs" as Clouds
 import "shadow.mjs" as Shadow
+import "skybodies.mjs" as SkyBodies
 
 Item {
     id: root
 
     // Built-in view (camera.mjs VIEWS): wholeEarth, closeUp, horizon, sideView,
-    // sideViewMirrored, farOut. Selecting a view applies its camera parameters; assigning
-    // a parameter below overrides it. Changing any of them on a running view flies the
-    // camera to the new values.
+    // sideViewMirrored, farOut, or earthMoon (camera.mjs EARTH_MOON_VIEW). Selecting a view
+    // applies its camera parameters; assigning a parameter below overrides it. Changing any of
+    // them on a running view flies the camera to the new values. The Earth & Moon view places its
+    // own camera (earthmoon.mjs): the camera parameters, the place and the motion do not move it,
+    // and entering or leaving it is a cut (docs/camera.md).
     property string view: "wholeEarth"
     readonly property var preset: Camera.viewPreset(root.view)
+    readonly property bool earthMoon: root.view === Camera.EARTH_MOON_VIEW
 
     // Place under the camera, degrees (upstream's default place).
     property real lat: 28
@@ -125,6 +136,12 @@ Item {
     // exactly as without the eclipse. A change takes effect with the next scheduler update.
     property bool solarEclipse: true
 
+    // Lunar eclipse (docs/renderer.md "Lunar eclipses"): while the Earth's shadow can darken the
+    // Moon, the Moon of the night sky (and of the Earth & Moon view) shows it with its reddish glow.
+    // Test input: the wallpaper leaves it true; false draws the Moon without the eclipse term. A
+    // change takes effect with the next scheduler update.
+    property bool lunarEclipse: true
+
     // Debug: log frames per minute to the journal every debugLogPeriodMs (docs/pacing.md).
     property bool debugFrameCounter: false
     property int debugLogPeriodMs: 60000
@@ -159,6 +176,11 @@ Item {
     readonly property var shadowGeometry: priv.solarEclipseActive && isFinite(scheduler.timeMs)
         ? Shadow.shadowGeometry(scheduler.timeMs) : null
     readonly property var eclipseUniforms: Shadow.eclipseUniforms(root.shadowGeometry)
+    // The Earth's shadow at the Moon for the scheduler's instant (shadow.mjs lunarShadowGeometry):
+    // null with the lunar-eclipse input off as of the last scheduler update, before the first
+    // update, or while no Moon is drawn (the night sky off and not the Earth & Moon view).
+    readonly property var lunarShadow: priv.lunarEclipseActive && (priv.nightSkyActive || priv.earthMoonActive)
+        && isFinite(scheduler.timeMs) ? Shadow.lunarShadowGeometry(scheduler.timeMs) : null
     readonly property var globeRect: root.cameraParams ? Camera.globeScreenRect(root.cameraParams, root.width, root.height)
         : ({ x: 0, y: 0, width: 0, height: 0 })
     readonly property var frame: Camera.shaderUniforms({
@@ -200,17 +222,22 @@ Item {
         debugLogPeriodMs: root.debugLogPeriodMs
         nightSky: root.nightSky
         solarEclipse: root.solarEclipse
+        earthMoon: root.earthMoon
 
-        // One frame per update. The night sky, the constellations and the eclipse follow the
-        // nightSky, skyLabels and solarEclipse inputs only here, so a change while paused draws
-        // nothing until the next update.
+        // One frame per update. The night sky, the constellations, the eclipses and the Earth &
+        // Moon view's Moon follow the nightSky, skyLabels, solarEclipse, lunarEclipse and view inputs
+        // only here, so a change while paused draws nothing until the next update.
         onFrameRequested: {
             priv.solarEclipseActive = root.solarEclipse;
+            priv.lunarEclipseActive = root.lunarEclipse;
             priv.nightSkyActive = root.nightSky;
             priv.skyLabelsActive = root.skyLabels;
+            priv.earthMoonActive = scheduler.earthMoonActive;
+            root.updateViewMoon();
             earthEffect.update();
             if (nightSkyLoader.item)
                 (nightSkyLoader.item as NightSky).update();
+            viewMoon.update();
         }
     }
 
@@ -224,6 +251,40 @@ Item {
         property bool skyLabelsActive: false
         // The solarEclipse input as of the last scheduler update: whether the shadow is computed.
         property bool solarEclipseActive: false
+        // The lunarEclipse input as of the last scheduler update: whether the Earth's shadow at the
+        // Moon is computed.
+        property bool lunarEclipseActive: false
+        // Whether the last scheduler update showed the Earth & Moon view: the view's Moon map is
+        // loaded and its Moon drawn only then.
+        property bool earthMoonActive: false
+        // The view's Moon as of the last scheduler update (skybodies.mjs skyMoon for the view's
+        // camera; null outside the view) and whether it is drawn (in frame with its map loaded).
+        property var viewMoon: null
+        property bool viewMoonShown: false
+        // The Moon map's failure has been logged (once per map).
+        property bool viewMoonErrorLogged: false
+    }
+
+    // The view's Moon for the scheduler's instant and camera, once per scheduler update: computed
+    // only in the Earth & Moon view, drawn once its map is loaded and the disc is in frame.
+    function updateViewMoon() {
+        if (!(priv.earthMoonActive && isFinite(scheduler.timeMs) && root.cameraParams && root.width > 0 && root.height > 0)) {
+            priv.viewMoon = null;
+            priv.viewMoonShown = false;
+            return;
+        }
+        const moon = SkyBodies.skyMoon({
+            camera: root.cameraParams,
+            width: root.width,
+            height: root.height,
+            devicePixelRatio: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1,
+            timeMs: scheduler.timeMs,
+            sunDirection: root.sunDirection,
+            lunarShadow: root.lunarShadow
+        });
+        priv.viewMoon = moon;
+        priv.viewMoonShown = moon.inFrame && moon.uniforms !== null && moon.rect.width > 0 && moon.rect.height > 0
+            && viewMoonImage.status === Image.Ready;
     }
 
     onWidthChanged: scheduler.boost(0)
@@ -285,7 +346,8 @@ Item {
         mode: root.cloudMode
         bundledMap: root.bundledCloudMap
         baseUrl: root.liveCloudsBaseUrl
-        zoom: root.zoom
+        // The Earth & Moon view's own camera sets the resolution there (well below CLOSE_ZOOM).
+        zoom: priv.earthMoonActive && root.cameraParams ? root.cameraParams.zoom : root.zoom
         checkOffsetMs: root.liveCloudCheckOffsetMs
         requestTimeoutMs: root.liveCloudRequestTimeoutMs
 
@@ -349,10 +411,75 @@ Item {
             milkyWayMap: root.milkyWayMap
             moonMap: root.skyMoonMap
             labelsOn: priv.skyLabelsActive
+            lunarShadow: root.lunarShadow
+            moonSuppressed: priv.earthMoonActive
 
             onLoaded: scheduler.boost(0)
             onMilkyWayReady: scheduler.boost(0)
             onMoonMapReady: scheduler.boost(0)
         }
+    }
+
+    // The Earth & Moon view's Moon map (EarthView.skyMoonMap, the night sky's Moon map), loaded only
+    // while the last scheduler update showed that view and released on leaving it. Reaching
+    // Image.Ready asks for one update; a failure logs one warning and the view shows no Moon. Reads
+    // its status directly (a binding on it may not have been re-evaluated yet in this handler).
+    Image {
+        id: viewMoonImage
+        objectName: "viewMoonImage"
+        visible: false
+        source: priv.earthMoonActive ? root.skyMoonMap : ""
+        mipmap: true
+        smooth: true
+        asynchronous: true
+        onSourceChanged: priv.viewMoonErrorLogged = false
+        onStatusChanged: {
+            if (viewMoonImage.status === Image.Ready) {
+                scheduler.boost(0);
+            } else if (viewMoonImage.status === Image.Error && !priv.viewMoonErrorLogged) {
+                priv.viewMoonErrorLogged = true;
+                console.warn("EarthView: the Moon map failed to load: " + viewMoonImage.source);
+            }
+        }
+    }
+
+    // The Earth & Moon view's Moon (shaders/body.frag): its true place, size, phase and orientation
+    // for the view's camera (skybodies.mjs skyMoon, the night sky's Moon geometry) and the Earth's
+    // shadow during a lunar eclipse. Declared after the night sky, so its disc covers the stars,
+    // the planets and the constellations behind it; transparent outside the disc. Drawn only from
+    // the scheduler's updates (latched in updateViewMoon()).
+    ShaderEffect {
+        id: viewMoon
+        objectName: "viewMoon"
+
+        readonly property var u: priv.viewMoon && priv.viewMoon.uniforms ? priv.viewMoon.uniforms : null
+
+        x: priv.viewMoon ? priv.viewMoon.rect.x : 0
+        y: priv.viewMoon ? priv.viewMoon.rect.y : 0
+        width: priv.viewMoon ? priv.viewMoon.rect.width : 0
+        height: priv.viewMoon ? priv.viewMoon.rect.height : 0
+        visible: priv.viewMoonShown && viewMoon.u !== null
+        blending: true
+        fragmentShader: Qt.resolvedUrl("../shaders/body.frag.qsb")
+
+        property vector3d camPos: viewMoon.u ? root.vector3(viewMoon.u.camPos) : Qt.vector3d(0, 0, 10)
+        property vector3d camForward: viewMoon.u ? root.vector3(viewMoon.u.camForward) : Qt.vector3d(0, 0, 0)
+        property vector3d camRight: viewMoon.u ? root.vector3(viewMoon.u.camRight) : Qt.vector3d(0, 0, 0)
+        property vector3d camUp: viewMoon.u ? root.vector3(viewMoon.u.camUp) : Qt.vector3d(0, 0, 0)
+        property vector4d planeMap: viewMoon.u ? Qt.vector4d(viewMoon.u.planeMap.x, viewMoon.u.planeMap.y, viewMoon.u.planeMap.z,
+            viewMoon.u.planeMap.w) : Qt.vector4d(0, 0, 1, 1)
+        property real planePerPixel: viewMoon.u ? viewMoon.u.planePerPixel : 1
+        property vector3d sunDir: viewMoon.u ? root.vector3(viewMoon.u.sunDir) : Qt.vector3d(1, 0, 0)
+        property vector2d mapTexSize: Qt.vector2d(Math.max(viewMoonImage.sourceSize.width, 1), Math.max(viewMoonImage.sourceSize.height, 1))
+        property vector3d ambient: Qt.vector3d(SkyBodies.MOON_AMBIENT[0], SkyBodies.MOON_AMBIENT[1], SkyBodies.MOON_AMBIENT[2])
+        property real rough: SkyBodies.MOON_ROUGH
+        property vector3d earthPos: viewMoon.u ? root.vector3(viewMoon.u.earthPos) : Qt.vector3d(0, 0, 0)
+        property real earthRadius: viewMoon.u ? viewMoon.u.earthRadius : 0
+        property real lunarEclipseOn: viewMoon.u ? viewMoon.u.lunarEclipseOn : 0
+        property vector3d shadowPos: viewMoon.u ? root.vector3(viewMoon.u.shadowPos) : Qt.vector3d(0, 0, 0)
+        property vector3d shadowSunDir: viewMoon.u ? root.vector3(viewMoon.u.shadowSunDir) : Qt.vector3d(0, 0, 1)
+        property real shadowRadius: viewMoon.u ? viewMoon.u.shadowRadius : 0
+        property real shadowSunRadius: viewMoon.u ? viewMoon.u.shadowSunRadius : 0
+        property Image bodyMap: viewMoonImage
     }
 }

@@ -285,6 +285,16 @@ they wait for the textures instead of `ready`. Its scenarios are listed in
 `build/render/sky-bodies-<case>-<orientation>.png` at 320×180 and 180×320, compared like
 `tst_earthview.qml`'s.
 
+`tests/render/tst_earthmoon.qml` asserts the Earth & Moon view in a window large enough for
+1920×1080 and 1080×1920 frames (`tools/render-test.sh` gives Xvfb a 3840×3840 screen). It imports
+`camera.mjs`, `astronomy.mjs` and `skybodies.mjs` from the assembled package, uses the grey fixture
+maps (`moon-grey.png` for the Moon) and the white and black Milky Way fixture maps
+(`tests/render/milkyway-fixtures.mjs`), toggles `nightSky` or `lunarEclipse` on one view, and saves
+its assertion grabs in `build/render/earth-moon-4k/`, outside the compared directory. Its scenarios
+are listed in [renderer.md](renderer.md#render-tests); its reference cases save
+`build/render/earth-moon-<case>-<orientation>.png` at 960×540 and 540×960 with the shipped maps,
+compared like the others.
+
 The script then compares every grab with `tests/render/reference/<case>-<orientation>.png`: the
 sizes must match, and at most 0.5 % of the pixels may differ by more than 2 % in any channel. A
 reference without a grab and a grab without a reference both fail. On failure it leaves a
@@ -359,7 +369,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   shipped Milky Way map loaded only by the paused-load test, so it is never in Qt's pixmap cache
   before; `milkyway-truncated.ktx`, the shipped map's first 100 bytes; `moon-load-0.jpg` to
   `moon-load-3.jpg`, copies of the shipped Moon map, each loaded by one test of `tst_skybodies.qml`
-  only), then runs every
+  only; `moon-view-rate.jpg` and `moon-view-0.jpg` to `moon-view-11.jpg`, copies loaded by
+  `tst_earthmoon.qml`, the numbered ones by one case each), then runs every
   `tests/pacing/tst_*.qml` file at the same time, each in its own `qmltestrunner` in the render
   test's environment (xcb on its own `xvfb-run --auto-display` display, the OpenGL RHI, Mesa
   llvmpipe, checked with `glxinfo`), with the scene graph setup logged (`QSG_INFO=1`) and its own
@@ -409,6 +420,10 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   sky off and switched off) and the scheduler's Moon day term (it binds with the Moon in frame by
   day, today's rate without it, unchanged dark rates, zero frames while paused, never evaluated with
   the night sky off) ([pacing.md](pacing.md#tests)).
+- `tests/pacing/tst_earthmoon.qml` tests the Earth & Moon view: its rate at both 4K orientations
+  (with the stars at night), the cut into and out of it without flight frames, the ignored camera
+  entries, the re-fit on a size change, the pause and the Moon map's load and failure, and the info
+  line's lunar-eclipse notice switching on the minute across U1 and U4 ([pacing.md](pacing.md#tests)).
 - `tests/pacing/tst_skylabels.qml` tests the constellations' cost in updates, layouts and frames: one
   layout per scheduler update in a running night orbit at the night sky's interval, nothing in a
   settled view, switching them on, pausing with them on and switching them off while paused, and no
@@ -442,6 +457,11 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tests/pacing/tst_maxquality.qml` (on the `WallpaperView`'s inner `earthView`). The tests with a
   pinned instant leave it on: no eclipse is in progress within two days of any of those instants
   (`tests/node/shadow.test.mjs`), so the term adds nothing there.
+- `lunarEclipse` (default `true`) draws the Earth's shadow on the Moon (the night sky's and the Earth &
+  Moon view's) during a lunar eclipse; off, both Moons are drawn without the term. The render tests of
+  the lunar eclipse toggle it on one view; no pinned test instant lies inside a lunar eclipse's
+  penumbral phase except those tests' own (`tests/node/shadow.lunar.test.mjs`), so no other helper
+  pins it.
 - `skyLabels` (default `false`) switches the constellations on; only the constellations' tests (the
   `sky-labels-*` render cases, `tst_skylabels.qml` in `tests/render/` and `tests/pacing/`,
   `test_skyLabelsEntry`, the translation pass) turn it on, so no other test helper needs to pin it.
@@ -565,7 +585,7 @@ Settings link the library and load it on their main thread at start.
 ## Translations
 
 The package ships in English. Every user-visible text of the settings page and the info line (its
-solar-eclipse notice included), and every
+solar- and lunar-eclipse notices included), and every
 constellation name and common name of a deep-sky object in the night sky, is a message of the
 translation domain `plasma_wallpaper_io.github.m5x.earthlive`, so a translation is a compiled catalog
 dropped into place, without code changes.
@@ -632,6 +652,13 @@ object that has one. Because the file lives in `contents/ui/`, the extraction re
 `contents/data/`. It is regenerated with the rest of the night-sky data,
 `nix develop --command tools/build-sky.sh`, which needs network access
 ([Night-sky data](#night-sky-data)); never edit it by hand.
+
+**Ampersands in control texts.** KDE's desktop style (`org.kde.desktop`) shows a control's text
+through Kirigami's `MnemonicData`, which takes `&` only before a letter or another `&` as a mnemonic
+marker: "Earth & Moon" and "Show constellations & deep-sky objects" show their ampersand as written,
+in that style and in the test host's style, while "&&" would show two. Messages therefore keep a
+single `&` before a space; `tests/settings/tst_settingspage.qml` checks the displayed text of the
+Earth & Moon radio.
 
 **The bodies' names.** The names of the Moon and the planets are messages of the hand-written
 `package/contents/ui/SkyBodyNames.qml`: a `QtObject` with its own `KI18nContext` in the package's
@@ -1147,6 +1174,35 @@ are taken in the mean equator and equinox of date and turned to the Earth with `
 - Constants: `MOON_RADIUS` (k = 0.2725076 Earth radii), `SUN_RADIUS_KM` (695 700), `WGS84_A_KM`,
   `WGS84_F`, `ECLIPSE_CUTOFF_MARGIN`, `CONTOUR_DIRECTIONS`.
 
+**Lunar eclipse.** The same Moon and Sun give the Earth's shadow at the Moon
+([renderer.md](renderer.md#lunar-eclipse)):
+
+- `lunarShadowGeometry(time)`: `{ moon, sun, offAxis, umbraRadius, penumbraRadius, moonRadius,
+  sunRadiusAtMoon, inProgress, penumbral }`, lengths in Earth radii at the Moon's distance. The
+  shadow's radii follow Danjon's rule, as NASA's lunar-eclipse figures: `ρU = k·πM − sS + πS` and
+  `ρP = k·πM + sS + πS`, with `k = DANJON_ENLARGEMENT` (1 + 1/85), `πM` the Moon's parallax, `sS` the
+  Sun's semi-diameter and `πS` the Sun's parallax, seen from the Earth's centre; `offAxis` is the
+  Moon's centre's distance from the anti-solar axis; `sunRadiusAtMoon` is the Sun's angular radius seen
+  from the Moon. `inProgress` (the Moon on the anti-solar side and `offAxis < umbraRadius +
+  moonRadius`) is the umbral phase U1–U4; `penumbral` (`offAxis < penumbraRadius + moonRadius +
+  LUNAR_FLAG_MARGIN`, 0.01 Earth radii) is the shader's flag.
+- `lunarEclipseInProgress(time)`: `lunarShadowGeometry(time).inProgress`; the info line's notice.
+- Constants: `DANJON_ENLARGEMENT`, `LUNAR_FLAG_MARGIN`.
+
+**Lunar accuracy** (`tests/node/shadow.lunar.test.mjs` against NASA's figures): the six contacts P1,
+U1, U2, U3, U4 and P4 of the total lunar eclipses of 2025-03-14 and 2025-09-07, found in 5 s steps
+and bisection, lie within 0.41 and 0.35 minutes of NASA's (bound 0.5 minutes each); the shadow's radii
+at the greatest eclipses are 0.6554° and 1.1914° (NASA 0.6537° and 1.1899°) and 0.7382° and 1.2671°
+(0.7364° and 1.2655°).
+
+**Lunar fixture:** `tests/node/fixtures/lunar-eclipses.json` holds NASA's figures for the total lunar
+eclipses of 2025-03-14 and 2025-09-07 and the penumbral eclipse of 2024-03-25 (Fred Espenak, NASA's
+GSFC; the figures' URLs, retrieval times and SHA-256): P1, U1 to U4 and P4 (UT), the greatest
+eclipse (UT and TD), ΔT, the shadow's radii, gamma and the magnitudes. The figures are image-only
+PDFs, so the values are transcribed by hand from the figures fetched from `eclipse.gsfc.nasa.gov` and
+checked once against them; a re-transcription is a new measurement: run the test and set its bounds
+from the values it prints.
+
 **Coefficient tables** (their text equals the sources' tokens; credits in `CREDITS.md`):
 
 | Table | Source | Commit | SHA-256 of the file |
@@ -1198,9 +1254,50 @@ Steps (f) and (g) run them:
   the clock.
 - `tests/node/pacing.eclipse.test.mjs` tests the eclipse section of `pacing.mjs` ([Pacing
   tests](#pacing-tests)).
+- `tests/node/shadow.lunar.test.mjs`: the lunar section. The six contacts of both 2025 eclipses
+  against NASA's (bounds as above); the notice's first and last minute on the minute ticks within 60 s
+  of U1 and U4; no eclipse and no flag at the full Moons of 2025-04-13 and 2025-10-07 and at every
+  instant the other tests pin; at the penumbral eclipse of 2024-03-25 the flag without the notice;
+  wherever the shader's formula, in double precision over a dense grid of the Moon every 10 s within
+  10 minutes of P1 and P4, hides sunlight, the flag is on; the shading's umbra edge at the module's
+  U1 and U4 within 4.7 s (bound one minute); the section's Moon against `moonPositionEarthFixed`;
+  input handling and no clock read.
 - `tests/qml/tst_shadow.qml` imports `shadow.mjs` from QML and checks that Qt Quick evaluates
   `shadowGeometry`, `solarEclipseInProgress`, `eclipseUniforms` and `shadowContour` at the greatest
-  eclipse of 2024-04-08 and at 2024-03-20 12:00 UTC to the values Node gives (relative 1e-9).
+  eclipse of 2024-04-08 and at 2024-03-20 12:00 UTC, and `lunarShadowGeometry` and
+  `lunarEclipseInProgress` at the greatest lunar eclipse of 2025-03-14 and the full Moon of 2025-04-13,
+  to the values Node gives (relative 1e-9).
+
+## Earth & Moon module
+
+`package/contents/ui/earthmoon.mjs` holds the camera of the [Earth & Moon
+view](camera.md#the-earth--moon-view). It has the [module form](#module-form), imports
+`astronomy.mjs`, `sky.mjs` and `camera.mjs`, and `RedrawScheduler.qml` imports it. Vectors are in the
+Earth-fixed frame of `latLonToVec`, in Earth radii; the focal length is in pixels of the given frame;
+a bad time throws `TypeError` (through `daysSinceJ2000`). Exports:
+
+- `DISTANCE` (160), `SIDE_ANGLE_DEG` (8), `FIT_MARGIN` (1.35), `MAX_FOV_DEG` (40), `MOON_RADIUS`
+  (`BODY_RADII_KM.moon / BODY_RADII_KM.earth`), `OBLIQUITY_J2000_DEG`, `FALLBACK_WIDTH` and
+  `FALLBACK_HEIGHT` (1920 × 1080);
+- `eclipticNorth(time)`: the J2000 ecliptic north pole turned to the Earth-fixed frame by
+  `sky.mjs` `skyMatrix`;
+- `sideDirection(time)`: `unit(n × m̂)`, the view's side direction;
+- `earthMoonCamera(time, width, height)`: `{ position, forward, right, up, focal, moon, side,
+  halfAngle, width, height }`;
+- `earthMoonParams(time, width, height)`: the same camera as `camera.mjs` parameters,
+  `paramsFromBasis(earthMoonCamera(…))`.
+
+`camera.mjs` `paramsFromBasis({ position, forward, up, focal }, width, height)` is the inverse of
+`cameraBasis` and `frameGeometry` (shift 0): `lat`/`lon` from the position's direction,
+`zoom = tan(asin(1 / |position|)) / tan(fov / 2)`, `pitch` the angle between the nadir and `forward`,
+`heading` from `forward` along the place's north and east (0 when `forward` points at the Earth's
+centre, where `tilt` carries the roll), `tilt` the signed angle about `forward` from the untilted up to
+`up`, `fov = 2 · atan(shorter / 2 / focal)`. It throws `RangeError` for a position inside
+`MIN_DISTANCE`, a basis that is not orthonormal (tolerance 1e-9) or a latitude beyond `LAT_CLAMP`.
+The round trip `cameraBasis(paramsFromBasis(b))` reproduces the basis and the focal length within
+1e-9 for the view's camera at 100 instants of 2025–2030 at both orientations and for every built-in
+view at several places (`tests/node/earthmoon.test.mjs`); `tests/qml/tst_earthmoon.qml` checks that
+Qt Quick evaluates `earthMoonParams` to Node's values (relative 1e-9, gate step (g)).
 
 ## Sky bodies module
 

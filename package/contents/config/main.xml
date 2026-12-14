@@ -11,7 +11,7 @@
       <default>fixed</default>
     </entry>
     <entry name="View" type="String">
-      <label>Built-in view: wholeEarth, closeUp, horizon, sideView or farOut (docs/camera.md).</label>
+      <label>Built-in view: wholeEarth, closeUp, horizon, sideView, farOut or earthMoon (docs/camera.md).</label>
       <default>wholeEarth</default>
     </entry>
     <entry name="SideViewLeft" type="Bool">

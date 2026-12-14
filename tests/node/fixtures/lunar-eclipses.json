@@ -1,0 +1,75 @@
+{
+  "source": "NASA Eclipse Web Site (eclipse.gsfc.nasa.gov), lunar eclipse figures",
+  "acknowledgment": "Eclipse Predictions by Fred Espenak, NASA's GSFC",
+  "notes": "Transcribed by hand from the figures (image-only PDFs): times UT except greatestTD; radii are the shadow's angular radii at greatest eclipse, degrees. Shadow rule CdT (Danjon), ephemeris VSOP87/ELP2000-85, the figure's ΔT in seconds.",
+  "eclipses": {
+    "2025-03-14": {
+      "figure": {
+        "url": "https://eclipse.gsfc.nasa.gov/LEplot/LEplot2001/LE2025Mar14T.pdf",
+        "retrieved": "2026-12-14T20:38:00Z",
+        "sha256": "4df1efa14457a1e925c2e63c0d8a7a428d30627532abc11e5c15e3e219d2d166"
+      },
+      "type": "total",
+      "deltaT_s": 75,
+      "greatestTD": "2025-03-14T06:59:56.2Z",
+      "greatestUT": "2025-03-14T06:58:41.7Z",
+      "contacts": {
+        "P1": "2025-03-14T03:57:24Z",
+        "U1": "2025-03-14T05:09:33Z",
+        "U2": "2025-03-14T06:25:59Z",
+        "U3": "2025-03-14T07:31:23Z",
+        "U4": "2025-03-14T08:47:48Z",
+        "P4": "2025-03-14T10:00:01Z"
+      },
+      "penumbralRadiusDeg": 1.1899,
+      "umbralRadiusDeg": 0.6537,
+      "gamma": 0.3484,
+      "penumbralMagnitude": 2.2595,
+      "umbralMagnitude": 1.1784
+    },
+    "2025-09-07": {
+      "figure": {
+        "url": "https://eclipse.gsfc.nasa.gov/LEplot/LEplot2001/LE2025Sep07T.pdf",
+        "retrieved": "2026-12-14T20:38:00Z",
+        "sha256": "28cc8d8deeedc2a9f1dcab50b1c327bb884b38339e782ee82f7c8a38dcdda5ec"
+      },
+      "type": "total",
+      "deltaT_s": 75,
+      "greatestTD": "2025-09-07T18:12:57.9Z",
+      "greatestUT": "2025-09-07T18:11:43.1Z",
+      "contacts": {
+        "P1": "2025-09-07T15:28:21Z",
+        "U1": "2025-09-07T16:27:02Z",
+        "U2": "2025-09-07T17:30:41Z",
+        "U3": "2025-09-07T18:52:47Z",
+        "U4": "2025-09-07T19:56:26Z",
+        "P4": "2025-09-07T20:55:00Z"
+      },
+      "penumbralRadiusDeg": 1.2655,
+      "umbralRadiusDeg": 0.7364,
+      "gamma": -0.2752,
+      "penumbralMagnitude": 2.3440,
+      "umbralMagnitude": 1.3619
+    },
+    "2024-03-25": {
+      "figure": {
+        "url": "https://eclipse.gsfc.nasa.gov/LEplot/LEplot2001/LE2024Mar25N.pdf",
+        "retrieved": "2026-12-14T20:38:00Z",
+        "sha256": "62a841f86d436fc8fd6dbccb10fa1a50150476c66afecaee6244c02afc6d66f0"
+      },
+      "type": "penumbral",
+      "deltaT_s": 74,
+      "greatestTD": "2024-03-25T07:13:59.2Z",
+      "greatestUT": "2024-03-25T07:12:45.2Z",
+      "contacts": {
+        "P1": "2024-03-25T04:53:11Z",
+        "P4": "2024-03-25T09:32:18Z"
+      },
+      "penumbralRadiusDeg": 1.1803,
+      "umbralRadiusDeg": 0.6457,
+      "gamma": 1.0609,
+      "penumbralMagnitude": 0.9557,
+      "umbralMagnitude": -0.1325
+    }
+  }
+}

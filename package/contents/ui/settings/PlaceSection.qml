@@ -5,7 +5,9 @@
 // places, manual latitude and longitude, and the way back to the default place. The city list
 // (../../data/cities.mjs) is imported only here, so it is loaded only while the page is open; the
 // search index is built on the first query and released with the page. The default place is
-// resolved by DefaultPlace.qml, loaded only while no place is chosen. No network.
+// resolved by DefaultPlace.qml, loaded only while no place is chosen. No network. In the Earth & Moon
+// view, which places its own camera, a note says that the place does not move it; the controls stay
+// enabled (the place still names the info line's place and applies again in the other views).
 // See docs/settings.md and docs/place.md.
 pragma ComponentBehavior: Bound
 
@@ -16,6 +18,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.ki18n
 import ".." as Ui
 import "../citysearch.mjs" as CitySearch
+import "../config.mjs" as Config
 import "../place.mjs" as Place
 import "../settingslogic.mjs" as Logic
 import "../../data/cities.mjs" as Cities
@@ -40,6 +43,8 @@ Kirigami.FormLayout {
     property var results: []
 
     readonly property bool chosen: root.values.PlaceChosen === true
+    // The Earth & Moon view places its own camera: the place does not move it.
+    readonly property bool earthMoon: Config.settingsFromValues(root.values).view === "earthMoon"
     // The default place { name, country, lat, lon, source } while none is chosen.
     readonly property var defaultPlace: defaultPlaceLoader.status === Loader.Ready && readings.place
         ? readings.place : Place.defaultPlace(null, null)
@@ -125,6 +130,15 @@ Kirigami.FormLayout {
     Item {
         Kirigami.FormData.isSection: true
         Kirigami.FormData.label: tr.i18nc("@title:group settings section", "Place")
+    }
+
+    QQC2.Label {
+        objectName: "placeOwnCameraNote"
+        Layout.fillWidth: true
+        Layout.maximumWidth: root.textWidth
+        wrapMode: Text.WordWrap
+        visible: root.earthMoon
+        text: tr.i18nc("@info", "The Earth & Moon view places its own camera: the place does not move it.")
     }
 
     QQC2.Label {

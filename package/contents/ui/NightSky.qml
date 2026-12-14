@@ -39,6 +39,11 @@ Item {
     // Whether the constellations are on (EarthView.skyLabels as of the last scheduler update):
     // SkyLabels.qml exists only while it is true.
     property bool labelsOn: false
+    // The Earth's shadow at the Moon (EarthView.lunarShadow): the sky Moon's lunar-eclipse term.
+    property var lunarShadow: null
+    // Whether the Earth & Moon view draws its own Moon (EarthView, as of the last scheduler update):
+    // the sky Moon is then not drawn and its map not loaded (SkyBodies.moonSuppressed).
+    property bool moonSuppressed: false
 
     // --- Derived inputs ---------------------------------------------------------------------
 
@@ -133,6 +138,8 @@ Item {
         sizeScale: sky.sizeScale
         frame: sky.frame
         moonMap: sky.moonMap
+        lunarShadow: sky.lunarShadow
+        moonSuppressed: sky.moonSuppressed
 
         onMoonMapReady: sky.moonMapReady()
     }

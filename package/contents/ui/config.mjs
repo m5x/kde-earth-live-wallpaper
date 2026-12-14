@@ -16,7 +16,7 @@
 // The file is an ECMAScript module that Node imports natively and QML imports with
 // `import "config.mjs" as Config`. No top-level await, no `import.meta`.
 
-import { VIEWS, viewPreset } from "./camera.mjs";
+import { VIEWS, viewPreset, EARTH_MOON_VIEW } from "./camera.mjs";
 import { wrap180, DEFAULT_ORBIT_SPEED, MOTIONS, DEFAULT_MOTION, DEFAULT_SUN_OFFSET, DEFAULT_MAX_FPS,
     MAXIMUM_QUALITY_FPS, DEFAULT_MAX_INTERVAL_MS } from "./pacing.mjs";
 
@@ -24,8 +24,11 @@ const freeze = Object.freeze;
 
 // --- Configuration ------------------------------------------------------------------
 
-/** The views the configuration entry View may name (the mirrored Side View is SideViewLeft). */
-export const CONFIG_VIEWS = freeze(["wholeEarth", "closeUp", "horizon", "sideView", "farOut"]);
+/**
+ * The views the configuration entry View may name (the mirrored Side View is SideViewLeft). The
+ * Earth & Moon view (camera.mjs EARTH_MOON_VIEW) places its own camera (earthmoon.mjs).
+ */
+export const CONFIG_VIEWS = freeze(["wholeEarth", "closeUp", "horizon", "sideView", "farOut", EARTH_MOON_VIEW]);
 /** The default view. */
 export const DEFAULT_VIEW = "wholeEarth";
 
@@ -98,6 +101,9 @@ function entry(values, name) {
  * - FineTuned !== true → camera = the view's values; the stored values are ignored.
  *   FineTuned === true → each stored value clamped to RANGES; a rejected value falls back to
  *   the view's value of that parameter.
+ * - View earthMoon (EARTH_MOON_VIEW) → fineTuned false whatever FineTuned says, and camera = the
+ *   Whole Earth values: that view places its own camera, so these only keep the scheduler's camera
+ *   inputs defined.
  * - PlaceChosen === true with both coordinates accepted → the place (latitude clamped,
  *   longitude wrapped into [−180, 180)); otherwise not chosen (lat/lon 0, the default place
  *   applies).
@@ -116,7 +122,7 @@ export function settingsFromValues(values) {
     const viewId = view === "sideView" && entry(values, "SideViewLeft") === true ? "sideViewMirrored" : view;
     const preset = viewPreset(viewId);
 
-    const fineTuned = entry(values, "FineTuned") === true;
+    const fineTuned = view !== EARTH_MOON_VIEW && entry(values, "FineTuned") === true;
     const camera = {};
     for (const key of CAMERA_KEYS) {
         const stored = fineTuned ? toFiniteNumber(entry(values, CAMERA_ENTRIES[key])) : null;
@@ -150,7 +156,10 @@ export function settingsFromValues(values) {
 
 // --- Writes of the settings page (the contract of docs/camera.md) ---------------------
 
-/** Entries written when a view is selected: the view (and side), and FineTuned off. */
+/**
+ * Entries written when a view is selected: the view (and side), and FineTuned off (also for the
+ * Earth & Moon view, which ignores the camera values).
+ */
 export function selectViewWrites(view, sideViewLeft) {
     const writes = { View: CONFIG_VIEWS.indexOf(view) >= 0 ? view : DEFAULT_VIEW, FineTuned: false };
     if (sideViewLeft === true || sideViewLeft === false)

@@ -142,6 +142,14 @@ and 2026-08-12 from the [NASA Eclipse Web Site](https://eclipse.gsfc.nasa.gov/) 
 written by [`tools/eclipse-reference.mjs`](tools/eclipse-reference.mjs). The pages grant permission to
 reproduce the data with this acknowledgment: "Eclipse Predictions by Fred Espenak, NASA's GSFC".
 
+The file `tests/node/fixtures/lunar-eclipses.json` in the repository (not part of the package) is the
+reference the lunar-eclipse tests compare the shadow module with: the contact times, the greatest
+eclipses, ΔT, the shadow's radii, gamma and the magnitudes of the total lunar eclipses of 2025-03-14
+and 2025-09-07 and the penumbral lunar eclipse of 2024-03-25, transcribed from the lunar-eclipse
+figures of the [NASA Eclipse Web Site](https://eclipse.gsfc.nasa.gov/) by Fred Espenak (Danjon's
+shadow rule). The pages grant permission to reproduce the data with this acknowledgment: "Eclipse
+Predictions by Fred Espenak, NASA's GSFC".
+
 ## Not affiliated
 
 Earth Live is an independent open-source project. It is not affiliated with, endorsed or sponsored

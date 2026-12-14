@@ -7,10 +7,15 @@
 // - hostile configuration values: only finite camera values and shader inputs, the view
 //   renders and the scheduler keeps going; switching to them flies to finite values;
 // - fine-tuning, reset to the view and Side View on the left;
-// - hostile values assigned to the EarthView directly.
+// - hostile values assigned to the EarthView directly;
+// - the Earth & Moon view: its own camera whatever the stored fine-tuning, a cut into and out of
+//   it, and the live cloud map's resolution chosen by its camera (read from the cloud layer with
+//   the clouds off, so no request is made).
 import QtQuick
 import QtQuick.Window
 import QtTest
+import "../../build/package/contents/ui/earthmoon.mjs" as EarthMoon
+import "../../build/package/contents/ui/clouds.mjs" as Clouds
 
 Item {
     id: root
@@ -27,6 +32,11 @@ Item {
         SignalSpy {
             id: frameSpy
             signalName: "frameSwapped"
+        }
+
+        SignalSpy {
+            id: flyingSpy
+            signalName: "flyingChanged"
         }
 
         // --- Helpers ------------------------------------------------------------------
@@ -238,6 +248,82 @@ Item {
             compare(r.view.cameraParams.shiftX, -0.55);
             compare(r.view.cameraParams.tilt, -20);
             compare(r.view.view, "sideViewMirrored");
+        }
+
+        // --- The Earth & Moon view ------------------------------------------------------
+
+        function sameCamera(a, b) {
+            for (const key of ["lat", "lon", "zoom", "pitch", "heading", "tilt", "fov", "shiftX", "shiftY"]) {
+                if (Math.abs(a[key] - b[key]) > 1e-9 * Math.max(1, Math.abs(b[key])))
+                    return false;
+            }
+            return true;
+        }
+
+        function viewCamera(r) {
+            return EarthMoon.earthMoonParams(r.scheduler.timeMs, r.view.pixelWidth, r.view.pixelHeight);
+        }
+
+        function test_earthMoonEntry_data() {
+            return [
+                { tag: "plain", entries: { View: "earthMoon" } },
+                { tag: "fine-tuned", entries: { View: "earthMoon", FineTuned: true, Zoom: 3, Pitch: 40, Heading: 90, Tilt: -30, Fov: 60,
+                    ShiftX: 1, ShiftY: -1, Motion: "orbit", OrbitSpeed: 3 } },
+                { tag: "hostile", entries: Object.assign({}, hostile, { View: "earthMoon" }) }
+            ];
+        }
+
+        // View earthMoon gives the view's own camera; the stored fine-tuning, place and motion do not
+        // move it.
+        function test_earthMoonEntry(data) {
+            const r = create(config(data.entries));
+            compare(r.view.view, "earthMoon");
+            verify(r.view.earthMoon);
+            waitShown(r);
+            verify(r.scheduler.earthMoonActive);
+            verify(sameCamera(r.view.cameraParams, viewCamera(r)), "the view's camera");
+            checkFinite(r, data.tag);
+            verify(!r.view.flying);
+        }
+
+        // A configuration change into and out of the view is a cut: no flight either way.
+        function test_earthMoonConfigurationCut() {
+            const r = create(config({ View: "closeUp", PlaceChosen: true, PlaceLatitude: 10, PlaceLongitude: 20 }));
+            waitShown(r);
+            flyingSpy.target = r.scheduler;
+            flyingSpy.clear();
+            const updates = r.scheduler.updateCount;
+            r.wallpaper.configuration = config({ View: "earthMoon", PlaceChosen: true, PlaceLatitude: 10, PlaceLongitude: 20 });
+            tryVerify(() => r.scheduler.earthMoonActive, 1000, "the view is shown");
+            verify(r.scheduler.updateCount > updates);
+            verify(sameCamera(r.view.cameraParams, viewCamera(r)), "the view's camera at once");
+            r.wallpaper.configuration = config({ View: "closeUp", PlaceChosen: true, PlaceLatitude: 10, PlaceLongitude: 20 });
+            tryVerify(() => !r.scheduler.earthMoonActive, 1000, "the view is left");
+            compare(r.view.cameraParams.lat, 10, "the close-up camera at once");
+            compare(r.view.cameraParams.zoom, 2.2);
+            wait(500);
+            compare(flyingSpy.count, 0, "no flight");
+            verify(!r.view.flying);
+        }
+
+        // In the view the live cloud map's resolution follows the view's own camera (2K, as its zoom
+        // is far below Clouds.CLOSE_ZOOM), not the stored fine-tuning's zoom.
+        function test_earthMoonLiveCloudResolution() {
+            const r = create(config({ View: "earthMoon", FineTuned: true, Zoom: 8 }));
+            waitShown(r);
+            const layer = findChild(r.view, "cloudLayer");
+            verify(r.view.cameraParams.zoom < Clouds.CLOSE_ZOOM, "the view's zoom " + r.view.cameraParams.zoom);
+            compare(Clouds.liveResolutionForZoom(r.view.cameraParams.zoom), Clouds.liveResolutionForZoom(Clouds.CLOSE_ZOOM / 2));
+            compare(layer.liveUrl, Clouds.liveImageUrl(Clouds.LIVE_BASE_URL, Clouds.liveResolutionForZoom(r.view.cameraParams.zoom)));
+            verify(Clouds.liveResolutionForZoom(8) !== Clouds.liveResolutionForZoom(r.view.cameraParams.zoom), "a close-up would differ");
+            // The same stored zoom outside the view selects the close map.
+            r.wallpaper.configuration = config({ View: "closeUp", FineTuned: true, Zoom: 8 });
+            tryVerify(() => layer.liveUrl === Clouds.liveImageUrl(Clouds.LIVE_BASE_URL, Clouds.liveResolutionForZoom(8)), 2000);
+        }
+
+        // No view of this test made a live-cloud request.
+        function cleanupTestCase() {
+            compare(JSON.stringify(Clouds.sharedHub.requestLog), "[]", "live-cloud requests were made");
         }
     }
 }

@@ -1,9 +1,9 @@
-# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets
+# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view
 
 The settings page, the info line, the "maximum quality" setting, the translations, the night sky
 (its switches, the star image, the Milky Way map and the constellation labels), the solar eclipse
-(the shadow's look and its notice) and the Moon and the planets in the night sky (their look, the
-Moon's day rate and their names) are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
+(the shadow's look and its notice), the Moon and the planets in the night sky (their look, the
+Moon's day rate and their names), and the Earth & Moon view with the lunar eclipse are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
 `tools/render-test.sh`; [development.md](development.md)). The development host has no Plasma session
 and renders with Mesa llvmpipe only, so the items below have not been exercised in Plasma's own hosts
 or on a real GPU. Each item lists its steps and the expected result; record the outcome next to it.
@@ -242,3 +242,43 @@ is in a view at night with the commands of [measurement.md](measurement.md#night
 4. **The names,** with **Show constellations & deep-sky objects** on: "Moon" and the planets' names in
    the object texts' warm colour, mixed case, right of the body (the Moon's clear of its disc), no
    name for a body hidden by the Earth, and no other text over them.
+
+## 14. Earth & Moon view
+
+The view shows the Earth and the Moon side by side from far out ([camera.md](camera.md#the-earth--moon-view),
+[renderer.md](renderer.md#the-earth--moon-views-moon)); the headless tests render it with Mesa
+llvmpipe at a device pixel ratio of 1. Its 4K grabs `build/screenshots/earth-moon-<case>-landscape-4k.png`
+and `…-portrait-4k.png` (`gibbous`, `lunar-eclipse`, `crescent`) and
+`build/screenshots/sky-moon-lunar-eclipse-landscape-4k.png` (the night sky's Moon during the totality
+of 2025-03-14) show what to expect.
+
+1. **The cut,** on both 4K screens with the frame counter on: select **Earth & Moon** in the settings
+   page and apply, then Whole Earth again. Expected: the picture changes at once, with no camera
+   flight in either direction; the Moon appears a moment after the Earth, once its map has loaded;
+   the frame counter shows no burst of frames (scenario 10d of
+   [measurement.md](measurement.md#earth--moon-scenarios)).
+2. **Landscape and portrait:** on the landscape screen the Earth and the Moon side by side, on the
+   portrait screen fitted to the width; both bodies wholly in frame with a margin, north up on both
+   (the Earth's north pole towards the top of the screen, no rolled picture).
+3. **The Moon's look:** its phase as on the real sky that day (seen from far out, opposite the Moon),
+   the maria in their places, the dark side faintly blue-grey; its size against the Earth (about a
+   quarter of the Earth's diameter); the stars, the planets and the constellation lines never showing
+   through the Moon's disc.
+4. **The rate:** with the frame counter on (scenarios 10a and 10b), the logged frames per minute match
+   the printed figures; while paused the log shows no frames.
+5. **The settings page in both hosts** (sections 1 and 2): the radio button reads "Earth & Moon" with
+   its ampersand (no underlined letter, no doubled "&&"); with it selected the fine-tuning sliders and
+   **Reset to View** are greyed out with the note "The Earth & Moon view places its own camera;
+   fine-tuning does not apply to it.", and the Place and Motion sections show their notes; selecting
+   another view brings the sliders back and hides the notes.
+6. **GPU memory per screen** with the Moon map (scenario 10c): about 2.80 MB more than Whole Earth,
+   at most 120.8 MB per screen with the clouds, the Milky Way map and the constellations, within the
+   125 MB budget; back in a close view, within the 155 MB budget.
+7. **The lunar eclipse:** view the grabs `earth-moon-lunar-eclipse-*-4k.png` and
+   `sky-moon-lunar-eclipse-landscape-4k.png` at 100 %: the Moon dark and reddish in the umbra
+   (upstream's shading and glow); record whether the depth and the colour are kept. During a real
+   lunar eclipse (the next, with the minutes at which `shadow.mjs` `lunarEclipseInProgress` holds:
+   2026-03-03, total, 09:50 to 13:17 UTC; 2026-08-28, partial, 02:34 to 05:52 UTC), with the info line on, the line
+   ends with "Lunar eclipse in progress" from the umbra's first to its last contact on the desktop and
+   on the lock screen, in every view, translated in both hosts with a catalog installed (section 5);
+   in the Earth & Moon view and wherever the Moon shows in the night sky it darkens and reddens.

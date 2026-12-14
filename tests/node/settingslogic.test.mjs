@@ -64,6 +64,14 @@ test("fine-tune values are clamped to the ranges; unknown parameters and non-num
     assert.deepEqual(logic.fineTune(tuned, "zoom", "abc"), {});
 });
 
+test("in the Earth & Moon view a fine-tune writes nothing", () => {
+    for (const values of [{ View: "earthMoon" }, { View: "earthMoon", FineTuned: true, Zoom: 2 }]) {
+        for (const key of KEYS)
+            assert.deepEqual(logic.fineTune(values, key, 1), {}, key);
+    }
+    assert.deepEqual(logic.selectView({ View: "closeUp", FineTuned: true }, "earthMoon"), { View: "earthMoon", FineTuned: false });
+});
+
 test("reset to the view writes FineTuned false and the runtime shows the view's values again", () => {
     const values = { View: "horizon", FineTuned: true, Zoom: 1, Pitch: 10 };
     assert.deepEqual(logic.resetToView(), { FineTuned: false });

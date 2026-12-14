@@ -9,7 +9,9 @@
 // - the Moon: a lit, textured disc (shaders/body.frag) on a ShaderEffect sized to the Moon's
 //   rectangle, with its true phase and orientation, hidden per pixel where the Earth is in front,
 //   drawn over what lies below; declared after the planets, so its disc hides the stars and
-//   planets behind it.
+//   planets behind it. During a lunar eclipse the Earth's shadow darkens it (lunarShadow, the
+//   lunar-eclipse term of shaders/body.frag). In the Earth & Moon view (moonSuppressed) EarthView
+//   draws the Moon itself: this disc is not drawn and its map not loaded, the name stays.
 // NightSky.qml places the item between the stars and the constellations and provides its inputs.
 //
 // Lifecycle, driven only by update(), which NightSky calls on each scheduler update:
@@ -48,6 +50,12 @@ Item {
     property real sizeScale: 1
     property var frame: null
     property url moonMap
+    // The Earth's shadow at the Moon for timeMs (shadow.mjs lunarShadowGeometry), or null: the
+    // Moon's lunar-eclipse uniforms (skybodies.mjs moonEclipseUniforms).
+    property var lunarShadow: null
+    // While true (the Earth & Moon view draws its own Moon), the Moon's disc is not drawn and its
+    // map not requested; the Moon is still computed, so its name stays anchored to it.
+    property bool moonSuppressed: false
 
     // --- State (read-only) ------------------------------------------------------------------
 
@@ -89,7 +97,8 @@ Item {
             height: bodies.height,
             devicePixelRatio: bodies.dpr,
             timeMs: bodies.timeMs,
-            sunDirection: bodies.sunDirection
+            sunDirection: bodies.sunDirection,
+            lunarShadow: bodies.lunarShadow
         });
         const planets = Bodies.planetPoints({
             camera: bodies.cameraParams,
@@ -101,13 +110,15 @@ Item {
             sizeScale: bodies.sizeScale
         });
         const inView = moon.inFrame && moon.visible;
-        if (inView && !priv.mapRequested)
+        if (inView && !bodies.moonSuppressed && !priv.mapRequested)
             priv.mapRequested = true;
         priv.moon = moon;
         priv.planets = planets;
         priv.readySeen = moonImage.status === Image.Ready;
-        priv.moonShown = inView && priv.readySeen;
-        priv.labelAnchors = Bodies.bodyLabelAnchors({ timeMs: bodies.timeMs, moon: priv.moonShown ? moon : null, planets: planets });
+        priv.moonShown = inView && priv.readySeen && !bodies.moonSuppressed;
+        // The name follows the Moon that is drawn: this one, or the Earth & Moon view's own.
+        const named = priv.moonShown || (inView && bodies.moonSuppressed);
+        priv.labelAnchors = Bodies.bodyLabelAnchors({ timeMs: bodies.timeMs, moon: named ? moon : null, planets: planets });
         moonDisc.update();
         for (let i = 0; i < points.count; ++i) {
             const point = points.itemAt(i);
@@ -237,6 +248,11 @@ Item {
         property real rough: Bodies.MOON_ROUGH
         property vector3d earthPos: moonDisc.u ? bodies.vector3(moonDisc.u.earthPos) : Qt.vector3d(0, 0, 0)
         property real earthRadius: moonDisc.u ? moonDisc.u.earthRadius : 0
+        property real lunarEclipseOn: moonDisc.u ? moonDisc.u.lunarEclipseOn : 0
+        property vector3d shadowPos: moonDisc.u ? bodies.vector3(moonDisc.u.shadowPos) : Qt.vector3d(0, 0, 0)
+        property vector3d shadowSunDir: moonDisc.u ? bodies.vector3(moonDisc.u.shadowSunDir) : Qt.vector3d(0, 0, 1)
+        property real shadowRadius: moonDisc.u ? moonDisc.u.shadowRadius : 0
+        property real shadowSunRadius: moonDisc.u ? moonDisc.u.shadowSunRadius : 0
         property Image bodyMap: moonImage
     }
 }

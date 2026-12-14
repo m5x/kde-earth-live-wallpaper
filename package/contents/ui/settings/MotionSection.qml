@@ -2,7 +2,9 @@
 // The Motion section of the settings page: stay above your place, orbit (with its speed and
 // direction) or follow the Sun, each with a one-line explanation adapted from Earth Now's help
 // texts (Motion.help(for:) in app/main.swift). The speed slider is logarithmic over 0.02 … 3
-// degrees per second and labelled in minutes per orbit, as upstream's. See docs/settings.md.
+// degrees per second and labelled in minutes per orbit, as upstream's. In the Earth & Moon view,
+// which places its own camera, a note says that the motion does not move it; the controls stay
+// enabled (the motion applies again in the other views). See docs/settings.md.
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
@@ -25,6 +27,8 @@ Kirigami.FormLayout {
 
     readonly property var settings: Config.settingsFromValues(section.values)
     readonly property bool orbit: section.settings.motion === "orbit"
+    // The Earth & Moon view places its own camera: the motion does not move it.
+    readonly property bool earthMoon: section.settings.view === "earthMoon"
     readonly property bool east: Logic.isEastward(section.settings.orbitSpeed)
     // The speed's magnitude for a change of direction (at least the slider's lowest speed, so that
     // a still orbit starts moving in the chosen direction).
@@ -42,6 +46,15 @@ Kirigami.FormLayout {
     Item {
         Kirigami.FormData.isSection: true
         Kirigami.FormData.label: tr.i18nc("@title:group settings section", "Motion")
+    }
+
+    QQC2.Label {
+        objectName: "motionOwnCameraNote"
+        Layout.fillWidth: true
+        Layout.maximumWidth: section.textWidth
+        wrapMode: Text.WordWrap
+        visible: section.earthMoon
+        text: tr.i18nc("@info", "The Earth & Moon view places its own camera: the motion does not move it.")
     }
 
     QQC2.RadioButton {

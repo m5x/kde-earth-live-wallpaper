@@ -72,6 +72,21 @@ Item {
             compare(notice, "⟦Contains modified EUMETSAT data⟧");
         }
 
+        // The Earth & Moon view: its radio, the fine-tuning note and the notes of Place and Motion. The
+        // pseudo catalog is built from the extracted template, so a translated text is an extracted one.
+        function test_earthMoonTextsAreTranslated() {
+            const host = createHost({ View: "earthMoon" });
+            const untranslated = visibleTexts(host.page).filter(t => !/^[-+−]?[\d.,\s]+$/.test(t.text) && t.text.indexOf("⟦") < 0);
+            compare(untranslated.map(t => t.text).join(" | "), "", "every visible text comes from the catalog");
+            compare(findChild(host.page, "viewEarthMoon").text, "⟦Earth & Moon⟧");
+            compare(findChild(host.page, "fineTunedNote").text,
+                "⟦The Earth & Moon view places its own camera; fine-tuning does not apply to it.⟧");
+            compare(findChild(host.page, "placeOwnCameraNote").text,
+                "⟦The Earth & Moon view places its own camera: the place does not move it.⟧");
+            compare(findChild(host.page, "motionOwnCameraNote").text,
+                "⟦The Earth & Moon view places its own camera: the motion does not move it.⟧");
+        }
+
         function test_manualCoordinatesFollowTheLocale() {
             const host = createHost({});
             const lat = findChild(host.page, "placeLatitude");
@@ -126,6 +141,22 @@ Item {
                 minuteMs: Date.UTC(2024, 3, 8, 14, 42, 0) });
             verify(before.text.indexOf("Solar eclipse") < 0, before.text);
             verify(before.text.endsWith("⟧⟧"), before.text);
+            // The lunar-eclipse notice: at a minute of the totality of 2025-03-14, and not an hour
+            // before its first umbral contact (05:09:33 UT).
+            const lunar = createTemporaryObject(component, root, { placeName: "Prague", placeSource: "chosen",
+                minuteMs: Date.UTC(2025, 2, 14, 6, 58, 0) });
+            console.log("translation: info line during the lunar eclipse \"" + lunar.text + "\"");
+            verify(lunar.text.endsWith("⟦  ·  ⟧⟦Lunar eclipse in progress⟧"), lunar.text);
+            const beforeLunar = createTemporaryObject(component, root, { placeName: "Prague", placeSource: "chosen",
+                minuteMs: Date.UTC(2025, 2, 14, 4, 9, 0) });
+            verify(beforeLunar.text.indexOf("Lunar eclipse") < 0, beforeLunar.text);
+            verify(beforeLunar.text.endsWith("⟧⟧"), beforeLunar.text);
+            // The template the pseudo catalog was built from holds the notice with its context.
+            const xhr = new XMLHttpRequest();
+            xhr.open("GET", Qt.resolvedUrl("../../build/settings/plasma_wallpaper_io.github.m5x.earthlive.pot"), false);
+            xhr.send();
+            verify(xhr.responseText.indexOf("msgctxt \"@info the Earth's shadow is on the Moon now\"\nmsgid \"Lunar eclipse in progress\"") >= 0,
+                "the template holds the lunar-eclipse notice");
         }
     
         // The night sky's names. Like the info line, SkyNames.qml and SkyLabels.qml run here without a

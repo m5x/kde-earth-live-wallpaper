@@ -29,11 +29,14 @@ eclipse, for the few hours a year the Moon's shadow is in frame, the default vie
 5.67 times a minute at the greatest eclipse of 2024-04-08 instead of 2.92, and 12.1 on average while
 the shadow of that eclipse was in frame (19.6 for the eclipse of 2026-08-12), so that the shadow
 glides by one pixel at a time; at every other time the rates are unchanged
-([pacing.md](pacing.md#rates-with-the-eclipse)). Settings that change the cost:
+([pacing.md](pacing.md#rates-with-the-eclipse)). The Earth & Moon view redraws about once a minute
+(1.22 to 1.39 times on 3840×2160, once on 2160×3840), and 7.9 to 9.6 times while its camera is over
+the night side with the night sky on ([pacing.md](pacing.md#the-earth--moon-view)). Settings that
+change the cost:
 
 | Setting | Effect on the cost |
 |---|---|
-| View | Closer views move faster across the screen and redraw more often (on 3840×2160 standing still, by day or with the night sky off: Close-up 17.46 per minute, Horizon 55.95; while dark: Close-up 21.98, Horizon unchanged). |
+| View | Closer views move faster across the screen and redraw more often (on 3840×2160 standing still, by day or with the night sky off: Close-up 17.46 per minute, Horizon 55.95; while dark: Close-up 21.98, Horizon unchanged). Earth & Moon redraws 1.22 to 1.39 times a minute on 3840×2160 and once on 2160×3840 (7.93 to 9.61 and 4.56 to 5.42 while its camera is over the night side with the night sky on), and holds the Moon's map, 2.80 MB of graphics memory ([renderer.md](renderer.md#textures)). |
 | Motion | Orbit redraws far more often than the other two (Whole Earth on 3840×2160: 280.48 per minute by day or with the night sky off, up to the cap of 30 per second while dark). Follow the Sun redraws as often with the night sky as without it: against a camera that follows the Sun the sky barely moves. |
 | Orbit speed | Proportional to the speed until the frame-rate cap is reached. |
 | Clouds | Live clouds make a few small requests a day ([clouds.md](clouds.md#requests-and-bytes-per-day)); no redraw unless a new map arrives. |
@@ -50,16 +53,24 @@ quality) for a few seconds ([camera.md](camera.md#camera-flights)).
 
 | Control | Entry | Default |
 |---|---|---|
-| View: Whole Earth, Close-up, Horizon, Side View, Far Out | `View` | Whole Earth |
+| View: Whole Earth, Close-up, Horizon, Side View, Far Out, Earth & Moon | `View` | Whole Earth |
 | Earth position: Left, Right (Side View only) | `SideViewLeft` | Right |
 | Fine-tuning sliders: Zoom, Pitch, Heading, Rotation, Field of view, Horizontal, Vertical | `Zoom`, `Pitch`, `Heading`, `Tilt`, `Fov`, `ShiftX`, `ShiftY` | the view's own values |
 | Reset to View | `FineTuned` | — |
 
-The five views and their camera values are described in [renderer.md](renderer.md#camera). The
+The six views and their camera values are described in [renderer.md](renderer.md#camera). The
 sliders always show the camera the wallpaper uses. Moving one fine-tunes the selected view: the first
 move copies the view's seven values and switches fine-tuning on (`FineTuned`), so the other sliders
 keep their positions; **Reset to View** switches it off again, and selecting a view does too. The
 zoom slider is logarithmic (0.15× to 8×); the ranges are those of [camera.md](camera.md#configuration-entries).
+
+**Earth & Moon** shows the Earth and the Moon side by side from far out, both as they are now: the
+Moon at its true size, distance, phase and orientation, in landscape and portrait with north up
+([camera.md](camera.md#the-earth--moon-view)). The view places its own camera, so fine-tuning does
+not apply to it: the sliders and **Reset to View** are disabled (they show the Whole Earth values),
+and the note above them reads "The Earth & Moon view places its own camera; fine-tuning does not
+apply to it." Stored fine-tuning values are kept and apply again when another view is selected.
+Switching into or out of the view is a cut, without a camera flight.
 
 ## Place
 
@@ -85,6 +96,10 @@ derived one.
   system uses); latitude −90 to 90 (north positive), longitude −180 to 180 (east positive). The
   button is available only when both are valid; otherwise a message names the invalid field.
 
+In the Earth & Moon view the section says "The Earth & Moon view places its own camera: the place
+does not move it." Its controls stay available: the place still names the info line's place and
+moves the camera again in the other views.
+
 The city list (`package/contents/data/cities.mjs`, 961 593 bytes) is imported only by the Place
 section, so it is loaded only when the page opens, never by the wallpaper. The search index is built
 on the first query and released with the page. The parsed module itself stays in the engine of the
@@ -108,6 +123,9 @@ only in `QQmlEngine::trimComponentCache()` or `clearComponentCache()`, or with t
   speed slider is logarithmic from 0.02° to 3° per second and shows minutes per orbit.
 - **Follow the Sun:** the line between day and night stays in view while the Earth turns beneath it
   in real time. Costs about the same as staying above your place.
+
+In the Earth & Moon view the section says "The Earth & Moon view places its own camera: the motion
+does not move it." Its controls stay available and apply again in the other views.
 
 ## Clouds
 
@@ -136,17 +154,20 @@ built-in clouds.
 | Show the info line | `InfoLine` | off |
 
 A line of text at the bottom left of the wallpaper, as in Earth Now: your place, the date and time to
-the minute, where the Sun is overhead, "Live clouds" while a live cloud map is shown, and "Solar
-eclipse in progress" while the Moon's shadow falls anywhere on the Earth, for example
-`Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.0° N, 29.4° W`. The eclipse notice shows from the
+the minute, where the Sun is overhead, "Live clouds" while a live cloud map is shown, "Solar
+eclipse in progress" while the Moon's shadow falls anywhere on the Earth, and "Lunar eclipse in
+progress" while the Earth's dark shadow touches the Moon, for example
+`Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.0° N, 29.4° W`. The solar notice shows from the
 first partial eclipse anywhere on the Earth to the last, also when the shadow is on the far side of
-the globe, and appears and disappears on the minute. Dates and numbers follow your
+the globe; the lunar notice from the umbra's first contact with the Moon to its last (for the total
+lunar eclipse of 2025-03-14 from 05:10 to 08:48 UT; NASA gives 05:09:33 and 08:47:48), in every view,
+also when the Moon is not in view. Both appear and disappear on the minute. Dates and numbers follow your
 system's formats. On a narrow screen the line wraps upwards instead of being cut off.
 
 Cost: the line changes once a minute, on the minute, in the same frame as a redraw of the globe, so
 a still camera redraws at least once a minute and at every minute boundary: by day or with the night
 sky off, 2 instead of 1.46 redraws per minute on a 1920×1080 screen, 3 instead of 2.92 on a
-3840×2160 screen ([pacing.md](pacing.md#info-line)). The eclipse notice adds no redraw. While the line is off, or the wallpaper is covered or paused, it
+3840×2160 screen ([pacing.md](pacing.md#info-line)). The eclipse notices add no redraw. While the line is off, or the wallpaper is covered or paused, it
 costs nothing: no timer runs for it and it is not even loaded.
 
 ### Night sky

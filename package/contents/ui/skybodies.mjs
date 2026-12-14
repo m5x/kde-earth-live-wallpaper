@@ -23,8 +23,8 @@
 //   J2000 ecliptic. Credits in CREDITS.md.
 //
 // The file is an ECMAScript module that Node imports natively and QML imports with
-// `import "skybodies.mjs" as SkyBodies`. It imports ./astronomy.mjs, ./sky.mjs and ./camera.mjs
-// only. No top-level await, no `import.meta`, no object spread. Every function is pure: no clock
+// `import "skybodies.mjs" as SkyBodies`. It imports ./astronomy.mjs, ./sky.mjs, ./camera.mjs and
+// ./shadow.mjs (Danjon's enlargement) only. No top-level await, no `import.meta`, no object spread. Every function is pure: no clock
 // reads, no state. Time arguments are a Date or a finite number of milliseconds since the Unix
 // epoch (UTC), validated by astronomy.mjs (TypeError); an unknown body name throws RangeError.
 //
@@ -37,6 +37,7 @@
 import { AU_KM, BODY_IDS, BODY_RADII_KM, DEG, bodyState, bodyToIcrf, daysSinceJ2000, latLonToVec, moonPositionEarthFixed, planetGeocentricJ2000 } from "./astronomy.mjs";
 import { skyMatrix } from "./sky.mjs";
 import { cameraBasis, frameGeometry } from "./camera.mjs";
+import { DANJON_ENLARGEMENT } from "./shadow.mjs";
 
 // --- Constants ------------------------------------------------------------------------
 
@@ -435,8 +436,13 @@ export function moonToEarthFixed(time) {
  * - uniforms (null unless inFrame): the uniforms of shaders/body.frag in Moon radii and the
  *   Moon's body frame (R = moonToEarthFixed(t); body = Rᵀ · Earth-fixed): camPos, camForward,
  *   camRight, camUp, planeMap (as camera.mjs shaderUniforms for rect), planePerPixel, sunDir,
- *   earthPos (the Earth's centre) and earthRadius (1 / MOON_K).
- * sunDirection is the renderer's unit direction to the Sun, Earth-fixed.
+ *   earthPos (the Earth's centre) and earthRadius (1 / MOON_K), and the lunar eclipse's
+ *   (moonEclipseUniforms of the option lunarShadow).
+ * sunDirection is the renderer's unit direction to the Sun, Earth-fixed. lunarShadow is a
+ * shadow.mjs lunarShadowGeometry() result for timeMs, or null/undefined (no eclipse term).
+ * The Moon's disc is placed with astronomy.mjs's Moon; the eclipse's geometry is the shadow
+ * module's (docs/renderer.md "Lunar eclipses"). The Earth & Moon view's Moon uses this function
+ * with the view's camera too: one Moon geometry for both.
  */
 export function skyMoon(options) {
     const o = checkOptions(options);
@@ -482,7 +488,46 @@ export function skyMoon(options) {
         earthPos: scale(toBody(scale(g.position, -1)), 1 / MOON_K),
         earthRadius: 1 / MOON_K,
     };
+    Object.assign(result.uniforms, moonEclipseUniforms(o.lunarShadow === undefined ? null : o.lunarShadow, R));
     return result;
+}
+
+/** The eclipse uniforms of moonEclipseUniforms(null): the flag off, finite placeholders. */
+const NEUTRAL_ECLIPSE = Object.freeze({
+    lunarEclipseOn: 0,
+    shadowPos: Object.freeze({ x: 0, y: 0, z: -1 / MOON_K }),
+    shadowSunDir: Object.freeze({ x: 0, y: 0, z: 1 }),
+    shadowRadius: DANJON_ENLARGEMENT / MOON_K,
+    shadowSunRadius: 0.004653,
+});
+
+/**
+ * The lunar-eclipse uniforms of shaders/body.frag for a shadow.mjs lunarShadowGeometry() result
+ * in the Moon's body frame R (moonToEarthFixed of the same instant; body = Rᵀ · Earth-fixed):
+ * { lunarEclipseOn, shadowPos, shadowSunDir, shadowRadius, shadowSunRadius }. lunarEclipseOn is 1
+ * exactly while geometry.penumbral; shadowPos is the Earth's centre seen from the shadow Moon's
+ * centre in Moon radii (MOON_K), shadowSunDir the unit direction from the shadow Moon to the shadow
+ * Sun, shadowRadius the Earth's radius times DANJON_ENLARGEMENT in Moon radii and shadowSunRadius
+ * geometry.sunRadiusAtMoon. null gives the neutral values (the flag off). Throws TypeError for a
+ * geometry without finite moon and sun.
+ */
+export function moonEclipseUniforms(geometry, R) {
+    if (geometry === null)
+        return NEUTRAL_ECLIPSE;
+    if (typeof geometry !== "object")
+        throw new TypeError("skybodies: lunarShadow must be a lunarShadowGeometry() result or null");
+    checkVector("lunarShadow.moon", geometry.moon);
+    checkVector("lunarShadow.sun", geometry.sun);
+    finite("lunarShadow.sunRadiusAtMoon", geometry.sunRadiusAtMoon);
+    const toBody = (v) => applyTransposed(R, v);
+    const toSun = sub(geometry.sun, geometry.moon);
+    return {
+        lunarEclipseOn: geometry.penumbral === true ? 1 : 0,
+        shadowPos: scale(toBody(scale(geometry.moon, -1)), 1 / MOON_K),
+        shadowSunDir: toBody(scale(toSun, 1 / length(toSun))),
+        shadowRadius: DANJON_ENLARGEMENT / MOON_K,
+        shadowSunRadius: geometry.sunRadiusAtMoon,
+    };
 }
 
 /**

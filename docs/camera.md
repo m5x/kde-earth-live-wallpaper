@@ -11,6 +11,8 @@ Files:
 - `package/contents/ui/config.mjs`: the configuration-to-camera rule, the ranges, the writes of the
   settings page, and the renderer-safety limits. Pure; Node tests it.
 - `package/contents/ui/flight.mjs`: the flight mathematics. Pure; Node tests it.
+- `package/contents/ui/earthmoon.mjs`: the camera of the [Earth & Moon view](#the-earth--moon-view).
+  Pure; Node tests it.
 - `package/contents/ui/WallpaperView.qml`: reads every entry, passes them through `config.mjs` and
   binds the result to the `EarthView`. `main.qml` only hands it the wallpaper's configuration map.
 - `package/contents/ui/RedrawScheduler.qml`: makes the inputs safe and flies the camera.
@@ -19,7 +21,7 @@ Files:
 
 | Entry | Type | Default | Valid values |
 |---|---|---|---|
-| `View` | String | `wholeEarth` | `wholeEarth`, `closeUp`, `horizon`, `sideView`, `farOut`; anything else acts as `wholeEarth` |
+| `View` | String | `wholeEarth` | `wholeEarth`, `closeUp`, `horizon`, `sideView`, `farOut`, `earthMoon`; anything else acts as `wholeEarth` |
 | `SideViewLeft` | Bool | false | with `sideView`, `true` selects `sideViewMirrored` (the globe on the left); no effect on other views |
 | `FineTuned` | Bool | false | `true` uses the seven values below; anything else uses the view's values |
 | `Zoom` | Double | 0.62 | 0.15 … 8 |
@@ -53,9 +55,13 @@ slider covers 0.02 … 3 and this port adds the sign for the direction. The rang
 `{ view, viewId, camera, fineTuned, place, orbitSpeed, motion, maxFps, infoLine }`; every number in it
 is finite.
 
-- **View:** `View` outside the five ids (or not a string) is `wholeEarth`. `viewId`, the
+- **View:** `View` outside the six ids (or not a string) is `wholeEarth`. `viewId`, the
   `EarthView.view` it selects, is `sideViewMirrored` for `sideView` with `SideViewLeft === true`, and
   `View` otherwise.
+- **Earth & Moon** (`View` `earthMoon`, `camera.mjs` `EARTH_MOON_VIEW`): `fineTuned` is false whatever
+  `FineTuned` says, and `camera` holds the Whole Earth values. The view places its own camera, so these
+  values only keep the scheduler's camera inputs defined; the stored `Zoom` … `ShiftY` and `FineTuned`
+  stay and apply again when another view is selected.
 - **Fine-tuning off** (`FineTuned` not exactly `true`): the camera is the view's seven values exactly;
   the stored `Zoom` … `ShiftY` are ignored.
 - **Fine-tuning on** (`FineTuned === true`): each parameter is its stored value clamped to its range.
@@ -78,7 +84,8 @@ These writes are the contract between the settings page and the rule above; `con
 each as an entry map, and the page applies them through `settingslogic.mjs` ([settings.md](settings.md#view)):
 
 - **Select a view** (`selectViewWrites(view, sideViewLeft)`): writes `View` (and `SideViewLeft`) and
-  `FineTuned = false`, as upstream's `ViewPreset.apply` overwrites the camera values.
+  `FineTuned = false`, as upstream's `ViewPreset.apply` overwrites the camera values; also for
+  `earthMoon`.
 - **Reset to the view** (`resetToViewWrites()`): writes `FineTuned = false`. The stored values stay
   and are ignored; the camera flies back to the view's values.
 - **Start fine-tuning** (`startFineTuningWrites(values)`): from a non-tuned state, writes the current
@@ -107,7 +114,8 @@ Two layers keep the camera finite:
 When the camera's target changes, the camera glides to it instead of jumping. A target change is a
 change of the place (`lat`, `lon`), of a view parameter (`zoom`, `pitch`, `heading`, `tilt`, `fov`,
 `shiftX`, `shiftY`, and with them `view`), of `motion` or of `sunOffset`: through the configuration,
-a default-place change, or a direct `EarthView` assignment.
+a default-place change, or a direct `EarthView` assignment. Entering and leaving the
+[Earth & Moon view](#the-earth--moon-view) is a cut instead, and inside it these changes do nothing.
 
 The model is upstream's camera smoothing (`updateCamera` and `settling` in
 `reference/earth-now/web/index.html`), ported in `flight.mjs`:
@@ -172,6 +180,64 @@ no frame follows: zero frames in the 2000 ms after settling.
   jump.
 - **Clock, frame-rate and size changes** (`clockStart`, `timeScale`, `maxFps`, `maxIntervalMs`,
   `pixelWidth`, `pixelHeight`, `width`, `height`) redraw once; a flight in progress continues.
+- **The Earth & Moon view:** entering and leaving it is a cut, which cancels a flight in progress or
+  requested in the same event-loop turn; inside it the camera entries, the place and the motion make
+  no flight and no redraw, and a size change re-fits the view's camera with one redraw.
+
+## The Earth & Moon view
+
+The view `earthMoon` shows the Earth and the Moon side by side from far out, both as they are at the
+shown instant. It is a built-in view that places its own camera (`package/contents/ui/earthmoon.mjs`);
+the decisions behind it are in [decisions.md](decisions.md) ("Planets and Moon").
+
+**The camera rule** follows upstream's `updateEarthMoonCamera` (`reference/earth-now/web/index.html`,
+1331–1345):
+
+- the camera stands `DISTANCE` = 160 Earth radii from the Earth's centre, opposite the Moon and turned
+  `SIDE_ANGLE_DEG` = 8° sideways: position = 160 · (−cos 8° · m̂ + sin 8° · side), with m̂ the Moon's
+  direction (`astronomy.mjs` `moonPositionEarthFixed`);
+- it looks at the Earth–Moon midpoint, with the Earth's north as world up: `right` is horizontal, so
+  the picture is never rolled;
+- the frame's half-angle is the larger of the angles from the look direction to the Earth's far edge
+  (radius 1) and to the Moon's far edge, times `FIT_MARGIN` = 1.35;
+- landscape (width ≥ height): that half-angle spans the half width, with a vertical field of view of
+  at most `MAX_FOV_DEG` = 40° (upstream's cap; at 160 Earth radii it never binds);
+- portrait: the half-angle spans the half width, the shorter side, so the view is fitted with north
+  up instead of a rolled camera.
+
+**The side direction** is `unit(n × m̂)`, with n the J2000 ecliptic north pole turned to the
+Earth-fixed frame of the instant (`sky.mjs` `skyMatrix`): the ecliptic direction perpendicular to the
+Moon, towards its motion. It is defined at every instant, full and new Moon included. Upstream's side
+direction, the Sun's direction perpendicular to the Moon's, vanishes at full and new Moon, where its
+camera swings round: at the 2025 syzygies of the Node test it turns up to 1.92° per minute, the view's
+camera at most 0.0105° per minute among the stars.
+
+**Before the size is known** (a width or height not positive and finite), the camera is fitted to a
+1920 × 1080 landscape frame; the size change that follows re-fits it.
+
+**Entering the renderer:** `earthMoonParams(time, width, height)` is `camera.mjs`
+`paramsFromBasis(earthMoonCamera(time, width, height))`, the inverse of `cameraBasis` and
+`frameGeometry`: the camera becomes ordinary camera parameters (`lat`, `lon`, `zoom`, `pitch`,
+`heading`, `tilt`, `fov`, shift 0) that reproduce its basis and focal length to 1e-9. The globe, the
+night sky, the view's Moon and every pacing term then work in this view through `camera.mjs`
+unchanged. A basis whose look direction points at the Earth's centre has no heading: there
+`paramsFromBasis` takes heading 0 and the roll goes into `tilt`.
+
+**What the entries do in it:** `RedrawScheduler.qml` `targetAt` returns `earthMoonParams` for the
+instant and the pixel size while `earthMoon` is true. `Zoom`, `Pitch`, `Heading`, `Tilt`, `Fov`,
+`ShiftX`, `ShiftY`, `FineTuned`, the place, `Motion`, `OrbitSpeed` and the sun offset do not move
+its camera: a change of any of them makes no flight and no redraw (the orbit's bookkeeping is still
+re-based). The place still names the info line's place, and all of them apply again when another view
+is selected. The settings page disables the fine-tuning controls in this view and notes in Place and
+Motion that the view places its own camera ([settings.md](settings.md#view)).
+
+**The cut:** a change of the `earthMoon` input (once the scheduler has started) marks a cut and posts
+one update. That update handles the cut before a pending flight: it cancels any flight in progress or
+requested, and shows the new target directly, whichever change handler of the same event-loop turn
+ran first. Entering or leaving the view therefore costs one update and no flight frames; while paused,
+the update on resume makes the cut. Entering, the Moon appears with one more update once its map has
+loaded ([renderer.md](renderer.md#the-earth--moon-views-moon)). A size or orientation change in the
+view re-targets with one update, which is a cut by construction.
 
 ## Tests
 
@@ -190,3 +256,16 @@ no frame follows: zero frames in the 2000 ms after settling.
   them flies to finite values), fine-tuning and reset, Side View on the left, and hostile values
   assigned to `EarthView` directly.
 - `tests/qml/tst_places.qml`: Qt Quick loads `config.mjs` and `flight.mjs` and gets Node's answers.
+- `tests/node/earthmoon.test.mjs`: the Earth & Moon camera keeps the Earth's atmosphere and the Moon
+  in frame (margin > 0 px, the globe rect not clipped) at every hour of a synodic month and every
+  minute within 3 hours of the 2025-03-14 and 2025-09-07 lunar eclipses, at 3840×2160 and 2160×3840;
+  the side vector is finite, unit and perpendicular to the Moon at full and new Moon, and the camera
+  does not flip there; `paramsFromBasis` round-trips the view's camera and every built-in view to
+  1e-9; north up (no roll); the Moon's orientation; no configuration input and no clock read.
+- `tests/node/camera.test.mjs`: `EARTH_MOON_VIEW` and `paramsFromBasis`, its invalid bases.
+- `tests/qml/tst_earthmoon.qml`: Qt Quick evaluates `earthMoonParams` to Node's values.
+- `tests/pacing/tst_earthmoon.qml` (headless): the cut entering and leaving the view (one update, no
+  flight, the target shown), a camera entry and the view changed in one event-loop turn in both orders,
+  the ignored entries (zero frames, no flight), the orientation re-fit, the cut while paused.
+- `tests/pacing/tst_wallpaperview.qml` also checks `View: "earthMoon"` with stored fine-tuning and
+  hostile values, and the cut through a configuration change.

@@ -265,6 +265,27 @@ The difference 9b against 2b by day (at any time without an eclipse) prices the 
 an eclipse with nothing of the shadow drawn; outside an eclipse the flag costs one uniform branch per
 term and nothing else ([renderer.md](renderer.md#solar-eclipse)).
 
+### Earth & Moon scenarios
+
+These scenarios price the [Earth & Moon view](camera.md#the-earth--moon-view). Each runs with the
+desktop script above with `View` `earthMoon` (`d.writeConfig("View", "earthMoon");` inside the loop),
+the frame counter on and `NightSky` as given; the place and the motion do not matter in this view.
+Whether the stars enter its rate depends on whether its camera, which stands opposite the Moon, is
+over the night side at the time of the run; this prints the expected frames per minute on both 4K
+screens now (or at `T`, ms since the Unix epoch), with the night sky off and on
+(`earthmoon.mjs`, `pacing.mjs`, `sky.mjs`):
+
+```sh
+nix develop --command node --input-type=module -e 'import { earthMoonParams } from "./package/contents/ui/earthmoon.mjs"; import { earthMoonIntervalMs, skyEntersPacing, framesPerMinute, EARTH_MOON_PACING } from "./package/contents/ui/pacing.mjs"; import { exposureAt } from "./package/contents/ui/sky.mjs"; const t = Number(process.env.T ?? Date.now()); for (const [w, h] of [[3840, 2160], [2160, 3840]]) { const camera = earthMoonParams(t, w, h), cameraLater = earthMoonParams(t + EARTH_MOON_PACING.stepMs, w, h); const dark = exposureAt(camera.lat, camera.lon, t).dark; const fpm = (sky) => framesPerMinute(earthMoonIntervalMs({ timeMs: t, camera, cameraLater, pixelWidth: w, pixelHeight: h, skyTerm: sky, maxFps: 30, maxIntervalMs: 60000 })).toFixed(2); console.log(w + "x" + h + ": night sky off " + fpm(false) + " fpm, on " + fpm(skyEntersPacing(dark)) + " fpm (camera dark " + dark.toFixed(2) + ")"); }'
+```
+
+| # | Scenario | Set-up | Command | Expected `fpm` (landscape / portrait) |
+|---|---|---|---|---|
+| 10a | Earth & Moon, night sky off | `View` `earthMoon`, `NightSky` false, `Clouds` `live` | `tools/measure.sh earth-moon 300 > earth-moon.md` | as printed: 1.22 to 1.39 / 1.00 ([pacing.md](pacing.md#the-earth--moon-view)) |
+| 10b | Earth & Moon, night sky on | as 10a with `NightSky` true | `tools/measure.sh earth-moon-sky 300 > earth-moon-sky.md` | as printed: as 10a while the camera is over the day side, 7.93 to 9.61 / 4.56 to 5.42 while it is over the night side |
+| 10c | GPU memory with the Moon map | 10a and 10b, then 2b in Whole Earth with the night sky off | the `… GPU memory` rows of 10a, 10b and 2b | 10a against 2b: the Moon map, 2.80 MB per screen; totals per screen with the 2048×1024 live map 114.6 MB (10a) and up to 120.3 MB with the Milky Way map (10b, 120.8 MB with the constellations), against the 125 MB budget ([renderer.md](renderer.md#textures)) |
+| 10d | The cut | 2b (Whole Earth), then switch `View` to `earthMoon` and back with the desktop script during the run | `tools/measure.sh earth-moon-cut 120 > earth-moon-cut.md` | no burst of flight frames: the frame counter's period with the switch shows at most two frames more than 2b's (the switch and the Moon map's load) |
+
 ## The table
 
 | Row | Meaning | Source |

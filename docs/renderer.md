@@ -110,7 +110,7 @@ the renderer reads the clock or binds the camera parameters to the shader direct
 |---|---|---|
 | `time` | The instant shown (`date`, read-only), as last written by the scheduler. | — |
 | `cameraParams` | The camera used for it (read-only): the place's latitude, the motion's longitude and the parameters below. | — |
-| `view` | Built-in view id; selects the defaults of the parameters below. Unknown ids fall back to `wholeEarth`. | `ViewPreset` |
+| `view` | Built-in view id; selects the defaults of the parameters below. Unknown ids fall back to `wholeEarth`. `earthMoon` places its own camera, and the parameters below, the place and the motion do not move it ([Built-in views](#built-in-views)). | `ViewPreset` |
 | `lat`, `lon` | The place, degrees; the camera is above it in the `fixed` motion mode. Defaults: 28, 10 (upstream's default place). | `lat`, `lon` |
 | `zoom` | Size of the Earth: its silhouette radius relative to half the shorter screen side (pitch 0, no shift). | `zoom` |
 | `pitch` | Tilt of the view away from straight down towards `heading`, degrees. | `pitch` |
@@ -141,6 +141,13 @@ these properties (views, Side View on the left, fine-tuning, validation) and how
 
 `sideViewMirrored` is upstream's `mirrored` rule applied to `sideView`: `shiftX` and `tilt` change
 sign.
+
+The sixth view, `earthMoon` (`camera.mjs` `EARTH_MOON_VIEW`), has no entry in `VIEWS`
+(`viewPreset("earthMoon")` is the `wholeEarth` preset): it places its own camera far out, opposite the
+Moon, with both bodies fitted in the frame (`earthmoon.mjs`, [camera.md](camera.md#the-earth--moon-view)).
+The camera enters as ordinary parameters (`camera.mjs` `paramsFromBasis`), so the globe is drawn by
+`earth.frag` with it unchanged; the Moon is the second item described in
+[The Earth & Moon view's Moon](#the-earth--moon-views-moon).
 
 ### Camera basis
 
@@ -486,6 +493,58 @@ the penumbra the pre-test stops each term after 10 operations and 3 calls; insid
 globe pixel with the cloud shell does 68 operations and 25 calls for both terms. No texture is
 sampled. The compiled `earth.frag.qsb` is 15725 bytes.
 
+## Lunar eclipse
+
+During a lunar eclipse the Earth's shadow darkens the Moon and lights it with a reddish glow, on the
+night sky's Moon ([The Moon and the planets](#the-moon-and-the-planets)) and on the
+[Earth & Moon view's Moon](#the-earth--moon-views-moon) alike: both are drawn by `shaders/body.frag`
+with the same uniforms. The term is upstream's (`planetMat`'s `shadowR` block,
+`reference/earth-now/web/index.html` 589–595, with `occult()` as for the [solar
+eclipse](#solar-eclipse)); the geometry comes from `shadow.mjs` `lunarShadowGeometry`
+([development.md](development.md#shadow-module)), whose Moon and Sun are the solar eclipse's
+positions. Per surface point `P` of the Moon (Moon radii, the Moon's body frame), with `mu0` the
+Sun's cosine of the lighting:
+
+```
+toE    = shadowPos − P                                         // to the Earth's centre
+u      = toE / |toE|
+sep    = atan(|u × shadowSunDir|, u · shadowSunDir)            // the Earth's and the Sun's centres apart
+hidden = occult(asin(clamp(shadowRadius / |toE|, 0, 1)), shadowSunRadius, sep)
+glow   = (0.55, 0.16, 0.06) · smoothstep(0.85, 1, hidden) · max(mu0 + 0.15, 0) · 0.22
+colour = albedo · (light · (1 − hidden) + night + glow)
+```
+
+- **Uniforms** (`skybodies.mjs` `moonEclipseUniforms`, turned to the Moon's body frame with the same
+  matrix as its orientation): `lunarEclipseOn` (the flag), `shadowPos` (the Earth's centre seen from
+  the Moon's centre, Moon radii), `shadowSunDir` (the unit direction to the Sun from the Moon's
+  centre), `shadowRadius` (the Earth's radius times `DANJON_ENLARGEMENT` = 1 + 1/85, Moon radii) and
+  `shadowSunRadius` (the Sun's angular radius seen from the Moon, radians).
+- **Danjon's enlargement:** the Earth's atmosphere makes the shadow larger than the solid Earth's;
+  as NASA's lunar-eclipse figures, the Earth's radius is enlarged by 1/85, here as seen from each
+  point of the Moon. The shading's umbra edge passes the point nearest the shadow's axis within 4.7 s
+  of the info line's rule ([settings.md](settings.md#info-line)).
+- **Flag:** `lunarEclipseOn` is 1 while `lunarShadowGeometry(t).penumbral` holds: the Moon on the
+  anti-solar side with its centre less than the penumbra's radius, the Moon's radius and 0.01 Earth
+  radii (`LUNAR_FLAG_MARGIN`) from the shadow's axis. The Node test finds no shaded point outside the
+  flag (the farthest lies 0.0002 Earth radii beyond penumbra plus Moon radius). Outside it the term
+  does not run and the colour is exactly the one without it: every Moon reference image stays
+  byte-identical.
+- **Where the disc is and where the shadow is:** the disc's place, size and orientation come from
+  `astronomy.mjs`'s Moon, the shadow's geometry from the shadow module's Moon and Sun (at TT); the two
+  Moons agree within the bound of the shadow module's frame-consistency test.
+- **Precision:** the separation from the cross and the dot product (float32 `acos` next to 1 steps by
+  more than the Sun's angular radius); `highp` in every target, as for `earth.frag`.
+
+**Cost per pixel**, static counts of the compiled SPIR-V (`spirv-dis`): with the flag off one uniform
+comparison and branch; `lunarShadow` 8 arithmetic operations and 8 library calls (two Length, Cross,
+Atan2, FClamp, Asin, SmoothStep, FMax) plus `occult` 17 and 4, inside the penumbra and in the umbra
+alike, and no texture fetch. The compiled `body.frag.qsb` grows from 4882 to 6472 bytes.
+
+**Measured** by `tests/render/tst_earthmoon.qml` on a grey Moon map at the greatest eclipse of
+2025-03-14: the mean linear luminance of the view's Moon in totality is 0.0446 (landscape) and 0.0459
+(portrait) of the same Moon without the term, reddish (linear R, G, B 0.0234, 0.0068, 0.0026), the
+night sky's Moon 0.0420; at the full Moon of 2025-04-13 the term changes no pixel.
+
 ## Clouds
 
 Upstream draws the clouds as a sphere of radius 1.006 (`SphereGeometry(1.006, …)`, front faces only,
@@ -745,6 +804,41 @@ night at 3840×2160 34×34 pixels; the planet items hold no texture.
   its summed light is 0.9997 of its flux, and 4.11 times that at `sizeScale` 2.
 - A planet behind the Earth changes no pixel.
 
+### The Earth & Moon view's Moon
+
+In the [Earth & Moon view](camera.md#the-earth--moon-view) a second `ShaderEffect` in `EarthView`
+(`viewMoon`) draws the Moon with `shaders/body.frag` at its true distance, size, phase and orientation
+for the view's camera. Its rectangle and uniforms are those of the night sky's Moon: `EarthView` calls
+`skybodies.mjs` `skyMoon()` with the view's camera parameters once per scheduler update, so there is
+one Moon geometry for both. The globe is drawn by `earth.frag` with the same camera parameters.
+
+- **Above the night sky:** the item is declared after the night sky's loader, so its disc covers the
+  stars, the Milky Way, the planets, the constellation lines and the names behind it; outside the
+  disc its premultiplied output is transparent. The night sky's Moon is not drawn in this view and its
+  map is not requested there (`SkyBodies.moonSuppressed`); the Moon's name, with the constellations
+  on, stays and is anchored to the same Moon.
+- **Its map:** the night sky's Moon map, `moon-sky.jpg` (1024×512 with mipmaps), in an invisible
+  `Image` (`viewMoonImage`) whose source is set only while the last scheduler update showed the view
+  and is cleared on leaving it. Reaching `Image.Ready` asks for one update, from which the Moon is
+  drawn (latched once per update); `Image.Error` logs one warning ("EarthView: the Moon map failed to
+  load") and the view shows no Moon. When the night sky's Moon already holds the map, both `Image`s
+  share one GPU texture ([Textures](#textures)).
+- **Drawn:** only while the view is active, the map is ready and the Moon's rectangle is in frame and
+  not empty; during a [lunar eclipse](#lunar-eclipse) with the Earth's shadow on it.
+
+**Measured** by `tests/render/tst_earthmoon.qml` at 1920×1080 and 1080×1920 (the grey fixture maps):
+the circles fitted to the limbs of the Earth and the Moon lie within 0.5 px (centres) and 1 px (radii)
+of `camera.mjs` `projectToScreen` of the view's camera, at a gibbous Moon (2026-01-29 18:00 UTC: the
+Earth 162.1 px and the Moon 32.4 px in radius in landscape, 91.6 px and 18.1 px in portrait) and at a
+crescent; the Earth's limb shows no step at 160 Earth radii. With the night sky on and off at the
+crescent in deep night (a white Milky Way map), none of the 2738 (landscape) and 793 (portrait) pixels
+fully on the Moon's disc changes, while 4312 of 4323 and 2474 of 2474 sky pixels around it do.
+
+**Cost per frame** at 3840×2160 over the synodic month around the eclipse of 2025-03-14 (the Node
+test's month): the Moon is 59.1 to 66.2 px in radius (a rectangle of at most 137×137 pixels, one
+texture fetch per pixel of the disc), the Earth 302.7 to 327.8 px; at 2160×3840 33.2 to 37.2 px and
+170.3 to 184.4 px.
+
 ## Milky Way
 
 `MilkyWay.qml` is the first item of `NightSky`, under the star field: one `ShaderEffect` over the whole
@@ -947,9 +1041,11 @@ textures.
 `shaders/earth.frag` is one shader: the [solar eclipse](#solar-eclipse) is switched by the uniform
 `eclipseOn`, not by a compiled variant, so no pipeline is compiled when an eclipse starts or ends.
 
-`shaders/body.frag`, next to it, is the body shader: for now it draws [the Moon of the night
-sky](#the-moon-and-the-planets) (the disc, its map, its light and the Earth in front); later parts of
-the Planets and Moon milestone extend it. `shaders/skypoint.frag` draws a planet as a point. Both are
+`shaders/body.frag`, next to it, is the body shader: it draws [the Moon of the night
+sky](#the-moon-and-the-planets) and [the Earth & Moon view's Moon](#the-earth--moon-views-moon) (the
+disc, its map, its light, the Earth in front and the [lunar eclipse](#lunar-eclipse), switched by the
+uniform `lunarEclipseOn`, not by a compiled variant); later parts of the Planets and Moon milestone
+extend it. `shaders/skypoint.frag` draws a planet as a point. Both are
 fragment shaders with Qt Quick's default vertex stage; `body.frag` samples its map with `textureLod`,
 so its GLSL 100 es variant carries `GL_EXT_shader_texture_lod`, as `earth.frag`'s does
 (`qsb -d build/package/contents/shaders/body.frag.qsb`).
@@ -966,7 +1062,8 @@ OpenGL ES 2.0 context without that extension cannot run the shader. The headless
 Mesa llvmpipe in an OpenGL 4.6 compatibility-profile context, where Qt selects the GLSL 150
 variant.
 
-The eclipse term is `highp` in every target of `earth.frag.qsb`: the GLSL 100 es variant declares
+The lunar-eclipse term of `body.frag.qsb` is `highp` too: its GLSL 100 es variant declares
+`precision highp float`. The eclipse term is `highp` in every target of `earth.frag.qsb`: the GLSL 100 es variant declares
 `precision highp float` (and `highp int`), the GLSL 120 and 150 variants carry no precision
 qualifiers (their floats are full precision), and the SPIR-V has no `RelaxedPrecision` decoration.
 To repeat the check after `tools/build.sh`:
@@ -985,7 +1082,8 @@ night-sky data textures `star-table.png`, `sky-lines.png` and `milkyway.ktx`
 ([development.md](development.md#night-sky-data)) and the Moon map `moon-sky.jpg`; the [star
 field](#night-sky) loads `star-table.png` while the night sky is on, the [Milky Way](#milky-way) loads
 `milkyway.ktx` once the view has been dark with the night sky on, [the Moon](#the-moon-and-the-planets)
-loads `moon-sky.jpg` once it has been in view with the night sky on, and the
+loads `moon-sky.jpg` once it has been in view with the night sky on and while the [Earth & Moon
+view](#the-earth--moon-views-moon) is shown, and the
 [constellations](#constellations-and-deep-sky-objects) load `sky-lines.png` while they and the night
 sky are on. The day map, the night
 map and the normal-specular map are always loaded; `clouds.jpg`, the bundled cloud map, is loaded in
@@ -1061,6 +1159,23 @@ map loaded, within the 155 MB budget by 4.0 MB, 146.8 MB before the Milky Way ma
 the night sky off; with the Moon map loaded too it is 153.8 MB (153813476 bytes), within the budget by
 1.2 MB.
 
+In the [Earth & Moon view](#the-earth--moon-views-moon) the Moon map is loaded for the view's Moon,
+with the night sky on or off, and the live cloud map is the 2048×1024 one (the view's own zoom stays
+far below 1.5, [clouds.md](clouds.md)). When the night sky's Moon already holds the map, the view's
+Moon `Image` of the same file uses the same GPU texture, so the map counts once: measured with an
+apitrace trace on llvmpipe of a Whole Earth view whose night-sky Moon was drawn, switched to the
+Earth & Moon view, which uploads one 1024×512 texture, as many as a run that starts in the view. The
+view's totals per screen:
+
+| Cloud mode | Night sky off | Night sky on, before the first dark update | Milky Way map loaded | Milky Way map and constellations |
+|---|---|---|---|---|
+| `off` | 103459504 (103.5 MB) | 104879928 (104.9 MB) | 109074232 (109.1 MB) | 109645580 (109.6 MB) |
+| `bundled` or `live` | 114644316 (114.6 MB) | 116064740 (116.1 MB) | 120259044 (120.3 MB) | 120830392 (120.8 MB) |
+
+All are within the 125 MB budget, by 4.2 MB at the least. Leaving the view clears its map's source;
+back in a close view the totals are those above: 151.0 MB with the Milky Way map, 153.8 MB while the
+night sky's Moon holds its map, 154.4 MB with the constellations too, within the 155 MB budget.
+
 The constellations add, while they and the night sky are on:
 
 | Constellations item | Size | Bytes |
@@ -1095,7 +1210,10 @@ above the 155 MB budget of close views. With the night sky on, each peak is 1.42
 first dark update, 124.5 MB, 158.0 MB and 191.6 MB, and 5.61 MB higher with the Milky Way map loaded,
 128.6 MB, 162.2 MB and 195.8 MB; the Moon map, once loaded, adds 2.80 MB (131.4 MB, 165.0 MB and
 198.6 MB with the Milky Way map, 127.2 MB, 160.8 MB and 194.4 MB before the first dark update) and
-the constellations 0.57 MB to each. The swap to a 2048×1024 live map stays within the 125 MB budget
+the constellations 0.57 MB to each. In the Earth & Moon view, which always holds the Moon map, the swap from the
+bundled to a 2048×1024 live map peaks at 125.8 MB with the night sky off (above the 125 MB budget by
+0.8 MB), 127.2 MB before the first dark update, 131.4 MB with the Milky Way map and 132.0 MB with
+the constellations too. The swap to a 2048×1024 live map stays within the 125 MB budget
 before the first dark update while the Moon map is not loaded and the constellations are off (by
 0.5 MB; 125.02 MB with the constellations' larger measured glyph cache) and is above it with the
 Milky Way map or the Moon map loaded (127.2 MB with the Moon map alone, 128.6 MB with the Milky Way
@@ -1417,3 +1535,28 @@ The reference cases render at 320×180 and 180×320 with the shipped maps and ar
 the names of the Moon and Jupiter; Mars' name loses the overlap to the Moon's), `sydney-whole-earth`
 (Whole Earth over Sydney, 2026-05-19 17:00: Venus and Jupiter, the Moon behind the Earth) and
 `moon-at-limb` (the scene of (a)).
+
+`tests/render/tst_earthmoon.qml` asserts [the Earth & Moon view](#the-earth--moon-views-moon) with
+`motion: "fixed"` and a frozen clock; its assertion grabs are saved in `build/render/earth-moon-4k/`
+(not compared with references):
+
+- **(a) Geometry** (1920×1080 and 1080×1920, clouds and night sky off, the grey fixture maps, a gibbous
+  Moon at 2026-01-29 18:00 and a crescent at 2026-01-21 18:00): circles fitted to the limbs of the
+  Moon (both instants) and of the Earth (the crescent's night side) lie within 0.5 px (centres) and
+  1 px (radii) of `camera.mjs` `projectToScreen` of the view's camera; the two items' rectangles do
+  not overlap; the Earth's limb profile is logged.
+- **(b) The stars do not show through the Moon** (the crescent in deep night, the white Milky Way
+  fixture map, the night sky on against off on one view): no pixel fully on the Moon's disc changes,
+  more than half of the sky pixels around it do.
+- **(c) The lunar eclipse on the view's Moon** (both orientations, the greatest eclipse of
+  2025-03-14, `lunarEclipse` on against off): the disc's mean linear luminance ratio is at most 0.05
+  (measured 0.0446 and 0.0459), its mean is reddish (R > G > B in linear light), no pixel outside the
+  Moon's rectangle changes; at the full Moon of 2025-04-13 both grabs are identical.
+- **(d) The lunar eclipse on the night sky's Moon** (a camera 6 Earth radii above the sub-lunar point
+  looking away from the Earth at 2025-03-14 07:05, inside the totality): the same bounds (measured
+  0.0420), no pixel outside the Moon's rectangle changes.
+
+The reference cases render at 960×540 and 540×960 with the shipped maps, the bundled clouds and the
+night sky on, and are saved as `earth-moon-<case>-<orientation>.png`: `gibbous` (2026-01-29 18:00
+UTC) and `lunar-eclipse` (the greatest eclipse of 2025-03-14, 06:58:41.7 UT). Each also checks that
+the night sky's Moon is not drawn and its map not requested in the view.

@@ -88,6 +88,12 @@ head -c 100 build/package/contents/textures/milkyway.ktx >"$out_dir/fixtures/mil
 for n in 0 1 2 3; do
     cp build/package/contents/textures/moon-sky.jpg "$out_dir/fixtures/moon-load-$n.jpg"
 done
+# Moon maps for tests/pacing/tst_earthmoon.qml: moon-view-rate.jpg for the cases that do not count
+# the map's load, and copies each loaded by one case only (moon-view-missing.jpg is not written).
+cp build/package/contents/textures/moon-sky.jpg "$out_dir/fixtures/moon-view-rate.jpg"
+for n in 0 1 2 3 4 5 6 7 8 9 10 11; do
+    cp build/package/contents/textures/moon-sky.jpg "$out_dir/fixtures/moon-view-$n.jpg"
+done
 
 # LANG alone decides the locale (the gate environment sets C.UTF-8), so the info line's date and
 # numbers are the same whatever LC_* variables the caller's session sets.

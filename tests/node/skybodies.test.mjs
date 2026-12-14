@@ -21,6 +21,8 @@ import * as astronomy from "../../package/contents/ui/astronomy.mjs";
 import { skyMatrix } from "../../package/contents/ui/sky.mjs";
 import { VIEWS, cameraBasis, projectToScreen } from "../../package/contents/ui/camera.mjs";
 import { readHorizons } from "./horizons-fixtures.mjs";
+import { earthMoonParams } from "../../package/contents/ui/earthmoon.mjs";
+import { DANJON_ENLARGEMENT, lunarShadowGeometry } from "../../package/contents/ui/shadow.mjs";
 
 const DEG = Math.PI / 180;
 const PLANETS = S.PLANET_IDS;
@@ -405,6 +407,43 @@ test("the name anchors map back to the bodies' pixels", () => {
     }
     const none = S.bodyLabelAnchors({ timeMs: scene.t, moon: null, planets: [] });
     assert.ok(none.every((a) => a.shown === false));
+});
+
+// --- Lunar eclipse uniforms ------------------------------------------------------------
+
+test("the Moon's lunar-eclipse uniforms: neutral outside an eclipse, the shadow's geometry in the body frame during one", () => {
+    const sun = (t) => { const s = astronomy.subsolarOfDate(t); return astronomy.latLonToVec(s.lat, s.lon); };
+    const moonOf = (t, lunarShadow) => S.skyMoon({ camera: earthMoonParams(t, 960, 540), width: 960, height: 540, timeMs: t,
+        sunDirection: sun(t), lunarShadow: lunarShadow });
+    // Outside an eclipse (a full Moon without one): the flag off, with and without a geometry.
+    const full = Date.UTC(2025, 3, 13, 0, 22);
+    for (const geometry of [undefined, null, lunarShadowGeometry(full)]) {
+        const u = moonOf(full, geometry).uniforms;
+        assert.equal(u.lunarEclipseOn, 0);
+        for (const key of ["shadowPos", "shadowSunDir"])
+            assert.ok(["x", "y", "z"].every((c) => Number.isFinite(u[key][c])), key);
+        assert.ok(Number.isFinite(u.shadowRadius) && Number.isFinite(u.shadowSunRadius));
+    }
+    const neutral = S.moonEclipseUniforms(null, S.moonToEarthFixed(full)), withNull = moonOf(full, null).uniforms;
+    for (const key of Object.keys(neutral))
+        assert.deepEqual(withNull[key], neutral[key], key);
+    // At the greatest eclipse of 2025-03-14: the flag on, the Earth's centre from the shadow Moon.
+    const t = Date.UTC(2025, 2, 14, 6, 58, 41, 700);
+    const g = lunarShadowGeometry(t);
+    const u = moonOf(t, g).uniforms;
+    assert.equal(u.lunarEclipseOn, 1);
+    const R = S.moonToEarthFixed(t);
+    const back = { x: R[0] * u.shadowPos.x + R[1] * u.shadowPos.y + R[2] * u.shadowPos.z,
+        y: R[3] * u.shadowPos.x + R[4] * u.shadowPos.y + R[5] * u.shadowPos.z,
+        z: R[6] * u.shadowPos.x + R[7] * u.shadowPos.y + R[8] * u.shadowPos.z };
+    const moonDistance = Math.hypot(g.moon.x, g.moon.y, g.moon.z);
+    assert.ok(Math.abs(Math.hypot(u.shadowPos.x, u.shadowPos.y, u.shadowPos.z) * S.MOON_K / moonDistance - 1) < 1e-9);
+    for (const c of ["x", "y", "z"])
+        assert.ok(Math.abs(back[c] * S.MOON_K + g.moon[c]) < 1e-9 * moonDistance, "shadowPos." + c);
+    assert.ok(Math.abs(Math.hypot(u.shadowSunDir.x, u.shadowSunDir.y, u.shadowSunDir.z) - 1) < 1e-12);
+    assert.ok(Math.abs(u.shadowRadius - DANJON_ENLARGEMENT / S.MOON_K) < 1e-12);
+    assert.equal(u.shadowSunRadius, g.sunRadiusAtMoon);
+    assert.throws(() => S.moonEclipseUniforms({ moon: null }, R), TypeError);
 });
 
 // --- Input checks and the clock -------------------------------------------------------

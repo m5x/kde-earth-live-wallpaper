@@ -15,7 +15,9 @@
 # writes as BC1 KTX files (tests/render/milkyway-fixtures.mjs);
 # tests/render/tst_eclipse.qml asserts the solar eclipse's umbra against NASA's greatest-eclipse
 # point in 3840×2160 and 2160×3840 frames and saves its grabs in build/render/eclipse-4k/, which
-# are not compared with references. The script then compares every grab directly in
+# are not compared with references; tests/render/tst_earthmoon.qml asserts the Earth & Moon view
+# (geometry, the Moon over the stars, lunar eclipses) and saves its assertion grabs in
+# build/render/earth-moon-4k/, also not compared. The script then compares every grab directly in
 # build/render/ with tests/render/reference/<case>-<orientation>.png. The X screen is
 # 3840×3840 at 24 bits, large enough for the 4K frames in both orientations. The X server
 # picks its own free display, so runs in several worktrees at the same time do not share or
@@ -61,7 +63,7 @@ fail() {
 earthlive_scratch_env build/scratch/render
 
 rm -rf "$render_dir"
-mkdir -p "$fixture_dir" "$render_dir/eclipse-4k"
+mkdir -p "$fixture_dir" "$render_dir/eclipse-4k" "$render_dir/earth-moon-4k"
 
 # Deterministic fixture maps for the assertions. Day maps: uniform mid-grey; four coloured
 # quadrants (north-west red, north-east green, south-west blue, south-east yellow); and a

@@ -16,6 +16,10 @@
 // upstream's camera; a portrait frame shows the landscape composition of the same screen.
 // frameGeometry() is the only place that implements the rule.
 //
+// The Earth & Moon view (earthmoon.mjs) places its own camera. Its camera enters as
+// parameters: paramsFromBasis() is the inverse of cameraBasis() and frameGeometry(), so the
+// globe shader, the night sky and the pacing terms work in that view unchanged.
+//
 // The file is an ECMAScript module that Node imports natively and QML imports with
 // `import "camera.mjs" as Camera`. No top-level await, no `import.meta`.
 //
@@ -67,6 +71,12 @@ export function viewPreset(id) {
     return Object.prototype.hasOwnProperty.call(VIEWS, id) ? VIEWS[id] : VIEWS.wholeEarth;
 }
 
+/**
+ * The id of the Earth & Moon view. It places its own camera (earthmoon.mjs) and has no entry
+ * in VIEWS: viewPreset(EARTH_MOON_VIEW) is the wholeEarth preset.
+ */
+export const EARTH_MOON_VIEW = "earthMoon";
+
 // --- Vectors ------------------------------------------------------------------------
 
 const vec = (x, y, z) => ({ x, y, z });
@@ -107,6 +117,68 @@ export function cameraBasis(params) {
     const right = normalize(cross(forward, up0));
     const up = cross(right, forward);
     return { position: scale(n, distance), forward, right, up, distance, tanHalfFov };
+}
+
+/** Tolerance of paramsFromBasis on the basis's unit lengths and right angles. */
+const BASIS_TOLERANCE = 1e-9;
+
+/**
+ * The inverse of cameraBasis and frameGeometry: the camera parameters
+ * { lat, lon, zoom, pitch, heading, tilt, fov, shiftX: 0, shiftY: 0 } whose cameraBasis is
+ * the given basis (position, forward, up in the Earth-fixed frame, Earth radii; right follows)
+ * and whose frameGeometry focal length on an item of width × height pixels is focal (pixels).
+ * The place is the direction of position, zoom gives its distance with fov, pitch is the angle
+ * between the downward vertical and forward, heading the direction of forward's horizontal part
+ * from north towards east, tilt the signed angle about forward from cameraBasis's untilted up to
+ * up, and fov spans the shorter side at focal. A forward pointing straight at the Earth's centre
+ * (pitch 0) has no heading of its own: heading is 0 and tilt carries the roll.
+ * Throws RangeError for a position inside MIN_DISTANCE, a place beyond LAT_CLAMP, a basis that is
+ * not orthonormal within 1e-9, a non-positive focal length or item size, or non-finite values.
+ */
+export function paramsFromBasis(basis, width, height) {
+    const fail = (what) => { throw new RangeError("camera: paramsFromBasis: " + what); };
+    if (basis === null || typeof basis !== "object")
+        fail("the basis must be an object { position, forward, up, focal }");
+    const finiteVec = (v) => v !== null && typeof v === "object" && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+    const position = basis.position, forward = basis.forward, upIn = basis.up, focal = basis.focal;
+    if (!finiteVec(position) || !finiteVec(forward) || !finiteVec(upIn))
+        fail("position, forward and up must be finite vectors");
+    if (!(Number.isFinite(focal) && focal > 0))
+        fail("focal must be a positive number");
+    if (!(Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0))
+        fail("width and height must be positive numbers");
+    if (Math.abs(dot(forward, forward) - 1) > BASIS_TOLERANCE || Math.abs(dot(upIn, upIn) - 1) > BASIS_TOLERANCE
+        || Math.abs(dot(forward, upIn)) > BASIS_TOLERANCE)
+        fail("forward and up must be orthonormal");
+    const distance = Math.hypot(position.x, position.y, position.z);
+    if (!(distance >= MIN_DISTANCE))
+        fail("the position lies inside MIN_DISTANCE");
+
+    const n = scale(position, 1 / distance);
+    const lat = Math.asin(Math.max(-1, Math.min(1, n.y))) / DEG;
+    if (Math.abs(lat) > LAT_CLAMP)
+        fail("the place lies beyond LAT_CLAMP");
+    const lon = Math.atan2(-n.z, n.x) / DEG;
+
+    const shorter = Math.min(width, height);
+    const fov = 2 * Math.atan(shorter / 2 / focal) / DEG;
+    const zoom = Math.tan(Math.asin(1 / distance)) / Math.tan(fov * DEG / 2);
+
+    // The place's north and east, as cameraBasis builds them.
+    const north = normalize(sub(vec(0, 1, 0), scale(n, n.y)));
+    const east = cross(north, n);
+    const down = -dot(forward, n);
+    const horizontal = sub(forward, scale(n, dot(forward, n)));
+    const horizontalLength = Math.hypot(horizontal.x, horizontal.y, horizontal.z);
+    const pitch = Math.atan2(horizontalLength, down) / DEG;
+    const heading = horizontalLength > BASIS_TOLERANCE ? Math.atan2(dot(horizontal, east), dot(horizontal, north)) / DEG : 0;
+
+    // cameraBasis's untilted up for this pitch and heading, then the roll from it to up.
+    const h = heading * DEG, p = pitch * DEG;
+    const fwd = add(scale(north, Math.cos(h)), scale(east, Math.sin(h)));
+    const up0 = add(scale(n, Math.sin(p)), scale(fwd, Math.cos(p)));
+    const tilt = Math.atan2(dot(cross(up0, upIn), forward), dot(up0, upIn)) / DEG;
+    return { lat: lat, lon: lon, zoom: zoom, pitch: pitch, heading: heading, tilt: tilt, fov: fov, shiftX: 0, shiftY: 0 };
 }
 
 /**

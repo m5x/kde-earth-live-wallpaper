@@ -7,7 +7,7 @@
 // - the interval per motion mode and view with the night sky on in deep night, against
 //   pacing.mjs redrawIntervalWithSkyMs, and which term binds;
 // - no extra updates while the view is not dark, nor with the night sky off;
-// - switching the night sky on redraws only through the scheduler's updates;
+// - switching the night sky on (on the day side) redraws only through the scheduler's updates;
 // - zero frames and updates while paused with the night sky on, and one update on resume.
 import QtQuick
 import QtQuick.Window
@@ -67,15 +67,19 @@ Item {
             return { view: view, scheduler: scheduler };
         }
 
-        // Waits until the view shows the globe (and, with the night sky on, the stars) and has
-        // rendered a frame.
+        // Waits until the view shows the globe (and, with the night sky on, the stars and a settled
+        // Milky Way map: not loading and, once loaded, shown by an update) and has rendered a frame.
         function waitShown(r) {
             frameSpy.target = r.view.Window.window;
             verify(frameSpy.valid, "the window does not expose frameSwapped");
             tryVerify(() => r.view.ready, 30000, "the view did not become ready");
-            if (r.view.nightSky)
+            if (r.view.nightSky) {
                 tryVerify(() => findChild(r.view, "nightSky") !== null && findChild(r.view, "nightSky").ready, 30000,
                     "the night sky did not become ready");
+                const milkyWay = findChild(r.view, "milkyWay"), milkyWayImage = findChild(r.view, "milkyWayImage");
+                tryVerify(() => milkyWayImage.status !== Image.Loading && (milkyWayImage.status !== Image.Ready || milkyWay.shown),
+                    30000, "the Milky Way map did not settle");
+            }
             const effect = findChild(r.view, "earthEffect");
             verify(effect.status !== ShaderEffect.Error, "shader error: " + effect.log);
             frameSpy.clear();
@@ -217,8 +221,10 @@ Item {
 
         // --- Switching the night sky on --------------------------------------------------
 
+        // On the day side, so that only the star table loads: the Milky Way map's load after the
+        // first dark update is tested in tests/pacing/tst_milkyway.qml.
         function test_switchOnRedrawsThroughScheduler() {
-            const r = create({ view: "wholeEarth", motion: "fixed", timeScale: 0, clockStart: darkTime, nightSky: false });
+            const r = create({ view: "wholeEarth", motion: "fixed", timeScale: 0, clockStart: dayTime, nightSky: false });
             waitShown(r);
             settle(200);
             const updates = r.scheduler.updateCount;

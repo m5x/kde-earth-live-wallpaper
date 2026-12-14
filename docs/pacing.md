@@ -293,9 +293,11 @@ Callers in the package pass 0: every change of `orbitSpeed`, `maxFps`, `maxInter
 `minuteTicks` becoming true, the
 item's `width` or `height`, each of the three textures (day map, night map, normal-specular map)
 reaching `Image.Ready`, each new cloud map shown (the bundled map, or a new live map after its swap),
-each `cloudMode` change, each `nightSky` change and the star table reaching `Image.Ready` (once per
-`NightSky` item). A live-cloud check that finds no new map, a failure or a cloud timer
-firing causes no redraw.
+each `cloudMode` change, each `nightSky` change, the star table reaching `Image.Ready` (once per
+`NightSky` item) and the Milky Way map reaching `Image.Ready` (once per `NightSky` item, after the
+first dark update requested it; [renderer.md](renderer.md#milky-way)). A live-cloud check that finds
+no new map, a failure, a cloud timer firing or a Milky Way map ending in `Image.Error` causes no
+redraw.
 
 A change of the camera's target (the place, a view parameter, `motion`, `sunOffset`) on a running,
 unpaused view starts a camera flight ([camera.md](camera.md#camera-flights)). It posts an update like
@@ -560,11 +562,35 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     105 ms.
   - **No extra updates:** by day with the night sky on, and in deep night with it off, the interval
     equals the globe's and the count its 20 frames; with it off no `NightSky` item exists.
-  - **Switching on:** with a frozen clock, switching the night sky on makes exactly two scheduler
-    updates (the switch, the star table ready) and no frame afterwards.
+  - **Switching on:** with a frozen clock on the day side, switching the night sky on makes exactly
+    two scheduler updates (the switch, the star table ready) and no frame afterwards.
   - **Pause:** with the night sky on, zero frames, no update, no timer and no boost while paused;
     switching it off while paused draws nothing and keeps the item; on resume exactly one update and
     one frame, after which the item is gone and the interval is the globe's.
+- `tests/pacing/tst_milkyway.qml`: the [Milky Way](renderer.md#milky-way) map's load, with the setup
+  of `tst_pacing.qml`, a frozen clock and Whole Earth over the sub-solar point of 2024-03-20 12:00
+  (`dark` 0); 12 hours later the view is in deep night (`deep` 1). A `clockStart` change costs one
+  update; each count is read after the view has settled:
+  - **Day side:** no update and no frame in 3000 ms, the map's source empty and its status
+    `Image.Null`; a clock change that stays on the day side costs exactly one update and loads nothing.
+  - **First dark:** the jump into deep night requests the map in its update; once the map is ready
+    the update count has risen by exactly 2 (the clock change, the map ready), a frame is rendered
+    after the map is ready and the effect is drawn.
+  - **Kept:** back to the day side and into deep night again cost one update each; the map's status
+    does not change and its source stays the same.
+  - **Night sky off:** a view created with the night sky off in deep night has no Milky Way item and
+    a clock change costs one update; switching the night sky off releases the item and its map at the
+    next update; switched on again on the day side nothing is requested, and the next jump into deep
+    night costs exactly 2 updates and loads the map again. (Switched on in deep night, the star table
+    and the map would become ready after the same switch, and one update may serve both requests.)
+  - **Paused during the load:** with a map no other view loads (`build/pacing/fixtures/
+    milkyway-pause.ktx`, so it is not in Qt's pixmap cache), the view is paused right after the dark
+    update has requested the map, while it loads; after the map is ready, no frame and no update in
+    1000 ms and the effect not drawn; on resume exactly one update, after which the effect is drawn.
+  - **Error:** a missing map and a truncated one (the shipped map's first 100 bytes) end in
+    `Image.Error` with exactly one `MilkyWay: the Milky Way map failed to load` warning and one update
+    for the clock change; day and night again cost one update each, without a further warning or a
+    status change.
 - `tests/clouds/tst_liveclouds.qml` ([clouds.md](clouds.md#tests)) checks the cloud layer's share:
   a live-cloud check that finds the same map makes no scheduler update, a new map exactly one, and a
   paused view runs neither cloud timer.

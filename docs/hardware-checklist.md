@@ -1,9 +1,10 @@
-# To be confirmed on real hardware: settings page and info line
+# To be confirmed on real hardware: settings page, info line and Milky Way map
 
-The settings page, the info line, the "maximum quality" setting and the translations are tested
-headless (`tools/settings-test.sh`, `tools/pacing-test.sh`; [development.md](development.md)). The
-development host has no Plasma session, so the items below have not been exercised in Plasma's own
-hosts. Each item lists its steps and the expected result; record the outcome next to it.
+The settings page, the info line, the "maximum quality" setting, the translations and the night
+sky's Milky Way map are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
+`tools/render-test.sh`; [development.md](development.md)). The development host has no Plasma session
+and renders with Mesa llvmpipe only, so the items below have not been exercised in Plasma's own hosts
+or on a real GPU. Each item lists its steps and the expected result; record the outcome next to it.
 
 Preparation, on a Plasma 6.8 or later Wayland session with the repository checked out:
 
@@ -112,3 +113,26 @@ systemctl --user restart plasma-plasmashell
    with the setting off ([settings.md](settings.md#maximum-quality)); a camera flight after a view
    change runs at the display's smoothness up to 60 updates per second also on a display faster than
    60 Hz; with Stay above your place, `updates_pm` is the same with the setting on and off.
+
+## 9. The Milky Way map
+
+The Milky Way map is a BC1-compressed KTX texture ([renderer.md](renderer.md#milky-way)); the headless
+tests load it under llvmpipe only.
+
+1. The map loads on an AMD and on an Nvidia GPU, under the OpenGL and the Vulkan RHI:
+   1. Show a view in deep night with the night sky on: a real night at the place, or `PlaceChosen`
+      true with `PlaceLatitude` and `PlaceLongitude` set to a place in deep night
+      ([camera.md](camera.md#configuration-entries)).
+   2. Repeat under the Vulkan RHI: set `QSG_RHI_BACKEND=vulkan` in the user environment and restart
+      plasmashell (to be confirmed: `systemctl --user set-environment QSG_RHI_BACKEND=vulkan` followed
+      by `systemctl --user restart plasma-plasmashell`); afterwards
+      `systemctl --user unset-environment QSG_RHI_BACKEND` and restart plasmashell again.
+   3. Expected, on each GPU and RHI: the band of the Milky Way visible behind the stars, and no
+      `MilkyWay: the Milky Way map failed to load` line in `journalctl --user`.
+2. GPU memory after the map has loaded:
+   1. Measure the GPU memory rows of `tools/measure.sh` ([measurement.md](measurement.md#the-table))
+      with a view in deep night and the night sky on, once the band shows, and the same view with
+      `NightSky` false.
+   2. Expected: the difference is about 4.0 MiB plus the star table and star meshes (1.35 MiB) per
+      screen; a difference near 32 MiB per screen for the map means the driver decompressed BC1 to
+      RGBA8.

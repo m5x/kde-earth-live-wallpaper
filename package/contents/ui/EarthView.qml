@@ -9,8 +9,10 @@
 // globe appears only once all three are loaded and the clouds of the cloud mode are shown;
 // each texture reaching Image.Ready asks the scheduler for a redraw. The cloud map (live,
 // bundled or none) comes from the CloudLayer child (docs/clouds.md). With the night sky on, a
-// NightSky item above the globe item adds the stars to the picture (NightSky.qml); it is loaded
-// and drawn only from the scheduler's updates. The renderer's time and camera inputs are written
+// NightSky item above the globe item adds the Milky Way and the stars to the picture
+// (NightSky.qml); it is loaded and drawn only from the scheduler's updates, the Milky Way map only
+// once the view has been dark. The star table and the Milky Way map reaching Image.Ready each ask
+// the scheduler for a redraw. The renderer's time and camera inputs are written
 // only by the RedrawScheduler, which redraws when the picture has moved one device pixel (with
 // the night sky on and the view dark, when a star has) and stops while the view is paused. A change of the camera's target
 // (place, view, camera parameters, motion) makes the camera fly to it (docs/camera.md).
@@ -98,6 +100,8 @@ Item {
     // (docs/pacing.md); off, the view draws and redraws exactly as without it, and nothing of
     // the night sky is loaded. A change takes effect with the next scheduler update.
     property bool nightSky: true
+    // Test input: the Milky Way map (KTX 1.1, BC1). The wallpaper leaves it at its default.
+    property url milkyWayMap: Qt.resolvedUrl("../textures/milkyway.ktx")
 
     // Debug: log frames per minute to the journal every debugLogPeriodMs (docs/pacing.md).
     property bool debugFrameCounter: false
@@ -284,7 +288,8 @@ Item {
     }
 
     // The night sky over the globe (NightSky.qml), loaded only while the night sky is on as of
-    // the last scheduler update. Its star table reaching Image.Ready asks for one update.
+    // the last scheduler update. Its star table and its Milky Way map reaching Image.Ready each ask
+    // for one update.
     Loader {
         id: nightSkyLoader
         objectName: "nightSkyLoader"
@@ -299,8 +304,10 @@ Item {
             sunDirection: root.sunDirection
             devicePixelRatio: Screen.devicePixelRatio
             globeShown: root.texturesReady
+            milkyWayMap: root.milkyWayMap
 
             onLoaded: scheduler.boost(0)
+            onMilkyWayReady: scheduler.boost(0)
         }
     }
 }

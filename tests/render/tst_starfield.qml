@@ -15,6 +15,8 @@
 // (h) brightness following upstream's exposure rule from the day to the night side;
 // (i) colour from the colour index;
 // (j) nothing of the night sky loaded with the night sky off.
+// Every view shows the black Milky Way map (build/render/fixtures/milkyway-black.ktx, written by
+// tools/render-test.sh), which adds nothing, so the stars are measured alone.
 // Every measured value is logged. See docs/renderer.md "Night sky" and docs/development.md.
 import QtQuick
 import QtTest
@@ -95,7 +97,8 @@ Item {
             frameSpy.target = root.Window.window;
             verify(frameSpy.valid, "the test window does not expose frameSwapped");
             const initial = Object.assign({ z: ++zTop, width: size.width, height: size.height, motion: "fixed", timeScale: 0,
-                cloudMode: "off", nightSky: false }, props);
+                cloudMode: "off", nightSky: false,
+                milkyWayMap: Qt.resolvedUrl("../../build/render/fixtures/milkyway-black.ktx").toString() }, props);
             if (props.time !== undefined) {
                 initial.clockStart = props.time;
                 delete initial.time;
@@ -118,12 +121,16 @@ Item {
             }
         }
 
-        // Waits until the view's night sky is drawn (on) or unloaded (off), then for two frames.
+        // Waits until the view's night sky is drawn (on), with its Milky Way map settled (not loading
+        // and, once loaded, shown by an update), or unloaded (off), then for two frames.
         function waitSky(view) {
-            if (view.nightSky)
+            if (view.nightSky) {
                 tryVerify(() => findChild(view, "nightSky") !== null && findChild(view, "nightSky").ready, 30000,
                     "the night sky did not become ready");
-            else
+                const milkyWay = findChild(view, "milkyWay"), milkyWayImage = findChild(view, "milkyWayImage");
+                tryVerify(() => milkyWayImage.status !== Image.Loading && (milkyWayImage.status !== Image.Ready || milkyWay.shown),
+                    30000, "the Milky Way map did not settle");
+            } else
                 tryVerify(() => findChild(view, "nightSky") === null, 5000, "the night sky is still loaded");
             frames(view);
         }

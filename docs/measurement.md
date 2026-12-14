@@ -14,6 +14,9 @@ and DPMS commands below are untested.
 
 The settings page, the info line, the "maximum quality" setting and the translations have their own
 list of items to confirm on real hardware, with steps: [hardware-checklist.md](hardware-checklist.md).
+The checks of the night sky's Milky Way map, that it loads on AMD and Nvidia under OpenGL and Vulkan
+and how much GPU memory it takes once loaded, are listed there too
+([section 9](hardware-checklist.md#9-the-milky-way-map)).
 
 ## Install the build under test
 

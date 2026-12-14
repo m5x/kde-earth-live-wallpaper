@@ -70,7 +70,7 @@ step_d() {
         contents/ui/settings/MotionSection.qml contents/ui/settings/CloudsSection.qml \
         contents/ui/settings/DisplaySection.qml contents/ui/settings/AboutSection.qml contents/ui/settingslogic.mjs \
         contents/ui/infoline.mjs contents/ui/InfoLine.qml contents/ui/SkyNames.qml \
-        contents/ui/NightSky.qml contents/ui/StarField.qml \
+        contents/ui/NightSky.qml contents/ui/StarField.qml contents/ui/MilkyWay.qml \
         contents/data/cities.mjs contents/data/default-places.mjs contents/data/sky-labels.mjs \
         contents/data/sky-tables.mjs contents/textures/day.jpg contents/textures/night.jpg \
         contents/textures/normal-specular.png contents/textures/clouds.jpg contents/textures/star-table.png \

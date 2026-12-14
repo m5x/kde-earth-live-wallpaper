@@ -58,9 +58,11 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 - 4K day map, 4K night lights, 2K normal + specular packed into one texture, 2K clouds.
 - Stored in plain git.
 - Budget: at most 120 MB of GPU memory per screen in views up to zoom 1.5, and at most 150 MB per
-  screen in close views (zoom above 1.5), where the live cloud map is 4096×2048.
+  screen in close views (zoom above 1.5), where the live cloud map is 4096×2048. The night sky with
+  the Milky Way map loaded counts toward them.
 - 8K and Ultra belong to the last milestone.
-- Compressed GPU textures are evaluated after the first measurement on real hardware.
+- The Milky Way map is a BC1-compressed texture (KTX 1.1, no mipmaps); the other textures are
+  uncompressed.
 
 ## Live clouds
 

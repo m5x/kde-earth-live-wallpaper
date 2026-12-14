@@ -2,8 +2,8 @@
 
 Earth Live draws the Earth and its atmosphere with one fragment shader, `shaders/earth.frag`, on one
 `ShaderEffect` in `package/contents/ui/EarthView.qml`. The [night sky](#night-sky) is drawn by further
-`ShaderEffect` items over the whole view (`NightSky.qml`, `StarField.qml`), which add the stars to the
-picture. All camera math is in
+`ShaderEffect` items over the whole view (`NightSky.qml`, `MilkyWay.qml`, `StarField.qml`), which add
+the Milky Way and the stars to the picture. All camera math is in
 `package/contents/ui/camera.mjs`; the Sun's position comes from `package/contents/ui/astronomy.mjs`.
 The design, the shading and the camera are ported from Earth Now
 (`reference/earth-now/web/index.html`: the fragment shaders of the Earth material, the cloud material
@@ -36,6 +36,9 @@ shader. Where the cloud map comes from (live, bundled or none) is described in
   the time and camera ([pacing.md](pacing.md));
 - `Loader { objectName: "nightSkyLoader" }` above `earthEffect`, active while the night sky is on as
   of the scheduler's last update, which loads `NightSky { objectName: "nightSky" }`; that holds
+  `MilkyWay { objectName: "milkyWay" }` with the invisible Milky Way map `Image`
+  (`"milkyWayImage"`, `asynchronous: true`, `mipmap: false`) and the `ShaderEffect`
+  `"milkyWayEffect"` ([Milky Way](#milky-way)), and above it
   `StarField { objectName: "starField" }` with the invisible star table `Image`
   (`"starTableImage"`) and the two star meshes, `ShaderEffect`s `"starMesh0"` and `"starMesh1"`
   ([Night sky](#night-sky)).
@@ -490,13 +493,16 @@ With `nightSky` on (the default; configuration entry `NightSky`,
 [camera.md](camera.md#configuration-entries)), `EarthView` loads `NightSky.qml` above the globe item. It is the container of the night-sky items and
 holds their shared inputs: the camera uniforms for the whole view (`camera.mjs` `shaderUniforms()`
 with the item's full rect), the sky matrix of the instant (`sky.mjs` `skyMatrix()`: precession from
-J2000.0 to the date, then the rotation by −GMST) and the star exposure (`sky.mjs` `exposure()`,
-upstream's rule: 2.2 on the day side, up to 60.2 in deep night). Its one item is `StarField.qml`, the
-stars. `shaders/earth.frag` and `earthEffect` are the same with the night sky on or off.
+J2000.0 to the date, then the rotation by −GMST) and upstream's exposure for the camera (`sky.mjs`
+`exposure()`: `dark`, `deep`, the star exposure, 2.2 on the day side and up to 60.2 in deep night, and
+the Milky Way strength `0.085 · deep`). Its items are `MilkyWay.qml`, the [Milky Way](#milky-way), and
+above it `StarField.qml`, the stars. `shaders/earth.frag` and `earthEffect` are the same with the
+night sky on or off.
 
-**Composition.** The star items draw with `blending: true` and output alpha 0, so Qt Quick's
+**Composition.** The night-sky items draw with `blending: true` and output alpha 0, so Qt Quick's
 premultiplied blending adds their colour to what lies below: the globe item's opaque black outside the
-disc, and the atmosphere glow next to the limb. The stars never darken a pixel. The Earth hides a
+disc, the atmosphere glow next to the limb, and for the stars the Milky Way, which is declared first
+and so drawn first. The night sky never darkens a pixel. The Earth hides a
 star with the renderer's own limb coverage: for the ray through the pixel's centre,
 `coverage = tca > 0 ? clamp(0.5 + (1 − m) / (pixelAngle · tca), 0, 1) : 0` with
 `pixelAngle = planePerPixel / |q|`, exactly as `earth.frag` antialiases the limb, and the star's
@@ -546,7 +552,8 @@ whether it is shown (star table and globe textures loaded, inputs present) in it
 the same handler calls; the meshes' uniforms follow the time and camera that the scheduler writes. A
 change of `nightSky` while paused therefore draws nothing until the next update, and the star table
 reaching `Image.Ready` asks the scheduler for one update. The night-sky items own no timer,
-animation or clock read. With `nightSky` off there is no `NightSky` item and no star table is loaded.
+animation or clock read. With `nightSky` off there is no `NightSky` item, and neither the star table
+nor the Milky Way map is loaded.
 
 **Cost per frame**, computed from the shipped table and the mesh layout (at the fallback place,
 2024-12-21 00:00 UTC; fragments counted as the quad area on screen):
@@ -581,6 +588,75 @@ in [pacing.md](pacing.md#the-schedulers-sky-term).
   (`(60.2 / 2.2)^0.7`).
 - A red star (B−V 1.58) has a linear red-to-blue ratio of 2.12, a blue one (B−V −0.23) 0.71.
 
+## Milky Way
+
+`MilkyWay.qml` is the first item of `NightSky`, under the star field: one `ShaderEffect` over the whole
+view with `shaders/milkyway.frag`, and an invisible `Image` of `contents/textures/milkyway.ktx`
+([Textures](#textures)). It takes the night sky's camera uniforms, the stars' sky matrix
+(`skyToEarth`, the same uniform the star shaders get), `dark`, `deep` and the Milky Way strength.
+
+**Per pixel**, `shaders/milkyway.frag`:
+
+1. The view ray through the pixel centre, `q = camForward + a · camRight + b · camUp` with
+   `(a, b) = planeMap.xy + qt_TexCoord0 · planeMap.zw`, and `d = q / |q|`.
+2. The Earth's coverage of the pixel, exactly as in [Per-pixel work](#per-pixel-work) step 2 and as the
+   stars use it. A pixel the Earth covers fully returns `vec4(0)` before any texture sample, so no
+   pixel of the Earth's disc changes.
+3. The J2000.0 sky direction `s = (vec4(d, 0) · skyToEarth).xyz`, the transpose of the stars'
+   rotation, so the map turns with the stars and is precessed like them;
+   `RA = atan(−s.z, s.x)`, `Dec = asin(s.y)`.
+4. One `textureLod` at level 0 at `u = fract(RA / 360°)`, `v = 0.5 − Dec / 180°` (the map convention:
+   RA grows to the right, north at the top); `fract` wraps `u` because a `ShaderEffect` texture is
+   clamped to its edges. Linear filtering, no derivatives.
+5. The texel decoded from sRGB, then
+   `texel · MILKY_WAY_SCALE · strength · (1 − coverage)` with `MILKY_WAY_SCALE` from
+   `data/sky-tables.mjs` (the linear value of a full texel) and `strength = 0.085 · deep`
+   (`sky.mjs` `exposure().milkyWayStrength`, upstream's rule), encoded to sRGB with alpha 0 and added
+   to the pixel below. A full texel in deep night adds `0.0084608` in linear light, 23 of 255 encoded.
+
+**Lifecycle**, changed only in `MilkyWay.update()`, which `NightSky.update()` calls on each scheduler
+update before the stars:
+
+- The map is requested (the `Image`'s source set) in the first update whose `dark` exceeds 0.01, and
+  kept from then on through day and night. Before that, and on a view that never gets dark (the
+  default `sun` motion stays on the day side), nothing is loaded.
+- The map reaching `Image.Ready` asks the scheduler for one update (`boost(0)`). Whether the loaded
+  map is shown is latched in `update()`, so the load finishing never changes the picture outside a
+  scheduler update; a paused view draws nothing for it until the update on resume.
+- The effect is drawn while the map is shown and `deep` exceeds 0.01.
+- A map that ends in `Image.Error` logs one warning, `MilkyWay: the Milky Way map failed to load:
+  <url>`, asks for no update and is not loaded again; the stars and everything else are unchanged.
+- The item exists only while the night sky is on: switching it off releases the map, switching it on
+  again requests it at the next dark update.
+
+Qt Quick uploads the map as a BC1 (`GL_COMPRESSED_RGB_S3TC_DXT1_EXT`) texture. Whether an RHI on a
+given GPU accepts BC1 is a real-hardware question
+([hardware-checklist.md](hardware-checklist.md#9-the-milky-way-map)): Qt Quick reports the `Image` as
+ready once the file is read, and a texture it cannot create logs a Qt warning
+(`qsgcompressedtexture.cpp`) instead of ending the `Image` in an error.
+
+**Cost per frame** while drawn, from the item size and the renderer's coverage
+(`camera.mjs`, at 3840×2160 and 2160×3840):
+
+| View | Fragments | Texture samples (coverage < 1) |
+|---|---|---|
+| Whole Earth, 3840×2160 / 2160×3840 | 8,294,400 / 8,294,400 | 6,887,940 / 6,887,940 |
+| Horizon, 3840×2160 / 2160×3840 | 8,294,400 / 8,294,400 | 5,107,126 / 4,505,058 |
+
+That is one more full-view pass of the size of the globe item's largest one, with one texture sample
+per pixel off the Earth's disc. While `deep` is at most 0.01 or the map is not shown, the effect is not
+drawn and costs nothing.
+
+**Measured** by `tests/render/tst_milkyway.qml` ([Render tests](#render-tests)) in 960×540 and
+540×960 frames on Mesa llvmpipe:
+
+- With the shipped map against an all-black map, no pixel of the Earth's disc changes (85,908 disc
+  pixels in Whole Earth, 197,360 and 235,808 in Horizon) and no pixel gets darker.
+- A white spot of 3° radius in the map lands within 0.27 px of `sky.mjs` `skyDirection()` (also 20
+  minutes later, after the sky has turned by 44.5 px); in 1800 within 0.24 px of the precessed direction
+  and 17.0 px from the unprecessed one.
+- A full texel adds 23 of 255 in deep night and 14 at `deep` 0.501, as `0.085 · deep` predicts.
+
 ## Extension points
 
 Functions in `shaders/earth.frag` with neutral values; they read no textures and fold away at
@@ -608,7 +684,8 @@ variant.
 The package ships the v1 texture set in `package/contents/textures/`. The directory also holds the
 night-sky data textures `star-table.png`, `sky-lines.png` and `milkyway.ktx`
 ([development.md](development.md#night-sky-data)); the [star field](#night-sky) loads
-`star-table.png` while the night sky is on, and no item loads the other two. The day map, the night
+`star-table.png` while the night sky is on, the [Milky Way](#milky-way) loads `milkyway.ktx` once the
+view has been dark with the night sky on, and no item loads `sky-lines.png`. The day map, the night
 map and the normal-specular map are always loaded; `clouds.jpg`, the bundled cloud map, is loaded in
 the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](clouds.md)).
 
@@ -623,8 +700,8 @@ The normal map's blue channel is dropped because the shading reads only its x an
 is a lossless PNG because JPEG's colour transform would bleed the channels into each other. The
 static clouds use the same greyscale-JPEG form as the live clouds.
 
-GPU memory: Qt uploads each loaded texture as RGBA8 (4 bytes per texel) with a full mip chain, down
-to 1×1. Qt Quick's `QSGPlainTexture` (qtdeclarative `src/quick/scenegraph/util/qsgplaintexture.cpp`)
+GPU memory: Qt uploads each loaded image texture as RGBA8 (4 bytes per texel) with a full mip chain,
+down to 1×1. Qt Quick's `QSGPlainTexture` (qtdeclarative `src/quick/scenegraph/util/qsgplaintexture.cpp`)
 uploads 32-bit images as they are and converts every other image format, including the greyscale
 (`Format_Grayscale8`) images decoded from the cloud JPEGs, to `Format_RGBA8888_Premultiplied`, so
 the greyscale cloud maps cost 4 bytes per texel on the GPU too. Each screen's view holds its own
@@ -637,32 +714,41 @@ copy:
 | `normal-specular.png` | 2048×1024 | 12 | 11184812 (10.7 MiB) |
 | Without clouds, per screen | | | 100663300 (96.0 MiB, 100.7 MB) |
 
-The night sky adds, while it is on, the star table (loaded without mipmaps) and the two star meshes.
-A `GridMesh` of resolution `(w, h)` holds `(w + 1)(h + 1)` vertices of 16 bytes (position and
-texture coordinate, two floats each) and `2h(w + 2)` 16-bit indices (qtdeclarative
-`src/quick/items/qquickshadereffectmesh.cpp`, `QQuickGridMesh::updateGeometry`):
+The night sky adds, while it is on, the star table (loaded without mipmaps) and the two star meshes,
+and, once the view has been dark, the Milky Way map. A `GridMesh` of resolution `(w, h)` holds
+`(w + 1)(h + 1)` vertices of 16 bytes (position and texture coordinate, two floats each) and
+`2h(w + 2)` 16-bit indices (qtdeclarative `src/quick/items/qquickshadereffectmesh.cpp`,
+`QQuickGridMesh::updateGeometry`). The Milky Way map is a compressed texture: Qt Quick uploads it in its
+own format, BC1 with 8 bytes per 4×4 block, and only its level 0, because it never mipmaps compressed
+textures (qtdeclarative `src/quick/scenegraph/compressedtexture/qsgcompressedtexture.cpp`); its size
+equals the KTX header's `imageSize`:
 
 | Night-sky item | Size | Bytes |
 |---|---|---|
 | `star-table.png` | 384×72, RGBA8, 1 level | 110592 (0.11 MB) |
 | Star meshes, vertices | 65,536 + 7,232 | 1164288 (1.16 MB) |
 | Star meshes, indices | 65,538 + 7,234 | 145544 (0.15 MB) |
-| Night sky, per screen | | 1420424 (1.36 MiB, 1.42 MB) |
+| Night sky before the first dark update, per screen | | 1420424 (1.35 MiB, 1.42 MB) |
+| `milkyway.ktx` | 4096×2048, BC1, 1 level | 4194304 (4.00 MiB, 4.19 MB) |
+| Night sky with the Milky Way map, per screen | | 5614728 (5.35 MiB, 5.61 MB) |
 
 The cloud map adds, per cloud mode:
 
-| Cloud mode | Cloud texture | Cloud bytes | Total per screen | With the night sky |
-|---|---|---|---|---|
-| `off` | none | 0 | 100663300 (100.7 MB) | 102083724 (102.1 MB) |
-| `bundled`, or `live` before the first live map | `clouds.jpg`, 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) | 113268536 (113.3 MB) |
-| `live`, most views | live map 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) | 113268536 (113.3 MB) |
-| `live`, close views (zoom above 1.5) | live map 4096×2048, 13 levels | 44739244 (42.7 MiB) | 145402544 (145.4 MB) | 146822968 (146.8 MB) |
+| Cloud mode | Cloud texture | Cloud bytes | Total per screen, night sky off | Night sky on, before the first dark update | Night sky on, Milky Way map loaded |
+|---|---|---|---|---|---|
+| `off` | none | 0 | 100663300 (100.7 MB) | 102083724 (102.1 MB) | 106278028 (106.3 MB) |
+| `bundled`, or `live` before the first live map | `clouds.jpg`, 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) | 113268536 (113.3 MB) | 117462840 (117.5 MB) |
+| `live`, most views | live map 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) | 113268536 (113.3 MB) | 117462840 (117.5 MB) |
+| `live`, close views (zoom above 1.5) | live map 4096×2048, 13 levels | 44739244 (42.7 MiB) | 145402544 (145.4 MB) | 146822968 (146.8 MB) | 151017272 (151.0 MB) |
 
 [decisions.md](decisions.md) sets two budgets of GPU memory per screen: at most 120 MB in views up to
-zoom 1.5 and at most 150 MB in close views (zoom above 1.5). Without clouds, with the bundled map and
-with the 2048×1024 live map the total is at most 113.3 MB with the night sky (111.8 MB without),
-within the 120 MB budget; in close views the 4096×2048 live map brings the total to 146.8 MB with the
-night sky (145.4 MB without), within the 150 MB budget.
+zoom 1.5 and at most 150 MB in close views (zoom above 1.5); the night sky with the Milky Way map
+counts toward them. Without clouds, with the bundled map and with the 2048×1024 live map the total is
+at most 117.5 MB with the Milky Way map loaded (113.3 MB before it, 111.8 MB with the night sky off),
+within the 120 MB budget by 2.5 MB. In close views the 4096×2048 live map brings the total to
+146.8 MB with the night sky before the Milky Way map (145.4 MB with the night sky off), within the
+150 MB budget; with the Milky Way map loaded it is 151.0 MB, 1017272 bytes (1.0 MB) above the 150 MB
+budget.
 
 During a swap the old and the new cloud map exist together until the old one is released. Qt Quick
 creates an `Image`'s texture when a consumer first asks for it, here the shader at the swap, and the
@@ -672,12 +758,15 @@ scene-graph synchronisation: 2 × 11184812 bytes (123.0 MB in total) from the bu
 2 × 44739244 bytes (190.1 MB) between two 4096×2048 maps. These transient peaks are above the budgets
 as written: 123.0 MB is above the 120 MB budget of views up to zoom 1.5, 156.6 MB is above both
 budgets, and 190.1 MB is above the 150 MB budget of close views. With the night sky on, each peak is
-1.42 MB higher: 124.5 MB, 158.0 MB and 191.6 MB. When the GPU memory is actually released is to be
-confirmed on real hardware.
+1.42 MB higher before the first dark update, 124.5 MB, 158.0 MB and 191.6 MB, and 5.61 MB higher with
+the Milky Way map loaded, 128.6 MB, 162.2 MB and 195.8 MB. When the GPU memory is actually released
+is to be confirmed on real hardware.
 
 In the process's main memory, Qt Quick's pixmap cache keeps the decoded image of each map an `Image`
 shows (one byte per pixel for a greyscale JPEG: 2 MiB for 2048×1024, 8 MiB for 4096×2048), once per
-process for all views that show the same version.
+process for all views that show the same version. For the Milky Way map it keeps the KTX file's bytes
+as qtbase's KTX reader read them (`QKtxHandler::read`, `src/gui/util/qktxhandler.cpp`, held by
+qtdeclarative's `QSGCompressedTextureFactory`): 4194372 bytes (4.0 MiB) once per process.
 
 `tools/build-textures.sh` produces the four files from Earth Now's files at commit
 `3688d667ab5c31df7db08966ccb49c839b381006`; it needs network access and runs in the dev shell:
@@ -698,8 +787,8 @@ portrait frame (180×320); see [development.md](development.md#headless-renderin
 A case pins its instant through the scheduler's clock: `motion: "fixed"` (the camera stays above the
 place), `timeScale: 0` (the clock stands still) and `clockStart` (the instant, ms since the Unix
 epoch). Every view has the cloud mode `off` unless the case selects `bundled`; no render case uses
-live clouds. Every view has the night sky off (`nightSky: false`) except the `night-sky-*` cases, so
-all other cases show the globe alone.
+live clouds. Every view has the night sky off (`nightSky: false`) except the `night-sky-*` and
+`milky-way-*` cases, so all other cases show the globe alone.
 
 Reference cases (real textures), saved as `<case>-<orientation>.png` and compared with
 `tests/render/reference/`:
@@ -722,11 +811,18 @@ Reference cases (real textures), saved as `<case>-<orientation>.png` and compare
 | `clouds-whole-earth-night` | as `whole-earth-night`, bundled clouds | dark clouds and dimmed lights on the night side |
 | `clouds-close-up-shadows` | Close-up with zoom 4, 2024-03-20 12:00, lat 2, lon 12, bundled clouds | scattered clouds over central Africa with their shadows |
 | `night-sky-whole-earth-day` | as `whole-earth-day`, night sky on | day exposure: the stars faint, the brighter ones clearly visible |
-| `night-sky-whole-earth-night` | as `whole-earth-night`, night sky on | night exposure: every star |
-| `night-sky-horizon-night` | Horizon, 2024-12-21 00:00, lat 45, lon 10, night sky on | the stars above the night-side horizon |
+| `night-sky-whole-earth-night` | as `whole-earth-night`, night sky on | night exposure: every star, and the Milky Way |
+| `night-sky-horizon-night` | Horizon, 2024-12-21 00:00, lat 45, lon 10, night sky on | the stars and the Milky Way above the night-side horizon |
+| `milky-way-whole-earth` | Whole Earth, 2024-12-21 00:00, lat 45, lon 0, night sky on | deep night: the galactic band around the globe |
+| `milky-way-horizon` | Horizon, 2024-03-20 00:00, lat 20, lon 0, night sky on | deep night: the galactic band across the sky |
 
-The cases without clouds render exactly as with the cloud layer absent. Each `night-sky-*` case waits
-until the night sky is drawn and asserts at least 3 lit pixels outside the globe's item.
+The cases without clouds render exactly as with the cloud layer absent. Each `night-sky-*` and
+`milky-way-*` case waits until the night sky is drawn and its Milky Way map has settled (not loading
+and, once loaded, shown by an update) and asserts at least 3 lit pixels outside the globe's item. In
+`night-sky-whole-earth-day` the Milky Way map is not requested (empty source, `Image.Null`) and not
+drawn. Each `milky-way-*` case is rendered again with the all-black fixture map: of the pixels outside
+the globe's item at least 18 % are brighter with the shipped map and the brightest by at least 11
+levels (half the smallest measured values, 36.4 % and 22).
 
 The Close-up cases stand 2° west of the ±180° meridian so that the meridian crosses the 2×2 pixel
 quads in which GPUs take derivatives; along a quad boundary a derivative-based seam would not show.
@@ -836,3 +932,35 @@ frame's edges and from the globe's item. The thresholds:
 - **Colour:** in a day-side Whole Earth view that shows the star beside the globe, a star of V 1 to 4
   with B−V ≥ 1.5 has a linear red-to-blue ratio of at least 1.6, one with B−V ≤ −0.1 at most 0.85.
 - **Off:** with the night sky off there is no `NightSky` item and no star table `Image`.
+
+Every view of `tst_starfield.qml` shows the all-black Milky Way fixture map, so the stars are measured
+alone.
+
+`tests/render/tst_milkyway.qml` asserts the [Milky Way](#milky-way) in the same frames, with the
+night sky on and the real globe textures. Each scenario renders the view twice, one view after the
+other, with two maps written by `tools/render-test.sh` (`tests/render/milkyway-fixtures.mjs`): the
+all-black `milkyway-black.ktx` and `milkyway-spot.ktx`, a white disc of 3° radius around RA 280°,
+Dec +30° (J2000.0). The spot cases use Horizon over lat 45, lon 10, where the spot stands about
+120 pixels above the horizon. The thresholds:
+
+- **Disc and darkening** (both orientations, the views of `milky-way-whole-earth` and
+  `milky-way-horizon`, the shipped map against the black one): every pixel whose ray passes at least
+  2 pixels inside the Earth's limb is identical, no channel of any pixel is lower, and more than 1,000
+  pixels outside the disc gain light.
+- **Direction and turning** (both orientations, 2024-12-21 00:00 and 00:20, `deep` 1): the centroid of
+  the spot's added light, weighted by the largest channel difference, lies within 1.5 pixels of
+  `sky.mjs` `skyDirection` projected with `camera.mjs`.
+- **Precession** (both orientations, 1800-12-21 00:00, `deep` 1): the precessed and unprecessed
+  (`sky.mjs` `siderealDirection`) places are at least 5 pixels apart, and the centroid lies within
+  1.5 pixels of the precessed one.
+- **Strength:** near the spot's centre, at a pixel without starlight, a full texel adds
+  `round(255 · encode(MILKY_WAY_SCALE · 0.085 · deep))` ± 1 in every channel, at 2024-12-21 00:00
+  (`deep` 1) and 2024-02-08 19:25 (`deep` 0.501).
+- **`deep` gate** (2024-03-03 18:20, `dark` 0.278, `deep` 0, the spot in the frame): the map is
+  requested and loaded, the effect is not drawn and the grab equals the black map's.
+- **Hidden by the Earth** (both orientations, Whole Earth over lat −21, lon 10 on 2024-01-01 23:30,
+  `deep` 1, the spot's centre on the limb): no pixel at least 2 pixels inside the limb changes, and
+  spot pixels at least 2 pixels outside it gain light.
+- **Load error** (a missing map in deep night): the `Image` ends in `Image.Error`, exactly one
+  `MilkyWay: the Milky Way map failed to load` warning appears, the effect is not drawn, and the grab
+  equals the black map's, which shows stars (sky pixels of 40 or more).

@@ -36,9 +36,10 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   clouds.
 - **The night sky:** 9096 stars of the Yale Bright Star Catalogue around the Earth, at their true
   places for the date and each in its colour; few show by day and all of them by night, and they
-  glide smoothly as the sky turns. It is on by default and can be switched off with the
-  configuration entry `NightSky` ([docs/camera.md](docs/camera.md#configuration-entries)); the
-  settings page has no switch for it, and the pictures above show the globe without it.
+  glide smoothly as the sky turns. In deep night the Milky Way shows behind them. It is on by
+  default and can be switched off with the configuration entry `NightSky`
+  ([docs/camera.md](docs/camera.md#configuration-entries)); the settings page has no switch for it,
+  and the pictures above show the globe without it.
 - **Five views:** Whole Earth, Close-up, Horizon, Side View (globe on the left or right) and Far Out,
   each fine-tunable (zoom, pitch, heading, rotation, field of view, horizontal and vertical framing).
   Landscape and portrait screens show the same globe with the same perspective. When you change the

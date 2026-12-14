@@ -56,7 +56,8 @@ Every change must pass the gate. Its steps:
   the installed package lists the plugin and contains the metadata, the configuration schema
   (`contents/config/main.xml`), the QML files (`main.qml`, `WallpaperView.qml`, `EarthView.qml`,
   `RedrawScheduler.qml`, `CloudLayer.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
-  `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`), the settings page (`config.qml` and the six section files in
+  `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`), the settings
+  page (`config.qml` and the six section files in
   `contents/ui/settings/`), the astronomy, sky, camera, pacing, clouds, config, flight, place, city-search,
   settings-logic and info-line modules, the generated sky names (`contents/ui/SkyNames.qml`), the
   four data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
@@ -204,6 +205,13 @@ display. The fixture maps come from ImageMagick:
   (4096×2048, a white patch over longitude 10.02° to 14.06° east and latitude 2.02° south to 2.02°
   north on black).
 
+The Milky Way maps come from `node tests/render/milkyway-fixtures.mjs`, which encodes them with the
+derivation's own BC1 encoder and KTX 1.1 writer (`tools/sky/milkyway.mjs` `encodeBc1`, `ktx1`) in the
+shipped map's form and convention: `milkyway-black.ktx` (64×32, all black, so the Milky Way adds
+nothing) and `milkyway-spot.ktx` (1024×512, a white disc of 3° radius around RA 280°, Dec +30° on
+black; a texel is white when its centre lies within 3° of that position on the sphere). Every run
+writes the same bytes.
+
 The star catalogue `stars.mjs` comes from `node tests/render/stars-fixture.mjs`, which decodes the
 assembled `contents/textures/star-table.png` with the tests' own PNG reader
 (`tests/node/sky-files.mjs`) and writes every star in table order as `[ra, dec, mag, bv]` (degrees in
@@ -215,10 +223,13 @@ same table always gives the same file.
 (320×180) and a 9:16 portrait frame (180×320). A test can replace any of the three textures through
 the source of the `Image` items `dayMapImage`, `nightMapImage` and `normalSpecularImage`, and the
 cloud map through the view's `bundledCloudMap` with `cloudMode: "bundled"` (every view has
-`cloudMode: "off"` otherwise). Every view has `nightSky: false` except the `night-sky-*` reference
-cases. For each view it waits until every texture (or its fixture) and the cloud map are loaded, the
-view is `ready` (and, with the night sky on, its `NightSky` item `ready`) and two frames have been
-rendered, then reads the grab. The reference cases save their grabs as `build/render/<case>-<orientation>.png`; the
+`cloudMode: "off"` otherwise), and the Milky Way map through the view's `milkyWayMap`. Every view has
+`nightSky: false` except the `night-sky-*` and `milky-way-*` reference cases. For each view it waits
+until every texture (or its fixture) and the cloud map are loaded, the view is `ready` (and, with the
+night sky on, its `NightSky` item `ready` and its Milky Way map settled: `milkyWayImage` not
+`Image.Loading` and, once `Image.Ready`, `milkyWay.shown`, i.e. shown by a scheduler update) and two
+frames have been rendered, then reads the grab; without the Milky Way wait a grab in deep night would
+race the map's asynchronous load. The reference cases save their grabs as `build/render/<case>-<orientation>.png`; the
 assertion tests check rendered pixels against `camera.mjs` and `astronomy.mjs`. The cases and
 assertions are listed in [renderer.md](renderer.md#render-tests).
 
@@ -232,8 +243,15 @@ and 540×960 views. It imports `camera.mjs`, `astronomy.mjs` and `sky.mjs` from 
 and the star catalogue from `build/render/fixtures/stars.mjs`. It compares a view with the night sky
 off and on (toggling `nightSky` on one view, or raising one of two views, because `grabImage(item)`
 grabs the window region and the topmost view is what it sees) and sets `NightSky.sizeScale` to stand
-in for a device pixel ratio of 2. Its scenarios are listed in [renderer.md](renderer.md#render-tests);
-it saves no grabs.
+in for a device pixel ratio of 2. Every view shows `milkyway-black.ktx`, so the Milky Way adds nothing
+to the measured stars, and it waits for the Milky Way map as `tst_earthview.qml` does. Its scenarios
+are listed in [renderer.md](renderer.md#render-tests); it saves no grabs.
+
+`tests/render/tst_milkyway.qml` asserts the night sky's Milky Way in the same window and frames. It
+imports `camera.mjs`, `astronomy.mjs`, `sky.mjs` and `data/sky-tables.mjs` from the assembled package.
+Each scenario renders a view with one Milky Way map (the shipped map, `milkyway-spot.ktx` or a missing
+file), grabs it and destroys it, then renders the same view with `milkyway-black.ktx` and compares the
+two grabs. Its scenarios are listed in [renderer.md](renderer.md#render-tests); it saves no grabs.
 
 The script then compares every grab with `tests/render/reference/<case>-<orientation>.png`: the
 sizes must match, and at most 0.5 % of the pixels may differ by more than 2 % in any channel. A
@@ -253,8 +271,9 @@ only on the night side and fading through the transition without faint-terrain s
 only on oceans, the blue rim haze on the lit limb, the glow ring blue over the day side, warm at the
 terminator and dark over the night side, no line at the ±180° meridian (day, night and relief) or
 spot at the pole, the whole globe inside the portrait Whole Earth and Far Out frames, and in the
-`night-sky-*` cases round, coloured stars, none over the Earth's disc, fainter by day. An all-black
-or uniform image means rendering failed.
+`night-sky-*` cases round, coloured stars, none over the Earth's disc, fainter by day, and in deep
+night the Milky Way behind them, continuous across RA 0 and the poles and absent from the Earth's
+disc. An all-black or uniform image means rendering failed.
 
 ### README pictures
 
@@ -300,8 +319,10 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
 - `tests/node/pacing.test.mjs` tests `package/contents/ui/pacing.mjs` in Node and
   `tests/node/pacing.sky.test.mjs` its sky section ([pacing.md](pacing.md#sky-motion)) (gate step (f)).
 - `tools/pacing-test.sh` (gate step (h)) generates its fixtures in `build/pacing/fixtures/` (the
-  grey day map, the black night map and the flat normal-specular map of the render tests, and
-  `night-swap.png`, loaded only by the texture-load redraw test), then runs every
+  grey day map, the black night map and the flat normal-specular map of the render tests;
+  `night-swap.png`, loaded only by the texture-load redraw test; `milkyway-pause.ktx`, a copy of the
+  shipped Milky Way map loaded only by the paused-load test, so it is never in Qt's pixmap cache
+  before; `milkyway-truncated.ktx`, the shipped map's first 100 bytes), then runs every
   `tests/pacing/tst_*.qml` file at the same time, each in its own `qmltestrunner` in the render
   test's environment (xcb on its own `xvfb-run --auto-display` display, the OpenGL RHI, Mesa
   llvmpipe, checked with `glxinfo`), with the scene graph setup logged (`QSG_INFO=1`) and its own
@@ -326,6 +347,11 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
 - `tests/pacing/tst_skypacing.qml` tests the scheduler's sky term with the night sky on: the
   interval and frame counts per motion mode and view in deep night, no extra updates by day or with
   the night sky off, switching it on and pausing ([pacing.md](pacing.md#tests)).
+- `tests/pacing/tst_milkyway.qml` tests when the Milky Way map loads and what its load costs in
+  scheduler updates and frames: the day side, the first dark update, the map kept through day and
+  night, the night sky off and switched off and on, a load finishing while paused, and a missing and a
+  truncated map ([pacing.md](pacing.md#tests)). Qt ends the truncated map's load in `Image.Error`
+  (`Invalid values in header of KTX file`).
   `tools/pacing-test.sh` sets `TZ=UTC` and unsets every `LC_*` variable, so `LANG` (`C.UTF-8` in the
   gate environment) alone decides the info line's date and number formats, and preloads KI18n's QML
   library (below).
@@ -343,10 +369,13 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
 - `debugLogPeriodMs` shortens the frame counter's log period.
 - `nightSky` is set to `false` in every test that creates an `EarthView` (and `NightSky: false` in
   every `WallpaperView` configuration), so those views draw and pace as the globe alone; only the
-  night-sky tests (the `night-sky-*` render cases, `tst_starfield.qml`, `tst_skypacing.qml`,
+  night-sky tests (the `night-sky-*` and `milky-way-*` render cases, `tst_starfield.qml`,
+  `tst_milkyway.qml` in `tests/render/` and `tests/pacing/`, `tst_skypacing.qml`,
   `test_nightSkyEntry`) turn it on, and the settings test's view keeps the page's default (on).
   `NightSky.sizeScale` (default: the device pixel ratio) stands in for another ratio in
   `tst_starfield.qml`.
+- `milkyWayMap` (default `contents/textures/milkyway.ktx`) replaces the Milky Way map: the render tests
+  set fixture maps and a missing file, the pacing tests a missing, a truncated and an uncached map.
 - `cloudMode` is set to `off` in the render and pacing tests (the bundled clouds where a render case
   or the info-line screenshots select them); `bundledCloudMap`, `liveCloudsBaseUrl`, `liveCloudCheckOffsetMs` and
   `liveCloudRequestTimeoutMs` are the live-cloud tests' inputs (below).

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // The night sky: the container of the night-sky items, which are drawn over the whole view and
-// add their light to the globe below (StarField.qml: the stars). It turns EarthView's inputs into
-// the items' shared inputs: the camera uniforms for the whole view, the sky matrix of the instant
-// (sky.mjs: precession to the date and the Earth's rotation) and the star exposure (sky.mjs,
-// upstream's rule). It changes what it draws only in update(), which EarthView calls on each
+// add their light to the globe below (MilkyWay.qml: the Milky Way, under StarField.qml: the
+// stars). It turns EarthView's inputs into the items' shared inputs: the camera uniforms for the
+// whole view, the sky matrix of the instant (sky.mjs: precession to the date and the Earth's
+// rotation) and upstream's exposure (sky.mjs exposure(): the star exposure, dark, deep and the
+// Milky Way strength). It changes what it draws only in update(), which EarthView calls on each
 // scheduler update, so nothing changes while the view is paused; it owns no timer, animation or
-// clock read. See docs/renderer.md "Night sky".
+// clock read. See docs/renderer.md "Night sky" and "Milky Way".
 import QtQuick
 import "camera.mjs" as Camera
 import "sky.mjs" as Sky
@@ -26,6 +27,8 @@ Item {
     // The factor on the stars' size: the device pixel ratio (docs/decisions.md "Night sky");
     // tests set it to stand in for another ratio.
     property real sizeScale: sky.devicePixelRatio
+    // The Milky Way map (EarthView.milkyWayMap).
+    property url milkyWayMap
 
     // --- Derived inputs ---------------------------------------------------------------------
 
@@ -39,8 +42,10 @@ Item {
             rect: { x: 0, y: 0, width: sky.width, height: sky.height }
         }) : null
     readonly property var skyMatrix: isFinite(sky.timeMs) ? Sky.skyMatrix(sky.timeMs) : null
-    readonly property real exposure: sky.frame ? Sky.exposure(sky.frame.camPos, sky.sunDirection).starExposure
-        : Sky.DAY_STAR_EXPOSURE
+    // Upstream's exposure for the camera of the frame (sky.mjs exposure()), null before the first
+    // update.
+    readonly property var skyExposure: sky.frame ? Sky.exposure(sky.frame.camPos, sky.sunDirection) : null
+    readonly property real exposure: sky.skyExposure ? sky.skyExposure.starExposure : Sky.DAY_STAR_EXPOSURE
 
     // --- State ------------------------------------------------------------------------------
 
@@ -49,10 +54,13 @@ Item {
     readonly property bool ready: priv.shown
     // Emitted once when the star table has loaded; EarthView asks the scheduler for an update.
     signal loaded()
+    // Emitted once when the Milky Way map has loaded; EarthView asks the scheduler for an update.
+    signal milkyWayReady()
 
     // Called on each scheduler update: latches whether the sky is drawn and redraws its items.
     function update() {
         priv.shown = starField.tableReady && sky.globeShown && sky.frame !== null && sky.skyMatrix !== null;
+        milkyWay.update();
         starField.update();
     }
 
@@ -60,6 +68,23 @@ Item {
         id: priv
 
         property bool shown: false
+    }
+
+    // Under the stars: declared first, so the stars add onto it.
+    MilkyWay {
+        id: milkyWay
+        objectName: "milkyWay"
+
+        anchors.fill: parent
+        visible: priv.shown
+        map: sky.milkyWayMap
+        frame: sky.frame
+        skyToEarth: starField.skyToEarth
+        dark: sky.skyExposure ? sky.skyExposure.dark : 0
+        deep: sky.skyExposure ? sky.skyExposure.deep : 0
+        strength: sky.skyExposure ? sky.skyExposure.milkyWayStrength : 0
+
+        onMapReady: sky.milkyWayReady()
     }
 
     StarField {

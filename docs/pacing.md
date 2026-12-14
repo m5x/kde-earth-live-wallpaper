@@ -362,19 +362,22 @@ A frozen clock or a still orbit waits `maxIntervalMs` (60 000 ms) without the li
 per minute with it.
 
 Measured headless (`tests/pacing/tst_infoline.qml`, Whole Earth, `fixed`, the clock at 60 simulated
-seconds per real second, 5 simulated minutes counted), updates and swapped frames per simulated
-minute:
+seconds per real second, 5 whole simulated minutes counted), updates and swapped frames per simulated
+minute. Counting starts at the first minute boundary after the first frame drawing the decoded maps
+and the frame of the update at the new clock have been swapped; the frames are those of the updates
+inside the counted minutes:
 
 | Screen (simulated) | Line on: updates | Line on: frames | Line off: updates | Line off: frames |
 |---|---|---|---|---|
-| 1920×1080 | 2.00 | 2.59 | 1.60 | 1.79 |
-| 3840×2160 | 3.00 | 3.39 | 2.80 | 3.19 |
-| 2160×3840 | 3.00 | 3.39 | 3.00 | 3.19 |
+| 1920×1080 | 2.00 | 2.00 | 1.60 | 1.60 |
+| 3840×2160 | 3.00 | 3.00 | 2.80 to 3.00 | 2.80 to 3.00 |
+| 2160×3840 | 3.00 | 3.00 | 2.80 to 3.00 | 2.80 to 3.00 |
 
 The updates match the computed rates (without the line each minute holds a whole number of updates
-of a rate that is not one, for example 2,1,2,1,2 at 1.461). The headless window swapped 0.2 to 0.6
-frames per simulated minute more than the scheduler requested, with and without the line; the frame
-counter on real hardware reports both counts ([measurement.md](measurement.md)).
+of a rate that is not one, for example 2,1,2,1,2 at 1.461; at 2.922 five minutes hold 14 or 15,
+depending on where the counted minutes fall). The headless window swapped exactly one
+frame per scheduler update, with and without the line; the frame counter on real hardware reports
+both counts ([measurement.md](measurement.md)).
 
 ## Pause
 
@@ -549,7 +552,15 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     and the update count of the rate without the line.
   - **Zero cost paused:** no timer, no frame, no update and no text change over 3 simulated minutes;
     on resume exactly one update, showing the current minute.
-  - **Frames per minute:** the measured table [above](#info-line).
+  - **Frames per minute:** the measured table [above](#info-line). The updates of five whole
+    simulated minutes must lie within `[expected · 0.8 − 1, expected · 1.1 + 1]` of the computed
+    rate. The test waits until the first frame after the view became ready and the frame of the
+    update at the new clock have been swapped, and counts from the next simulated minute boundary:
+    on a loaded host the first frame drawing the decoded maps can keep the render thread busy, and
+    the GUI thread waiting for its next sync, for seconds while the warped clock runs on and no timer
+    fires. Its `infoline-fpm-diag` log line shows how long that first frame took to be swapped and
+    lists every update since the clock was set with its real time, the timer interval armed before it
+    and the real time since the previous update.
   - **Screenshots:** the line over the Close-up view in a 1280×720 and a 720×1280 window
     (`build/screenshots/wallpaper-infoline-landscape.png`, `…-portrait.png`), 32 px from the left
     and 28 px above the bottom; narrower than the text, it wraps upwards and keeps its margins.

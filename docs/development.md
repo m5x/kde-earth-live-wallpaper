@@ -361,7 +361,12 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   hostile values, fine-tuning). Both run in the same `tools/pacing-test.sh` run, each on its own display.
 - `tests/pacing/tst_infoline.qml` tests the info line (content, one change per minute, zero cost when
   off or paused, frames per minute) and writes the screenshots
-  `build/screenshots/wallpaper-infoline-landscape.png` and `…-portrait.png`;
+  `build/screenshots/wallpaper-infoline-landscape.png` and `…-portrait.png`. Its frames-per-minute
+  test counts updates over simulated minutes at 60 times real time, so a few real seconds in which
+  the GUI thread cannot run would empty whole minutes: it starts recording only once the first frame
+  after the view became ready (the decoded maps drawn for the first time, which on a loaded host can
+  hold the render thread, and the GUI thread's next sync, for seconds) and the frame at the new clock
+  have been swapped (`drainFrames`), and counts from the next minute boundary ([pacing.md](pacing.md#tests));
   `tests/pacing/tst_maxquality.qml` tests the "maximum quality" setting ([pacing.md](pacing.md#tests)).
 - `tests/pacing/tst_skypacing.qml` tests the scheduler's sky term with the night sky on: the
   interval and frame counts per motion mode and view in deep night, no extra updates by day or with
@@ -982,6 +987,15 @@ GitHub Actions runs two workflows. Neither contains project logic: both call the
   `nix build .#release` and attaches the tarball and its `.sha256` to the GitHub release for the
   tag, creating the release when it does not exist. Only the publishing job holds
   `contents: write`; the build job is read-only.
+
+The gate runs on a standard hosted runner (`ubuntu-latest` for a public repository: 4 CPUs, 16 GB;
+the job log does not print the count), where the concurrent steps load every CPU. To reproduce that
+load locally, run the gate under a CPU limit, for example
+`taskset -c 0,1 nix develop --command tools/verify.sh`; Mesa llvmpipe sizes its thread pool from the
+CPU affinity, so it starts one render thread per allowed CPU there. Exporting
+`QT_LOGGING_RULES=qt.scenegraph.time.renderloop=true` before the gate makes the scene graph log, per
+frame, the render thread's time for it and how long the GUI thread was blocked for its sync; the
+pacing script's log checks still pass with it.
 
 Merges happen on the development host and are pushed to GitHub afterwards, so CI reports on `main`
 after the push; it does not gate merges. The badge in `README.md` shows the latest result on

@@ -121,9 +121,10 @@ Item {
         }
 
         // Records the scheduler's updates (their instants and the timer interval armed before
-        // each) and the line's text changes until the clock passes `until`.
+        // each) and the line's text changes until the clock passes `until`, and the real time when
+        // recording started.
         function record(r, line, until, timeoutMs) {
-            const rec = { updates: [], armed: [], changes: [] };
+            const rec = { updates: [], armed: [], changes: [], startReal: Date.now() };
             const onFrame = () => {
                 rec.updates.push(r.scheduler.timeMs);
                 rec.armed.push(r.scheduler.timerIntervalMs);
@@ -295,24 +296,59 @@ Item {
             return rows;
         }
 
+        // Counts the scheduler's updates over five whole simulated minutes. The first frame after
+        // the view becomes ready draws the decoded maps for the first time; on a loaded host it can
+        // keep the render thread busy, and the GUI thread waiting for its next sync, for seconds,
+        // while the clock runs on at 60 times real time and no timer fires. Recording therefore
+        // starts only once that frame and the frame of the update at the new clock have been
+        // swapped, and the counted minutes start at the first minute boundary after that.
+        // Updates the scheduler owes inside those minutes are still all counted.
         function test_framesPerMinuteMeasured(data) {
             const r = create(config({ InfoLine: data.on }));
             r.view.pixelWidth = data.w;
             r.view.pixelHeight = data.h;
             waitReady(r);
+            const window = r.view.Window.window;
+            const readyReal = Date.now();
+            drainFrames(window);
+            const drainedMs = Date.now() - readyReal;
             const scale = 60;
+            const diag = [];
+            const onDiag = () => diag.push({ t: r.scheduler.timeMs, real: Date.now(), armed: r.scheduler.timerIntervalMs });
+            r.scheduler.frameRequested.connect(onDiag);
+            const setReal = Date.now();
             setClock(r, boundary - 30000, scale);
-            wait(150); // frames of the update at the new clock are still in flight
+            drainFrames(window);
             const minutes = 5;
-            const rec = record(r, null, boundary + minutes * 60000, 20000);
+            const windowStart = Pacing.minuteFloor(r.scheduler.now()) + 60000;
+            const windowEnd = windowStart + minutes * 60000;
+            // Swapped frames of the updates inside the counted minutes.
+            let frames = 0;
+            const onSwap = () => {
+                if (r.scheduler.timeMs >= windowStart && r.scheduler.timeMs < windowEnd)
+                    ++frames;
+            };
+            window.frameSwapped.connect(onSwap);
+            const rec = record(r, null, windowEnd, 20000);
+            window.frameSwapped.disconnect(onSwap);
+            r.scheduler.frameRequested.disconnect(onDiag);
+            // Every update from setting the clock: [simulated s from the first counted minute, real
+            // ms since setting the clock, timer interval armed before it (ms), real ms since the
+            // previous update].
+            console.log("infoline-fpm-diag: " + data.w + "x" + data.h + " " + (data.on ? "on" : "off") + " interval "
+                + r.scheduler.intervalMs.toFixed(1) + " real ms; first frame after ready drained in " + drainedMs
+                + " real ms; recording from +" + (rec.startReal - setReal)
+                + " real ms after setting the clock, counted from " + Qt.formatDateTime(new Date(windowStart), "HH:mm")
+                + "; updates: " + diag.map((u, i) => "[" + ((u.t - windowStart) / 1000).toFixed(1) + "," + (u.real - setReal) + ","
+                    + u.armed + "," + (i > 0 ? u.real - diag[i - 1].real : "-") + "]").join(" "));
             const intervalSim = r.scheduler.intervalMs * scale;
             const computed = data.on ? Pacing.framesPerMinuteWithMinuteTicks(intervalSim) : Pacing.framesPerMinute(intervalSim);
-            const updates = perMinute(rec.updates, boundary, minutes);
+            const updates = perMinute(rec.updates, windowStart, minutes);
             const total = updates.reduce((a, b) => a + b, 0);
             console.log("infoline-fpm: " + data.w + "x" + data.h + " info line " + (data.on ? "on" : "off")
                 + " computed " + computed.toFixed(3) + " per minute, measured updates " + (total / minutes).toFixed(2)
-                + " per simulated minute (" + updates.join(",") + "), swapped frames " + (rec.frames / (minutes + 1 / 60)).toFixed(2)
-                + " per simulated minute");
+                + " per simulated minute (" + updates.join(",") + "), swapped frames "
+                + (frames / minutes).toFixed(2) + " per simulated minute");
             verify(inBand(total, computed * minutes), "updates " + total + " in " + minutes + " minutes, computed " + computed);
         }
 

@@ -3,7 +3,9 @@
 // the renderer's time and camera inputs (its read-only `timeMs` and `camera`). After each
 // update it re-arms one single-shot Timer with the time until the picture moves one
 // device pixel (pacing.mjs): the globe's interval or, with the night sky on and the view dark
-// at the update's instant, the shorter of the globe's and the sky's; with the solar eclipse on,
+// at the update's instant, the shorter of the globe's and the sky's; with the night sky on, by day,
+// while the Moon is in frame and visible, the shorter of the globe's and the Moon's (skybodies.mjs
+// moonImageSpeed, evaluated only then); with the solar eclipse on,
 // while an eclipse is in progress and its shadow in frame at the update's instant, the shorter
 // of that and the shadow's; a FrameAnimation runs only while a boost lasts; every pause
 // signal stops both. Non-visual: an Item only so that the Window and Screen attached
@@ -19,6 +21,7 @@ import QtQuick.Window
 import "pacing.mjs" as Pacing
 import "astronomy.mjs" as Astronomy
 import "sky.mjs" as Sky
+import "skybodies.mjs" as SkyBodies
 import "config.mjs" as Config
 import "flight.mjs" as Flight
 
@@ -64,8 +67,9 @@ Item {
     property bool minuteTicks: false
 
     // Night sky: while true and the view is dark (sky.mjs exposureAt().dark above
-    // pacing.mjs SKY_PACING.darkAbove), the night sky's motion enters the one-pixel rule. Off by
-    // default and then without any effect on the schedule.
+    // pacing.mjs SKY_PACING.darkAbove), the night sky's motion enters the one-pixel rule; while
+    // true and the view is not dark, the Moon's motion does while the Moon is in frame and visible
+    // (pacing.mjs moonEntersPacing). Off by default and then without any effect on the schedule.
     property bool nightSky: false
 
     // Solar eclipse: while true, a solar eclipse is in progress and the shadow is in frame
@@ -130,6 +134,12 @@ Item {
     // The target camera of the last update (the camera shown once no flight is in progress):
     // the inputs made safe by Config.safeInputs, the longitude of the motion mode.
     readonly property var targetCamera: priv.targetCamera
+    // The Moon's day term: its image speed in device pixels per simulated second as of the last
+    // update (skybodies.mjs moonImageSpeed; 0 when the term was not evaluated or the Moon is not in
+    // frame and visible), and how often the term has been evaluated (only with the night sky on in
+    // a view that is not dark).
+    readonly property real moonPxPerSec: priv.moonPxPerSec
+    readonly property int moonTermCount: priv.moonTermCount
 
     // --- Clock ----------------------------------------------------------------------------
 
@@ -198,7 +208,9 @@ Item {
 
     // The redraw interval after an update: the globe's (pacing.mjs redrawIntervalMs) or, with the
     // night sky on, redrawIntervalWithSkyMs for the update's instant and target camera, which adds
-    // the sky's term while the view is dark there (sky.mjs exposureAt). With the solar eclipse on,
+    // the sky's term while the view is dark there (sky.mjs exposureAt) and otherwise the Moon's day
+    // term while the Moon is in frame and visible (its speed from skybodies.mjs moonImageSpeed for
+    // the target camera and the target camera MOON_PACING.stepMs later). With the solar eclipse on,
     // the shorter of that and the eclipse's term (pacing.mjs eclipseIntervalMs, Infinity unless an
     // eclipse is in progress with the shadow in frame) for the update's instant, its target camera
     // and the target camera ECLIPSE_PACING.stepMs later.
@@ -221,10 +233,25 @@ Item {
         }));
     }
 
-    // The globe's interval, or the globe's and the sky's (see computeInterval).
+    // The globe's interval, or the globe's and the sky's or the Moon's (see computeInterval).
     function baseInterval(s) {
+        priv.moonPxPerSec = 0;
         if (root.nightSky && isFinite(priv.timeMs) && priv.targetCamera !== null) {
             const dark = Sky.exposureAt(priv.targetCamera.lat, priv.targetCamera.lon, priv.timeMs).dark;
+            let moon = null;
+            if (!Pacing.skyEntersPacing(dark)) {
+                const speed = SkyBodies.moonImageSpeed({
+                    camera: priv.targetCamera,
+                    cameraLater: root.targetAt(priv.timeMs + Pacing.MOON_PACING.stepMs, s),
+                    timeMs: priv.timeMs,
+                    stepMs: Pacing.MOON_PACING.stepMs,
+                    pixelWidth: root.pixelWidth,
+                    pixelHeight: root.pixelHeight
+                });
+                priv.moonTermCount += 1;
+                priv.moonPxPerSec = speed.pxPerSec;
+                moon = { nightSky: true, inFrame: speed.inFrame, visible: speed.visible, pxPerSec: speed.pxPerSec };
+            }
             return Pacing.redrawIntervalWithSkyMs({
                 motion: root.effectiveMotion,
                 speed: priv.orbitSpeed,
@@ -234,7 +261,8 @@ Item {
                 maxFps: s.maxFps,
                 maxIntervalMs: s.maxIntervalMs,
                 timeScale: priv.timeScale,
-                dark: dark
+                dark: dark,
+                moon: moon
             });
         }
         return Pacing.redrawIntervalMs({
@@ -504,6 +532,8 @@ Item {
         // End of the external boost (boost(durationMs > 0)), real ms; 0 = none.
         property real boostUntilReal: 0
         property int updateCount: 0
+        property real moonPxPerSec: 0
+        property int moonTermCount: 0
         // Camera flight: pending (starts with the next update), in progress, its offsets
         // from the target at its start, settle time (s), start, duration and end (real ms;
         // flightUntilReal 0 = the flight drives no boost).

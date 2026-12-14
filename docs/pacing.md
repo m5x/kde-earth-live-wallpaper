@@ -50,11 +50,12 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `cloudMode` | `"live"` | `live`, `bundled` or `off` ([clouds.md](clouds.md)). |
 | `minuteTicks` | false | The info line's minute ticks: a redraw at least on every minute boundary of the clock ([below](#info-line)). |
 | `minuteMs` | — | Read-only: the start of the minute of the instant shown (ms since the Unix epoch), written by each update while `minuteTicks` is true; NaN otherwise. |
-| `nightSky` | true | The night sky ([renderer.md](renderer.md#night-sky)); while it is on and the view is dark, the stars' motion enters the redraw interval ([below](#the-schedulers-sky-term)). Off, the view draws and redraws as without it. |
+| `nightSky` | true | The night sky ([renderer.md](renderer.md#night-sky)); while it is on and the view is dark, the stars' motion enters the redraw interval ([below](#the-schedulers-sky-term)), and while it is on and the view is not dark, the Moon's motion does while the Moon is in frame ([below](#the-moons-day-term)). Off, the view draws and redraws as without it. |
+| `skyMoonMap` | `contents/textures/moon-sky.jpg` | Test input: the Moon map of the night sky ([renderer.md](renderer.md#the-moon-and-the-planets)); the wallpaper leaves it at its default. |
 | `solarEclipse` | true | Test input: the solar eclipse ([renderer.md](renderer.md#solar-eclipse)); while it is on, the shadow is drawn during an eclipse and its motion enters the redraw interval while it is in frame ([below](#solar-eclipse)). Off, the view draws and redraws exactly as without the eclipse. The wallpaper leaves it on. |
 | `skyLabels` | false | The constellation figures, names and deep-sky objects, drawn while the night sky is on ([renderer.md](renderer.md#constellations-and-deep-sky-objects)); laid out once per scheduler update, with no update of their own beyond the switch and their line table loading. Off, nothing of them exists. |
 
-`clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override, `solarEclipse` and
+`clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override, `solarEclipse`, `skyMoonMap` and
 `debugLogPeriodMs` exist for tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
 configuration (`contents/config/main.xml`, group `General`) to `WallpaperView.qml`, which sets the
 view, the camera parameters, the place, `motion`, `orbitSpeed`, `cloudMode`, `maxFps` (60 with
@@ -68,7 +69,16 @@ The scheduler's read-only state, used by the tests and the frame counter: `timeM
 `intervalMs` (last computed interval), `timerRunning`, `timerIntervalMs`, `boosting`,
 `framesPerMinute`, `counterRunning`, `updateCount`, `orbitOriginMs`, `orbitBaseLon`, and for camera
 flights `flying`, `flightDurationMs`, `flightStartReal` (real ms since the Unix epoch) and
-`targetCamera` (the safe target camera of the last update).
+`targetCamera` (the safe target camera of the last update), and for [the Moon's day
+term](#the-moons-day-term) `moonPxPerSec` (the Moon's image speed as of the last update, device
+pixels per simulated second; 0 when the term was not evaluated or the Moon is not in frame and
+visible) and `moonTermCount` (how often the term has been evaluated).
+
+`pacing.mjs` exports, besides the globe's functions, the sky section (`SKY_PACING`,
+`skyEntersPacing`, `skyDegPerSec`, `skyPxPerRad`, `skyIntervalMs`, `redrawIntervalWithSkyMs`), the
+Moon's day term (`MOON_PACING`, `moonEntersPacing`, `moonIntervalMs` and the optional `moon` argument
+of `redrawIntervalWithSkyMs`) and the eclipse section (`ECLIPSE_PACING`, `eclipsePxPerSec`,
+`eclipseIntervalMs`).
 
 ## Clock
 
@@ -250,6 +260,57 @@ equal the computed ones (for example 18.603 frames per minute in Whole Earth `fi
 3840×2160). The sky term binds in Whole Earth, Close-up, Side View and Far Out in `fixed` and in
 Whole Earth in `orbit`; the globe binds in Horizon and in `sun`. By day (2024-06-20 11:00 UTC) and
 with the night sky off the interval equals the globe's and the counts are its 20 frames.
+
+### The Moon's day term
+
+The Moon of the night sky ([renderer.md](renderer.md#the-moon-and-the-planets)) is drawn by day
+too. In a dark view the sky term, which is faster than the Moon against every camera (stars 0.179 to
+0.475 px/s at 3840×2160 in `fixed`, the Moon at most 0.436 px/s), covers it; by day the Moon's motion
+enters the one-pixel rule while it is in frame ([decisions.md](decisions.md#planets-and-moon)).
+
+**Rule** (`pacing.mjs`, the one place that holds it): `MOON_PACING = { thresholdPx: 1, stepMs: 60000 }`.
+`moonEntersPacing({ nightSky, inFrame, visible, dark })` is true while the night sky is on, the Moon
+is in frame and visible (any part of its disc not hidden by the Earth) and the view is not dark
+(`skyEntersPacing(dark)` false: `dark` at most 0.01). The Moon's speed is `skybodies.mjs`
+`moonImageSpeed`: the distance in device pixels between the Moon's projected centres at the instant,
+seen with the camera of the instant, and `stepMs` later, seen with the camera of that later instant
+(so the camera's own motion in `orbit` and `sun` counts), per simulated second. `moonIntervalMs` is
+`1000 · thresholdPx / (speed · |timeScale|)`, clamped to `[1000 / maxFps, maxIntervalMs]`.
+`redrawIntervalWithSkyMs` takes the optional `moon: { nightSky, inFrame, visible, pxPerSec }`: while
+`moonEntersPacing` holds the interval is the shorter of the globe's and the Moon's; without `moon`, or
+while it does not hold, it is exactly the interval without it.
+
+**In the scheduler:** with `nightSky` true, after `dark` has been computed for the update's instant
+and target camera, and only when the view is not dark, `computeInterval` evaluates `moonImageSpeed`
+for the target camera and the target camera 60 s later and passes it as `moon` (0.14 ms per update on
+the development computer). The term is combined with the [eclipse term](#the-schedulers-eclipse-term)
+by the same `min()`. It starts at the first update after the Moon has entered the frame by day and
+stops at the first update after it has left it or the view has become dark, at most one interval
+late (the globe's 20.5 s in Whole Earth at 3840×2160 in `fixed`). While paused no update runs, so the
+term is not evaluated and the Moon makes no frame; with `nightSky` false it is never evaluated.
+
+**Rates** (`pacing.mjs` at real time, `fixed`, 3840×2160 and 2160×3840; the month of January 2026 every
+10 minutes at Prague Castle, 0° N 0° E and Sydney, frames per minute while the term applies):
+
+| View | Globe alone | With the Moon in frame by day | The Moon binds |
+|---|---|---|---|
+| Whole Earth | 2.92 | 13.69 to 20.15 (18.20 in portrait) | always |
+| Close-up | 17.46 | 17.46 to 20.35 | at 36 % (landscape) and 50 % (portrait) of the instants |
+| Horizon | 55.95 | 55.95 | never |
+| Side View, mirrored | 5.89 | 15.50 to 26.15 | always |
+| Far Out | 1.41 | 12.19 to 18.35 | always |
+
+At the design's day instant (Whole Earth over 0° N 0° E, 2026-01-06 14:20 UTC) the rate is 2.92 → 15.79
+frames per minute at both orientations and both frame-rate caps; in `orbit` the camera's own motion
+moves the Moon's image by 26.07 px/s, so the rate rises from 280.48 to 1564.27 frames per minute while
+the Moon is in frame by day, as the sky term raises it at night; `sun` was without the Moon at that
+instant. Averaged over the month in Whole Earth at 3840×2160 the term adds 0.30 frames per minute at
+0° N 0° E (active 2.2 % of the time) and 0.57 at Sydney (4.6 %); at Prague Castle the Moon was not in
+frame by day that month.
+
+Measured as the pacing tests measure (`tests/pacing/tst_skybodies.qml`, Whole Earth over 0° N 0° E
+at 2026-01-06 15:00 UTC, the time warp making the interval 100 ms): 20 frames in 2000 ms against the
+expected 20 at both orientations, the Moon at 0.2565 px/s, 2.922 → 15.392 frames per minute.
 
 ## Solar eclipse
 
@@ -528,8 +589,8 @@ In `RedrawScheduler.qml` and `CloudLayer.qml`; nothing else in the package has a
 `FrameAnimation`, `Behavior` or running animation. Camera flights add none: they run on the boost's
 `FrameAnimation`. The info line adds none either: it has no timer object of its own, and the redraw
 `Timer` fires on its minute boundaries (the row below). The night-sky items (`NightSky.qml`,
-`StarField.qml`, `MilkyWay.qml`, `SkyLabels.qml`) add none: they change only on the scheduler's
-updates. The solar eclipse adds none: its shadow and its notice change only on the scheduler's updates
+`StarField.qml`, `MilkyWay.qml`, `SkyBodies.qml`, `SkyLabels.qml`) add none: they change only on the
+scheduler's updates; the Moon's day term is evaluated inside the scheduler's update. The solar eclipse adds none: its shadow and its notice change only on the scheduler's updates
 and its minute ticks. `SkyLabels.qml` lays its names and symbols out once per update, flight ticks included, and
 from no change handler or `Qt.callLater`. The settings page has no
 timer.
@@ -583,8 +644,14 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   16-px grid for every view, both orientations and the latitudes 50.09°, 0° and −33.87°, the clamped
   sky interval, the rule (`dark` 0.01 excludes the sky, 0.0101 includes it, the strict and upstream
   variants, invalid `dark`), the interval per view, motion mode, orientation and `maxFps`, and that no
-  function reads the clock. `tests/qml/tst_sky.qml` checks that Qt Quick evaluates
-  `redrawIntervalWithSkyMs` to the Node value.
+  function reads the clock. The Moon's day term at fixed instants, its expected values derived in the
+  test from `astronomy.mjs` and `camera.mjs` (the Moon's centre projected at ±5 s, or over the 60 s
+  step where the camera moves): Whole Earth over 0° N 0° E by day at both orientations (the Moon
+  binds, 2.92 → 15.79 frames per minute), Horizon over Prague by day (the globe binds), dark views
+  (unchanged), the Moon out of frame, behind the Earth or with the night sky off (today's interval),
+  `orbit` and `sun`, the gate (`dark` 0.01 is not dark, 0.0101 is) and the term's input checks.
+  `tests/qml/tst_sky.qml` checks that Qt Quick evaluates `redrawIntervalWithSkyMs`, also with the
+  Moon, to the Node value.
 - `tests/node/pacing.eclipse.test.mjs`: the eclipse section. The term is `Infinity` at instants
   without an eclipse (every view, both 4K orientations) and during an eclipse with the camera over
   the shadow's antipode; at the greatest eclipse of 2024-04-08 in Whole Earth over its point the
@@ -726,6 +793,27 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   - **Off:** with the constellations off, no `SkyLabels`, `SkyNames` or line table object exists and
     the night orbit keeps the night sky's interval and frame count; with the night sky off and the
     constellations on, none exists either and the interval is the globe's.
+- `tests/pacing/tst_skybodies.qml`: the [Moon and the planets](renderer.md#the-moon-and-the-planets)
+  and [the Moon's day term](#the-moons-day-term), with the setup of `tst_pacing.qml`, Whole Earth
+  over 0° N 0° E on 2026-01-06 by day, the Moon in frame at 15:00 UTC and out of frame at 12:00 UTC
+  at both orientations; each load case uses its own copy of the shipped map
+  (`build/pacing/fixtures/moon-load-<n>.jpg`, not in Qt's pixmap cache):
+  - **Loading** (a frozen clock): with the Moon out of frame the map is not requested; moving the
+    clock to the Moon in frame costs exactly 2 updates (the clock change, the map ready) and draws the
+    Moon; out of frame and back cost one update each without a reload; a map that becomes ready while
+    the view is paused makes no frame and no update until the one update on resume, which draws the
+    Moon; a missing map ends in `Image.Error` with one `SkyBodies: the Moon map failed to load`
+    warning, no extra update, no Moon and no retry; with the night sky off there is no `SkyBodies`,
+    `skyMoon`, `skyMoonImage` or `skyPlanet:*` object and `moonTermCount` stays 0; switching it off
+    releases them at the next update.
+  - **Day term** (time warp making the interval 100 ms, 2000 ms counted after draining in-flight
+    frames, the band of `tst_pacing.qml`): with the Moon in frame by day at 3840×2160 and 2160×3840
+    `moonPxPerSec` is positive, the interval is the Moon's (shorter than the globe's) and the count
+    lies in the band; without the Moon the interval is the globe's while `moonTermCount` rises with
+    each update; in a dark view with the Moon in frame (2026-01-23 02:45 UTC) the interval is the
+    sky's and the term is never evaluated; zero frames, updates and evaluations in 2000 ms while
+    paused, and exactly one update on resume; with the night sky off the interval is the globe's and
+    the term is never evaluated.
 - `tests/pacing/tst_eclipse.qml`: the [scheduler's eclipse term](#the-schedulers-eclipse-term), with
   the setup of `tst_pacing.qml`, the clock starting at the greatest eclipse of 2024-04-08 and the
   camera over its point:

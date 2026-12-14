@@ -57,14 +57,15 @@ Every change must pass the gate. Its steps:
   (`contents/config/main.xml`), the QML files (`main.qml`, `WallpaperView.qml`, `EarthView.qml`,
   `RedrawScheduler.qml`, `CloudLayer.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
   `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
-  `SkyLabels.qml`), the settings page (`config.qml` and the six section files in
-  `contents/ui/settings/`), the astronomy, sky, sky-layout, camera, pacing, clouds, config, flight,
-  place, city-search, settings-logic and info-line modules, the generated sky names (`contents/ui/SkyNames.qml`), the
+  `SkyLabels.qml`, `SkyBodies.qml`, `SkyBodyNames.qml`), the settings page (`config.qml` and the six
+  section files in `contents/ui/settings/`), the astronomy, sky, sky-layout, sky-bodies, shadow,
+  camera, pacing, clouds, config, flight, place, city-search, settings-logic and info-line modules, the
+  generated sky names (`contents/ui/SkyNames.qml`), the
   four data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
   `contents/data/sky-labels.mjs`, `contents/data/sky-tables.mjs`), the day map, the night map, the
   normal-specular map, the bundled cloud map, the night-sky textures (`contents/textures/star-table.png`,
-  `contents/textures/sky-lines.png`, `contents/textures/milkyway.ktx`) and one `.qsb` per shader
-  source.
+  `contents/textures/sky-lines.png`, `contents/textures/milkyway.ktx`), the Moon map
+  (`contents/textures/moon-sky.jpg`) and one `.qsb` per shader source.
 - **(e) Render:** `tools/render-test.sh`, the headless render tests described below.
 - **(f) Node tests:** `node --test` over `tests/node/**/*.test.mjs`.
 - **(g) QML tests:** `qmltestrunner -input tests/qml` with `QT_QPA_PLATFORM=offscreen` and KI18n's
@@ -208,6 +209,8 @@ references, and only the PNGs directly in `build/render/` are. The fixture maps 
 - cloud maps: `clouds-none.png` (no cover), `clouds-full.png` (full cover) and `clouds-patch.png`
   (4096×2048, a white patch over longitude 10.02° to 14.06° east and latitude 2.02° south to 2.02°
   north on black).
+- the Moon map of the night sky: `moon-grey.png`, uniform mid-grey, so the Moon's lit share depends
+  on the light alone (`tests/render/tst_skybodies.qml`).
 
 The Milky Way maps come from `node tests/render/milkyway-fixtures.mjs`, which encodes them with the
 derivation's own BC1 encoder and KTX 1.1 writer (`tools/sky/milkyway.mjs` `encodeBc1`, `ktx1`) in the
@@ -271,6 +274,16 @@ sets `NightSky.sizeScale` to stand in for a scale factor of 2, and reads the `Te
 delegates (`skyText:<id>`, `skySymbol:<id>`) to compare them with `skylayout.mjs`. Its scenarios are
 listed in [renderer.md](renderer.md#render-tests); it saves no grabs and logs the measured cost of one
 `SkyLabels.update()`.
+
+`tests/render/tst_skybodies.qml` asserts the Moon and the planets in the same window and frames. It
+imports `camera.mjs`, `astronomy.mjs`, `sky.mjs` and `skybodies.mjs` from the assembled package. Its
+assertion views show `milkyway-black.ktx` and toggle `nightSky` on one view, waiting for
+`SkyBodies.settled`; the phase cases set `skyMoonMap` to `moon-grey.png` and look at the Moon from a
+camera above the sub-lunar point (pitch 180°, field of view 3°), whose globe is out of the frame, so
+they wait for the textures instead of `ready`. Its scenarios are listed in
+[renderer.md](renderer.md#render-tests); its reference cases save
+`build/render/sky-bodies-<case>-<orientation>.png` at 320×180 and 180×320, compared like
+`tst_earthview.qml`'s.
 
 The script then compares every grab with `tests/render/reference/<case>-<orientation>.png`: the
 sizes must match, and at most 0.5 % of the pixels may differ by more than 2 % in any channel. A
@@ -344,7 +357,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   grey day map, the black night map and the flat normal-specular map of the render tests;
   `night-swap.png`, loaded only by the texture-load redraw test; `milkyway-pause.ktx`, a copy of the
   shipped Milky Way map loaded only by the paused-load test, so it is never in Qt's pixmap cache
-  before; `milkyway-truncated.ktx`, the shipped map's first 100 bytes), then runs every
+  before; `milkyway-truncated.ktx`, the shipped map's first 100 bytes; `moon-load-0.jpg` to
+  `moon-load-3.jpg`, copies of the shipped Moon map, each loaded by one test of `tst_skybodies.qml`
+  only), then runs every
   `tests/pacing/tst_*.qml` file at the same time, each in its own `qmltestrunner` in the render
   test's environment (xcb on its own `xvfb-run --auto-display` display, the OpenGL RHI, Mesa
   llvmpipe, checked with `glxinfo`), with the scene graph setup logged (`QSG_INFO=1`) and its own
@@ -389,6 +404,11 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   2024-04-08: the interval and frame counts per view, size and motion, today's rate before P1 and
   with the eclipse input off, the shadow out of frame, a pause, and the info line's notice switching
   on the minute across P1 and P4 ([pacing.md](pacing.md#tests)).
+- `tests/pacing/tst_skybodies.qml` tests when the Moon map loads and what it costs (the Moon out of
+  frame and in frame by day, the map kept, a load finishing while paused, a missing map, the night
+  sky off and switched off) and the scheduler's Moon day term (it binds with the Moon in frame by
+  day, today's rate without it, unchanged dark rates, zero frames while paused, never evaluated with
+  the night sky off) ([pacing.md](pacing.md#tests)).
 - `tests/pacing/tst_skylabels.qml` tests the constellations' cost in updates, layouts and frames: one
   layout per scheduler update in a running night orbit at the night sky's interval, nothing in a
   settled view, switching them on, pausing with them on and switching them off while paused, and no
@@ -410,9 +430,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
 - `debugLogPeriodMs` shortens the frame counter's log period.
 - `nightSky` is set to `false` in every test that creates an `EarthView` (and `NightSky: false` in
   every `WallpaperView` configuration), so those views draw and pace as the globe alone; only the
-  night-sky tests (the `night-sky-*` and `milky-way-*` render cases, `tst_starfield.qml`,
-  `tst_milkyway.qml` in `tests/render/` and `tests/pacing/`, `tst_skypacing.qml`,
-  `test_nightSkyEntry`) turn it on, the settings test's views follow the page (on by default) and the
+  night-sky tests (the `night-sky-*`, `milky-way-*` and `sky-labels-*` render cases,
+  `tst_starfield.qml`, `tst_milkyway.qml`, `tst_skylabels.qml` and `tst_skybodies.qml` in
+  `tests/render/` and `tests/pacing/`, `tst_skypacing.qml`, `test_nightSkyEntry`) turn it on, the settings test's views follow the page (on by default) and the
   README pictures (`tests/readme/tst_readme_pictures.qml`) show the product default (on).
   `NightSky.sizeScale` (default: the device pixel ratio) stands in for another ratio in
   `tst_starfield.qml` and `tst_skylabels.qml`.
@@ -427,6 +447,10 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `test_skyLabelsEntry`, the translation pass) turn it on, so no other test helper needs to pin it.
 - `milkyWayMap` (default `contents/textures/milkyway.ktx`) replaces the Milky Way map: the render tests
   set fixture maps and a missing file, the pacing tests a missing, a truncated and an uncached map.
+- `skyMoonMap` (default `contents/textures/moon-sky.jpg`) replaces the Moon map of the night sky: the
+  render tests set the uniform grey fixture `build/render/fixtures/moon-grey.png`, the pacing tests
+  uncached copies and a missing file. Harnesses that grab a view with the night sky on wait until
+  `SkyBodies.settled` (the Moon map not requested, failed, or loaded and seen by an update).
 - `cloudMode` is set to `off` in the render and pacing tests (the bundled clouds where a render case
   or the info-line screenshots select them); `bundledCloudMap`, `liveCloudsBaseUrl`, `liveCloudCheckOffsetMs` and
   `liveCloudRequestTimeoutMs` are the live-cloud tests' inputs (below).
@@ -609,6 +633,12 @@ object that has one. Because the file lives in `contents/ui/`, the extraction re
 `nix develop --command tools/build-sky.sh`, which needs network access
 ([Night-sky data](#night-sky-data)); never edit it by hand.
 
+**The bodies' names.** The names of the Moon and the planets are messages of the hand-written
+`package/contents/ui/SkyBodyNames.qml`: a `QtObject` with its own `KI18nContext` in the package's
+domain and a map `bodies` keyed by body id, each value a literal call
+(`tr.i18nc("@label:sky name of the Moon", "Moon")`, `tr.i18nc("@label:sky planet name", "Mercury")`
+and so on for the seven planets), 8 messages. `SkyLabels.qml` shows them with the constellations.
+
 **Numbers, dates and coordinates** follow the system locale through `Qt.locale()`. Measured with
 `qmltestrunner` in the dev shell: numbers follow `LC_NUMERIC` (`LANG=de_DE.UTF-8
 LC_NUMERIC=en_US.UTF-8` gives `1,234.5`), dates `LC_TIME` (`LANG=de_DE.UTF-8 LC_TIME=en_GB.UTF-8` gives
@@ -627,8 +657,11 @@ first in `XDG_DATA_DIRS` and `LOCALE_ARCHIVE` set to `EARTHLIVE_TEST_LOCALE_ARCH
 the date use the German formats (`50,09° N`, `20.03.26 14:05`) and that the latitude field accepts
 `50,5`. With the night sky off it checks that the two night-sky switches (the unavailable
 constellations switch included), their explanations, their form labels and the sky data credit are
-translated. For the night sky it checks that every constellation name and every common name of
-`SkyNames.qml` is translated (a name the extraction missed would stay untranslated), that
+translated, and so is the About section's Moon map credit. For the night sky it checks that every
+constellation name and every common name of `SkyNames.qml` and all eight names of `SkyBodyNames.qml`
+are translated (the pseudo catalog is built from the extracted template, so a translated name is an
+extracted one, and a name the extraction missed would stay untranslated), that `SkyLabels.qml` given
+the bodies' anchors shows `⟦Moon⟧` in mixed case, that
 `SkyLabels.qml` created without a frame logs no warning, shows `⟦Orion⟧` in capitals and
 `M57 ⟦Ring Nebula⟧`, keeps a designation-only object's bare designation and translates no
 designation. `SkyNames.qml` and `SkyLabels.qml` run there without a Plasma host or wallpaper domain, as
@@ -679,6 +712,20 @@ The script needs network access (git comes from the host). It downloads into the
 `.scratch/textures/`, verifies the sources' SHA-256 values and writes the outputs; running it again
 must give byte-identical files. Commit the outputs, never the downloads. A new file in the texture
 directory needs its row in `CREDITS.md`, or gate step (b) fails.
+
+The maps of the Moon and the planets come from Solar System Scope's textures (CC BY 4.0) by:
+
+```sh
+nix develop --command tools/build-planets.sh
+```
+
+Its source table pins each source by name, URL and SHA-256 (one row, `8k_moon.jpg`, for the night
+sky's Moon); later parts of the Planets and Moon milestone add the body maps to it. It downloads each
+source once with `curl` into the git-ignored `.scratch/planets/`, checks its SHA-256 (and the Moon's
+8192×4096 size) on every run, resizes in linear light with Lanczos, writes JPEG quality 86 with 4:2:0
+chroma and no metadata, and prints each output's bytes, size and SHA-256; two runs print the same
+values. Each output needs its `CREDITS.md` row with the creator, the licence and the modification, and
+a CC BY 4.0 source its credit line in the README and on the settings page's About section.
 
 ## Place data
 
@@ -922,24 +969,30 @@ the light-time computed from the model's own distance.
 
 ### Horizons reference rows
 
-`tests/node/fixtures/horizons/` holds the raw Horizons responses the accuracy test reads, one per
+`tests/node/fixtures/horizons/` holds the raw Horizons responses the accuracy tests read, one per
 body (`moon.txt`, `sun.txt`, `mercury.txt` … `neptune.txt`): observer tables from the Earth's centre
 at the instants above, with astrometric and apparent RA/Dec, magnitudes, angular diameters, the
-sub-observer and sub-solar points, distances and the phase angle. `requests.jsonl` holds one line per
-query: its URL, retrieval time, status, size and SHA-256. `tests/node/horizons-fixtures.mjs` parses
-them.
+sub-observer and sub-solar points, distances and the phase angle. `moon-prague.txt` is the Moon from
+Prague Castle (the WGS 84 geodetic point 50.09° N, 14.40° E, 0.25 km) at the 26 general instants, with
+the astrometric RA/Dec, the illuminated fraction, the angular diameter, the sub-observer and
+sub-solar points and the position angle of the north pole (`NP.ang`), for the [sky bodies
+module](#sky-bodies-module). `requests.jsonl` holds one line per query: its URL, retrieval time,
+status, size and SHA-256. `tests/node/horizons-fixtures.mjs` parses them.
 
-Refresh them in the dev shell with network access (9 requests to `ssd.jpl.nasa.gov`, no other
-host):
+Refresh them in the dev shell with network access (10 requests to `ssd.jpl.nasa.gov`, no other
+host); with request names (`moon`, `sun`, the planets, `moon-prague`) only those requests are made
+and only their files and `requests.jsonl` lines are rewritten:
 
 ```sh
 nix develop --command node tools/horizons-reference.mjs
+nix develop --command node tools/horizons-reference.mjs moon-prague
 ```
 
 Nothing is written unless every request returns an ephemeris. The responses are not byte-identical
 between runs (the header carries the request time and the ephemeris version), so a refresh is a new
 measurement: run `tests/node/astronomy.horizons.test.mjs`, set its bounds from the maxima it prints
-(rounded up at 0.1 km, 0.01′ and 0.01°) and update the table above.
+(rounded up at 0.1 km, 0.01′ and 0.01°) and update the table above; likewise
+`tests/node/skybodies.test.mjs`.
 
 ### Tests
 
@@ -1149,14 +1202,80 @@ Steps (f) and (g) run them:
   `shadowGeometry`, `solarEclipseInProgress`, `eclipseUniforms` and `shadowContour` at the greatest
   eclipse of 2024-04-08 and at 2024-03-20 12:00 UTC to the values Node gives (relative 1e-9).
 
+## Sky bodies module
+
+`package/contents/ui/skybodies.mjs` holds the geometry and brightness of [the Moon and the
+planets](renderer.md#the-moon-and-the-planets) in the night sky. It has the [module
+form](#module-form), imports only `astronomy.mjs`, `sky.mjs` and `camera.mjs`, and `SkyBodies.qml` and
+`RedrawScheduler.qml` import it. Vectors are in the Earth-fixed frame of `latLonToVec`, in Earth radii
+of 6378.137 km; a bad time throws `TypeError` (through `daysSinceJ2000`), an unknown body
+`RangeError`, a missing camera or size `TypeError`. Exports:
+
+- `SKY_BODY_IDS` (`astronomy.mjs` `BODY_IDS`), `PLANET_IDS`, `MOON_K` (the Moon's radius in Earth
+  radii), `MOON_ROUGH` and `MOON_AMBIENT` (upstream's `moonMat`), `PLANET_COLOURS`, `MIN_SIGMA_PX`,
+  `MIN_FLUX`, `MOON_RECT_PAD_PX`.
+- `bodyEarthFixed(name, t)`: the Moon from `moonPositionEarthFixed`, a planet as
+  `skyMatrix(t) · planetGeocentricJ2000(name, t)` in Earth radii. `bodyFromObserver(name, t,
+  observer)`: `{ direction, distance, parallaxDeg }` from an Earth-fixed point. `moonToEarthFixed(t)`:
+  `skyMatrix(t) · bodyToIcrf("moon", t)`.
+- `apparentRadiusDeg(name, distance)`, `phaseAngleDeg(name, t)` (between `bodyState`'s sub-solar and
+  sub-Earth points), `illuminatedFraction(phaseDeg)` = (1 + cos φ) / 2, `magnitude(name, t)`
+  (geocentric, Astronomy Engine's models, credited in `CREDITS.md`), `starImage(mag, exposure,
+  sizeScale, minSigma)` (the mirror of `stars.vert`'s star image), `hiddenByEarth(observer,
+  direction, distance, angularRadius)` (true only when the whole disc is behind the Earth).
+- `planetPoints({ camera, width, height, devicePixelRatio, timeMs, exposure, sizeScale })`: per planet
+  its place in device pixels, direction, distance, magnitude, star image, colour, `drawn` (the stars'
+  rule) and `inFrame`.
+- `skyMoon({ camera, width, height, devicePixelRatio, timeMs, sunDirection })`: `{ inFrame, visible,
+  rect, centre, radiusPx, direction, distance, parallaxDeg, phaseAngleDeg, illuminatedFraction,
+  uniforms }`, the uniforms of `shaders/body.frag` in Moon radii and the Moon's body frame.
+- `moonImageSpeed({ camera, cameraLater, timeMs, stepMs, pixelWidth, pixelHeight })`: `{ inFrame,
+  visible, pxPerSec }`, the scheduler's [Moon day term](pacing.md#the-moons-day-term).
+- `bodyLabelAnchors({ timeMs, moon, planets })`: per body `{ id, ra, dec, shown, offsetPx }` for
+  `skylayout.mjs` `bodyTextItems`, the direction from the camera mapped back by `skyMatrix(t)ᵀ`.
+
+Step (f) runs `tests/node/skybodies.test.mjs`. Its bounds are the measured maxima rounded up (0.1″,
+0.01′, 0.01 mag, 0.01 %, 0.01°); fixtures and code are deterministic, so a bound fails only when one
+of them changes, and after a [fixture refresh](#horizons-reference-rows) the bounds are reset from the
+test's report lines. Against the Horizons fixtures (26 general instants; the Moon's directions also at
+the 21 eclipse instants):
+
+| Quantity | Largest difference |
+|---|---|
+| Geocentric direction (`skyMatrix(t)ᵀ · bodyEarthFixed`) | the Moon 61.94″; Mercury 0.65′, Venus 0.54′, Mars 2.17′, Jupiter 7.24′, Saturn 10.22′, Uranus 1.74′, Neptune 0.93′ |
+| Magnitude against `APmag` | the Moon 0.002, Mercury 0.166, Venus 0.061, Mars 0.098, Jupiter 0.022, Saturn 0.178, Uranus 0.076, Neptune 0.131 |
+| Angular diameter against `Ang-diam` | 0.015 % (the Moon) to 0.171 % (Saturn) |
+| Phase angle against `S-T-O`, illuminated fraction against `Illu%` | at most 0.040° and 0.032 % |
+| The Moon's disc centre against `ObsSub-LON/LAT` | 0.096° in longitude, 1.554° in latitude |
+| The Moon's sub-solar point (the shader's `sunDir`) against `SunSub-LON/LAT` | 0.188° in longitude, 1.557° in latitude |
+| The Moon from Prague (`moon-prague`): direction, north pole's position angle against `NP.ang` | 59.33″, 1.548° |
+
+The latitude and pole-angle differences come from `astronomy.mjs`'s Moon pole, the IAU mean elements
+without their periodic terms. The test also checks the parallax from the camera (the Moon's place
+equals `camera.mjs` `projectToScreen` of its centre within 10⁻⁶ px in every view at both 4K
+orientations at the design's instants, and `parallaxDeg` an independent law-of-cosines value; the
+largest there is 11.40° in Far Out), the Earth's occlusion, `starImage` against an independent
+transcription of `stars.vert` at the exposures 2.2 and 60.2 and `sizeScale` 1 and 2,
+`moonImageSpeed` against a central difference over ±5 s (within 1 %), the name anchors, the input
+checks and that no function reads the clock. `tests/qml/tst_skybodies.qml` (step (g)) checks that Qt
+Quick evaluates `skyMoon`, `planetPoints`, `magnitude` and `moonImageSpeed` to the Node values within
+10⁻⁹ relative.
+
 ## Sky layout module
 
-`package/contents/ui/skylayout.mjs` lays out the night sky's constellation names, object texts and
-object symbols ([renderer.md](renderer.md#constellations-and-deep-sky-objects)): `textItems(names,
-dso, translations)` builds the text items in upstream's order with their priority, tint and text
+`package/contents/ui/skylayout.mjs` lays out the night sky's constellation names, object texts,
+names of the Moon and the planets and object symbols
+([renderer.md](renderer.md#constellations-and-deep-sky-objects)): `textItems(names, dso,
+translations)` builds the text items in upstream's order with their priority, tint and text
 (`translations` is `SkyNames.qml`'s `{ constellations, objects }`, or `null` for the English data
-texts), `layoutLabels(items, widths, view)` gives each its box and whether it shows (or the first rule
-that hid it: `behind`, `offscreen`, `earth`, `overlap`), `symbolPlacements(dso, view)` places the
+texts), `bodyTextItems(anchors, translations, scale)` builds one item per body from
+`skybodies.mjs` `bodyLabelAnchors` (`kind` `"body"`, the object texts' tint, priority `ORDER_BODY`
+below every constellation rank, `shown` from the anchor, and `offset`, `OBJECT_TEXT_OFFSET · scale`
+plus the Moon's disc radius; `translations` is `SkyBodyNames.qml`'s `bodies`), `layoutLabels(items,
+widths, view)` gives each its box and whether it shows (or the first rule that hid it: `hidden` for an
+item with `shown: false`, `behind`, `offscreen`, `earth`, `overlap`; a non-centred item starts its
+`offset`, or `OBJECT_TEXT_OFFSET · scale` without one, right of its anchor), `symbolPlacements(dso,
+view)` places the
 symbols, and `labelOpacity(dark)` and `lineOpacity(dark)` give upstream's opacities; `view` is
 `{ camera, width, height, skyMatrix, scale }`. It has the [module form](#module-form), imports
 `camera.mjs` and `astronomy.mjs`, and only `SkyLabels.qml` imports it. Every function is pure; a
@@ -1179,7 +1298,11 @@ fed with upstream's `sky.json` and the sky turned by −GMST after `sky.mjs` `pr
 - priority and ties, the Earth-edge rule 1 px inside and outside the radius² 1.03 sphere, the symbol
   rule (no overlap rule, a corner 1 px inside or outside the disc, behind the camera), the opacities,
   the texts with and without translations (a common name is looked up only for an object that has
-  one), the input checks, and that no function reads the clock.
+  one), the input checks, and that no function reads the clock;
+- the bodies' names: they win an overlap against a rank-1 constellation name, a hidden body gets the
+  reason `hidden` and shows no text, the Moon's text starts `OBJECT_TEXT_OFFSET` plus its radius right
+  of its centre, the Earth-edge, off-screen and behind rules apply to them, and an item without
+  `offset` lays out exactly as before.
 
 ## Release tarball
 

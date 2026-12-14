@@ -169,13 +169,16 @@ Item {
                 && cloudsShown(), 30000, "the view did not become ready");
             verify(effect.status !== ShaderEffect.Error, "shader error: " + effect.log);
             // With the night sky on, wait until it is drawn (its star table loaded) and its Milky Way
-            // map has settled: not loading and, once loaded, shown by an update.
+            // and Moon maps have settled: not loading and, once loaded, shown by an update.
             if (view.nightSky) {
                 tryVerify(() => findChild(view, "nightSky") !== null && findChild(view, "nightSky").ready, 30000,
                     "the night sky did not become ready");
                 const milkyWay = findChild(view, "milkyWay"), milkyWayImage = findChild(view, "milkyWayImage");
                 tryVerify(() => milkyWayImage.status !== Image.Loading && (milkyWayImage.status !== Image.Ready || milkyWay.shown),
                     30000, "the Milky Way map did not settle");
+                // The Moon map, requested once the Moon is in view: settled (not loading and, once
+                // loaded, shown by an update).
+                tryVerify(() => findChild(view, "skyBodies").settled, 30000, "the Moon map did not settle");
             }
             // With the constellations on too, wait until they are drawn (their line table loaded and
             // shown by an update).

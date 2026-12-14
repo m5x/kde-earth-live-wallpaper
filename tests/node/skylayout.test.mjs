@@ -206,6 +206,53 @@ test("(e) symbols: no overlap rule, dropped when a box corner lies on the Earth,
     assert.equal(text.reason, "behind");
 });
 
+// --- The names of the Moon and the planets ----------------------------------------------------
+
+const bodyAnchor = (id, at, shown, offsetPx) => ({ id, ra: at.ra, dec: at.dec, shown, offsetPx });
+
+test("(e2) bodies' names: they win overlaps, a hidden body has none, the Moon's text clears its disc", () => {
+    const at = anchorAt(SYNTHETIC, 300, 200);
+    const name = nameItem("Orion", anchorAt(SYNTHETIC, 330, 200), layout.ORDER_PER_RANK);
+    const bodies = layout.bodyTextItems([bodyAnchor("moon", at, true, 12.5), bodyAnchor("mars", anchorAt(SYNTHETIC, 600, 200), false, 0)],
+        { moon: "Mond" }, 1);
+    assert.deepEqual(bodies.map((b) => b.id), ["body:moon", "body:mars"]);
+    assert.equal(bodies[0].text, "Mond", "translated");
+    assert.equal(bodies[1].text, "Mars", "the English name without a translation");
+    assert.ok(bodies.every((b) => b.kind === "body" && b.centre === false && b.order < layout.ORDER_PER_RANK));
+    assert.deepEqual(bodies[0].rgb, layout.OBJECT_RGB);
+    assert.equal(bodies[0].alpha, layout.OBJECT_NAMED_ALPHA);
+    const placed = layout.layoutLabels([name].concat(bodies), [60, 30, 30], SYNTHETIC);
+    assert.equal(placed[1].show, true, "the Moon's name wins against a rank-1 constellation name");
+    assert.equal(placed[0].show, false);
+    assert.equal(placed[0].reason, "overlap");
+    assert.equal(placed[2].show, false, "a body that is not drawn has no name");
+    assert.equal(placed[2].reason, "hidden");
+    assert.ok(Math.abs(placed[1].x - (300 + layout.OBJECT_TEXT_OFFSET + 12.5)) < 1e-6, "the Moon's text starts beyond its disc");
+    // At scale 2 the offset doubles; the disc radius is item pixels already.
+    const two = layout.bodyTextItems([bodyAnchor("moon", at, true, 12.5)], null, 2);
+    assert.equal(two[0].offset, 2 * layout.OBJECT_TEXT_OFFSET + 12.5);
+});
+
+test("(e3) bodies' names follow the Earth-edge, off-screen and behind rules", () => {
+    const outer = limbAbove(SYNTHETIC, 0, 1.03);
+    const onEdge = bodyAnchor("venus", anchorAt(SYNTHETIC, outer.cx - layout.OBJECT_TEXT_OFFSET - 15, outer.cy - (outer.t - 0.5)), true, 0);
+    const off = bodyAnchor("jupiter", anchorAt(SYNTHETIC, SYNTHETIC.width + 50, 200), true, 0);
+    // Behind the camera: the direction opposite the view direction.
+    const ahead = anchorAt(SYNTHETIC, SYNTHETIC.width / 2, SYNTHETIC.height / 2);
+    const behind = bodyAnchor("saturn", { ra: ahead.ra + 180, dec: -ahead.dec }, true, 0);
+    const placed = layout.layoutLabels(layout.bodyTextItems([onEdge, off, behind], null, 1), [30, 30, 30], SYNTHETIC);
+    assert.deepEqual(placed.map((p) => p.reason), ["earth", "offscreen", "behind"]);
+});
+
+test("(e4) an item without offset lays out exactly as before", () => {
+    const at = anchorAt(SYNTHETIC, 400, 300);
+    const object = { id: "dso:x", ra: at.ra, dec: at.dec, text: "x", centre: false, order: 20, kind: "object", rank: 0, named: true };
+    const placed = layout.layoutLabels([object], [25], SYNTHETIC)[0];
+    assert.ok(Math.abs(placed.x - (400 + layout.OBJECT_TEXT_OFFSET)) < 1e-9);
+    const scaled = layout.layoutLabels([object], [25], Object.assign({}, SYNTHETIC, { scale: 2 }))[0];
+    assert.ok(Math.abs(scaled.x - (400 + 2 * layout.OBJECT_TEXT_OFFSET)) < 1e-9);
+});
+
 test("(f) opacity: k = 0.5 + 0.5 · dark, lines 0.34 · k", () => {
     assert.equal(layout.labelOpacity(0), 0.5);
     assert.equal(layout.labelOpacity(1), 1);

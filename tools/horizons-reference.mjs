@@ -4,28 +4,33 @@
 // package/contents/ui/astronomy.mjs with, into tests/node/fixtures/horizons/. Run it in the
 // dev shell (Node) with network access:
 //
-//     nix develop --command node tools/horizons-reference.mjs
+//     nix develop --command node tools/horizons-reference.mjs [name ...]
 //
-// It makes 9 sequential requests to the Horizons API (ssd.jpl.nasa.gov) and no other host:
+// It makes 10 sequential requests to the Horizons API (ssd.jpl.nasa.gov) and no other host:
 // observer tables from the Earth's centre (500@399) for the Moon (301), the Sun (10) and
-// Mercury to Neptune (199 … 899) at fixed UT instants given as Julian dates.
+// Mercury to Neptune (199 … 899), and one table of the Moon from Prague Castle ("moon-prague":
+// the WGS 84 geodetic point 50.09° N, 14.40° E, 0.25 km, for the sky bodies' parallax and the
+// Moon's position angle), at fixed UT instants given as Julian dates. With names (e.g.
+// `moon-prague`), only those requests are made, and only their files and their lines of
+// requests.jsonl are rewritten.
 //
 // The files, committed so that the gate needs no network:
-//   <body>.txt      the raw response of the body's query, verbatim (CSV between $$SOE and $$EOE)
+//   <name>.txt      the raw response of the query, verbatim (CSV between $$SOE and $$EOE)
 //   requests.jsonl  one JSON line per query: name, url, retrieved (ISO time), status, bytes and
 //                   sha256 of the response
 //
 // Instants: 26 general instants from 2000-01-01 00:00 UTC in steps of 737.3 days and 5.3 hours
 // (time of day and season vary), for every body; for the Moon and the Sun also 21 instants of
 // the solar eclipses of 2023-10-14, 2024-04-08 and 2026-08-12 (seven along each central line).
+// "moon-prague" uses the 26 general instants.
 //
 // The responses are not byte-identical between runs (the header carries the request time and
 // the ephemeris version), so a refresh is a new measurement: re-run
-// tests/node/astronomy.horizons.test.mjs and reset its bounds from its report. Nothing is
-// written unless every request returns status 200 with an ephemeris. See
-// docs/development.md "Astronomy module".
+// tests/node/astronomy.horizons.test.mjs and tests/node/skybodies.test.mjs and reset their
+// bounds from their reports. Nothing is written unless every request made returns status 200
+// with an ephemeris. See docs/development.md "Astronomy module" and "Sky bodies module".
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const OUT = new URL("../tests/node/fixtures/horizons/", import.meta.url);
 const API = "https://ssd.jpl.nasa.gov/api/horizons.api";
@@ -55,21 +60,45 @@ const BODIES = [
     ["jupiter", "599"], ["saturn", "699"], ["uranus", "799"], ["neptune", "899"],
 ];
 
-function url(id, list) {
-    const q = new URLSearchParams({
-        format: "text", OBJ_DATA: "NO", MAKE_EPHEM: "YES", EPHEM_TYPE: "OBSERVER", CENTER: "'500@399'",
-        TIME_TYPE: "UT", ANG_FORMAT: "DEG", EXTRA_PREC: "YES", CSV_FORMAT: "YES", APPARENT: "AIRLESS",
-        COMMAND: "'" + id + "'", TLIST_TYPE: "JD",
-        TLIST: list.map((x) => "'" + x + "'").join(" "),
-        QUANTITIES: "'1,2,9,10,13,14,15,20,24'",
-    });
+// Every request: its name, target, observer (CENTER and, for a site, COORD_TYPE and SITE_COORD),
+// quantities and instants. The query parameters keep one order for every request.
+const REQUESTS = BODIES.map(([name, id]) => ({
+    name: name,
+    command: id,
+    site: { CENTER: "'500@399'" },
+    quantities: "1,2,9,10,13,14,15,20,24",
+    list: name === "moon" || name === "sun" ? general.concat(eclipse) : general,
+}));
+REQUESTS.push({
+    name: "moon-prague",
+    command: "301",
+    site: { CENTER: "'coord@399'", COORD_TYPE: "GEODETIC", SITE_COORD: "'14.40,50.09,0.25'" },
+    quantities: "1,10,13,14,15,17,20,24",
+    list: general,
+});
+
+function url(request) {
+    const q = new URLSearchParams(Object.assign({ format: "text", OBJ_DATA: "NO", MAKE_EPHEM: "YES", EPHEM_TYPE: "OBSERVER" },
+        request.site, {
+            TIME_TYPE: "UT", ANG_FORMAT: "DEG", EXTRA_PREC: "YES", CSV_FORMAT: "YES", APPARENT: "AIRLESS",
+            COMMAND: "'" + request.command + "'", TLIST_TYPE: "JD",
+            TLIST: request.list.map((x) => "'" + x + "'").join(" "),
+            QUANTITIES: "'" + request.quantities + "'",
+        }));
     return API + "?" + q.toString();
 }
 
+const names = process.argv.slice(2);
+for (const name of names) {
+    if (!REQUESTS.some((r) => r.name === name))
+        throw new Error("unknown request " + name + "; expected one of " + REQUESTS.map((r) => r.name).join(", "));
+}
+const selected = names.length > 0 ? REQUESTS.filter((r) => names.indexOf(r.name) >= 0) : REQUESTS;
+
 const results = [];
-for (const [name, id] of BODIES) {
-    const list = name === "moon" || name === "sun" ? general.concat(eclipse) : general;
-    const u = url(id, list);
+for (const request of selected) {
+    const name = request.name;
+    const u = url(request);
     const retrieved = new Date().toISOString();
     const res = await fetch(u);
     const body = await res.text();
@@ -87,4 +116,14 @@ for (const r of results) {
     writeFileSync(new URL(r.file, OUT), r.body);
     console.log(r.file, r.line.bytes, "bytes, sha256", r.line.sha256);
 }
-writeFileSync(new URL("requests.jsonl", OUT), results.map((r) => JSON.stringify(r.line)).join("\n") + "\n");
+// requests.jsonl: the lines of the requests made replace their old lines; the order is REQUESTS'.
+const lines = new Map();
+const jsonl = new URL("requests.jsonl", OUT);
+if (names.length > 0 && existsSync(jsonl)) {
+    for (const text of readFileSync(jsonl, "utf8").split("\n").filter(Boolean))
+        lines.set(JSON.parse(text).name, text);
+}
+for (const r of results)
+    lines.set(r.line.name, JSON.stringify(r.line));
+const ordered = REQUESTS.filter((r) => lines.has(r.name)).map((r) => lines.get(r.name));
+writeFileSync(jsonl, ordered.join("\n") + "\n");

@@ -1,8 +1,9 @@
-# To be confirmed on real hardware: settings page, info line, night sky and solar eclipse
+# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets
 
 The settings page, the info line, the "maximum quality" setting, the translations, the night sky
-(its switches, the star image, the Milky Way map and the constellation labels) and the solar eclipse
-(the shadow's look and its notice) are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
+(its switches, the star image, the Milky Way map and the constellation labels), the solar eclipse
+(the shadow's look and its notice) and the Moon and the planets in the night sky (their look, the
+Moon's day rate and their names) are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
 `tools/render-test.sh`; [development.md](development.md)). The development host has no Plasma session
 and renders with Mesa llvmpipe only, so the items below have not been exercised in Plasma's own hosts
 or on a real GPU. Each item lists its steps and the expected result; record the outcome next to it.
@@ -33,7 +34,7 @@ systemctl --user restart plasma-plasmashell
    [settings.md](settings.md).
 8. The night sky's switches, in a dark view (a real night at the place, or a chosen place found as in
    [measurement.md](measurement.md#night-sky-scenarios)): the Display section shows **Night sky:
-   Show the stars and the Milky Way** (on) and **Constellations: Show constellations & deep-sky
+   Show the stars, the Milky Way, the Moon and the planets** (on) and **Constellations: Show constellations & deep-sky
    objects** (off), the latter showing a single `&`, not `&&`. Switch the constellations on
    and apply: the figures and names appear. Switch the night sky off: the constellations switch greys
    out at once and keeps its tick; apply: the stars, the Milky Way and the constellations disappear.
@@ -215,3 +216,29 @@ During a real eclipse, on both 4K screens:
    lock screen (section 4's set-up), also with the place on the far side of the Earth from the
    shadow; with a catalog installed (section 5) the notice is translated in both hosts. It disappears
    on the minute after the eclipse has ended.
+
+## 13. The Moon and the planets
+
+The Moon is a lit disc and the planets are points with the star image of their brightness
+([renderer.md](renderer.md#the-moon-and-the-planets)); the headless tests render them with Mesa
+llvmpipe at a device pixel ratio of 1. Find a moment when the Moon is in a view by day and one when it
+is in a view at night with the commands of [measurement.md](measurement.md#night-sky-scenarios).
+
+1. **The Moon, by day and by night,** on the landscape and the portrait 4K screen at 100 %: its look
+   (the maria, the grey surface, the dark side faintly blue-grey, no earthshine), its phase (the lit
+   part as on the real sky that day), the orientation of its lit side against the real sky (towards
+   the Sun's place), and, when the camera's view puts it at the Earth's edge, the Earth's limb hiding
+   it with a smooth edge and without any pixel of the Moon over the globe. The grabs
+   `build/screenshots/sky-bodies-*-3840x2160.png` and `…-2160x3840.png` (the Moon at the limb, by day,
+   over Prague and over Sydney, rendered with llvmpipe) show what to expect.
+2. **The points of Venus and Jupiter** at 100 % and at 200 % scale: round, warm white, as bright as
+   the brightest stars or brighter, about twice as wide in device pixels at 200 %; over several
+   minutes they glide with the sky without flicker, twinkling or stepping; a planet setting behind the
+   Earth's limb fades like a star.
+3. **The day rate:** with the frame counter on and the Moon in frame by day (scenario 8h of
+   [measurement.md](measurement.md#night-sky-scenarios)), the logged frames per minute match the
+   expected figure while the Moon is in frame and fall back to 2.92 once it has left; while paused the
+   log shows no frames. Record whether the Moon moves smoothly between redraws.
+4. **The names,** with **Show constellations & deep-sky objects** on: "Moon" and the planets' names in
+   the object texts' warm colour, mixed case, right of the body (the Moon's clear of its disc), no
+   name for a body hidden by the Earth, and no other text over them.

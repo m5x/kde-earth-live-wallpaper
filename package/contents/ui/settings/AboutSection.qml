@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The About section of the settings page: Earth Live as a port of Earth Now, the credits of the
-// imagery, the sky data and the city list, the "not affiliated" statement, the licence and where the full
-// credits are (all as in CREDITS.md), and an advanced switch for the frame-counter log
-// (docs/pacing.md "Frame counter"). Links open the browser only when clicked.
+// imagery, the sky data, the city list and the Moon map, the "not affiliated" statement, the
+// licence and where the full credits are (all as in CREDITS.md), and an advanced switch for the
+// frame-counter log (docs/pacing.md "Frame counter"). Links open the browser only when clicked.
 // See docs/settings.md.
 import QtQuick
 import QtQuick.Controls as QQC2
@@ -70,6 +70,14 @@ Kirigami.FormLayout {
         Layout.maximumWidth: section.textWidth
         wrapMode: Text.WordWrap
         text: tr.i18nc("@info", "City list: contains data from GeoNames (geonames.org), licensed under CC BY 4.0, modified.")
+    }
+
+    QQC2.Label {
+        objectName: "moonCredit"
+        Layout.fillWidth: true
+        Layout.maximumWidth: section.textWidth
+        wrapMode: Text.WordWrap
+        text: tr.i18nc("@info", "Moon map: Solar System Scope (solarsystemscope.com), licensed under CC BY 4.0, modified.")
     }
 
     QQC2.Label {

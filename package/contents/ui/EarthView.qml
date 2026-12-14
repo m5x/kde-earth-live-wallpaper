@@ -9,16 +9,19 @@
 // globe appears only once all three are loaded and the clouds of the cloud mode are shown;
 // each texture reaching Image.Ready asks the scheduler for a redraw. The cloud map (live,
 // bundled or none) comes from the CloudLayer child (docs/clouds.md). With the night sky on, a
-// NightSky item above the globe item adds the Milky Way and the stars to the picture
-// (NightSky.qml); it is loaded and drawn only from the scheduler's updates, the Milky Way map only
-// once the view has been dark. With the constellations on too (skyLabels), the night sky also draws
-// the constellation figures, names and deep-sky objects (SkyLabels.qml), laid out once per
-// scheduler update. While a solar eclipse is in progress, the globe shows the Moon's shadow: its
-// geometry comes from shadow.mjs for the scheduler's instant, once per scheduler update. The star table, the Milky Way map and the constellations' line table reaching
-// Image.Ready each ask the scheduler for a redraw. The renderer's time and camera inputs are written
-// only by the RedrawScheduler, which redraws when the picture has moved one device pixel (with
-// the night sky on and the view dark, when a star has; during a solar eclipse with the shadow in
-// frame, when the shadow has) and stops while the view is paused. A change of the camera's target
+// NightSky item above the globe item adds the Milky Way, the stars, the planets and the Moon to the
+// picture (NightSky.qml, SkyBodies.qml); it is loaded and drawn only from the scheduler's updates,
+// the Milky Way map only once the view has been dark, the Moon map only once the Moon has been in
+// view. With the constellations on too (skyLabels), the night sky also draws the constellation
+// figures, names and deep-sky objects and the names of the Moon and the planets (SkyLabels.qml),
+// laid out once per scheduler update. While a solar eclipse is in progress, the globe shows the
+// Moon's shadow: its geometry comes from shadow.mjs for the scheduler's instant, once per scheduler
+// update. The star table, the Milky Way map, the Moon map and the constellations' line table
+// reaching Image.Ready each ask the scheduler for a redraw. The renderer's time and camera inputs
+// are written only by the RedrawScheduler, which redraws when the picture has moved one device
+// pixel (with the night sky on and the view dark, when a star has; with the night sky on, by day,
+// when the Moon in frame has; during a solar eclipse with the shadow in frame, when the shadow has)
+// and stops while the view is paused. A change of the camera's target
 // (place, view, camera parameters, motion) makes the camera fly to it (docs/camera.md).
 // JavaScript runs only when an input changes and during a camera flight, never per frame
 // otherwise. See docs/renderer.md and docs/pacing.md.
@@ -107,6 +110,9 @@ Item {
     property bool nightSky: true
     // Test input: the Milky Way map (KTX 1.1, BC1). The wallpaper leaves it at its default.
     property url milkyWayMap: Qt.resolvedUrl("../textures/milkyway.ktx")
+    // Test input: the Moon map of the night sky (docs/renderer.md "The Moon and the planets"). The
+    // wallpaper leaves it at its default.
+    property url skyMoonMap: Qt.resolvedUrl("../textures/moon-sky.jpg")
     // Constellations (docs/renderer.md "Constellations and deep-sky objects"): the constellation
     // figures, their names and the deep-sky objects, drawn while this and the night sky are on.
     // Off (the default), nothing of them is loaded, drawn or computed. A change takes effect with
@@ -324,8 +330,8 @@ Item {
     }
 
     // The night sky over the globe (NightSky.qml), loaded only while the night sky is on as of
-    // the last scheduler update. Its star table, its Milky Way map and its constellations' line table
-    // reaching Image.Ready each ask for one update.
+    // the last scheduler update. Its star table, its Milky Way map, its Moon map and its
+    // constellations' line table reaching Image.Ready each ask for one update.
     Loader {
         id: nightSkyLoader
         objectName: "nightSkyLoader"
@@ -341,10 +347,12 @@ Item {
             devicePixelRatio: Screen.devicePixelRatio
             globeShown: root.texturesReady
             milkyWayMap: root.milkyWayMap
+            moonMap: root.skyMoonMap
             labelsOn: priv.skyLabelsActive
 
             onLoaded: scheduler.boost(0)
             onMilkyWayReady: scheduler.boost(0)
+            onMoonMapReady: scheduler.boost(0)
         }
     }
 }

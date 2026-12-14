@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 //
 // The layout of the night sky's names and deep-sky objects for Earth Live: which constellation
-// names, object texts and object symbols show and where, for a camera, an item size and the sky
-// matrix of an instant (sky.mjs skyMatrix). SkyLabels.qml calls it once per scheduler update.
+// names, object texts, names of the Moon and the planets and object symbols show and where, for a
+// camera, an item size and the sky matrix of an instant (sky.mjs skyMatrix). SkyLabels.qml calls
+// it once per scheduler update. The bodies' names are this port's addition: they take the object
+// texts' rules and tint and win every overlap.
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006, web/index.html lines 1701–1811, buildSkyLabels and
@@ -62,6 +64,10 @@ export const ORDER_PER_RANK = 10;
 export const ORDER_NAMED_OBJECT = 15;
 export const ORDER_DESIGNATION_OBJECT = 35;
 export const ORDER_PER_MAGNITUDE = 0.1;
+/** Priority of the names of the Moon and the planets: below every constellation rank, so they win overlaps. */
+export const ORDER_BODY = 0;
+/** Priority step between the bodies' names, in the order of their anchors. */
+export const ORDER_PER_BODY = 0.1;
 
 /** Tints (sRGB, alpha): names by rank 1–3, object texts with and without a common name, symbols. */
 export const NAME_RGB = Object.freeze([0.56, 0.68, 0.92]);
@@ -203,6 +209,53 @@ export function textItems(names, dso, translations) {
     return out;
 }
 
+/** The English names of the Moon and the planets, by body id (skybodies.mjs SKY_BODY_IDS). */
+export const BODY_NAMES = Object.freeze({
+    moon: "Moon", mercury: "Mercury", venus: "Venus", mars: "Mars", jupiter: "Jupiter", saturn: "Saturn",
+    uranus: "Uranus", neptune: "Neptune",
+});
+
+/** The bodies' ids in the order of skybodies.mjs SKY_BODY_IDS. */
+export const BODY_NAME_IDS = Object.freeze(Object.keys(BODY_NAMES));
+
+/**
+ * The text items of the names of the Moon and the planets, one per anchor of skybodies.mjs
+ * bodyLabelAnchors ({ id, ra, dec, shown, offsetPx }), in the anchors' order. Each is a textItems()
+ * item with id "body:<id>", kind "body", centre false (the text starts right of the anchor), the
+ * object texts' tint (OBJECT_RGB, OBJECT_NAMED_ALPHA), order ORDER_BODY + ORDER_PER_BODY · index
+ * (the bodies win overlaps against every other text), shown as the anchor's, and offset: how far
+ * right of the anchor the text starts, OBJECT_TEXT_OFFSET · scale + offsetPx (item pixels; the
+ * Moon's text clears its disc). translations: SkyBodyNames.qml's bodies (the messages keyed by body
+ * id), or null for the English names.
+ */
+export function bodyTextItems(anchors, translations, scale) {
+    const s = scale === undefined ? 1 : scale;
+    finite("scale", s);
+    const out = [];
+    for (let i = 0; i < anchors.length; ++i) {
+        const a = anchors[i];
+        const translated = translations ? translations[a.id] : undefined;
+        const english = BODY_NAMES[a.id] !== undefined ? BODY_NAMES[a.id] : a.id;
+        const offsetPx = typeof a.offsetPx === "number" && Number.isFinite(a.offsetPx) ? a.offsetPx : 0;
+        out.push({
+            id: "body:" + a.id,
+            ra: a.ra,
+            dec: a.dec,
+            text: typeof translated === "string" && translated !== "" ? translated : english,
+            centre: false,
+            order: ORDER_BODY + ORDER_PER_BODY * i,
+            kind: "body",
+            rank: 0,
+            named: true,
+            rgb: OBJECT_RGB,
+            alpha: OBJECT_NAMED_ALPHA,
+            offset: OBJECT_TEXT_OFFSET * s + offsetPx,
+            shown: a.shown === true,
+        });
+    }
+    return out;
+}
+
 // --- Layout -----------------------------------------------------------------------------
 
 /**
@@ -210,12 +263,16 @@ export function textItems(names, dso, translations) {
  * (item pixels, same order); view: { camera (camera.mjs parameters), width, height (item
  * pixels), skyMatrix (sky.mjs skyMatrix), scale (the label scale) }.
  *
+ * An item that is not centred starts OBJECT_TEXT_OFFSET · scale right of its anchor, or its own
+ * `offset` (item pixels) when it has one (bodyTextItems).
+ *
  * Returns per item { show, x, y, w, h, reason }: the box (top-left, size) and, when hidden, the
  * first rule that hid it, tested in order of priority (lower order first, ties in input order):
- * "behind" (the anchor is behind the camera), "offscreen" (the padded box lies entirely off the
- * item), "earth" (the view ray of the left end, middle or right end of the box's middle line hits
- * the sphere of radius² EARTH_LABEL_RADIUS2) or "overlap" (the padded box overlaps one already
- * taken). A shown text takes its padded box; reason is null.
+ * "hidden" (the item has shown: false: its body is not drawn), "behind" (the anchor is behind the
+ * camera), "offscreen" (the padded box lies entirely off the item), "earth" (the view ray of the
+ * left end, middle or right end of the box's middle line hits the sphere of radius²
+ * EARTH_LABEL_RADIUS2) or "overlap" (the padded box overlaps one already taken). A shown text
+ * takes its padded box; reason is null.
  */
 export function layoutLabels(items, widths, view) {
     checkView(view);
@@ -233,10 +290,15 @@ export function layoutLabels(items, widths, view) {
     const taken = [];
     for (const i of order) {
         const it = items[i], box = out[i];
+        if (it.shown === false) {
+            box.reason = "hidden";
+            continue;
+        }
         const p = proj.project(it.ra, it.dec);
         if (!(p.ef > 0))
             continue;
-        box.x = it.centre ? p.x - box.w / 2 : p.x + OBJECT_TEXT_OFFSET * s;
+        const offset = typeof it.offset === "number" ? it.offset : OBJECT_TEXT_OFFSET * s;
+        box.x = it.centre ? p.x - box.w / 2 : p.x + offset;
         box.y = p.y - h / 2;
         const x0 = box.x - padX, x1 = box.x + box.w + padX, y0 = box.y - padY, y1 = box.y + h + padY;
         if (!(x1 > 0 && x0 < W && y1 > 0 && y0 < H)) {

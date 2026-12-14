@@ -10,6 +10,9 @@
 //   object symbol, placed by skylayout.mjs with upstream's rules (priority, padding, the Earth's
 //   edge, overlap; symbols without an overlap rule), at opacity k = 0.5 + 0.5 · dark. The texts
 //   come from SkyNames.qml, the package's translation messages; designations are not messages.
+// - The names of the Moon and the planets: one Text per body (SkyBodyNames.qml), at the anchors
+//   SkyBodies.qml gives (bodyAnchors), laid out in the same pass with the object texts' rules and
+//   tint; they win every overlap, and a body that is not drawn has no name.
 // The item exists only while the constellations and the night sky are both on (NightSky.qml's
 // loader); off, nothing of it is loaded, drawn or computed. What it draws changes only in update(),
 // which NightSky calls on each scheduler update: it owns no timer, animation or clock read, and
@@ -40,6 +43,9 @@ Item {
     property real dark: 0
     property real sizeScale: 1
     property real devicePixelRatio: 1
+    // The anchors of the bodies' names (skybodies.mjs bodyLabelAnchors, SkyBodies.labelAnchors as of
+    // the last update; empty before the first).
+    property var bodyAnchors: []
 
     // --- Constants and state ----------------------------------------------------------------
 
@@ -60,11 +66,13 @@ Item {
     // The text items in upstream's order of construction (skylayout.mjs textItems).
     readonly property var items: SkyLayout.textItems(SkyData.NAMES, SkyData.DSO,
         { constellations: skyNames.constellations, objects: skyNames.objects })
+    // The bodies' name items (skylayout.mjs bodyTextItems) for the anchors.
+    readonly property var bodyItems: SkyLayout.bodyTextItems(labels.bodyAnchors, skyBodyNames.bodies, labels.labelScale)
     // As of the last update: the inputs were there, and the line table was loaded too.
     readonly property bool shown: priv.shown
     readonly property bool ready: priv.shown && priv.linesShown
-    // The layouts run so far (one per update while shown), and the ids of the shown texts and
-    // symbols as of the last update.
+    // The layouts run so far (one per update while shown), and the ids of the shown texts (the
+    // bodies' as "body:<id>") and symbols as of the last update.
     readonly property int layoutCount: priv.layoutCount
     readonly property var shownIds: priv.shownIds
     readonly property var shownSymbolIds: priv.shownSymbolIds
@@ -86,20 +94,30 @@ Item {
                 skyMatrix: labels.skyMatrix,
                 scale: labels.labelScale
             };
+            const all = labels.items.concat(labels.bodyItems);
             const widths = [];
             for (let i = 0; i < labels.items.length; ++i) {
                 const text = texts.itemAt(i) as Text;
                 widths.push(text ? text.implicitWidth : 0);
             }
-            const placements = SkyLayout.layoutLabels(labels.items, widths, view);
+            for (let i = 0; i < labels.bodyItems.length; ++i) {
+                const text = bodyTexts.itemAt(SkyLayout.BODY_NAME_IDS.indexOf(labels.bodyItems[i].id.substring(5))) as Text;
+                widths.push(text ? text.implicitWidth : 0);
+            }
+            const placements = SkyLayout.layoutLabels(all, widths, view);
             const symbols = SkyLayout.symbolPlacements(SkyData.DSO, view);
-            priv.placements = placements;
+            priv.placements = placements.slice(0, labels.items.length);
+            const bodyPlacements = {};
+            for (let i = 0; i < labels.bodyItems.length; ++i)
+                bodyPlacements[labels.bodyItems[i].id] = placements[labels.items.length + i];
+            priv.bodyPlacements = bodyPlacements;
             priv.symbols = symbols;
-            priv.shownIds = labels.items.filter((it, i) => placements[i].show).map(it => it.id);
+            priv.shownIds = all.filter((it, i) => placements[i].show).map(it => it.id);
             priv.shownSymbolIds = SkyData.DSO.filter((d, i) => symbols[i].show).map(d => d.desig || d.src);
             priv.layoutCount += 1;
         } else {
             priv.placements = [];
+            priv.bodyPlacements = {};
             priv.symbols = [];
             priv.shownIds = [];
             priv.shownSymbolIds = [];
@@ -167,6 +185,7 @@ Item {
         property real k: 0.5
         property int layoutCount: 0
         property var placements: []
+        property var bodyPlacements: ({})
         property var symbols: []
         property var shownIds: []
         property var shownSymbolIds: []
@@ -176,6 +195,12 @@ Item {
     SkyNames {
         id: skyNames
         objectName: "skyNames"
+    }
+
+    // The names of the Moon and the planets as messages of the package's translation domain.
+    SkyBodyNames {
+        id: skyBodyNames
+        objectName: "skyBodyNames"
     }
 
     // The line table (invisible): RGB8 data, sampled with nearest filtering and no mipmaps.
@@ -292,6 +317,37 @@ Item {
             font.weight: label.isName ? Font.DemiBold : Font.Medium
             font.letterSpacing: (label.isName ? SkyLayout.NAME_TRACKING : SkyLayout.OBJECT_TRACKING) * SkyLayout.FONT_SIZE * labels.labelScale
             font.capitalization: label.isName ? Font.AllUppercase : Font.MixedCase
+        }
+    }
+
+    // The names of the Moon and the planets, in the order of skylayout.mjs BODY_NAME_IDS, over the
+    // other texts.
+    Repeater {
+        id: bodyTexts
+
+        model: SkyLayout.BODY_NAME_IDS.length
+
+        Text {
+            id: bodyLabel
+
+            required property int index
+            readonly property string bodyId: SkyLayout.BODY_NAME_IDS[bodyLabel.index]
+            readonly property var place: priv.bodyPlacements["body:" + bodyLabel.bodyId] || null
+
+            objectName: "skyText:body:" + bodyLabel.bodyId
+            visible: bodyLabel.place !== null && bodyLabel.place.show
+            x: bodyLabel.place ? bodyLabel.place.x : 0
+            y: bodyLabel.place ? bodyLabel.place.y : 0
+            height: SkyLayout.LABEL_HEIGHT * labels.labelScale
+            verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
+            text: skyBodyNames.bodies[bodyLabel.bodyId]
+            color: Qt.rgba(SkyLayout.OBJECT_RGB[0], SkyLayout.OBJECT_RGB[1], SkyLayout.OBJECT_RGB[2], SkyLayout.OBJECT_NAMED_ALPHA)
+            opacity: priv.k
+            font.pixelSize: Math.round(SkyLayout.FONT_SIZE * labels.labelScale)
+            font.weight: Font.Medium
+            font.letterSpacing: SkyLayout.OBJECT_TRACKING * SkyLayout.FONT_SIZE * labels.labelScale
+            font.capitalization: Font.MixedCase
         }
     }
 }

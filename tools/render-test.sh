@@ -67,6 +67,8 @@ mkdir -p "$fixture_dir" "$render_dir/eclipse-4k"
 # quadrants (north-west red, north-east green, south-west blue, south-east yellow); and a
 # red band north of 78.75° (the top 8 of 128 rows) over blue.
 magick -size 64x32 xc:'#808080' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/grey.png"
+# Moon map of the night sky: uniform mid-grey, so the Moon's lit share depends on the light alone.
+magick -size 64x32 xc:'#808080' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/moon-grey.png"
 magick -size 64x32 xc:black \
     -fill '#ff0000' -draw 'rectangle 0,0 31,15' \
     -fill '#00ff00' -draw 'rectangle 32,0 63,15' \

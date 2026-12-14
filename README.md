@@ -38,10 +38,14 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
 - **The night sky:** 9096 stars of the Yale Bright Star Catalogue around the Earth, at their true
   places for the date and each in its colour; few show by day and all of them by night, and they
   glide smoothly as the sky turns with the real sky. In deep night the Milky Way shows behind them.
-  On by default, with a switch to turn it off. Optionally, the **constellations and deep-sky
-  objects**: the constellation figures with their names, and nebulae, star clusters and galaxies
-  marked with their names, fading out over the day side. The names are translatable (constellation
-  names in Latin, object names in English); catalogue designations such as M57 stay as they are.
+  The Moon stands where it really is as seen from the wallpaper's viewpoint, by day too, with its true
+  phase and its face turned the right way, and the Earth hides it as it sets behind the globe;
+  Mercury, Venus, Mars, Jupiter, Saturn, Uranus and Neptune shine as points as bright as they really
+  are. On by default, with a switch to turn it off. Optionally, the **constellations and deep-sky
+  objects**: the constellation figures with their names, nebulae, star clusters and galaxies
+  marked with their names, and the names of the Moon and the planets, fading out over the day side.
+  The names are translatable (constellation names in Latin, object and planet names in English);
+  catalogue designations such as M57 stay as they are.
 - **Solar eclipses:** during a solar eclipse the Moon's shadow falls on the globe where it really
   falls, a soft half-shadow with a dark core on the ground and on the clouds: for the eclipses of
   2023 and 2024 within a few kilometres of NASA's predicted central line, more where the shadow
@@ -217,9 +221,9 @@ setting, its default and its cost.
 - **Place:** the active place, city search, quick places, coordinates and **Use the Default Place**.
 - **Motion:** stay above your place, orbit (speed and direction) or follow the Sun.
 - **Clouds:** Live, Built-in or Off, with the notice the live maps require.
-- **Display:** the info line, **Night sky** (the stars and the Milky Way, on by default),
-  **Show constellations & deep-sky objects** (off by default; available while the night sky is on)
-  and the "maximum quality" switch.
+- **Display:** the info line, **Night sky** (the stars, the Milky Way, the Moon and the planets, on
+  by default), **Show constellations & deep-sky objects** (with the names of the Moon and the
+  planets; off by default; available while the night sky is on) and the "maximum quality" switch.
 - **About:** credits, licence, and a frame counter for measuring the cost.
 
 ## Efficiency
@@ -230,8 +234,10 @@ clock, and draws nothing in between. With the default Whole Earth view above you
 night sky off; while the view is dark the stars of the night sky set the pace, 9.302 and 18.603
 frames per minute, so that they glide instead of jumping. Over a day at Prague Castle that averages
 4.92 and 9.83 frames per minute, depending on the season ([docs/settings.md](docs/settings.md#costs-at-a-glance),
-[docs/pacing.md](docs/pacing.md#rates-with-the-sky)). Switching the night sky off keeps the rate of
-the day; the constellations add no redraws. During a solar eclipse, while the Moon's shadow is in
+[docs/pacing.md](docs/pacing.md#rates-with-the-sky)). By day, while the Moon is in view, its motion
+sets the pace instead: 13.69 to 20.15 frames per minute on a 3840×2160 screen in the default view, for
+a few percent of the time ([docs/pacing.md](docs/pacing.md#the-moons-day-term)). Switching the night
+sky off keeps the rate of the day without the Moon; the constellations add no redraws. During a solar eclipse, while the Moon's shadow is in
 frame, its motion sets the pace too, so that it glides: 5.67 instead of 2.922 frames per minute on a
 3840×2160 screen at the greatest eclipse of 2024-04-08, for a few hours a year
 ([docs/pacing.md](docs/pacing.md#rates-with-the-eclipse)). An orbit or a close
@@ -299,6 +305,8 @@ Thank you, Henning, for making it and for publishing it under a licence that all
   Scientific Visualization Studio (Deep Star Maps 2020), Gaia DR2: ESA/Gaia/DPAC, via Earth Now.
   Constellations and deep-sky objects: [d3-celestial](https://github.com/ofrohn/d3-celestial) by Olaf
   Frohn (BSD 3-Clause).
+- Moon map: [Solar System Scope](https://www.solarsystemscope.com/textures/), licensed under CC BY 4.0,
+  modified.
 
 Earth Live is an independent open-source project. It is not affiliated with, endorsed or sponsored
 by NASA, EUMETSAT, NOAA, CelesTrak, Solar System Scope, GeoNames, KDE or the Earth Now project.

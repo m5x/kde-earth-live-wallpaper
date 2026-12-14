@@ -77,6 +77,21 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+### The Moon and the planets
+
+The Moon map of the night sky is produced by [`tools/build-planets.sh`](tools/build-planets.sh) from
+Solar System Scope's texture `https://www.solarsystemscope.com/textures/download/8k_moon.jpg`, which
+the script fetches and verifies by SHA-256
+(`d1875bcec83588ca25e4802e576f6bb9f88b39e1e403cb41ff55867419c54796`).
+
+| Shipped file | Original source | Licence / required credit | Modification |
+|---|---|---|---|
+| `contents/textures/moon-sky.jpg` | [Solar System Scope](https://www.solarsystemscope.com/textures/) (www.solarsystemscope.com), "Invented and Developed by INOVE": the texture `8k_moon.jpg` (8192×4096), based on NASA elevation and imagery data | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Solar System Scope (www.solarsystemscope.com), CC BY 4.0". The licensed material is provided as is, without warranties (licence §5) | Resized from 8192×4096 to 1024×512 in linear light (Lanczos) and re-encoded as JPEG quality 86, metadata stripped |
+
+The licence sentence of the source page: "Textures in this pack are based on NASA elevation and
+imagery data. [...] Distributed under Attribution 4.0 International license: You may use, adapt, and
+share these textures for any purpose, even commercially."
+
 ### Coefficient tables
 
 Tables of coefficients in the package's code, transcribed from pinned sources
@@ -86,6 +101,7 @@ Tables of coefficients in the package's code, transcribed from pinned sources
 |---|---|---|---|
 | `contents/ui/shadow.mjs` | The Moon's tables 47.A and 47.B of Meeus, *Astronomical Algorithms*, chapter 47, as transcribed in [soniakeys/meeus](https://github.com/soniakeys/meeus) (commit `bfbd9ac2c7f709c94f1dee190c633d24a723f628`, `v3/moonposition/moonposition.go`) | MIT License, Copyright 2013 Sonia Keys (the file; the repository's licence reads Copyright 2018 Sonia Keys). The permission notice is the same text as in [`LICENSE`](LICENSE) ([soniakeys/meeus licence](https://github.com/soniakeys/meeus/blob/master/LICENSE)) | The 60 + 60 rows rewritten as JavaScript arrays with the same numbers |
 | `contents/ui/shadow.mjs` | VSOP87 (Bretagnon & Francou) for the Earth, truncated to 51 terms, and the ecliptic-to-equator rotation, from [Astronomy Engine](https://github.com/cosinekitty/astronomy) by Don Cross (commit `865d3da7d8112bbc7911238052c6af4aaf877181`, `source/js/astronomy.js`) | MIT License, Copyright (c) 2019-2025 Don Cross <cosinekitty@gmail.com>. The permission notice is the same text as in [`LICENSE`](LICENSE) ([Astronomy Engine licence](https://github.com/cosinekitty/astronomy/blob/master/LICENSE)) | The Earth's series copied with the same numbers; the evaluation rewritten in the module |
+| `contents/ui/skybodies.mjs` | The visual magnitude models of the Moon and the planets of [Astronomy Engine](https://github.com/cosinekitty/astronomy) by Don Cross (commit `865d3da7d8112bbc7911238052c6af4aaf877181`, `source/js/astronomy.js`, `MoonMagnitude`, `VisualMagnitude` and `SaturnMagnitude`: the polynomials after Hilton 2005 and the Astronomical Almanac, Saturn's ring term after Schlyter) | MIT License, Copyright (c) 2019-2025 Don Cross <cosinekitty@gmail.com>. The permission notice is the same text as in [`LICENSE`](LICENSE) ([Astronomy Engine licence](https://github.com/cosinekitty/astronomy/blob/master/LICENSE)) | The coefficients copied with the same numbers; the evaluation rewritten in the module with the astronomy module's distances and phase angle |
 
 ### Loaded at runtime
 
@@ -111,8 +127,9 @@ d3-celestial (BSD 3-Clause, notice above). `proper-motion.json` holds the proper
 *Yale Bright Star Catalogue*.
 
 The files in `tests/node/fixtures/horizons/` in the repository (not part of the package) are the
-reference the Moon and planet accuracy test compares the astronomy module with: observer tables of
-the Moon, the Sun and the planets from the Earth's centre, the raw responses of
+reference the Moon and planet accuracy tests compare the astronomy and sky bodies modules with:
+observer tables of the Moon, the Sun and the planets from the Earth's centre and of the Moon from
+Prague Castle (`moon-prague.txt`), the raw responses of
 [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) (Solar System Dynamics Group, NASA/JPL-Caltech;
 the Moon, the Sun, Mercury and Venus from the DE441 ephemeris, Mars to Neptune from the system
 solutions the response headers name), written with their queries by

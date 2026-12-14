@@ -24,7 +24,9 @@ import assert from "node:assert/strict";
 import * as pacing from "../../package/contents/ui/pacing.mjs";
 import * as sky from "../../package/contents/ui/sky.mjs";
 import { VIEWS, cameraBasis, frameGeometry } from "../../package/contents/ui/camera.mjs";
-import { subsolarOfDate } from "../../package/contents/ui/astronomy.mjs";
+import { subsolarOfDate, moonPositionEarthFixed } from "../../package/contents/ui/astronomy.mjs";
+import { projectToScreen } from "../../package/contents/ui/camera.mjs";
+import { moonImageSpeed, skyMoon } from "../../package/contents/ui/skybodies.mjs";
 import { FALLBACK_PLACE } from "../../package/contents/ui/place.mjs";
 
 const DEG = Math.PI / 180;
@@ -272,6 +274,166 @@ test("the interval per view, motion mode and orientation by day and while dark",
     assert.ok(relDiff(day, 1000 / (360 / 86400 * DEG * 0.62 * 1080)) <= 1e-12, `${day}`);
 });
 
+// --- The Moon's day term ---------------------------------------------------------------
+
+// The Moon's image speed, derived independently: the Moon's centre (astronomy.mjs) projected with
+// camera.mjs at t − 5 s and t + 5 s, each with the camera of its instant; device px per second.
+function centralSpeed(cameraAt, t, w, h) {
+    const a = projectToScreen(moonPositionEarthFixed(t - 5000), cameraAt(t - 5000), w, h);
+    const b = projectToScreen(moonPositionEarthFixed(t + 5000), cameraAt(t + 5000), w, h);
+    return Math.hypot(b.x - a.x, b.y - a.y) / 10;
+}
+
+// The scheduler's rule for a view: { dark, moon, interval } with the Moon's term from skybodies.mjs
+// (only evaluated in a view that is not dark, as RedrawScheduler.qml does).
+function withMoon(args, t, cameraAt, nightSky) {
+    const dark = sky.exposureAt(args.camera.lat, args.camera.lon, t).dark;
+    let moon;
+    if (!pacing.skyEntersPacing(dark)) {
+        const s = moonImageSpeed({ camera: cameraAt(t), cameraLater: cameraAt(t + pacing.MOON_PACING.stepMs), timeMs: t,
+            stepMs: pacing.MOON_PACING.stepMs, pixelWidth: args.pixelWidth, pixelHeight: args.pixelHeight });
+        moon = { nightSky: nightSky, inFrame: s.inFrame, visible: s.visible, pxPerSec: s.pxPerSec };
+    }
+    return { dark: dark, moon: moon, interval: pacing.redrawIntervalWithSkyMs(Object.assign({ dark: dark, moon: moon }, args)) };
+}
+
+// The same over the term's step: the chord from t to t + MOON_PACING.stepMs, as the rule defines it.
+function chordSpeed(cameraAt, t, w, h) {
+    const step = pacing.MOON_PACING.stepMs;
+    const a = projectToScreen(moonPositionEarthFixed(t), cameraAt(t), w, h);
+    const b = projectToScreen(moonPositionEarthFixed(t + step), cameraAt(t + step), w, h);
+    return Math.hypot(b.x - a.x, b.y - a.y) / (step / 1000);
+}
+
+const fpm = (ms) => (60000 / ms).toFixed(2);
+const fixedAt = (camera) => () => camera;
+
+test("the Moon's day term: Whole Earth by day with the Moon in frame, at both orientations", () => {
+    const t = Date.parse("2026-01-06T14:20:00Z");
+    const camera = cameraOf("wholeEarth", 0, 0);
+    const report = [];
+    for (const { w, h } of SIZES) {
+        for (const maxFps of [30, 60]) {
+            const args = skyArgs({ camera: camera, pixelWidth: w, pixelHeight: h, maxFps: maxFps });
+            const r = withMoon(args, t, fixedAt(camera), true);
+            assert.equal(r.dark, 0, "by day");
+            assert.ok(r.moon.inFrame && r.moon.visible, "the Moon is in frame");
+            const expectedSpeed = centralSpeed(fixedAt(camera), t, w, h);
+            assert.ok(relDiff(r.moon.pxPerSec, expectedSpeed) <= 0.01, `${r.moon.pxPerSec} vs ${expectedSpeed}`);
+            const globe = globeMs(args);
+            const expected = Math.min(globe, clamp(1000 / expectedSpeed, maxFps, 60000));
+            assert.ok(relDiff(r.interval, expected) <= 0.01, `${w}×${h}: ${r.interval} vs ${expected}`);
+            assert.ok(r.interval < globe, "the Moon binds");
+            assert.equal(pacing.redrawIntervalWithSkyMs(Object.assign({ dark: 0 }, args)), globe, "without moon: today's interval");
+            if (maxFps === 30)
+                report.push(`${w}×${h}: ${r.moon.pxPerSec.toFixed(3)} px/s, ${fpm(globe)} → ${fpm(r.interval)} fpm`);
+        }
+    }
+    console.log("pacing: the Moon's day term, Whole Earth over 0° N 0° E at 2026-01-06 14:20 UTC: " + report.join("; "));
+});
+
+test("the Moon's day term: Horizon over Prague by day, the globe binds", () => {
+    const t = Date.parse("2026-01-01T07:30:00Z");
+    for (const { w, h } of SIZES) {
+        const camera = cameraOf("horizon");
+        const args = skyArgs({ camera: camera, pixelWidth: w, pixelHeight: h });
+        const r = withMoon(args, t, fixedAt(camera), true);
+        assert.equal(r.dark, 0, "by day");
+        assert.ok(r.moon.inFrame && r.moon.visible, `${w}×${h}: the Moon is in frame`);
+        assert.equal(r.interval, globeMs(args), "the globe is faster than the Moon");
+        console.log(`pacing: Horizon over Prague at 2026-01-01 07:30 UTC, ${w}×${h}: the Moon ${r.moon.pxPerSec.toFixed(3)} px/s, ${fpm(r.interval)} fpm`);
+    }
+});
+
+test("the Moon's day term: dark views keep the sky's interval", () => {
+    const cases = [
+        { t: Date.parse("2026-09-06T20:30:00Z"), camera: cameraOf("horizon") },
+        { t: Date.parse("2026-05-19T17:00:00Z"), camera: cameraOf("wholeEarth", -33.87, 151.21) },
+        { t: Date.parse("2026-01-23T02:45:00Z"), camera: cameraOf("wholeEarth", 0, 0) },
+    ];
+    for (const c of cases) {
+        for (const { w, h } of SIZES) {
+            const args = skyArgs({ camera: c.camera, pixelWidth: w, pixelHeight: h });
+            const r = withMoon(args, c.t, fixedAt(c.camera), true);
+            assert.ok(pacing.skyEntersPacing(r.dark), "dark");
+            assert.equal(r.moon, undefined, "the Moon's term is not evaluated in a dark view");
+            // Even with the Moon in frame, a dark view's interval is the sky's.
+            const moving = { nightSky: true, inFrame: true, visible: true, pxPerSec: 100 };
+            assert.equal(pacing.redrawIntervalWithSkyMs(Object.assign({ dark: r.dark, moon: moving }, args)),
+                pacing.redrawIntervalWithSkyMs(Object.assign({ dark: r.dark }, args)));
+        }
+    }
+});
+
+test("the Moon's day term: today's interval with the Moon out of frame, behind the Earth or the night sky off", () => {
+    const camera = cameraOf("wholeEarth", 0, 0);
+    const args = skyArgs({ camera: camera });
+    const globe = globeMs(args);
+    // Out of frame: 2026-01-06 12:00 UTC.
+    const out = withMoon(args, Date.parse("2026-01-06T12:00:00Z"), fixedAt(camera), true);
+    assert.equal(out.moon.inFrame, false);
+    assert.equal(out.moon.pxPerSec, 0);
+    assert.equal(out.interval, globe);
+    // In frame by day but the night sky off, or the Moon hidden behind the Earth: no term.
+    const t = Date.parse("2026-01-06T14:20:00Z");
+    const off = withMoon(args, t, fixedAt(camera), false);
+    assert.equal(off.interval, globe, "night sky off");
+    const hidden = { nightSky: true, inFrame: true, visible: false, pxPerSec: 100 };
+    assert.equal(pacing.redrawIntervalWithSkyMs(Object.assign({ dark: 0, moon: hidden }, args)), globe, "behind the Earth");
+    // The skybodies rule for "behind the Earth": Sydney 2026-05-19 17:00 UTC, the Moon in frame but hidden.
+    const sydney = cameraOf("wholeEarth", -33.87, 151.21);
+    const m = skyMoon({ camera: sydney, width: 3840, height: 2160, timeMs: Date.parse("2026-05-19T17:00:00Z"),
+        sunDirection: { x: 1, y: 0, z: 0 } });
+    assert.ok(m.inFrame && !m.visible, "the Moon in frame behind the Earth");
+});
+
+test("the Moon's day term in the orbit and sun motions", () => {
+    const t = Date.parse("2026-01-06T14:20:00Z");
+    const base = cameraOf("wholeEarth", 0, 0);
+    const orbitAt = (ms) => Object.assign({}, base, { lon: wrap180(0.4 * (ms - t) / 1000) });
+    const args = skyArgs({ motion: "orbit", camera: base });
+    const r = withMoon(args, t, orbitAt, true);
+    assert.ok(r.moon.inFrame && r.moon.visible);
+    // The orbiting camera turns the Moon's image along a curve: the 60 s chord is the rule's speed,
+    // within 2 % of the instantaneous one.
+    const speed = chordSpeed(orbitAt, t, 3840, 2160);
+    assert.ok(relDiff(r.moon.pxPerSec, speed) <= 1e-9, `orbit: ${r.moon.pxPerSec} vs ${speed}`);
+    assert.ok(relDiff(r.moon.pxPerSec, centralSpeed(orbitAt, t, 3840, 2160)) <= 0.02, "orbit: near the instantaneous speed");
+    assert.equal(r.interval, Math.min(globeMs(args), clamp(1000 / r.moon.pxPerSec, 30, 60000)));
+    console.log(`pacing: the Moon's term in orbit, Whole Earth 3840×2160: ${r.moon.pxPerSec.toFixed(2)} px/s, globe ${fpm(globeMs(args))} fpm, `
+        + `with the Moon ${fpm(r.interval)} fpm`);
+    // "sun": the camera follows the sub-solar point 55° west; the Moon's speed counts the camera's motion.
+    const sunAt = (ms) => Object.assign({}, base, { lon: wrap180(subsolarOfDate(ms).lon + pacing.DEFAULT_SUN_OFFSET) });
+    const sunArgs = skyArgs({ motion: "sun", camera: sunAt(t) });
+    const s = withMoon(sunArgs, t, sunAt, true);
+    if (s.moon && s.moon.inFrame && s.moon.visible) {
+        const expected = chordSpeed(sunAt, t, 3840, 2160);
+        assert.ok(relDiff(s.moon.pxPerSec, expected) <= 1e-9, `sun: ${s.moon.pxPerSec} vs ${expected}`);
+    }
+    console.log(`pacing: the Moon's term in sun motion at 2026-01-06 14:20 UTC: ${s.moon ? (s.moon.inFrame ? s.moon.pxPerSec.toFixed(3) + " px/s" : "out of frame") : "dark"}, `
+        + `${fpm(s.interval)} fpm`);
+});
+
+test("moonEntersPacing: the gate at dark 0.01, the night sky, in frame and visible", () => {
+    const yes = { nightSky: true, inFrame: true, visible: true };
+    assert.equal(pacing.moonEntersPacing(Object.assign({ dark: 0.01 }, yes)), true, "0.01 is not dark");
+    assert.equal(pacing.moonEntersPacing(Object.assign({ dark: 0.0101 }, yes)), false, "0.0101 is dark");
+    assert.equal(pacing.moonEntersPacing(Object.assign({}, yes, { dark: 0, nightSky: false })), false);
+    assert.equal(pacing.moonEntersPacing(Object.assign({}, yes, { dark: 0, inFrame: false })), false);
+    assert.equal(pacing.moonEntersPacing(Object.assign({}, yes, { dark: 0, visible: false })), false);
+    assert.equal(pacing.moonIntervalMs({ moonPxPerSec: 0, maxFps: 30, maxIntervalMs: 60000 }), 60000);
+    assert.equal(pacing.moonIntervalMs({ moonPxPerSec: 0.25, maxFps: 30, maxIntervalMs: 60000 }), 4000);
+    assert.equal(pacing.moonIntervalMs({ moonPxPerSec: 0.25, maxFps: 30, maxIntervalMs: 60000, timeScale: 40 }), 100);
+    assert.equal(pacing.moonIntervalMs({ moonPxPerSec: 1e6, maxFps: 30, maxIntervalMs: 60000 }), 1000 / 30);
+    assert.ok(Object.isFrozen(pacing.MOON_PACING));
+    assert.equal(pacing.MOON_PACING.thresholdPx, 1);
+    assert.equal(pacing.MOON_PACING.stepMs, 60000);
+    for (const bad of [NaN, -1, "1", undefined])
+        assert.throws(() => pacing.moonIntervalMs({ moonPxPerSec: bad, maxFps: 30, maxIntervalMs: 60000 }), TypeError, String(bad));
+    assert.throws(() => pacing.moonEntersPacing({ nightSky: 1, inFrame: true, visible: true, dark: 0 }), TypeError);
+    assert.throws(() => pacing.redrawIntervalWithSkyMs(Object.assign({ dark: 0, moon: "yes" }, skyArgs())), TypeError);
+});
+
 // --- Purity -------------------------------------------------------------------------
 
 test("no sky pacing function reads the clock", () => {
@@ -281,6 +443,9 @@ test("no sky pacing function reads the clock", () => {
         pacing.skyPxPerRad(skyArgs({ camera: cameraOf("sideView") })),
         pacing.skyIntervalMs(skyArgs({ motion: "orbit" })),
         pacing.redrawIntervalWithSkyMs(Object.assign({ dark: 1 }, skyArgs({ camera: cameraOf("closeUp") }))),
+        pacing.moonEntersPacing({ nightSky: true, inFrame: true, visible: true, dark: 0 }),
+        pacing.moonIntervalMs({ moonPxPerSec: 0.3, maxFps: 30, maxIntervalMs: 60000 }),
+        pacing.redrawIntervalWithSkyMs(Object.assign({ dark: 0, moon: { nightSky: true, inFrame: true, visible: true, pxPerSec: 0.3 } }, skyArgs())),
     ];
     const expected = run();
     const RealDate = globalThis.Date;

@@ -83,6 +83,11 @@ magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$
 # truncated map (the shipped map's first 100 bytes: the KTX header without its image data).
 cp build/package/contents/textures/milkyway.ktx "$out_dir/fixtures/milkyway-pause.ktx"
 head -c 100 build/package/contents/textures/milkyway.ktx >"$out_dir/fixtures/milkyway-truncated.ktx"
+# Moon maps for tests/pacing/tst_skybodies.qml: copies of the shipped map, each loaded by one test
+# only, so none is in Qt's pixmap cache when its test requests it (moon-missing.jpg is not written).
+for n in 0 1 2 3; do
+    cp build/package/contents/textures/moon-sky.jpg "$out_dir/fixtures/moon-load-$n.jpg"
+done
 
 # LANG alone decides the locale (the gate environment sets C.UTF-8), so the info line's date and
 # numbers are the same whatever LC_* variables the caller's session sets.

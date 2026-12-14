@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: MIT
-// The night sky: the container of the night-sky items, which are drawn over the whole view and
-// add their light to the globe below (MilkyWay.qml: the Milky Way, under StarField.qml: the
-// stars), and, while the constellations are on, of SkyLabels.qml over them (the constellation
-// figures, names and deep-sky objects). It turns EarthView's inputs into the items' shared inputs: the camera uniforms for the
-// whole view, the sky matrix of the instant (sky.mjs: precession to the date and the Earth's
-// rotation) and upstream's exposure (sky.mjs exposure(): the star exposure, dark, deep and the
-// Milky Way strength). It changes what it draws only in update(), which EarthView calls on each
-// scheduler update, so nothing changes while the view is paused; it owns no timer, animation or
-// clock read. See docs/renderer.md "Night sky" and "Milky Way".
+// The night sky: the container of the night-sky items, which are drawn over the whole view
+// (MilkyWay.qml: the Milky Way, under StarField.qml: the stars, under SkyBodies.qml: the planets
+// as points and the Moon as a lit disc), and, while the constellations are on, of SkyLabels.qml
+// over them (the constellation figures, names and deep-sky objects, and the names of the Moon and
+// the planets). The Milky Way, the stars and the planets add their light to what lies below; the
+// Moon's disc is drawn over it. It turns EarthView's inputs into the items' shared inputs: the
+// camera uniforms for the whole view, the sky matrix of the instant (sky.mjs: precession to the
+// date and the Earth's rotation) and upstream's exposure (sky.mjs exposure(): the star exposure,
+// dark, deep and the Milky Way strength). It changes what it draws only in update(), which
+// EarthView calls on each scheduler update, so nothing changes while the view is paused; it owns no
+// timer, animation or clock read. See docs/renderer.md "Night sky", "Milky Way" and "The Moon and
+// the planets".
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -30,8 +33,9 @@ Item {
     // The factor on the stars' size: the device pixel ratio (docs/decisions.md "Night sky");
     // tests set it to stand in for another ratio.
     property real sizeScale: sky.devicePixelRatio
-    // The Milky Way map (EarthView.milkyWayMap).
+    // The Milky Way map (EarthView.milkyWayMap) and the Moon map (EarthView.skyMoonMap).
     property url milkyWayMap
+    property url moonMap
     // Whether the constellations are on (EarthView.skyLabels as of the last scheduler update):
     // SkyLabels.qml exists only while it is true.
     property bool labelsOn: false
@@ -63,12 +67,15 @@ Item {
     signal loaded()
     // Emitted once when the Milky Way map has loaded; EarthView asks the scheduler for an update.
     signal milkyWayReady()
+    // Emitted once when the Moon map has loaded; EarthView asks the scheduler for an update.
+    signal moonMapReady()
 
     // Called on each scheduler update: latches whether the sky is drawn and redraws its items.
     function update() {
         priv.shown = starField.tableReady && sky.globeShown && sky.frame !== null && sky.skyMatrix !== null;
         milkyWay.update();
         starField.update();
+        skyBodies.update();
         if (skyLabelsLoader.item)
             (skyLabelsLoader.item as SkyLabels).update();
     }
@@ -111,6 +118,25 @@ Item {
         onLoaded: sky.loaded()
     }
 
+    // The planets and the Moon over the stars.
+    SkyBodies {
+        id: skyBodies
+        objectName: "skyBodies"
+
+        anchors.fill: parent
+        visible: priv.shown
+        timeMs: sky.timeMs
+        cameraParams: sky.cameraParams
+        sunDirection: sky.sunDirection
+        devicePixelRatio: sky.devicePixelRatio
+        exposure: sky.exposure
+        sizeScale: sky.sizeScale
+        frame: sky.frame
+        moonMap: sky.moonMap
+
+        onMoonMapReady: sky.moonMapReady()
+    }
+
     // The constellations over the stars: declared last, so they draw on top. Loaded synchronously
     // while labelsOn is true, so the update that switches them on lays them out.
     Loader {
@@ -127,6 +153,8 @@ Item {
             dark: sky.skyExposure ? sky.skyExposure.dark : 0
             sizeScale: sky.sizeScale
             devicePixelRatio: sky.devicePixelRatio
+            // Written by skyBodies.update(), which update() calls first.
+            bodyAnchors: skyBodies.labelAnchors
 
             onLoaded: sky.loaded()
         }

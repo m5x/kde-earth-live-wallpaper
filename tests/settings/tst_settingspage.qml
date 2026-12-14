@@ -554,6 +554,10 @@ Item {
             verify(all.indexOf("Gaia DR2: ESA/Gaia/DPAC") >= 0, "the Milky Way map is credited");
             const sky = find(host, "skyCredit");
             verify(sky.visible && sky.height > 0, "the sky credit is visible in mode " + data.mode);
+            verify(all.indexOf("Moon map: Solar System Scope (solarsystemscope.com), licensed under CC BY 4.0, modified.") >= 0,
+                "the Moon map is credited");
+            const moon = find(host, "moonCredit");
+            verify(moon.visible && moon.height > 0, "the Moon map credit is visible in mode " + data.mode);
         }
 
         // --- Layout ---------------------------------------------------------------------------

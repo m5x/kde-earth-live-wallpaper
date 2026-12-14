@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Proof that Qt Quick imports the package's sky module and the sky section of the pacing
-// module (the same files the Node tests import, with their imports of astronomy.mjs and
+// module (with the Moon's day term) (the same files the Node tests import, with their imports of astronomy.mjs and
 // camera.mjs) and evaluates them to the same answers. The expected values are what the
 // modules return under Node for the same inputs.
 import QtQuick
@@ -45,5 +45,17 @@ TestCase {
             maxFps: 30, maxIntervalMs: 60000, dark: 1,
         });
         verify(Math.abs(ms - 3225.2836133644646) <= 1e-9, "interval: " + ms);
+    }
+
+    function test_redrawIntervalWithTheMoon() {
+        // Whole Earth over 0° N 0° E, 3840×2160, fixed, maxFps 30, by day with the Moon in frame
+        // (its speed as skybodies.mjs moonImageSpeed gives it at 2026-01-06 14:20 UTC).
+        const camera = { lat: 0, lon: 0, zoom: 0.62, pitch: 0, heading: 0, tilt: 18, fov: 30, shiftX: 0, shiftY: 0 };
+        const ms = Pacing.redrawIntervalWithSkyMs({
+            motion: "fixed", speed: 0.4, camera: camera, pixelWidth: 3840, pixelHeight: 2160,
+            maxFps: 30, maxIntervalMs: 60000, dark: 0,
+            moon: { nightSky: true, inFrame: true, visible: true, pxPerSec: 0.26323054487521796 },
+        });
+        verify(Math.abs(ms - 3798.951221538674) <= 1e-9, "interval: " + ms);
     }
 }

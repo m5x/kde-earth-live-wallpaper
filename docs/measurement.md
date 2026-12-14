@@ -203,7 +203,16 @@ nix develop --command node --input-type=module -e 'import { exposureAt } from ".
 ```
 
 A place by day has `dark` 0.00; a dark place that is not deep night has `dark` above 0.01 and `deep`
-0.00; a place in deep night has `deep` near 1.00. Set `PlaceLongitude` (and `PlaceLatitude` 50.09) to
+0.00; a place in deep night has `deep` near 1.00. Whether the Moon is in frame and visible in Whole
+Earth at this moment, for the same places, with its speed on the 3840×2160 / 2160×3840 screen
+(`package/contents/ui/skybodies.mjs` `moonImageSpeed`; `-` where it is not in view):
+
+```sh
+nix develop --command node --input-type=module -e 'import { moonImageSpeed } from "./package/contents/ui/skybodies.mjs"; import { exposureAt } from "./package/contents/ui/sky.mjs"; import { VIEWS } from "./package/contents/ui/camera.mjs"; const t = Date.now(); for (let lon = -180; lon <= 180; lon += 15) { const camera = Object.assign({ lat: 50.09, lon }, VIEWS.wholeEarth); const r = [[3840, 2160], [2160, 3840]].map(([w, h]) => moonImageSpeed({ camera, timeMs: t, stepMs: 60000, pixelWidth: w, pixelHeight: h })); console.log(String(lon).padStart(4), "dark", exposureAt(50.09, lon, t).dark.toFixed(2), "Moon", r.map((m) => (m.inFrame && m.visible ? m.pxPerSec.toFixed(3) + " px/s" : "-")).join(" / ")); }'
+```
+
+The Moon stays in a view for at most a few hours; plan scenario 8h for a moment when a place by day
+shows it, and the scenarios by day without the Moon for one when it does not. Set `PlaceLongitude` (and `PlaceLatitude` 50.09) to
 one of them, and re-run the command if the run lasts long enough for the place to cross into another
 state. The expected frames per minute are computed from the pacing model for Whole Earth with the
 default settings ([pacing.md](pacing.md#rates-with-the-sky)); "landscape" is the 3840×2160 screen,
@@ -211,13 +220,14 @@ default settings ([pacing.md](pacing.md#rates-with-the-sky)); "landscape" is the
 
 | # | Scenario | Set-up | Command | Expected `fpm` (landscape / portrait) |
 |---|---|---|---|---|
-| 8a | `fixed`, night sky on, by day | `Motion` `fixed`, `NightSky` true, a place with `dark` 0.00 | `tools/measure.sh sky-day 300 > sky-day.md` | 2.92 / 2.92, the same as 2b by day |
+| 8a | `fixed`, night sky on, by day | `Motion` `fixed`, `NightSky` true, a place with `dark` 0.00 and the Moon out of frame (the second command below) | `tools/measure.sh sky-day 300 > sky-day.md` | 2.92 / 2.92, the same as 2b by day |
 | 8b | `fixed`, night sky on, dark but not deep night | as 8a, a place with `dark` above 0.01 and `deep` 0.00 | `tools/measure.sh sky-dark 300 > sky-dark.md` | 18.60 / 18.71; prices the pacing rule with the stars alone |
 | 8c | `fixed`, night sky on, deep night | as 8a, a place with `deep` near 1.00 | `tools/measure.sh sky-deep 300 > sky-deep.md` | 18.60 / 18.71, as 8b; the GPU busy and power rows against 8b price the Milky Way's pass |
 | 8d | `fixed`, night sky off, deep night | as 8c with `NightSky` false | `tools/measure.sh sky-off-deep 300 > sky-off-deep.md` | 2.92 / 2.92; every row of 8c against 8d prices the whole night sky at night |
 | 8e | `fixed`, constellations on, deep night | as 8c with `SkyLabels` true | `tools/measure.sh sky-labels 300 > sky-labels.md` | 18.60 / 18.71, as 8c; the `plasmashell CPU %` against 8c prices the labels |
 | 8f | `orbit`, night sky on, one full orbit | `Motion` `orbit` (default speed), `NightSky` true | `tools/measure.sh sky-orbit 900 > sky-orbit.md` | per minute near 1800 while the camera is over the dark side and 280.48 by day (2a's rate); 972.53 / 972.71 over the whole orbit, which is dark for 45.6 % of its 15 minutes when it starts above the default place at 00:00 UTC on 20 March 2026 (the share follows the season) |
-| 8g | GPU memory once the Milky Way map has loaded | 8c and 8d in Whole Earth; then `View` `closeUp` with `Clouds` `live` in deep night, night sky on and off | the `… GPU memory` rows of 8c, 8d and the Close-up runs | the differences of [renderer.md](renderer.md#textures)'s night-sky table; [hardware-checklist.md section 9](hardware-checklist.md#9-the-milky-way-map) checks that the map stays BC1 |
+| 8g | GPU memory once the Milky Way map has loaded | 8c and 8d in Whole Earth; then `View` `closeUp` with `Clouds` `live` in deep night, night sky on and off | the `… GPU memory` rows of 8c, 8d and the Close-up runs | the differences of [renderer.md](renderer.md#textures)'s night-sky table (the star table and meshes 1.42 MB, the Milky Way map 4.19 MB, and the Moon map 2.80 MB once the Moon has been in view since the night sky was switched on); [hardware-checklist.md section 9](hardware-checklist.md#9-the-milky-way-map) checks that the map stays BC1 |
+| 8h | `fixed`, night sky on, by day with the Moon in frame | as 8a, a place with `dark` 0.00 where the Moon is in frame and visible (the second command below) | `tools/measure.sh sky-moon-day 300 > sky-moon-day.md` | the Moon's day term ([pacing.md](pacing.md#the-moons-day-term)): 13.69 to 20.15 / 13.69 to 18.20 while the Moon is in frame, depending on the Moon's speed on screen (60 divided by the seconds it takes to move one pixel: at 0.263 px/s, 15.79 / 15.79); 2.92 / 2.92 once it has left the frame |
 
 ### Solar-eclipse scenarios
 

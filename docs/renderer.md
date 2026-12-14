@@ -560,14 +560,19 @@ with the item's full rect), the sky matrix of the instant (`sky.mjs` `skyMatrix(
 J2000.0 to the date, then the rotation by −GMST) and upstream's exposure for the camera (`sky.mjs`
 `exposure()`: `dark`, `deep`, the star exposure, 2.2 on the day side and up to 60.2 in deep night, and
 the Milky Way strength `0.085 · deep`). Its items are `MilkyWay.qml`, the [Milky Way](#milky-way),
-above it `StarField.qml`, the stars, and, while the constellations are on, `SkyLabels.qml` over them,
-the [constellations and deep-sky objects](#constellations-and-deep-sky-objects). `shaders/earth.frag`
-and `earthEffect` are the same with the night sky on or off.
+above it `StarField.qml`, the stars, above them `SkyBodies.qml`, [the Moon and the
+planets](#the-moon-and-the-planets), and, while the constellations are on, `SkyLabels.qml` over them,
+the [constellations and deep-sky objects](#constellations-and-deep-sky-objects) with the names of the
+Moon and the planets. `shaders/earth.frag` and `earthEffect` are the same with the night sky on or
+off.
 
 **Composition.** The night-sky items draw with `blending: true` and output alpha 0, so Qt Quick's
 premultiplied blending adds their colour to what lies below: the globe item's opaque black outside the
 disc, the atmosphere glow next to the limb, and for the stars the Milky Way, which is declared first
-and so drawn first. The night sky never darkens a pixel. The Earth hides a
+and so drawn first. The one exception is the Moon's disc: it is drawn over what lies below
+(premultiplied alpha equal to its coverage), so it hides the stars, the planets, the Milky Way and the
+atmosphere glow behind it; apart from the Moon's disc the night sky never darkens a pixel. The Earth
+hides a
 star with the renderer's own limb coverage: for the ray through the pixel's centre,
 `coverage = tca > 0 ? clamp(0.5 + (1 − m) / (pixelAngle · tca), 0, 1) : 0` with
 `pixelAngle = planePerPixel / |q|`, exactly as `earth.frag` antialiases the limb, and the star's
@@ -617,8 +622,8 @@ whether it is shown (star table and globe textures loaded, inputs present) in it
 the same handler calls; the meshes' uniforms follow the time and camera that the scheduler writes. A
 change of `nightSky` while paused therefore draws nothing until the next update, and the star table
 reaching `Image.Ready` asks the scheduler for one update. The night-sky items own no timer,
-animation or clock read. With `nightSky` off there is no `NightSky` item, and neither the star table
-nor the Milky Way map is loaded.
+animation or clock read. With `nightSky` off there is no `NightSky` item, and neither the star table,
+the Milky Way map nor the Moon map is loaded.
 
 **Cost per frame**, computed from the shipped table and the mesh layout (at the fallback place,
 2024-12-21 00:00 UTC; fragments counted as the quad area on screen):
@@ -652,6 +657,93 @@ in [pacing.md](pacing.md#the-schedulers-sky-term).
 - From deep night to the day side the flux ratio is 10.23 against upstream's 10.14
   (`(60.2 / 2.2)^0.7`).
 - A red star (B−V 1.58) has a linear red-to-blue ratio of 2.12, a blue one (B−V −0.23) 0.71.
+
+### The Moon and the planets
+
+`SkyBodies.qml`, between the star field and the constellations in `NightSky`, draws the Moon and the
+seven planets at their directions as seen from the camera. Its computations are in the pure module
+`skybodies.mjs` ([development.md](development.md#sky-bodies-module)); the positions, rotations, radii
+and distances come from `astronomy.mjs`'s "Other bodies" functions.
+
+**Directions from the camera.** The camera stands several Earth radii out, so the Moon's direction
+from the camera differs from its direction from the Earth's centre: the Moon is placed at
+`M − P` (its centre `M` from `moonPositionEarthFixed`, the camera position `P`), a planet at
+`skyMatrix(t) · planetGeocentricJ2000(t) − P`. Over January 2026 (every 10 minutes, at Prague Castle,
+0° N 0° E and Sydney, both 4K orientations) the Moon's parallax from the camera reaches 5.95° in Far
+Out, which moves its image by up to 579 px against its direction from the Earth's centre (Whole Earth
+274 px, Side View 225 px, Close-up 140 px, Horizon 69 px); for the planets it stays below 0.011°.
+
+**The Moon.** A lit, textured disc drawn by `shaders/body.frag` on a `ShaderEffect` sized to the
+Moon's screen rectangle (the sphere-rect rule of `globeScreenRect` with a 2 px pad, clamped to the
+item): per pixel the view ray against the unit sphere in Moon radii, with the limb coverage of
+`earth.frag`; the hit point mapped to the equirectangular map `moon-sky.jpg` (longitude 0 at the
+centre, east to the right) with one `textureLod` tap at the level of detail of the pixel's footprint;
+the colour decoded to linear light and lit with upstream's body material (Earth Now `planetMat` with
+the Moon's values of `moonMat`): Minnaert light with `rough` = 0.55 and the night-side ambient
+(0.0045, 0.006, 0.009), without earthshine. The uniforms (`skybodies.mjs` `skyMoon()`) are in Moon
+radii in the Moon's body frame: `R = skyMatrix(t) · bodyToIcrf("moon", t)` turns the body frame to the
+Earth-fixed frame, and the camera, its axes, the renderer's Sun direction and the Earth's centre are
+turned back by `Rᵀ`. The Moon therefore shows its true phase as seen from the camera and its true
+face turned the right way: from the Earth's centre its disc centre lies within 0.10° in longitude of
+JPL Horizons' sub-observer point; its latitude and the position angle of its north pole lie within
+1.56° and 1.55° (`astronomy.mjs` takes the Moon's pole from the IAU mean elements without their
+periodic terms). The Earth in front hides the Moon per pixel: along the same ray the shader computes
+the Earth's limb coverage (`earthPos`, `earthRadius` in Moon radii) and draws
+`vec4(colour · a, a)` with `a = coverage · (1 − earthCoverage)`, so no pixel of the Earth's disc
+changes and the Moon sets behind the limb with an antialiased edge. The Moon is drawn by day too.
+
+**The Moon map.** `contents/textures/moon-sky.jpg` (1024×512, [Textures](#textures)) is an invisible
+mipmapped `Image`. It is requested in the first update at which the Moon is in frame and visible (any
+part of its disc not hidden by the Earth) and kept from then on while the night sky is on; reaching
+`Image.Ready` asks the scheduler for one update, from which the Moon is drawn (latched in `update()`).
+A map that ends in `Image.Error` logs one warning ("SkyBodies: the Moon map failed to load") and is
+not retried; the Moon is then not drawn.
+
+**The planets.** Each planet is a point with the star image of `stars.vert` for its visual magnitude
+at the stars' exposure (`skybodies.mjs` `starImage()`, the same `lum`, `peak`, size, flux, sigma and
+radius, `sizeScale` the device pixel ratio). The magnitudes are geocentric, from the distances and the
+phase angle of `bodyState` with Astronomy Engine's models (within 0.18 mag of Horizons' `APmag`). Each
+point is a small `ShaderEffect` (`shaders/skypoint.frag`) that integrates the Gaussian over each device
+pixel as `stars.frag` does and multiplies it by `1 − coverage` with the Earth's limb coverage of the
+pixel's ray through the whole view, so a planet setting behind the limb fades like a star. A point is
+not drawn by the stars' rule: behind the camera, passing inside the Earth by more than twice its
+drawn radius, or with a flux below 10⁻⁴ (no planet falls below it in 2026, Neptune by day has a flux
+of 0.011). Its linear colour is warm white for Mercury (1, 0.95, 0.88), Venus (1, 0.97, 0.9), Jupiter
+(1, 0.95, 0.85) and Saturn (1, 0.92, 0.75), orange for Mars (1, 0.72, 0.5) and blue-white for Uranus
+(0.8, 0.95, 1) and Neptune (0.7, 0.8, 1). In 2026, Venus at its brightest (−4.87) is a point of
+9.3 px with a flux of 32 by day and 14.1 px with 74 in deep night, Jupiter at its brightest (−2.68)
+6.4 px (flux 15) and 11.2 px (flux 47); the planets' discs are at most 0.91 px wide.
+
+**Drawing order** inside `NightSky`: the Milky Way, the stars, the planets, the Moon (declared after
+the planets, so its disc hides a planet behind it), then the constellations and the names. The names
+of the Moon and the planets are laid out with the constellations' texts
+([Constellations and deep-sky objects](#constellations-and-deep-sky-objects)).
+
+**Updates.** `SkyBodies` computes only in its `update()`, which `NightSky.update()` calls on each
+scheduler update before the constellations lay out: the Moon (`skyMoon()`), the planets
+(`planetPoints()`) and the anchors of their names (`bodyLabelAnchors()`), 0.24 ms per update on the
+development computer (AMD Ryzen 9 5900X, an hour of a night orbit). No binding computes geometry, and
+the item owns no timer, animation or clock read. The Moon's motion by day enters the scheduler's
+interval ([pacing.md](pacing.md#the-moons-day-term)).
+
+**Cost per frame.** The Moon's `ShaderEffect` shades its rectangle: about 41×40 pixels in Whole Earth
+at 3840×2160 (20.8 to 37.8 px across in the built-in views), one texture fetch per pixel of the
+disc. Each drawn planet shades a square of twice its drawn radius plus one pixel, for Venus in deep
+night at 3840×2160 34×34 pixels; the planet items hold no texture.
+
+**Measured** by `tests/render/tst_skybodies.qml` ([Render tests](#render-tests)) in 960×540 and
+540×960 frames on Mesa llvmpipe:
+
+- The Moon at the limb (Whole Earth over 0° N 0° E, 2026-01-23 02:45 UTC): 97 pixels of the Moon's
+  rectangle lie on the Earth's disc (m² < 0.995) and none of the 87,592 disc pixels changes; 48 pixels
+  of the Moon change outside the disc.
+- The Moon's phase on a uniform grey map: a crescent (phase angle 136.6°) has a lit share of 0.110
+  of its disc against an illuminated fraction of 0.137 (the Minnaert light fades towards the
+  terminator), a gibbous Moon (46.2°) 0.847 against 0.846; the bright limb points within 0.38° of
+  the projected Sun direction.
+- Venus over Sydney (2026-05-19 17:00 UTC): its light's centroid lies within 0.001 px of its place,
+  its summed light is 0.9997 of its flux, and 4.11 times that at `sizeScale` 2.
+- A planet behind the Earth changes no pixel.
 
 ## Milky Way
 
@@ -855,6 +947,13 @@ textures.
 `shaders/earth.frag` is one shader: the [solar eclipse](#solar-eclipse) is switched by the uniform
 `eclipseOn`, not by a compiled variant, so no pipeline is compiled when an eclipse starts or ends.
 
+`shaders/body.frag`, next to it, is the body shader: for now it draws [the Moon of the night
+sky](#the-moon-and-the-planets) (the disc, its map, its light and the Earth in front); later parts of
+the Planets and Moon milestone extend it. `shaders/skypoint.frag` draws a planet as a point. Both are
+fragment shaders with Qt Quick's default vertex stage; `body.frag` samples its map with `textureLod`,
+so its GLSL 100 es variant carries `GL_EXT_shader_texture_lod`, as `earth.frag`'s does
+(`qsb -d build/package/contents/shaders/body.frag.qsb`).
+
 `tools/build.sh` compiles every shader to SPIR-V, GLSL 150, GLSL 120 and GLSL 100 es; the star
 field's vertex shader `shaders/stars.vert` is compiled with `-b` (the batchable variant Qt Quick needs
 for vertex shaders), and so is the constellation figures' `shaders/skylines.vert`, with
@@ -883,10 +982,12 @@ nix develop --command qsb -x spirv.100 -o .scratch/earth.spv build/package/conte
 
 The package ships the v1 texture set in `package/contents/textures/`. The directory also holds the
 night-sky data textures `star-table.png`, `sky-lines.png` and `milkyway.ktx`
-([development.md](development.md#night-sky-data)); the [star field](#night-sky) loads
-`star-table.png` while the night sky is on, the [Milky Way](#milky-way) loads `milkyway.ktx` once the
-view has been dark with the night sky on, and the [constellations](#constellations-and-deep-sky-objects)
-load `sky-lines.png` while they and the night sky are on. The day map, the night
+([development.md](development.md#night-sky-data)) and the Moon map `moon-sky.jpg`; the [star
+field](#night-sky) loads `star-table.png` while the night sky is on, the [Milky Way](#milky-way) loads
+`milkyway.ktx` once the view has been dark with the night sky on, [the Moon](#the-moon-and-the-planets)
+loads `moon-sky.jpg` once it has been in view with the night sky on, and the
+[constellations](#constellations-and-deep-sky-objects) load `sky-lines.png` while they and the night
+sky are on. The day map, the night
 map and the normal-specular map are always loaded; `clouds.jpg`, the bundled cloud map, is loaded in
 the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](clouds.md)).
 
@@ -896,6 +997,7 @@ the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](c
 | `night.jpg` | 845027 | 4096×2048 | RGB (sRGB) | `night.jpg`, copied byte for byte |
 | `normal-specular.png` | 1731890 | 2048×1024 | R = normal x, G = normal y, B = ocean mask | `normal.jpg` (red, green) and `specular.jpg` (red), lossless PNG |
 | `clouds.jpg` | 671893 | 2048×1024 | grey = cloud coverage | the alpha channel of `clouds.png`, greyscale JPEG quality 90 |
+| `moon-sky.jpg` | 160614 | 1024×512 | RGB (sRGB) | Solar System Scope's `8k_moon.jpg` (CC BY 4.0, not Earth Now's), 8192×4096, resized in linear light (Lanczos), JPEG quality 86 |
 
 The normal map's blue channel is dropped because the shading reads only its x and y. The packed map
 is a lossless PNG because JPEG's colour transform would bleed the channels into each other. The
@@ -933,6 +1035,12 @@ equals the KTX header's `imageSize`:
 | `milkyway.ktx` | 4096×2048, BC1, 1 level | 4194304 (4.00 MiB, 4.19 MB) |
 | Night sky with the Milky Way map, per screen | | 5614728 (5.35 MiB, 5.61 MB) |
 
+The Moon adds, once it has been in view, its map with a full mip chain (the planets hold no texture):
+
+| Night-sky item | Size | Bytes |
+|---|---|---|
+| `moon-sky.jpg` | 1024×512, RGBA8, 11 levels | 2796204 (2.67 MiB, 2.80 MB) |
+
 The cloud map adds, per cloud mode:
 
 | Cloud mode | Cloud texture | Cloud bytes | Total per screen, night sky off | Night sky on, before the first dark update | Night sky on, Milky Way map loaded |
@@ -944,11 +1052,14 @@ The cloud map adds, per cloud mode:
 
 [decisions.md](decisions.md) sets two budgets of GPU memory per screen: at most 125 MB in views up to
 zoom 1.5 and at most 155 MB in close views (zoom above 1.5); the night sky with the Milky Way map
-counts toward them. Without the constellations, without clouds, with the bundled map and with the
-2048×1024 live map the total is at most 117.5 MB with the Milky Way map loaded (113.3 MB before it,
-111.8 MB with the night sky off), within the 125 MB budget by 7.5 MB. In close views the 4096×2048
-live map brings the total to 151.0 MB (151017272 bytes) with the Milky Way map loaded, within the
-155 MB budget by 4.0 MB, 146.8 MB before the Milky Way map and 145.4 MB with the night sky off.
+and the Moon map counts toward them. Without the constellations, without clouds, with the bundled map
+and with the 2048×1024 live map the total is at most 117.5 MB with the Milky Way map loaded (113.3 MB
+before it, 111.8 MB with the night sky off), within the 125 MB budget by 7.5 MB; with the Moon map
+loaded too it is 120.3 MB (120259044 bytes), within the budget by 4.7 MB (109.1 MB without clouds). In
+close views the 4096×2048 live map brings the total to 151.0 MB (151017272 bytes) with the Milky Way
+map loaded, within the 155 MB budget by 4.0 MB, 146.8 MB before the Milky Way map and 145.4 MB with
+the night sky off; with the Moon map loaded too it is 153.8 MB (153813476 bytes), within the budget by
+1.2 MB.
 
 The constellations add, while they and the night sky are on:
 
@@ -956,20 +1067,22 @@ The constellations add, while they and the night sky are on:
 |---|---|---|
 | `sky-lines.png` | 384×8, RGBA8, 1 level | 12288 (0.01 MB) |
 | Line mesh, vertices and indices | 5,944 and 5,946 | 95104 + 11892 (0.11 MB) |
-| Glyph cache | two single-channel textures, one per font weight | 297731 (0.30 MB) |
-| Constellations, per screen | | 417015 (0.42 MB) |
+| Glyph cache | two single-channel textures, one per font weight | 452064 (0.45 MB) |
+| Constellations, per screen | | 571348 (0.57 MB) |
 
 The glyph cache is Qt Quick's distance-field cache (qtdeclarative
 `src/quick/scenegraph/qsgrhidistancefieldglyphcache.cpp`): one `RED_OR_ALPHA8` texture (one byte per
 texel) per font, sized to the bounding rectangle of the glyph cells allocated in it and re-created
-larger when a new glyph does not fit. Measured with an apitrace trace of the night Horizon view at
-1920×1080 on llvmpipe: two textures with 78 glyphs, 749×217 and 777×174 texels in one run, 777×174 and
-2139×56 in another (the packing order varies between runs), the larger total given above; making all
-218 texts visible uploaded no further glyph. With the constellations on, the totals with the Milky Way
-map loaded become 106.7 MB without clouds, 117.9 MB with the bundled or a 2048×1024 live map (within
-the 125 MB budget by 7.1 MB) and 151.4 MB (151434287 bytes) in close views with the 4096×2048 live map
-(within the 155 MB budget by 3.6 MB); before the first dark update they are 102.5, 113.7 and
-147.2 MB, within the budgets.
+larger when a new glyph does not fit. Measured with apitrace traces of the night Horizon view at
+1920×1080 (45° N 10° E, 2024-12-21 00:00 UTC) on llvmpipe, six runs with and without the eight names
+of the Moon and the planets drawn: two textures, 1026×120 and 1869×176 texels in the largest run and
+777×174 and 877×221 in the smallest (0.33 to 0.45 MB; the packing order varies between runs and
+outweighs the names' glyphs), the larger total given above. With the constellations on, the totals
+with the Milky Way and Moon maps loaded become 109.6 MB without clouds, 120.8 MB (120830392 bytes) with
+the bundled or a 2048×1024 live map (within the 125 MB budget by 4.2 MB) and 154.4 MB (154384824
+bytes) in close views with the 4096×2048 live map (within the 155 MB budget by 0.6 MB); without the
+Moon map they are 106.8, 118.0 and 151.6 MB, and before the first dark update with the Moon map
+105.5, 116.6 and 150.2 MB, all within the budgets.
 
 During a swap the old and the new cloud map exist together until the old one is released. Qt Quick
 creates an `Image`'s texture when a consumer first asks for it, here the shader at the swap, and the
@@ -980,17 +1093,22 @@ scene-graph synchronisation: 2 × 11184812 bytes (123.0 MB in total) from the bu
 125 MB budget of views up to zoom 1.5 by 2.0 MB, 156.6 MB is above both budgets, and 190.1 MB is
 above the 155 MB budget of close views. With the night sky on, each peak is 1.42 MB higher before the
 first dark update, 124.5 MB, 158.0 MB and 191.6 MB, and 5.61 MB higher with the Milky Way map loaded,
-128.6 MB, 162.2 MB and 195.8 MB; the constellations add 0.42 MB to each. The swap to a 2048×1024 live
-map stays within the 125 MB budget before the first dark update (by 0.5 MB, by 0.1 MB with the
-constellations) and is above it with the Milky Way map loaded (128.6 MB, 129.1 MB with the
-constellations); every other peak is above the same budgets as the peak it raises. When the GPU memory
-is actually released is to be confirmed on real hardware.
+128.6 MB, 162.2 MB and 195.8 MB; the Moon map, once loaded, adds 2.80 MB (131.4 MB, 165.0 MB and
+198.6 MB with the Milky Way map, 127.2 MB, 160.8 MB and 194.4 MB before the first dark update) and
+the constellations 0.57 MB to each. The swap to a 2048×1024 live map stays within the 125 MB budget
+before the first dark update while the Moon map is not loaded and the constellations are off (by
+0.5 MB; 125.02 MB with the constellations' larger measured glyph cache) and is above it with the
+Milky Way map or the Moon map loaded (127.2 MB with the Moon map alone, 128.6 MB with the Milky Way
+map, 132.0 MB with both and the constellations); every other peak is above the same budgets as the
+peak it raises. When the GPU memory is actually released is to
+be confirmed on real hardware.
 
 In the process's main memory, Qt Quick's pixmap cache keeps the decoded image of each map an `Image`
 shows (one byte per pixel for a greyscale JPEG: 2 MiB for 2048×1024, 8 MiB for 4096×2048), once per
 process for all views that show the same version. For the Milky Way map it keeps the KTX file's bytes
 as qtbase's KTX reader read them (`QKtxHandler::read`, `src/gui/util/qktxhandler.cpp`, held by
-qtdeclarative's `QSGCompressedTextureFactory`): 4194372 bytes (4.0 MiB) once per process.
+qtdeclarative's `QSGCompressedTextureFactory`): 4194372 bytes (4.0 MiB) once per process. For the Moon map it keeps the decoded colour JPEG as a 32-bit image: 1024 × 512 × 4 = 2097152
+bytes (2.0 MiB) once per process.
 
 `tools/build-textures.sh` produces the four files from Earth Now's files at commit
 `3688d667ab5c31df7db08966ccb49c839b381006`; it needs network access and runs in the dev shell:
@@ -1003,6 +1121,15 @@ It fetches the five source files with git (a blob-filtered fetch of the pinned c
 git-ignored `.scratch/textures/`, checks each against its pinned SHA-256, and writes the shipped
 files without metadata or timestamps, so every run produces byte-identical outputs. Sources,
 licences and credits are listed per file in [`CREDITS.md`](../CREDITS.md).
+
+`tools/build-planets.sh` produces `moon-sky.jpg` from Solar System Scope's `8k_moon.jpg`, pinned by
+URL and SHA-256 in the script's source table, in the same way: it downloads the source once into the
+git-ignored `.scratch/planets/`, checks its SHA-256 and size on every run, and writes the output
+without metadata, byte-identical on every run ([development.md](development.md#textures)):
+
+```sh
+nix develop --command tools/build-planets.sh
+```
 
 ## Render tests
 
@@ -1054,7 +1181,10 @@ drawn. Each `milky-way-*` case is rendered again with the all-black fixture map:
 the globe's item at least 18 % are brighter with the shipped map and the brightest by at least 11
 levels (half the smallest measured values, 36.4 % and 22). Each `sky-labels-*` case also waits until
 the constellations are ready (shown, line table loaded) and asserts that at least one name or object
-is shown. Each `eclipse-*` case asserts that the eclipse is in progress (`eclipseOn` 1).
+is shown. Each `eclipse-*` case asserts that the eclipse is in progress (`eclipseOn` 1). The cases
+with the night sky on also wait until the Moon map has settled; at their instants the Moon is in frame
+in `night-sky-whole-earth-day` (landscape) and Jupiter in `night-sky-whole-earth-night` and
+`sky-labels-whole-earth-night` (landscape).
 
 The Close-up cases stand 2° west of the ±180° meridian so that the meridian crosses the 2×2 pixel
 quads in which GPUs take derivatives; along a quad boundary a derivative-based seam would not show.
@@ -1257,3 +1387,33 @@ the line at 0.2 to 0.8 of its length). The thresholds:
   the night sky off, there is no `SkyLabels` item, no `SkyNames`, no line table `Image` and no line
   `ShaderEffect`.
 - **(i) Cost:** `SkyLabels.update()` is timed 20 times in night Horizon at 1920×1080 and logged.
+
+`tests/render/tst_skybodies.qml` asserts [the Moon and the planets](#the-moon-and-the-planets) in
+960×540 and 540×960 frames with the cloud mode `off`, `motion: "fixed"`, a frozen clock and the
+all-black Milky Way fixture map; each view waits until the night sky is drawn and its Moon map has
+settled (`SkyBodies.settled`: not requested, failed, or loaded and seen by an update). The thresholds:
+
+- **(a) The Moon at the limb** (both orientations, Whole Earth over 0° N 0° E at 2026-01-23 02:45,
+  night sky off against on on one view): the Moon is drawn and its rectangle reaches over the Earth's
+  disc; no pixel whose centre ray hits the Earth (m² < 0.995) changes; at least 20 pixels of the
+  Moon's rectangle outside the disc change.
+- **(b) Phase and orientation** (a crescent at 2026-01-22 12:00 and a gibbous Moon at 2026-01-29
+  12:00, both orientations): the uniform grey fixture Moon map (`build/render/fixtures/moon-grey.png`)
+  and a camera 6 Earth radii above the sub-lunar point looking away from the Earth (pitch 180°, field
+  of view 3°, shifted off the frame centre), which shows the Moon about 104 to 109 pixels across; the
+  disc's lit share (its pixels at least 1 pixel inside the limb brighter than 10 % of the brightest)
+  lies within 0.03 of `skyMoon()`'s illuminated fraction seen from the camera, and the lit pixels'
+  centroid lies within 0.5° of the direction of the Sun projected at the Moon.
+- **(c) A planet point** (both orientations, Whole Earth over Sydney at 2026-05-19 17:00, Venus): the
+  light added by the night sky around Venus has its centroid within 0.05 pixels of `planetPoints()`'
+  place, its sum in linear light lies within 10 % of the star image's flux times the colour's mean,
+  and with `NightSky.sizeScale` 2 the sum grows by 3.6 to 4.4.
+- **(d) Behind the Earth:** with the camera over the point opposite Jupiter, Jupiter is not drawn and
+  no pixel around its place changes.
+
+The reference cases render at 320×180 and 180×320 with the shipped maps and are saved as
+`sky-bodies-<case>-<orientation>.png`: `prague-horizon` (Horizon over Prague Castle, 2026-09-06
+20:30: the Moon, Mars, Jupiter), `prague-horizon-names` (the same with the constellations:
+the names of the Moon and Jupiter; Mars' name loses the overlap to the Moon's), `sydney-whole-earth`
+(Whole Earth over Sydney, 2026-05-19 17:00: Venus and Jupiter, the Moon behind the Earth) and
+`moon-at-limb` (the scene of (a)).

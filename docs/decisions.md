@@ -176,7 +176,7 @@ A fresh install starts with:
 - Clouds: live clouds on.
 - Maximum frame rate: 30 frames per second, with the "maximum quality" switch off.
 - Info line: off.
-- Night sky (stars and Milky Way): on.
+- Night sky (stars, Milky Way, Moon and planets): on.
 - Constellations and deep-sky objects: off.
 
 ## Languages
@@ -218,7 +218,8 @@ The decisions of the night-sky milestone. Upstream is Earth Now.
   placement rules. Latin constellation names are shown in capitals and deep-sky objects with their
   English common names, all translatable; designations (M57, NGC …) are not translated. Sizes
   follow the scale factor.
-- **Settings:** a "Night sky" switch (stars and Milky Way), on by default, and a
+- **Settings:** a "Night sky" switch (stars and Milky Way, with the Moon and the planets of
+  [Planets and Moon](#planets-and-moon)), on by default, and a
   "Show constellations & deep-sky objects" switch, off by default.
 - **Data:** the Yale Bright Star Catalogue (Harvard TDC copy); d3-celestial (BSD 3-Clause) for the
   figures, names and deep-sky objects; the Milky Way derived from Earth Now's processed images of

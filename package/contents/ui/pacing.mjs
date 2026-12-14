@@ -7,8 +7,8 @@
 // Every function is pure: no clock reads, no state. RedrawScheduler.qml is the only
 // caller in the package; it reads the clock, passes the instant in and arms its timer
 // with the globe interval (redrawIntervalMs) or, with the night sky on, with
-// redrawIntervalWithSkyMs, and with the eclipse on, with the shorter of that and
-// eclipseIntervalMs.
+// redrawIntervalWithSkyMs (with the Moon's day term while the Moon is in frame by day), and with
+// the eclipse on, with the shorter of that and eclipseIntervalMs.
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006): desiredFps, targetLon and targetLat in the
@@ -291,23 +291,88 @@ export function skyIntervalMs({ motion, speed, camera, pixelWidth, pixelHeight, 
 }
 
 /**
+ * The Moon's day term, the only place that holds it: while the night sky is on and the Moon is
+ * in frame and visible by day (the view not dark, so the sky term does not apply), the Moon's
+ * image may move thresholdPx device pixels between two redraws; its speed is the distance its
+ * image moves over stepMs of simulated time (skybodies.mjs moonImageSpeed). Confirmed in
+ * docs/decisions.md, "Planets and Moon"; to be confirmed on real hardware.
+ */
+export const MOON_PACING = Object.freeze({ thresholdPx: 1, stepMs: 60000 });
+
+function checkMoonRule(rule) {
+    if (rule === null || typeof rule !== "object")
+        throw new TypeError("moonRule must be an object { thresholdPx, stepMs }");
+    positive("moonRule.thresholdPx", rule.thresholdPx);
+    positive("moonRule.stepMs", rule.stepMs);
+    return rule;
+}
+
+function checkBool(name, value) {
+    if (typeof value !== "boolean")
+        throw new TypeError(name + " must be a boolean, got " + value);
+    return value;
+}
+
+/**
+ * Whether the Moon's motion enters the pacing rule: the night sky is on, the Moon is in frame and
+ * visible (any part of its disc not hidden by the Earth), and the view is not dark
+ * (skyEntersPacing false: in a dark view the sky term, faster than the Moon, applies).
+ */
+export function moonEntersPacing({ nightSky, inFrame, visible, dark, rule = SKY_PACING }) {
+    checkBool("nightSky", nightSky);
+    checkBool("inFrame", inFrame);
+    checkBool("visible", visible);
+    return nightSky && inFrame && visible && !skyEntersPacing(dark, rule);
+}
+
+/**
+ * The Moon's term of the redraw interval, real milliseconds: until the Moon's image has moved
+ * moonRule.thresholdPx device pixels at moonPxPerSec (device pixels per simulated second) times
+ * |timeScale|, clamped to [1000 / maxFps, maxIntervalMs]; maxIntervalMs without motion. Unrounded.
+ */
+export function moonIntervalMs({ moonPxPerSec, maxFps, maxIntervalMs, timeScale = 1, moonRule = MOON_PACING }) {
+    finite("moonPxPerSec", moonPxPerSec);
+    if (moonPxPerSec < 0)
+        throw new TypeError("moonPxPerSec must not be negative, got " + moonPxPerSec);
+    positive("maxFps", maxFps);
+    positive("maxIntervalMs", maxIntervalMs);
+    finite("timeScale", timeScale);
+    checkMoonRule(moonRule);
+    const pxPerRealSec = moonPxPerSec * Math.abs(timeScale);
+    const raw = pxPerRealSec > 0 ? 1000 * moonRule.thresholdPx / pxPerRealSec : Infinity;
+    return Math.min(maxIntervalMs, Math.max(1000 / maxFps, raw));
+}
+
+/**
  * The redraw interval with the sky: the globe interval (redrawIntervalMs, from camera.zoom
  * and camera.pitch) while the sky does not enter the pacing rule (skyEntersPacing), and
  * otherwise the shorter of the globe and the sky interval (skyIntervalMs). dark is
- * sky.mjs exposure().dark for the camera. Unrounded.
+ * sky.mjs exposure().dark for the camera. With moon ({ nightSky, inFrame, visible, pxPerSec },
+ * pxPerSec from skybodies.mjs moonImageSpeed), while moonEntersPacing holds, the shorter of the
+ * globe interval and the Moon's term (moonIntervalMs); without moon, or while it does not hold,
+ * exactly the interval without it. Unrounded.
  */
-export function redrawIntervalWithSkyMs({ motion, speed, camera, pixelWidth, pixelHeight, maxFps, maxIntervalMs, timeScale = 1, dark, rule = SKY_PACING }) {
+export function redrawIntervalWithSkyMs({ motion, speed, camera, pixelWidth, pixelHeight, maxFps, maxIntervalMs, timeScale = 1, dark, rule = SKY_PACING, moon, moonRule = MOON_PACING }) {
     const entersPacing = skyEntersPacing(dark, rule);
     checkCamera(camera);
     const globe = redrawIntervalMs({
         motion: motion, speed: speed, zoom: camera.zoom, pitch: camera.pitch,
         pixelWidth: pixelWidth, pixelHeight: pixelHeight, maxFps: maxFps, maxIntervalMs: maxIntervalMs, timeScale: timeScale,
     });
-    if (!entersPacing)
+    if (entersPacing) {
+        return Math.min(globe, skyIntervalMs({
+            motion: motion, speed: speed, camera: camera, pixelWidth: pixelWidth, pixelHeight: pixelHeight,
+            maxFps: maxFps, maxIntervalMs: maxIntervalMs, timeScale: timeScale, rule: rule,
+        }));
+    }
+    if (moon === undefined || moon === null)
         return globe;
-    return Math.min(globe, skyIntervalMs({
-        motion: motion, speed: speed, camera: camera, pixelWidth: pixelWidth, pixelHeight: pixelHeight,
-        maxFps: maxFps, maxIntervalMs: maxIntervalMs, timeScale: timeScale, rule: rule,
+    if (typeof moon !== "object")
+        throw new TypeError("moon must be an object { nightSky, inFrame, visible, pxPerSec }");
+    if (!moonEntersPacing({ nightSky: moon.nightSky, inFrame: moon.inFrame, visible: moon.visible, dark: dark, rule: rule }))
+        return globe;
+    return Math.min(globe, moonIntervalMs({
+        moonPxPerSec: moon.pxPerSec, maxFps: maxFps, maxIntervalMs: maxIntervalMs, timeScale: timeScale, moonRule: moonRule,
     }));
 }
 

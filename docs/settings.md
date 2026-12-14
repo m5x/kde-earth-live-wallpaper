@@ -38,7 +38,7 @@ glides by one pixel at a time; at every other time the rates are unchanged
 | Orbit speed | Proportional to the speed until the frame-rate cap is reached. |
 | Clouds | Live clouds make a few small requests a day ([clouds.md](clouds.md#requests-and-bytes-per-day)); no redraw unless a new map arrives. |
 | Info line | At most one extra redraw per minute ([below](#info-line)). |
-| Night sky | On by default. While the view is dark, the turning stars make the default view redraw 9.30 instead of 1.46 times a minute on 1920×1080 and 18.60 instead of 2.92 on 3840×2160; over a day at Prague Castle that averages 4.92 and 9.83. An orbit in Whole Earth redraws about 30 times per second (1799.62 per minute on 3840×2160, just under the cap of 1800) while the camera is over the dark side, so a full orbit on 3840×2160 averages 972.53 instead of 280.48 per minute. Follow the Sun and Horizon are unchanged. In deep night the Milky Way adds one more pass over the visible sky to each redraw; the graphics memory of the stars and the Milky Way is listed in [renderer.md](renderer.md#textures). Switched off, the wallpaper redraws as without it ([below](#night-sky)). |
+| Night sky | On by default. While the view is dark, the turning stars make the default view redraw 9.30 instead of 1.46 times a minute on 1920×1080 and 18.60 instead of 2.92 on 3840×2160; over a day at Prague Castle that averages 4.92 and 9.83. An orbit in Whole Earth redraws about 30 times per second (1799.62 per minute on 3840×2160, just under the cap of 1800) while the camera is over the dark side, so a full orbit on 3840×2160 averages 972.53 instead of 280.48 per minute. Follow the Sun and Horizon are unchanged. In deep night the Milky Way adds one more pass over the visible sky to each redraw; the graphics memory of the stars and the Milky Way is listed in [renderer.md](renderer.md#textures). By day, while the Moon is in view, its motion sets the pace instead: the default view redraws 13.69 to 20.15 instead of 2.92 times a minute on 3840×2160 (15.79 at 2026-01-06 14:20 UTC over 0° N 0° E), for 2.2 to 4.6 % of the time in January 2026 at 0° N 0° E and Sydney, which adds 0.30 and 0.57 redraws a minute on average; Horizon is unchanged and an orbit by day redraws 1564.27 instead of 280.48 times a minute while the Moon is in view. The Moon's map adds 2.80 MB of graphics memory once the Moon has been in view. Switched off, the wallpaper redraws as without it ([below](#night-sky)). |
 | Constellations & deep-sky objects | Off by default. No extra redraws: they are laid out in the redraws the night sky makes anyway, at about 2 ms of processor time each (1.75 and 1.80 ms on average, measured on the development computer in night Horizon at 1920×1080); their graphics memory is listed in [renderer.md](renderer.md#textures) ([below](#constellations-and-deep-sky-objects)). |
 | Maximum quality | Raises the cap from 30 to 60 redraws per second during camera flights and fast motion; a still camera is unaffected ([below](#maximum-quality)). |
 
@@ -153,16 +153,22 @@ costs nothing: no timer runs for it and it is not even loaded.
 
 | Control | Entry | Default |
 |---|---|---|
-| Night sky: Show the stars and the Milky Way | `NightSky` | on |
+| Night sky: Show the stars, the Milky Way, the Moon and the planets | `NightSky` | on |
 
 The 9096 stars of the Yale Bright Star Catalogue around the Earth, at their true places for the date and each in its colour,
 turning with the real sky; few show by day and all of them by night. In deep night the Milky Way
-shows behind them ([renderer.md](renderer.md#night-sky)).
+shows behind them ([renderer.md](renderer.md#night-sky)). The Moon shows where it stands as seen from
+the wallpaper's viewpoint, by day too, with its true phase and its face turned the right way, and the
+Earth hides it as it sets behind the globe; Mercury, Venus, Mars, Jupiter, Saturn, Uranus and Neptune
+show as points as bright as stars of their brightness ([renderer.md](renderer.md#the-moon-and-the-planets)).
 
 Cost: while the view is dark the moving stars set the pace, so a still camera redraws more often:
 9.30 instead of 1.46 times a minute on a 1920×1080 screen and 18.60 instead of 2.92 on a 3840×2160
-screen in the default view ([costs](#costs-at-a-glance)). By day it costs no extra redraw. Switched
-off, nothing of the night sky is loaded and the wallpaper draws and redraws exactly as without it.
+screen in the default view ([costs](#costs-at-a-glance)). By day, while the Moon is in view, the
+moving Moon makes a still camera redraw more often too: the default view 13.69 to 20.15 instead of
+2.92 times a minute on 3840×2160 ([pacing.md](pacing.md#the-moons-day-term)); without the Moon in
+view by day it costs no extra redraw. Switched off, nothing of the night sky is loaded and the
+wallpaper draws and redraws exactly as without it.
 
 ### Constellations and deep-sky objects
 
@@ -170,8 +176,10 @@ off, nothing of the night sky is loaded and the wallpaper draws and redraws exac
 |---|---|---|
 | Constellations: Show constellations & deep-sky objects | `SkyLabels` | off |
 
-The constellation figures with their names, and nebulae, star clusters and galaxies marked with
-their symbols and names, over the stars; over the day side they fade
+The constellation figures with their names, nebulae, star clusters and galaxies marked with
+their symbols and names, and the names of the Moon and the planets, over the stars; a body that is
+not drawn has no name, and the bodies' names win where texts would overlap; over the day side they
+fade
 ([renderer.md](renderer.md#constellations-and-deep-sky-objects)). The switch is unavailable while the
 night sky is off, and keeps its value: switching the night sky off does not change it, and switching
 the night sky on again brings the constellations back as they were.
@@ -193,8 +201,8 @@ power while that motion lasts. A still camera and slow motion are not affected.
 ## About
 
 The credits (Earth Now by Henning Sobota, NASA imagery, three.js textures, the night sky's data: the
-Yale Bright Star Catalogue, the NASA/Goddard Milky Way map with Gaia DR2 and d3-celestial, and
-GeoNames), the "not affiliated" statement and the licence, as in [`CREDITS.md`](../CREDITS.md), with links that open in
+Yale Bright Star Catalogue, the NASA/Goddard Milky Way map with Gaia DR2 and d3-celestial, GeoNames,
+and the Moon map from Solar System Scope under CC BY 4.0), the "not affiliated" statement and the licence, as in [`CREDITS.md`](../CREDITS.md), with links that open in
 the browser when clicked.
 
 | Control | Entry | Default |
@@ -218,6 +226,6 @@ not read.
 
 The page, the info line and the night sky's names are in English (the constellation names in Latin);
 every text is translatable without code changes: the page's texts, the night-sky switches and the sky
-credit, the constellation names and the deep-sky objects' common names; designations such as M57 stay
-as they are
+and Moon map credits, the constellation names, the deep-sky objects' common names and the names of
+the Moon and the planets; designations such as M57 stay as they are
 ([development.md](development.md#translations)).

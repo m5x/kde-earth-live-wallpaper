@@ -83,11 +83,11 @@
       <default>false</default>
     </entry>
     <entry name="NightSky" type="Bool">
-      <label>Show the night sky: the stars, at their true places, around the Earth (docs/renderer.md).</label>
+      <label>Show the night sky: the stars, the Milky Way, the Moon and the planets, at their true places, around the Earth (docs/renderer.md).</label>
       <default>true</default>
     </entry>
     <entry name="SkyLabels" type="Bool">
-      <label>Show the constellation figures with their names and mark nebulae, star clusters and galaxies (needs the night sky; docs/renderer.md).</label>
+      <label>Show the constellation figures with their names, mark nebulae, star clusters and galaxies, and name the Moon and the planets (needs the night sky; docs/renderer.md).</label>
       <default>false</default>
     </entry>
     <entry name="DebugFrameCounter" type="Bool">

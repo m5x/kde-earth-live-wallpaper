@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The Display section of the settings page: the info line on the wallpaper, the night sky (the
-// stars and the Milky Way), the constellations and deep-sky objects over it, and the "maximum
+// stars, the Milky Way, the Moon and the planets), the constellations and deep-sky objects over it
+// with the names of the Moon and the planets, and the "maximum
 // quality" switch (60 frames per second during camera motion instead of 30), each with what it
 // costs. The night sky is on by default, the others are off (docs/decisions.md "Defaults"). The
 // constellations switch can be used only while the night sky is on; turning the night sky off
@@ -55,7 +56,7 @@ Kirigami.FormLayout {
         id: nightSkySwitch
         objectName: "nightSkySwitch"
         Kirigami.FormData.label: tr.i18nc("@label", "Night sky:")
-        text: tr.i18nc("@option:check", "Show the stars and the Milky Way")
+        text: tr.i18nc("@option:check", "Show the stars, the Milky Way, the Moon and the planets")
         checked: Logic.nightSkyOn(section.values)
         onToggled: section.writeRequested({ NightSky: checked })
     }
@@ -67,7 +68,7 @@ Kirigami.FormLayout {
         wrapMode: Text.WordWrap
         font: Kirigami.Theme.smallFont
         text: tr.i18nc("@info",
-            "Draws the stars at their true places, turning with the real sky, and the Milky Way when the view is dark. While the view is dark, the moving stars make a still camera redraw more often.")
+            "Draws the stars, the Moon and the planets at their true places, turning with the real sky, and the Milky Way when the view is dark. The Moon shows by day too. While the view is dark, the moving stars make a still camera redraw more often; by day, so does the Moon while it is in view.")
     }
 
     // A single "&" before a space: the Plasma style (Kirigami MnemonicData) shows it as a plain "&"
@@ -89,7 +90,7 @@ Kirigami.FormLayout {
         wrapMode: Text.WordWrap
         font: Kirigami.Theme.smallFont
         text: tr.i18nc("@info",
-            "Draws the constellation figures with their names and marks nebulae, star clusters and galaxies. Available while the night sky is on.")
+            "Draws the constellation figures with their names and marks nebulae, star clusters and galaxies, and names the Moon and the planets. Available while the night sky is on.")
     }
 
     QQC2.Switch {

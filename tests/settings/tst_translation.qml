@@ -93,9 +93,9 @@ Item {
             const nightSky = findChild(host.page, "nightSkySwitch");
             const labels = findChild(host.page, "skyLabelsSwitch");
             verify(!labels.enabled, "the constellations switch is unavailable");
-            compare(nightSky.text, "⟦Show the stars and the Milky Way⟧");
+            compare(nightSky.text, "⟦Show the stars, the Milky Way, the Moon and the planets⟧");
             compare(labels.text, "⟦Show constellations & deep-sky objects⟧");
-            for (const name of ["nightSkyHelp", "skyLabelsHelp", "skyCredit"]) {
+            for (const name of ["nightSkyHelp", "skyLabelsHelp", "skyCredit", "moonCredit"]) {
                 const text = findChild(host.page, name).text;
                 verify(text.indexOf("⟦") === 0 && text.lastIndexOf("⟧") === text.length - 1, name + ": " + text);
             }
@@ -131,6 +131,30 @@ Item {
         // The night sky's names. Like the info line, SkyNames.qml and SkyLabels.qml run here without a
         // Plasma host or wallpaper domain, as in the lock-screen greeter, so the pass also shows that
         // the names translate on the lock screen through the files' own KI18nContext.
+        // The names of the Moon and the planets (SkyBodyNames.qml), and SkyLabels.qml showing them.
+        // The pseudo catalog is built from the extracted template, so a translated name is an
+        // extracted one.
+        function test_skyBodyNamesAreTranslated() {
+            const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/SkyBodyNames.qml"));
+            compare(component.status, Component.Ready, component.errorString());
+            const names = createTemporaryObject(component, root);
+            const english = { moon: "Moon", mercury: "Mercury", venus: "Venus", mars: "Mars", jupiter: "Jupiter", saturn: "Saturn",
+                uranus: "Uranus", neptune: "Neptune" };
+            for (const id in english)
+                compare(names.bodies[id], "⟦" + english[id] + "⟧", id);
+            const labelsComponent = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/SkyLabels.qml"));
+            compare(labelsComponent.status, Component.Ready, labelsComponent.errorString());
+            const anchors = Object.keys(english).map(id => ({ id: id, ra: 0, dec: 0, shown: true, offsetPx: 0 }));
+            const labels = createTemporaryObject(labelsComponent, root, { width: 320, height: 180, bodyAnchors: anchors });
+            compare(labels.bodyItems.length, 8);
+            compare(labels.bodyItems[0].text, "⟦Moon⟧");
+            const moon = findChild(labels, "skyText:body:moon");
+            compare(moon.text, "⟦Moon⟧");
+            compare(moon.font.capitalization, Font.MixedCase, "the body's name in mixed case");
+            compare(findChild(labels, "skyText:body:jupiter").text, "⟦Jupiter⟧");
+            console.log("translation: the sky bodies' names, e.g. \"" + moon.text + "\", \"" + names.bodies.neptune + "\"");
+        }
+
         function test_skyNamesAreTranslated() {
             const namesComponent = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/SkyNames.qml"));
             compare(namesComponent.status, Component.Ready, namesComponent.errorString());

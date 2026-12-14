@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: MIT
+// The night sky: the container of the night-sky items, which are drawn over the whole view and
+// add their light to the globe below (StarField.qml: the stars). It turns EarthView's inputs into
+// the items' shared inputs: the camera uniforms for the whole view, the sky matrix of the instant
+// (sky.mjs: precession to the date and the Earth's rotation) and the star exposure (sky.mjs,
+// upstream's rule). It changes what it draws only in update(), which EarthView calls on each
+// scheduler update, so nothing changes while the view is paused; it owns no timer, animation or
+// clock read. See docs/renderer.md "Night sky".
+import QtQuick
+import "camera.mjs" as Camera
+import "sky.mjs" as Sky
+
+Item {
+    id: sky
+
+    // --- Inputs (EarthView) ---------------------------------------------------------------
+
+    // The instant shown (ms since the Unix epoch, NaN before the first update), the camera
+    // shown (camera.mjs parameters, null before the first update), the unit direction to the
+    // Sun, the device pixels per item pixel and whether the globe is shown (its textures loaded).
+    property real timeMs: NaN
+    property var cameraParams: null
+    property var sunDirection: null
+    property real devicePixelRatio: 1
+    property bool globeShown: false
+    // The factor on the stars' size: the device pixel ratio (docs/decisions.md "Night sky");
+    // tests set it to stand in for another ratio.
+    property real sizeScale: sky.devicePixelRatio
+
+    // --- Derived inputs ---------------------------------------------------------------------
+
+    readonly property var frame: sky.cameraParams && sky.sunDirection && sky.width > 0 && sky.height > 0
+        ? Camera.shaderUniforms({
+            params: sky.cameraParams,
+            sunDir: sky.sunDirection,
+            width: sky.width,
+            height: sky.height,
+            devicePixelRatio: sky.devicePixelRatio,
+            rect: { x: 0, y: 0, width: sky.width, height: sky.height }
+        }) : null
+    readonly property var skyMatrix: isFinite(sky.timeMs) ? Sky.skyMatrix(sky.timeMs) : null
+    readonly property real exposure: sky.frame ? Sky.exposure(sky.frame.camPos, sky.sunDirection).starExposure
+        : Sky.DAY_STAR_EXPOSURE
+
+    // --- State ------------------------------------------------------------------------------
+
+    // True while the night sky is drawn: as of the last update, the star table and the globe
+    // were loaded and the inputs were there.
+    readonly property bool ready: priv.shown
+    // Emitted once when the star table has loaded; EarthView asks the scheduler for an update.
+    signal loaded()
+
+    // Called on each scheduler update: latches whether the sky is drawn and redraws its items.
+    function update() {
+        priv.shown = starField.tableReady && sky.globeShown && sky.frame !== null && sky.skyMatrix !== null;
+        starField.update();
+    }
+
+    QtObject {
+        id: priv
+
+        property bool shown: false
+    }
+
+    StarField {
+        id: starField
+        objectName: "starField"
+
+        anchors.fill: parent
+        visible: priv.shown
+        frame: sky.frame
+        skyMatrix: sky.skyMatrix
+        exposure: sky.exposure
+        sizeScale: sky.sizeScale
+        devicePixelRatio: sky.devicePixelRatio
+
+        onLoaded: sky.loaded()
+    }
+}

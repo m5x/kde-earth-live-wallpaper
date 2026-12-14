@@ -121,6 +121,7 @@ Item {
                 timeScale: 0,
                 clockStart: t,
                 cloudMode: "live",
+                nightSky: false,
                 liveCloudsBaseUrl: base(prefix),
                 liveCloudCheckOffsetMs: offset,
                 bundledCloudMap: Qt.resolvedUrl("../../build/package/contents/textures/clouds.jpg")

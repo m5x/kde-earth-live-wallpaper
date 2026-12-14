@@ -56,7 +56,7 @@ Item {
         }
 
         function config(entries) {
-            return Object.assign({ Clouds: "off", PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09,
+            return Object.assign({ Clouds: "off", NightSky: false, PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09,
                 PlaceLongitude: 14.42 }, entries);
         }
 

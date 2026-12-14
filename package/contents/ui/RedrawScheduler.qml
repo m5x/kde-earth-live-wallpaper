@@ -2,7 +2,8 @@
 // The redraw scheduler of EarthView: the only reader of the clock and the only source of
 // the renderer's time and camera inputs (its read-only `timeMs` and `camera`). After each
 // update it re-arms one single-shot Timer with the time until the picture moves one
-// device pixel (pacing.mjs); a FrameAnimation runs only while a boost lasts; every pause
+// device pixel (pacing.mjs): the globe's interval or, with the night sky on and the view dark
+// at the update's instant, the shorter of the globe's and the sky's; a FrameAnimation runs only while a boost lasts; every pause
 // signal stops both. Non-visual: an Item only so that the Window and Screen attached
 // properties and the effective visibility of the view are available. A change of the
 // camera's target (place, view parameters, motion, sun offset) starts a camera flight
@@ -15,6 +16,7 @@ import QtQuick
 import QtQuick.Window
 import "pacing.mjs" as Pacing
 import "astronomy.mjs" as Astronomy
+import "sky.mjs" as Sky
 import "config.mjs" as Config
 import "flight.mjs" as Flight
 
@@ -58,6 +60,11 @@ Item {
     // fires at the latest at the next minute boundary of the clock. Off by default and then
     // without any effect on the schedule.
     property bool minuteTicks: false
+
+    // Night sky: while true and the view is dark (sky.mjs exposureAt().dark above
+    // pacing.mjs SKY_PACING.darkAbove), the night sky's motion enters the one-pixel rule. Off by
+    // default and then without any effect on the schedule.
+    property bool nightSky: false
 
     // Debug frame counter: off by default and then without any cost.
     property bool debugFrameCounter: false
@@ -182,10 +189,27 @@ Item {
         };
     }
 
+    // The redraw interval after an update: the globe's (pacing.mjs redrawIntervalMs) or, with the
+    // night sky on, redrawIntervalWithSkyMs for the update's instant and target camera, which adds
+    // the sky's term while the view is dark there (sky.mjs exposureAt).
     function computeInterval(safe) {
         const s = safe ? safe : root.inputs();
         if (!(root.pixelWidth > 0 && root.pixelHeight > 0 && isFinite(root.pixelWidth) && isFinite(root.pixelHeight)))
             return s.maxIntervalMs;
+        if (root.nightSky && isFinite(priv.timeMs) && priv.targetCamera !== null) {
+            const dark = Sky.exposureAt(priv.targetCamera.lat, priv.targetCamera.lon, priv.timeMs).dark;
+            return Pacing.redrawIntervalWithSkyMs({
+                motion: root.effectiveMotion,
+                speed: priv.orbitSpeed,
+                camera: priv.targetCamera,
+                pixelWidth: root.pixelWidth,
+                pixelHeight: root.pixelHeight,
+                maxFps: s.maxFps,
+                maxIntervalMs: s.maxIntervalMs,
+                timeScale: priv.timeScale,
+                dark: dark
+            });
+        }
         return Pacing.redrawIntervalMs({
             motion: root.effectiveMotion,
             speed: priv.orbitSpeed,
@@ -396,6 +420,7 @@ Item {
     onShiftXChanged: root.requestFlight()
     onShiftYChanged: root.requestFlight()
     onSunOffsetChanged: root.requestFlight()
+    onNightSkyChanged: root.boost(0)
     onMaxFpsChanged: root.boost(0)
     onMaxIntervalMsChanged: root.boost(0)
     // On: one update, so the minute value is there at once. Off: no update; the minute value is

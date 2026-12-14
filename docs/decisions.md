@@ -27,9 +27,11 @@ portrait. Plasma runs one wallpaper instance per screen, so memory budgets are p
 
 ## Rendering
 
-One fragment shader on a `ShaderEffect` intersects the view ray with the sphere and composes
-surface, clouds and atmosphere in a single pass. The item is sized to the globe's bounding box.
-Whether a mesh renderer is used for the 3D ISS model is decided at the ISS milestone.
+The globe is one fragment shader on a `ShaderEffect` sized to its bounding box: it intersects the
+view ray with the sphere and composes surface, clouds and atmosphere in a single pass. The night sky
+is drawn by additional `ShaderEffect` items over the whole view; the stars are mesh quads placed from
+a data texture and added over the globe. Whether a mesh renderer is used for the 3D ISS model is
+decided at the ISS milestone.
 
 The Earth's size is defined relative to half of the shorter screen side, and the field of view
 applies to the shorter side, so a view shows the same globe with the same perspective on landscape
@@ -96,8 +98,9 @@ Quick places (upstream's `Place.quick`; the South Pole mirrors upstream's North 
 ## Frame pacing
 
 Redraws are triggered by a re-armed single-shot timer whose interval is the time until the image
-moves one pixel, computed from wall-clock time. A vsync-driven animation runs only during camera
-flights and setting changes.
+moves one pixel, computed from wall-clock time. The night sky's motion enters this one-pixel rule
+only while the view is dark (upstream's `dark > 0.01`); this choice is to be confirmed by measurement
+on real hardware. A vsync-driven animation runs only during camera flights and setting changes.
 
 ## Pause
 

@@ -200,6 +200,14 @@ test("maximum quality sets the frame-rate cap to 60, the info line flag follows 
     }
 });
 
+test("the night sky is on unless NightSky is the boolean false", () => {
+    for (const values of [{}, undefined, null, { NightSky: true }])
+        assert.equal(config.settingsFromValues(values).nightSky, true, JSON.stringify(values));
+    for (const hostile of [0, "", "false", null, NaN, {}])
+        assert.equal(config.settingsFromValues({ NightSky: hostile }).nightSky, true, "NightSky " + String(hostile));
+    assert.equal(config.settingsFromValues({ NightSky: false }).nightSky, false);
+});
+
 test("the settings-page writes: select a view, reset to the view, start fine-tuning", () => {
     assert.deepEqual(config.selectViewWrites("closeUp"), { View: "closeUp", FineTuned: false });
     assert.deepEqual(config.selectViewWrites("sideView", true), { View: "sideView", FineTuned: false, SideViewLeft: true });

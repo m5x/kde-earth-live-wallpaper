@@ -1,7 +1,9 @@
 # Renderer
 
 Earth Live draws the Earth and its atmosphere with one fragment shader, `shaders/earth.frag`, on one
-`ShaderEffect` in `package/contents/ui/EarthView.qml`. All camera math is in
+`ShaderEffect` in `package/contents/ui/EarthView.qml`. The [night sky](#night-sky) is drawn by further
+`ShaderEffect` items over the whole view (`NightSky.qml`, `StarField.qml`), which add the stars to the
+picture. All camera math is in
 `package/contents/ui/camera.mjs`; the Sun's position comes from `package/contents/ui/astronomy.mjs`.
 The design, the shading and the camera are ported from Earth Now
 (`reference/earth-now/web/index.html`: the fragment shaders of the Earth material, the cloud material
@@ -31,10 +33,16 @@ shader. Where the cloud map comes from (live, bundled or none) is described in
 - `ShaderEffect { objectName: "earthEffect" }` with `blending: false`, which draws the globe, its
   clouds and the atmosphere glow;
 - `RedrawScheduler { objectName: "redrawScheduler" }`, a non-visual item without size that supplies
-  the time and camera ([pacing.md](pacing.md)).
+  the time and camera ([pacing.md](pacing.md));
+- `Loader { objectName: "nightSkyLoader" }` above `earthEffect`, active while the night sky is on as
+  of the scheduler's last update, which loads `NightSky { objectName: "nightSky" }`; that holds
+  `StarField { objectName: "starField" }` with the invisible star table `Image`
+  (`"starTableImage"`) and the two star meshes, `ShaderEffect`s `"starMesh0"` and `"starMesh1"`
+  ([Night sky](#night-sky)).
 
-There is no mesh, no depth buffer, no MSAA, no `ShaderEffectSource`, no `layer` and no other render
-target. The effect is visible only when all three textures are loaded (`Image.Ready`), the cloud
+The globe needs no mesh: `earthEffect` is a plain quad. The star field uses a `GridMesh`, the only
+mesh of the view. There is no depth buffer, no MSAA, no `ShaderEffectSource`, no `layer` and no
+other render target. The effect is visible only when all three textures are loaded (`Image.Ready`), the cloud
 layer has been complete once since the start (a cloud map is shown, or the cloud mode is `off`) and
 the globe is on screen; until then the item shows only its black background, so no half-shaded globe
 ever appears. The cloud condition is latched, so a later cloud mode change never hides the globe.
@@ -476,6 +484,103 @@ the terminator, and the brightness, dark over the night side.
   for them before any other work. Rays between the horizon and the horizontal glow, fading in over
   the first 0.08 Earth radii of `t`.
 
+## Night sky
+
+With `nightSky` on (the default; configuration entry `NightSky`,
+[camera.md](camera.md#configuration-entries)), `EarthView` loads `NightSky.qml` above the globe item. It is the container of the night-sky items and
+holds their shared inputs: the camera uniforms for the whole view (`camera.mjs` `shaderUniforms()`
+with the item's full rect), the sky matrix of the instant (`sky.mjs` `skyMatrix()`: precession from
+J2000.0 to the date, then the rotation by −GMST) and the star exposure (`sky.mjs` `exposure()`,
+upstream's rule: 2.2 on the day side, up to 60.2 in deep night). Its one item is `StarField.qml`, the
+stars. `shaders/earth.frag` and `earthEffect` are the same with the night sky on or off.
+
+**Composition.** The star items draw with `blending: true` and output alpha 0, so Qt Quick's
+premultiplied blending adds their colour to what lies below: the globe item's opaque black outside the
+disc, and the atmosphere glow next to the limb. The stars never darken a pixel. The Earth hides a
+star with the renderer's own limb coverage: for the ray through the pixel's centre,
+`coverage = tca > 0 ? clamp(0.5 + (1 − m) / (pixelAngle · tca), 0, 1) : 0` with
+`pixelAngle = planePerPixel / |q|`, exactly as `earth.frag` antialiases the limb, and the star's
+light is multiplied by `1 − coverage`. A pixel fully on the Earth's disc therefore gets nothing, a
+star setting behind the limb fades continuously, and a star just outside the lit limb adds onto the
+glow.
+
+**Star records.** `contents/textures/star-table.png` holds 9096 stars, sorted by V magnitude, in an
+opaque 8-bit RGB image of 384×72 texels: 128 records per row, 3 texels each — RA as
+`round(RA / 360° · 2^24) mod 2^24` and Dec as `round((Dec + 90°) / 180° · (2^24 − 1))` (24 bits, red
+the high byte), then `[round((V + 2) · 25), round((B−V + 0.5) · 100), 0]`; the positions are at the
+epoch J2030.0 in the J2000.0 equinox (`data/sky-tables.mjs`, [development.md](development.md#night-sky-data)).
+The image is loaded with `smooth: false` and `mipmap: false` and sampled at texel centres, so the
+vertex shader reads the bytes exactly.
+
+**Meshes.** A `GridMesh` has 16-bit indices, so one mesh holds at most 65,536 vertices. Each star
+takes 4 vertex columns of a grid of resolution `(4·N − 1, 1)`, 8 vertices: column 0 collapses onto
+the quad's top-left corner, columns 1 and 2 are its left and right edges and column 3 collapses onto
+its bottom-right corner, so the cells between quads have no area. The 9096 stars make two meshes of
+8192 and 904 stars. `shaders/stars.vert` reads a star's record from the table (three
+nearest-filtered `textureLod` fetches per vertex), decodes it and places the quad;
+`shaders/stars.frag` shades its pixels. Both declare the same uniform block, which `ShaderEffect`
+requires.
+
+**Star image.** Upstream draws each star as a point sprite of size
+`1.7 + log2(1 + max(lum − 0.6, 0))` pixels with the peak `min(lum^0.7, 1)` and the colour ramp from
+B−V (blue-white at −0.3 to orange-red at 1.7), where `lum = exposure · 10^(−0.4 · V)`. Here the
+sprite's flux, `peak · 1.4977488 · (size / 2)²`, is spread as a Gaussian of the sprite's full width
+at half maximum, `0.675 · size`, with a sigma of at least `minSigmaPx` = 0.7 logical pixels
+(`StarField.qml`), and each pixel gets the Gaussian integrated over its area (the normal CDF from
+Abramowitz–Stegun 7.1.26). A star's summed brightness is therefore the same wherever it falls on the
+pixel grid, so stars neither twinkle nor step as the sky turns. The size and the minimum sigma are
+multiplied by `sizeScale`, which is the screen's device pixel ratio, so the whole image scales with
+the ratio and its flux with the area. A quad covers the star out to where its Gaussian falls below
+1/1024 of the peak, plus one pixel. A star is not drawn (its quad lies outside the item) when it is
+behind the camera, when the ray to it passes inside the Earth by more than twice its drawn radius,
+or when its flux is below 10⁻⁴; at the exposures of upstream's rule every star has more flux than
+that, so all 9096 are drawn wherever the Earth does not hide them.
+
+**Positions.** A star's direction is `latLonToVec(Dec, RA)` mapped by the sky matrix to the
+Earth-fixed frame. Stars are at infinity: only the direction is projected, so they keep their place
+as the camera moves (upstream places them on a sphere of radius 400 around the Earth).
+
+**Updates.** The star items change what they draw only on the scheduler's updates. `EarthView`
+activates the loader from the `nightSky` value latched in `onFrameRequested`, and `NightSky` latches
+whether it is shown (star table and globe textures loaded, inputs present) in its `update()`, which
+the same handler calls; the meshes' uniforms follow the time and camera that the scheduler writes. A
+change of `nightSky` while paused therefore draws nothing until the next update, and the star table
+reaching `Image.Ready` asks the scheduler for one update. The night-sky items own no timer,
+animation or clock read. With `nightSky` off there is no `NightSky` item and no star table is loaded.
+
+**Cost per frame**, computed from the shipped table and the mesh layout (at the fallback place,
+2024-12-21 00:00 UTC; fragments counted as the quad area on screen):
+
+| | Value |
+|---|---|
+| Vertices, draw calls | 72,768 in 2 draw calls |
+| Vertex texture fetches | 218,304 (3 per vertex); none per fragment |
+| Stars on screen, Whole Earth 3840×2160 / 2160×3840 | 292 / 297 (day), 292 / 298 (night) |
+| Fragments, Whole Earth 3840×2160 / 2160×3840 | 8,270 / 8,416 by day, 13,186 / 13,920 by night |
+| Fragments, Horizon 3840×2160 / 2160×3840 | 16,302 / 17,225 by day, 25,585 / 27,289 by night |
+
+The globe item shades its whole bounding box on every frame, 8,294,400 pixels at most at
+3840×2160; the stars add well under 1 % of that. How often frames are drawn with the night sky on is
+in [pacing.md](pacing.md#the-schedulers-sky-term).
+
+**Measured** by `tests/render/tst_starfield.qml` ([Render tests](#render-tests)) in 960×540 and
+540×960 frames on Mesa llvmpipe:
+
+- No pixel of the Earth's disc changes (84,848 disc pixels in each orientation) and no pixel gets
+  darker; in the camera-inside-the-shell view none of 292,644 ground pixels changes.
+- A V 3.96 star 1.5 px outside the lit limb turns the glow's (132, 176, 221) into (183, 226, 255).
+- A V 2.56 star setting behind the dark limb keeps 0.503 of its light with its centre on the limb,
+  changes by at most 0.080 of its light per 0.25 px step and keeps 0.0006 four pixels behind the limb.
+- Over sub-pixel rotations of the sky a faint star's summed brightness varies by a median of 0.52 %
+  (landscape) and 0.56 % (portrait); the 95th percentiles are 0.85 % and 0.97 %.
+- Faint stars have a per-axis RMS radius of 0.755 px (a pixel-integrated Gaussian of sigma 0.7 gives
+  0.757); with `sizeScale` 2, 1.426 px and 4.00 times the flux.
+- Star centroids lie within 0.002 px (95th percentile) of the precessed direction; the unprecessed
+  direction lies 6.65 px away on average.
+- From deep night to the day side the flux ratio is 10.23 against upstream's 10.14
+  (`(60.2 / 2.2)^0.7`).
+- A red star (B−V 1.58) has a linear red-to-blue ratio of 2.12, a blue one (B−V −0.23) 0.71.
+
 ## Extension points
 
 Functions in `shaders/earth.frag` with neutral values; they read no textures and fold away at
@@ -487,7 +592,11 @@ compile time. No Moon position is passed.
 
 ## Shader variants
 
-`tools/build.sh` compiles the shader to SPIR-V, GLSL 150, GLSL 120 and GLSL 100 es. `textureLod` in
+`tools/build.sh` compiles every shader to SPIR-V, GLSL 150, GLSL 120 and GLSL 100 es; the star
+field's vertex shader `shaders/stars.vert` is compiled with `-b` (the batchable variant Qt Quick needs
+for vertex shaders). The star field reads its table in the vertex stage, so it needs vertex texture
+fetch: OpenGL 3.0 and later and OpenGL ES 3.0 require at least 16 vertex texture units, while an
+OpenGL 2.x or OpenGL ES 2.0 context may offer none. `textureLod` in
 a fragment shader becomes `texture2DLod` with `GL_ARB_shader_texture_lod` in the GLSL 120 variant
 and `texture2DLodEXT` with `GL_EXT_shader_texture_lod` (and `highp`) in the GLSL 100 es variant; an
 OpenGL ES 2.0 context without that extension cannot run the shader. The headless render test runs on
@@ -498,9 +607,10 @@ variant.
 
 The package ships the v1 texture set in `package/contents/textures/`. The directory also holds the
 night-sky data textures `star-table.png`, `sky-lines.png` and `milkyway.ktx`
-([development.md](development.md#night-sky-data)), which no item loads. The day map, the night map and
-the normal-specular map are always loaded; `clouds.jpg`, the bundled cloud map, is loaded in the
-cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](clouds.md)).
+([development.md](development.md#night-sky-data)); the [star field](#night-sky) loads
+`star-table.png` while the night sky is on, and no item loads the other two. The day map, the night
+map and the normal-specular map are always loaded; `clouds.jpg`, the bundled cloud map, is loaded in
+the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](clouds.md)).
 
 | File | Bytes | Pixels | Channels | Source (Earth Now `web/textures/`) |
 |---|---|---|---|---|
@@ -527,19 +637,32 @@ copy:
 | `normal-specular.png` | 2048×1024 | 12 | 11184812 (10.7 MiB) |
 | Without clouds, per screen | | | 100663300 (96.0 MiB, 100.7 MB) |
 
+The night sky adds, while it is on, the star table (loaded without mipmaps) and the two star meshes.
+A `GridMesh` of resolution `(w, h)` holds `(w + 1)(h + 1)` vertices of 16 bytes (position and
+texture coordinate, two floats each) and `2h(w + 2)` 16-bit indices (qtdeclarative
+`src/quick/items/qquickshadereffectmesh.cpp`, `QQuickGridMesh::updateGeometry`):
+
+| Night-sky item | Size | Bytes |
+|---|---|---|
+| `star-table.png` | 384×72, RGBA8, 1 level | 110592 (0.11 MB) |
+| Star meshes, vertices | 65,536 + 7,232 | 1164288 (1.16 MB) |
+| Star meshes, indices | 65,538 + 7,234 | 145544 (0.15 MB) |
+| Night sky, per screen | | 1420424 (1.36 MiB, 1.42 MB) |
+
 The cloud map adds, per cloud mode:
 
-| Cloud mode | Cloud texture | Cloud bytes | Total per screen |
-|---|---|---|---|
-| `off` | none | 0 | 100663300 (100.7 MB) |
-| `bundled`, or `live` before the first live map | `clouds.jpg`, 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) |
-| `live`, most views | live map 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) |
-| `live`, close views (zoom above 1.5) | live map 4096×2048, 13 levels | 44739244 (42.7 MiB) | 145402544 (145.4 MB) |
+| Cloud mode | Cloud texture | Cloud bytes | Total per screen | With the night sky |
+|---|---|---|---|---|
+| `off` | none | 0 | 100663300 (100.7 MB) | 102083724 (102.1 MB) |
+| `bundled`, or `live` before the first live map | `clouds.jpg`, 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) | 113268536 (113.3 MB) |
+| `live`, most views | live map 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) | 113268536 (113.3 MB) |
+| `live`, close views (zoom above 1.5) | live map 4096×2048, 13 levels | 44739244 (42.7 MiB) | 145402544 (145.4 MB) | 146822968 (146.8 MB) |
 
 [decisions.md](decisions.md) sets two budgets of GPU memory per screen: at most 120 MB in views up to
 zoom 1.5 and at most 150 MB in close views (zoom above 1.5). Without clouds, with the bundled map and
-with the 2048×1024 live map the total is at most 111.8 MB, within the 120 MB budget; in close views
-the 4096×2048 live map brings the total to 145.4 MB, within the 150 MB budget.
+with the 2048×1024 live map the total is at most 113.3 MB with the night sky (111.8 MB without),
+within the 120 MB budget; in close views the 4096×2048 live map brings the total to 146.8 MB with the
+night sky (145.4 MB without), within the 150 MB budget.
 
 During a swap the old and the new cloud map exist together until the old one is released. Qt Quick
 creates an `Image`'s texture when a consumer first asks for it, here the shader at the swap, and the
@@ -548,8 +671,9 @@ scene-graph synchronisation: 2 × 11184812 bytes (123.0 MB in total) from the bu
 2048×1024 live map, 11184812 + 44739244 bytes (156.6 MB) towards a 4096×2048 map, and
 2 × 44739244 bytes (190.1 MB) between two 4096×2048 maps. These transient peaks are above the budgets
 as written: 123.0 MB is above the 120 MB budget of views up to zoom 1.5, 156.6 MB is above both
-budgets, and 190.1 MB is above the 150 MB budget of close views. When the GPU memory is actually
-released is to be confirmed on real hardware.
+budgets, and 190.1 MB is above the 150 MB budget of close views. With the night sky on, each peak is
+1.42 MB higher: 124.5 MB, 158.0 MB and 191.6 MB. When the GPU memory is actually released is to be
+confirmed on real hardware.
 
 In the process's main memory, Qt Quick's pixmap cache keeps the decoded image of each map an `Image`
 shows (one byte per pixel for a greyscale JPEG: 2 MiB for 2048×1024, 8 MiB for 4096×2048), once per
@@ -574,7 +698,8 @@ portrait frame (180×320); see [development.md](development.md#headless-renderin
 A case pins its instant through the scheduler's clock: `motion: "fixed"` (the camera stays above the
 place), `timeScale: 0` (the clock stands still) and `clockStart` (the instant, ms since the Unix
 epoch). Every view has the cloud mode `off` unless the case selects `bundled`; no render case uses
-live clouds.
+live clouds. Every view has the night sky off (`nightSky: false`) except the `night-sky-*` cases, so
+all other cases show the globe alone.
 
 Reference cases (real textures), saved as `<case>-<orientation>.png` and compared with
 `tests/render/reference/`:
@@ -596,8 +721,12 @@ Reference cases (real textures), saved as `<case>-<orientation>.png` and compare
 | `clouds-whole-earth-terminator` | as `whole-earth-terminator`, bundled clouds | clouds lit warm at the terminator |
 | `clouds-whole-earth-night` | as `whole-earth-night`, bundled clouds | dark clouds and dimmed lights on the night side |
 | `clouds-close-up-shadows` | Close-up with zoom 4, 2024-03-20 12:00, lat 2, lon 12, bundled clouds | scattered clouds over central Africa with their shadows |
+| `night-sky-whole-earth-day` | as `whole-earth-day`, night sky on | day exposure: the stars faint, the brighter ones clearly visible |
+| `night-sky-whole-earth-night` | as `whole-earth-night`, night sky on | night exposure: every star |
+| `night-sky-horizon-night` | Horizon, 2024-12-21 00:00, lat 45, lon 10, night sky on | the stars above the night-side horizon |
 
-The cases without clouds render exactly as with the cloud layer absent.
+The cases without clouds render exactly as with the cloud layer absent. Each `night-sky-*` case waits
+until the night sky is drawn and asserts at least 3 lit pixels outside the globe's item.
 
 The Close-up cases stand 2° west of the ±180° meridian so that the meridian crosses the 2×2 pixel
 quads in which GPUs take derivatives; along a quad boundary a derivative-based seam would not show.
@@ -668,3 +797,42 @@ in the test from upstream's constants:
   per channel.
 - **Glint under clouds:** at the specular point under full cover, an all-ocean and an all-land
   specular mask give identical pixels; without clouds the ocean is brighter by at least 40.
+
+`tests/render/tst_starfield.qml` asserts the [star field](#night-sky) in a 960×540 landscape and a
+540×960 portrait frame with the real textures, the cloud mode `off`, `motion: "fixed"` and a frozen
+clock. The star catalogue comes from the shipped table, decoded by `tools/render-test.sh` into
+`build/render/fixtures/stars.mjs`; a star's expected place is `sky.mjs` `skyDirection` projected
+with `camera.mjs`. A star's light is summed in linear light over the 13×13 pixels around it;
+isolated stars have no other catalogue star within 10 pixels and lie at least 20 pixels from the
+frame's edges and from the globe's item. The thresholds:
+
+- **Disc and darkening** (both orientations, the night view of `whole-earth-night`, night sky off
+  against on): every pixel whose ray passes more than 3 pixels inside the Earth's limb is identical,
+  no channel of any pixel is lower with the night sky on, and more than 20 pixels outside the disc
+  gain light.
+- **Glow:** with the camera over the equator 90° west of the sub-solar point (Whole Earth, zoom 0.9,
+  `dark` 0), searched over a day in 4-minute steps, a star of V < 4 whose centre lies 1.5 to 4 pixels
+  outside the limb where the Sun's cosine exceeds 0.3: the glow there is above 10 in the maximum
+  channel, no channel gets lower and the channel sum rises by more than 20.
+- **Setting star:** a star of V < 3.5 that crosses the dark limb within 6 hours, rendered at 33
+  instants in 0.25-pixel steps from 4 pixels outside to 4 pixels behind the limb: with its centre on
+  the limb 0.35 to 0.65 of its light remains, no step changes more than 0.15, and at most 0.03
+  remains 4 pixels behind.
+- **Inside the shell** (Horizon, zoom 12, pitch 75, lat 45, lon 10, 2024-12-21 00:00): no pixel
+  whose ray meets the ground changes, and more than 10 pixels above the horizon gain light.
+- **Sub-pixel rotation** (both orientations): 20 to 60 isolated unsaturated stars of V 4.8 to 6.3
+  at 11 instants, each moving at most 0.15 pixels per step and at least 0.8 pixels in all: the
+  relative variation of the summed light has a median of at most 0.02 and a 95th percentile of at
+  most 0.04.
+- **Star image:** faint stars have a median per-axis RMS radius of 0.757 ± 0.08 pixels at
+  `sizeScale` 1 (`StarField.minSigmaPx` is 0.7) and 1.43 ± 0.12 with `NightSky.sizeScale` set to 2,
+  where the median flux ratio is 3.6 to 4.4.
+- **Directions:** at least 20 isolated stars of V 2 to 5: the centroid lies within 0.25 pixels (95th
+  percentile) of the precessed direction, and the unprecessed direction (`sky.mjs`
+  `siderealDirection`) lies at least 2.5 pixels away on average.
+- **Exposure:** over the equator at midnight on 2024-03-20 (`dark` 1) and 182 sidereal days later
+  (the same stars at the same place, `dark` 0): for at least 10 isolated unsaturated stars of V 5 to
+  6 the median flux ratio is within 10 % of `(starExposure(night) / starExposure(day))^0.7`.
+- **Colour:** in a day-side Whole Earth view that shows the star beside the globe, a star of V 1 to 4
+  with B−V ≥ 1.5 has a linear red-to-blue ratio of at least 1.6, one with B−V ≤ −0.1 at most 0.85.
+- **Off:** with the night sky off there is no `NightSky` item and no star table `Image`.

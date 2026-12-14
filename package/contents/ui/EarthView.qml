@@ -8,12 +8,16 @@
 // city lights (night.jpg) and the packed relief and ocean map (normal-specular.png). The
 // globe appears only once all three are loaded and the clouds of the cloud mode are shown;
 // each texture reaching Image.Ready asks the scheduler for a redraw. The cloud map (live,
-// bundled or none) comes from the CloudLayer child (docs/clouds.md). The renderer's time and
-// camera inputs are written only by the RedrawScheduler, which redraws when the picture has
-// moved one device pixel and stops while the view is paused. A change of the camera's target
+// bundled or none) comes from the CloudLayer child (docs/clouds.md). With the night sky on, a
+// NightSky item above the globe item adds the stars to the picture (NightSky.qml); it is loaded
+// and drawn only from the scheduler's updates. The renderer's time and camera inputs are written
+// only by the RedrawScheduler, which redraws when the picture has moved one device pixel (with
+// the night sky on and the view dark, when a star has) and stops while the view is paused. A change of the camera's target
 // (place, view, camera parameters, motion) makes the camera fly to it (docs/camera.md).
 // JavaScript runs only when an input changes and during a camera flight, never per frame
 // otherwise. See docs/renderer.md and docs/pacing.md.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Window
 import "camera.mjs" as Camera
@@ -89,6 +93,12 @@ Item {
     property bool minuteTicks: false
     readonly property real minuteMs: scheduler.minuteMs
 
+    // Night sky (docs/renderer.md "Night sky"): the stars at their true places, drawn over the
+    // globe. While it is on and the view is dark, the stars' motion enters the redraw interval
+    // (docs/pacing.md); off, the view draws and redraws exactly as without it, and nothing of
+    // the night sky is loaded. A change takes effect with the next scheduler update.
+    property bool nightSky: true
+
     // Debug: log frames per minute to the journal every debugLogPeriodMs (docs/pacing.md).
     property bool debugFrameCounter: false
     property int debugLogPeriodMs: 60000
@@ -157,8 +167,23 @@ Item {
         minuteTicks: root.minuteTicks
         debugFrameCounter: root.debugFrameCounter
         debugLogPeriodMs: root.debugLogPeriodMs
+        nightSky: root.nightSky
 
-        onFrameRequested: earthEffect.update()
+        // One frame per update. The night sky follows the nightSky input only here, so a change
+        // while paused draws nothing until the next update.
+        onFrameRequested: {
+            priv.nightSkyActive = root.nightSky;
+            earthEffect.update();
+            if (nightSkyLoader.item)
+                (nightSkyLoader.item as NightSky).update();
+        }
+    }
+
+    QtObject {
+        id: priv
+
+        // The nightSky input as of the last scheduler update: whether the NightSky item exists.
+        property bool nightSkyActive: false
     }
 
     onWidthChanged: scheduler.boost(0)
@@ -256,5 +281,26 @@ Item {
         property vector2d cloudTexSize: Qt.vector2d(Math.max(cloudLayer.front.sourceSize.width, 1),
             Math.max(cloudLayer.front.sourceSize.height, 1))
         property real cloudsOn: cloudLayer.cloudsOn ? 1 : 0
+    }
+
+    // The night sky over the globe (NightSky.qml), loaded only while the night sky is on as of
+    // the last scheduler update. Its star table reaching Image.Ready asks for one update.
+    Loader {
+        id: nightSkyLoader
+        objectName: "nightSkyLoader"
+
+        anchors.fill: parent
+        active: priv.nightSkyActive
+        sourceComponent: NightSky {
+            objectName: "nightSky"
+
+            timeMs: scheduler.timeMs
+            cameraParams: root.cameraParams
+            sunDirection: root.sunDirection
+            devicePixelRatio: Screen.devicePixelRatio
+            globeShown: root.texturesReady
+
+            onLoaded: scheduler.boost(0)
+        }
     }
 }

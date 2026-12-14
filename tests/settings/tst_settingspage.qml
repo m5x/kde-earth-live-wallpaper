@@ -286,6 +286,7 @@ Item {
             compare(view.cloudMode, "live");
             compare(view.maxFps, 60);
             verify(view.debugFrameCounter);
+            verify(view.nightSky, "the page's default keeps the night sky on");
             verify(findChild(wallpaper, "infoLineLoader").active);
             wait(300);
             holder.visible = false;

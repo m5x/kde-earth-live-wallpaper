@@ -5,7 +5,8 @@
 // tools/readme-pictures.sh encodes them as JPEG and compares them byte for byte with
 // docs/images/<name>.jpg. The README's captions state the same views, places and instants.
 // The clouds are the bundled map, so no case can reach the live-cloud server; the info line
-// is left off, because its text depends on the fonts.
+// is left off, because its text depends on the fonts. The pictures show the globe without the
+// night sky.
 import QtQuick
 import QtTest
 
@@ -57,7 +58,8 @@ Item {
                 motion: "fixed",
                 timeScale: 0,
                 clockStart: new Date(data.time).getTime(),
-                cloudMode: "bundled"
+                cloudMode: "bundled",
+                nightSky: false
             });
             verify(view, "EarthView could not be instantiated");
             const effect = findChild(view, "earthEffect");

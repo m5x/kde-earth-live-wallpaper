@@ -42,7 +42,8 @@ Item {
             OrbitSpeed: c.OrbitSpeed,
             Motion: c.Motion,
             MaximumQuality: c.MaximumQuality,
-            InfoLine: c.InfoLine
+            InfoLine: c.InfoLine,
+            NightSky: c.NightSky
         } : null);
     }
 
@@ -138,6 +139,7 @@ Item {
             orbitSpeed: root.settings.orbitSpeed
             maxFps: root.settings.maxFps
             minuteTicks: root.settings.infoLine
+            nightSky: root.settings.nightSky
             cloudMode: root.configuration && root.configuration.Clouds ? root.configuration.Clouds : "live"
             debugFrameCounter: root.configuration ? root.configuration.DebugFrameCounter === true : false
         }

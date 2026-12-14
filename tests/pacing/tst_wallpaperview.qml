@@ -33,7 +33,7 @@ Item {
 
         // Clouds off in every configuration: no view may reach a live-cloud server.
         function config(entries) {
-            return Object.assign({ Clouds: "off" }, entries);
+            return Object.assign({ Clouds: "off", NightSky: false }, entries);
         }
 
         function create(configuration) {
@@ -192,6 +192,20 @@ Item {
             wait(100);
             checkFinite(r, "direct zero");
             verify(r.scheduler.timerRunning || r.scheduler.boosting, "the scheduler keeps going");
+        }
+
+        // --- Night sky ------------------------------------------------------------------
+
+        // NightSky reaches the view; only the boolean false switches the night sky off.
+        function test_nightSkyEntry() {
+            const r = create(config({ NightSky: true }));
+            compare(r.view.nightSky, true);
+            r.wallpaper.configuration = config({ NightSky: false });
+            compare(r.view.nightSky, false);
+            r.wallpaper.configuration = config({ NightSky: "no" });
+            compare(r.view.nightSky, true, "a hostile value keeps the default");
+            r.wallpaper.configuration = config({ NightSky: undefined });
+            compare(r.view.nightSky, true, "a missing value keeps the default");
         }
 
         // --- Fine-tuning ----------------------------------------------------------------

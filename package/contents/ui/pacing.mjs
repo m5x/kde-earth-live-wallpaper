@@ -5,7 +5,8 @@
 // the camera (the sky section), and when the view is paused.
 // Every function is pure: no clock reads, no state. RedrawScheduler.qml is the only
 // caller in the package; it reads the clock, passes the instant in and arms its timer
-// with the globe interval (redrawIntervalMs). No package file calls the sky functions.
+// with the globe interval (redrawIntervalMs) or, with the night sky on, with
+// redrawIntervalWithSkyMs.
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006): desiredFps, targetLon and targetLat in the

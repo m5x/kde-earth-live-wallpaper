@@ -58,6 +58,7 @@ Item {
                 width: root.width,
                 height: root.height,
                 cloudMode: "off",
+                nightSky: false,
                 motion: "fixed",
                 timeScale: 0,
                 clockStart: Date.UTC(2024, 2, 20, 12, 0, 0)

@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # Headless render tests: renders the assembled EarthView (build/package, see
 # tools/build.sh) under Mesa llvmpipe on Xvfb with the xcb platform plugin and the
-# OpenGL RHI. tests/render/tst_earthview.qml asserts rendered pixels and saves one grab
-# per reference case and orientation as build/render/<case>-<orientation>.png; this
-# script then compares every grab with tests/render/reference/<case>-<orientation>.png.
-# tests/render/tst_skytextures.qml then checks that the shipped BC1 Milky Way map loads.
-# The X server picks its own free display, so runs in several worktrees at the
-# same time do not share or stop each other's display.
+# OpenGL RHI. Every test file tests/render/tst_*.qml runs, one after another, on the one
+# display: tests/render/tst_earthview.qml asserts rendered pixels and saves one grab per
+# reference case and orientation as build/render/<case>-<orientation>.png;
+# tests/render/tst_skytextures.qml checks that the shipped BC1 Milky Way map loads;
+# tests/render/tst_starfield.qml asserts the night sky's star field against the star
+# catalogue, which this script decodes from the assembled star table into
+# build/render/fixtures/stars.mjs (tests/render/stars-fixture.mjs). The script then compares
+# every grab with tests/render/reference/<case>-<orientation>.png. The X server picks its
+# own free display, so runs in several worktrees at the same time do not share or stop each
+# other's display.
 #
 # Usage: tools/render-test.sh [--update-reference]
 #   --update-reference  copy every fresh grab over its reference image (inspect them
@@ -25,9 +29,6 @@ case "${1:-}" in
         ;;
 esac
 
-test_file=tests/render/tst_earthview.qml
-# The night-sky textures that need the OpenGL RHI to load (the BC1 Milky Way map).
-sky_test_file=tests/render/tst_skytextures.qml
 reference_dir=tests/render/reference
 render_dir=build/render
 fixture_dir="$render_dir/fixtures"
@@ -81,11 +82,19 @@ magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$
 magick -size 64x32 xc:white -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/clouds-full.png"
 magick -size 4096x2048 xc:black -fill white -draw 'rectangle 2162,1001 2207,1046' \
     -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/clouds-patch.png"
+# The star catalogue of the assembled star table, for tests/render/tst_starfield.qml.
+node tests/render/stars-fixture.mjs build/package/contents/textures/star-table.png \
+    build/package/contents/data/sky-tables.mjs "$fixture_dir/stars.mjs"
+
+shopt -s nullglob
+test_files=(tests/render/tst_*.qml)
+shopt -u nullglob
+[ "${#test_files[@]}" -gt 0 ] || fail "no test files tests/render/tst_*.qml"
 
 export QT_QPA_PLATFORM=xcb
 export QSG_RHI_BACKEND=opengl
 
-# One Xvfb display for both the renderer probe and the test. --auto-display lets
+# One Xvfb display for the renderer probe and every test file. --auto-display lets
 # the X server bind the first free display itself (Xvfb -displayfd), so
 # concurrent runs from several worktrees each get their own display; with a
 # failed server start xvfb-run reports DISPLAY ":" without a number. Xvfb's
@@ -101,10 +110,11 @@ xvfb-run --auto-display --error-file=>(cat >"$xvfb_log") bash -c '
     echo "render-test: display $DISPLAY"
     glxinfo -B | grep -E "OpenGL (renderer|version) string"
     status=0
-    qmltestrunner -input "$1" || status=$?
-    qmltestrunner -input "$2" || status=$?
+    for file in "$@"; do
+        qmltestrunner -input "$file" || status=$?
+    done
     exit "$status"
-' render "$test_file" "$sky_test_file" >"$log" 2>&1 || status=$?
+' render "${test_files[@]}" >"$log" 2>&1 || status=$?
 # Let the log pipe drain; it closes once Xvfb has exited.
 wait "$!" || true
 cat "$log"

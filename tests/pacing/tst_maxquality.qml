@@ -39,7 +39,7 @@ Item {
         // --- Helpers ------------------------------------------------------------------
 
         function config(entries) {
-            return Object.assign({ Clouds: "off", PlaceChosen: true, PlaceName: "Null Island", PlaceLatitude: 0,
+            return Object.assign({ Clouds: "off", NightSky: false, PlaceChosen: true, PlaceName: "Null Island", PlaceLatitude: 0,
                 PlaceLongitude: 0 }, entries);
         }
 

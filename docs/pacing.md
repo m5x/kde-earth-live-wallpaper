@@ -50,12 +50,14 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `cloudMode` | `"live"` | `live`, `bundled` or `off` ([clouds.md](clouds.md)). |
 | `minuteTicks` | false | The info line's minute ticks: a redraw at least on every minute boundary of the clock ([below](#info-line)). |
 | `minuteMs` | — | Read-only: the start of the minute of the instant shown (ms since the Unix epoch), written by each update while `minuteTicks` is true; NaN otherwise. |
+| `nightSky` | true | The night sky ([renderer.md](renderer.md#night-sky)); while it is on and the view is dark, the stars' motion enters the redraw interval ([below](#the-schedulers-sky-term)). Off, the view draws and redraws as without it. |
 
 `clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override and `debugLogPeriodMs` exist for
 tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
 configuration (`contents/config/main.xml`, group `General`) to `WallpaperView.qml`, which sets the
 view, the camera parameters, the place, `motion`, `orbitSpeed`, `cloudMode`, `maxFps` (60 with
-`MaximumQuality`, otherwise 30), `minuteTicks` (with `InfoLine`) and `debugFrameCounter` from it
+`MaximumQuality`, otherwise 30), `minuteTicks` (with `InfoLine`), `nightSky` (with `NightSky`) and
+`debugFrameCounter` from it
 ([camera.md](camera.md#configuration-entries)); the settings page writes these entries
 ([settings.md](settings.md)).
 
@@ -128,7 +130,8 @@ orbit (`orbitSpeed` 0) waits exactly `maxIntervalMs`.
 The sky's pacing model, in the sky section of `pacing.mjs`. A star stands over the Earth-fixed
 longitude `RA − GMST` (`package/contents/ui/sky.mjs`, [development.md](development.md#sky-module)),
 so the sky turns about the Earth's axis against the camera. `RedrawScheduler.qml` arms its timer
-with `redrawIntervalMs` (the globe, above); no package file calls the sky functions.
+with `redrawIntervalMs` (the globe, above) while the night sky is off and with
+`redrawIntervalWithSkyMs` while it is on ([below](#the-schedulers-sky-term)).
 
 ### Angular speed
 
@@ -218,14 +221,43 @@ Earth at 3840×2160 averages 9.83 frames per minute in `fixed` over the UTC days
 12.49 on the December solstice), against 2.92 without the sky; `dark > 0.01` holds for 44.1 % of
 those days (25.5 % to 61.0 %). In `orbit` the average is 949.98 against 280.48.
 
+### The scheduler's sky term
+
+`RedrawScheduler.qml` has a `nightSky` input, which `EarthView` passes through. After each update,
+`computeInterval` takes the interval as follows:
+
+- With `nightSky` false (and before the first update) it is `redrawIntervalMs`, exactly as without
+  the night sky.
+- With `nightSky` true it is `redrawIntervalWithSkyMs` for that update's instant and target camera:
+  `dark` comes from `sky.mjs` `exposureAt` at the target camera's latitude and longitude, so the sky
+  term counts only while `dark > SKY_PACING.darkAbove` (0.01) there, and the interval is then the
+  shorter of the globe's and the sky's.
+
+The scheduler remains the only clock reader; the night-sky items own no timer and change only on
+its updates ([renderer.md](renderer.md#night-sky)). Because the interval is evaluated at each update,
+the sky term starts at the first update after the view has become dark and stops at the first update
+after it has become light, at most one interval late: in Whole Earth at 3840×2160 in `fixed` the
+globe interval of 20.5 s is the longest wait before the sky term starts. A change of `nightSky`
+calls `boost(0)`, so the new interval applies at once.
+
+Measured as the pacing tests measure (`tests/pacing/tst_skypacing.qml`, at the fallback place in
+deep night on 2024-12-21 23:00 UTC, the time warp making each interval 100 ms): every view in
+`fixed` at 3840×2160 and 2160×3840, Whole Earth and Horizon in `orbit` and Whole Earth in `sun`
+with offset 180 counted 20 or 21 frames in 2000 ms against the expected 20, so the measured rates
+equal the computed ones (for example 18.603 frames per minute in Whole Earth `fixed` at
+3840×2160). The sky term binds in Whole Earth, Close-up, Side View and Far Out in `fixed` and in
+Whole Earth in `orbit`; the globe binds in Horizon and in `sun`. By day (2024-06-20 11:00 UTC) and
+with the night sky off the interval equals the globe's and the counts are its 20 frames.
+
 ## Scheduling
 
 `update()` is the one place that sets the renderer inputs. Unless the view is paused it takes
 `t = now()`, makes the inputs safe (`config.mjs` `safeInputs`, [camera.md](camera.md#validation)),
 sets `timeMs = t` and the camera for `t` (during a camera flight the flight's camera, otherwise the
 target camera), emits `frameRequested` (the view calls
-`update()` on its `ShaderEffect`, so every scheduler update renders exactly one frame, also when the
-values did not change), computes the interval from the values just applied, and re-arms one
+`update()` on its `ShaderEffect` and, with the night sky on, on the night-sky items, so every
+scheduler update renders exactly one frame, also when the values did not change), computes the
+interval from the values just applied ([with the night sky](#the-schedulers-sky-term)), and re-arms one
 single-shot `Timer` with it. The timer is armed in whole milliseconds rounded up, so the rate never
 exceeds `maxFps` on average, and shortened by how late the previous firing was (by at most half an
 interval), so the redraws keep the computed rate on average. Under the headless test setup the
@@ -260,8 +292,9 @@ Callers in the package pass 0: every change of `orbitSpeed`, `maxFps`, `maxInter
 `clockStart`, `timeScale`, `pixelWidth`, `pixelHeight` (and with them the device pixel ratio),
 `minuteTicks` becoming true, the
 item's `width` or `height`, each of the three textures (day map, night map, normal-specular map)
-reaching `Image.Ready`, each new cloud map shown (the bundled map, or a new live map after its swap)
-and each `cloudMode` change. A live-cloud check that finds no new map, a failure or a cloud timer
+reaching `Image.Ready`, each new cloud map shown (the bundled map, or a new live map after its swap),
+each `cloudMode` change, each `nightSky` change and the star table reaching `Image.Ready` (once per
+`NightSky` item). A live-cloud check that finds no new map, a failure or a cloud timer
 firing causes no redraw.
 
 A change of the camera's target (the place, a view parameter, `motion`, `sunOffset`) on a running,
@@ -403,7 +436,9 @@ confirmed on real hardware.
 In `RedrawScheduler.qml` and `CloudLayer.qml`; nothing else in the package has a `Timer`,
 `FrameAnimation`, `Behavior` or running animation. Camera flights add none: they run on the boost's
 `FrameAnimation`. The info line adds none either: it has no timer object of its own, and the redraw
-`Timer` fires on its minute boundaries (the row below). The settings page has no timer.
+`Timer` fires on its minute boundaries (the row below). The night-sky items (`NightSky.qml`,
+`StarField.qml`) add none: they change only on the scheduler's updates. The settings page has no
+timer.
 
 While no place is chosen, `TimeZoneSource.qml` connects a Plasma5Support `DataSource` to the time
 engine with interval 0, so the engine never polls it ([place.md](place.md#time-zone-plasma5supports-time-engine)).
@@ -457,7 +492,8 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   function reads the clock. `tests/qml/tst_sky.qml` checks that Qt Quick evaluates
   `redrawIntervalWithSkyMs` to the Node value.
 - `tests/pacing/tst_pacing.qml` (run by `tools/pacing-test.sh` on Xvfb with Mesa llvmpipe in a
-  192×108 window, every view with the cloud mode `off`) counts frames the window actually swapped:
+  192×108 window, every view with the cloud mode `off` and the night sky off) counts frames the
+  window actually swapped:
   - **Per motion mode and size:** the four sizes are simulated with `pixelWidth`/`pixelHeight`, and
     `timeScale` is chosen so that the computed interval is 100 ms (neither clamp binds); 2000 ms are
     counted. The count must lie within `[expected · 0.8 − 1, expected · 1.1 + 1]` of the expected
@@ -516,6 +552,19 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   (5691 ms) made 343 updates when on (341.4 at 60 per second) and 172 when off (170.7 at 30); a still
   camera has the same interval (20 536.1 ms at 3840×2160) and no frame in 2000 ms either way;
   switching it makes no flight.
+- `tests/pacing/tst_skypacing.qml`: the [scheduler's sky term](#the-schedulers-sky-term), with the
+  setup of `tst_pacing.qml`, at the fallback place:
+  - **Per motion mode and view:** with the night sky on in deep night, the interval equals
+    `redrawIntervalWithSkyMs` and the frame count over 2000 ms lies in the band, in both 4K
+    orientations; the sky term binds where the globe's interval at the same time warp exceeds
+    105 ms.
+  - **No extra updates:** by day with the night sky on, and in deep night with it off, the interval
+    equals the globe's and the count its 20 frames; with it off no `NightSky` item exists.
+  - **Switching on:** with a frozen clock, switching the night sky on makes exactly two scheduler
+    updates (the switch, the star table ready) and no frame afterwards.
+  - **Pause:** with the night sky on, zero frames, no update, no timer and no boost while paused;
+    switching it off while paused draws nothing and keeps the item; on resume exactly one update and
+    one frame, after which the item is gone and the interval is the globe's.
 - `tests/clouds/tst_liveclouds.qml` ([clouds.md](clouds.md#tests)) checks the cloud layer's share:
   a live-cloud check that finds the same map makes no scheduler update, a new map exactly one, and a
   paused view runs neither cloud timer.

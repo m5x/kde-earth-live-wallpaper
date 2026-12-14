@@ -20,8 +20,9 @@ per section), `package/contents/ui/settingslogic.mjs` (what each control writes)
 Earth Live redraws only when the picture has moved by one pixel, and draws nothing while the
 wallpaper is covered or paused ([pacing.md](pacing.md)). Redraws per minute for each view, motion and
 screen are computed in [pacing.md](pacing.md#redraw-interval); for the default (Whole Earth, stay
-above your place) they are 1.46 on a 1920×1080 screen and 2.92 on a 3840×2160 screen. Settings that
-change the cost:
+above your place) they are 1.46 on a 1920×1080 screen and 2.92 on a 3840×2160 screen by day. While
+the view is dark the night sky's stars set the pace in most views: 9.30 on 1920×1080 and 18.60 on
+3840×2160 ([pacing.md](pacing.md#the-schedulers-sky-term)). Settings that change the cost:
 
 | Setting | Effect on the cost |
 |---|---|
@@ -166,6 +167,10 @@ The frame counter writes one line per minute to the journal for measuring the co
 - `PlaceChosen` is written by the search, the quick places and the coordinates (on) and by **Use the
   Default Place** (off); `PlaceName`, `PlaceLatitude` and `PlaceLongitude` are written together with
   it.
+- `NightSky` (the stars around the Earth, on by default, [renderer.md](renderer.md#night-sky)) has no
+  control yet: the page keeps its value, and **Defaults** sets it back to on. It can be switched off
+  through the configuration ([camera.md](camera.md#configuration-entries)); off, the wallpaper draws
+  and redraws as without the night sky.
 
 Every entry of `main.xml` has a property on the page, and the page offers nothing the wallpaper does
 not read.

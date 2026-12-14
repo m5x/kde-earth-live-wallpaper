@@ -34,6 +34,11 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   made from EUMETSAT satellite data and refreshed every three hours, with cloud shadows. A built-in
   cloud map stands in until a live map has loaded; you can also choose the built-in map only, or no
   clouds.
+- **The night sky:** 9096 stars of the Yale Bright Star Catalogue around the Earth, at their true
+  places for the date and each in its colour; few show by day and all of them by night, and they
+  glide smoothly as the sky turns. It is on by default and can be switched off with the
+  configuration entry `NightSky` ([docs/camera.md](docs/camera.md#configuration-entries)); the
+  settings page has no switch for it, and the pictures above show the globe without it.
 - **Five views:** Whole Earth, Close-up, Horizon, Side View (globe on the left or right) and Far Out,
   each fine-tunable (zoom, pitch, heading, rotation, field of view, horizontal and vertical framing).
   Landscape and portrait screens show the same globe with the same perspective. When you change the
@@ -210,7 +215,9 @@ setting, its default and its cost.
 
 Earth Live draws a new frame only when the picture has moved by one device pixel, timed from the
 clock, and draws nothing in between. With the default Whole Earth view above your place that is
-1.461 frames per minute on a 1920×1080 screen and 2.922 on a 3840×2160 screen; an orbit or a close
+1.461 frames per minute on a 1920×1080 screen and 2.922 on a 3840×2160 screen by day; while the view
+is dark the stars of the night sky set the pace, 9.302 and 18.603 frames per minute, so that they
+glide instead of jumping (switching the night sky off keeps the rate of the day). An orbit or a close
 view draws more often, and camera flights draw at up to 30 frames per second (60 with "maximum
 quality") for a few seconds. When the wallpaper's window is hidden, the redraw timer stops entirely.
 When the desktop is covered, locked or the screens are off, no Qt Quick signal says so: a Wayland

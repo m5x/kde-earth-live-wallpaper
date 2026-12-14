@@ -56,7 +56,7 @@ Every change must pass the gate. Its steps:
   the installed package lists the plugin and contains the metadata, the configuration schema
   (`contents/config/main.xml`), the QML files (`main.qml`, `WallpaperView.qml`, `EarthView.qml`,
   `RedrawScheduler.qml`, `CloudLayer.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
-  `PlaceReadings.qml`, `InfoLine.qml`), the settings page (`config.qml` and the six section files in
+  `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`), the settings page (`config.qml` and the six section files in
   `contents/ui/settings/`), the astronomy, sky, camera, pacing, clouds, config, flight, place, city-search,
   settings-logic and info-line modules, the generated sky names (`contents/ui/SkyNames.qml`), the
   four data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
@@ -84,7 +84,7 @@ budget, so the load of the other steps must not enter its measurement. Steps (b)
 (k) then run concurrently: none of them writes anything another one reads, each headless step starts
 its own X server and uses its own scratch `HOME` and XDG directories under `build/scratch/`. The
 waits for frames, simulated minutes and settling flights that make up most of the headless steps'
-time therefore overlap; the longest step, (h), sets the gate's duration. Each step's output goes to
+time therefore overlap; the longest steps, (e) and (h), set the gate's duration. Each step's output goes to
 `build/gate/<step>.log` (for example `build/gate/h.log`). The gate prints the steps in order (a) to
 (k): for each, the header `==> (<step>) …`, the step's full output and a status line,
 `(<step>) PASS (<seconds>s)` or `(<step>) FAIL (status <n>, <seconds>s)`. Every step runs to the
@@ -93,8 +93,7 @@ end even when another one fails; the gate then exits non-zero with
 with `gate: PASS (<seconds>s)`. An interrupt or termination of the gate stops every running step
 together with everything it started (X servers, test runners, the loopback server): each step runs
 in its own process group, and the gate signals the groups. On this project's 16-CPU development host
-the gate measured 67 to 71 s, also with a second gate running at the same time in another copy of
-the tree and with the gate limited to 4 CPUs (`taskset -c 0-3`).
+the gate measured 75 to 76 s, and 77 s limited to 4 CPUs (`taskset -c 0-3`).
 
 A single step runs alone with its own command in the dev shell (for (b) to (d), the commands in the
 list above); every step but (c), (f) and (g) needs `build/package` from `tools/build.sh` first:
@@ -191,8 +190,9 @@ script prints it as `render-test: display :<N>`, `pacing-test: display :<N>`,
 `build/pacing/tst_flight-xvfb.log`), `build/clouds/xvfb.log` or `build/settings/<pass>-xvfb.log` and
 printed when the run fails; its `xkbcomp` keysym warnings are harmless.
 
-`tools/render-test.sh` checks that the Xvfb display uses llvmpipe, generates the fixture maps in
-`build/render/fixtures/` with ImageMagick, and runs `tests/render/tst_earthview.qml`:
+`tools/render-test.sh` checks that the Xvfb display uses llvmpipe, generates the fixtures in
+`build/render/fixtures/`, and runs every `tests/render/tst_*.qml` file, one after another, on its one
+display. The fixture maps come from ImageMagick:
 
 - day maps: `grey.png`, uniform mid-grey; `quadrants.png`, red north-west, green north-east, blue
   south-west, yellow south-east; `polar.png`, a red band north of 78.75° over blue;
@@ -204,20 +204,36 @@ printed when the run fails; its `xkbcomp` keysym warnings are harmless.
   (4096×2048, a white patch over longitude 10.02° to 14.06° east and latitude 2.02° south to 2.02°
   north on black).
 
-The test loads `build/package/contents/ui/EarthView.qml` and imports `camera.mjs` and
+The star catalogue `stars.mjs` comes from `node tests/render/stars-fixture.mjs`, which decodes the
+assembled `contents/textures/star-table.png` with the tests' own PNG reader
+(`tests/node/sky-files.mjs`) and writes every star in table order as `[ra, dec, mag, bv]` (degrees in
+the J2000.0 equinox at the epoch J2030.0, V magnitude, B−V) with `STAR_EPOCH` and `STAR_EQUINOX`; the
+same table always gives the same file.
+
+`tests/render/tst_earthview.qml` loads `build/package/contents/ui/EarthView.qml` and imports `camera.mjs` and
 `astronomy.mjs` from the same assembled package. Every case renders in a 16:9 landscape frame
 (320×180) and a 9:16 portrait frame (180×320). A test can replace any of the three textures through
 the source of the `Image` items `dayMapImage`, `nightMapImage` and `normalSpecularImage`, and the
 cloud map through the view's `bundledCloudMap` with `cloudMode: "bundled"` (every view has
-`cloudMode: "off"` otherwise); for each view it waits until every texture (or its fixture) and the
-cloud map are loaded, the view is `ready` and two frames have been rendered, then reads the grab. The reference cases save their grabs as `build/render/<case>-<orientation>.png`; the
+`cloudMode: "off"` otherwise). Every view has `nightSky: false` except the `night-sky-*` reference
+cases. For each view it waits until every texture (or its fixture) and the cloud map are loaded, the
+view is `ready` (and, with the night sky on, its `NightSky` item `ready`) and two frames have been
+rendered, then reads the grab. The reference cases save their grabs as `build/render/<case>-<orientation>.png`; the
 assertion tests check rendered pixels against `camera.mjs` and `astronomy.mjs`. The cases and
 assertions are listed in [renderer.md](renderer.md#render-tests).
 
-After it, the script runs `tests/render/tst_skytextures.qml`, which checks that the shipped BC1 Milky
+`tests/render/tst_skytextures.qml` checks that the shipped BC1 Milky
 Way map (`contents/textures/milkyway.ktx`) loads as a 4096×2048 image under the OpenGL RHI. A
 compressed texture does not load under the `offscreen` platform (the `Image` ends in `Image.Error`,
 because Qt Quick runs its software backend there), so this check is not part of step (g).
+
+`tests/render/tst_starfield.qml` asserts the night sky's star field in a 960×960 window with 960×540
+and 540×960 views. It imports `camera.mjs`, `astronomy.mjs` and `sky.mjs` from the assembled package
+and the star catalogue from `build/render/fixtures/stars.mjs`. It compares a view with the night sky
+off and on (toggling `nightSky` on one view, or raising one of two views, because `grabImage(item)`
+grabs the window region and the topmost view is what it sees) and sets `NightSky.sizeScale` to stand
+in for a device pixel ratio of 2. Its scenarios are listed in [renderer.md](renderer.md#render-tests);
+it saves no grabs.
 
 The script then compares every grab with `tests/render/reference/<case>-<orientation>.png`: the
 sizes must match, and at most 0.5 % of the pixels may differ by more than 2 % in any channel. A
@@ -236,8 +252,9 @@ stay as they were. Look at each new image before committing it: the globe where 
 only on the night side and fading through the transition without faint-terrain speckle, the glint
 only on oceans, the blue rim haze on the lit limb, the glow ring blue over the day side, warm at the
 terminator and dark over the night side, no line at the ±180° meridian (day, night and relief) or
-spot at the pole, and the whole globe inside the portrait Whole Earth and Far Out frames. An
-all-black or uniform image means rendering failed.
+spot at the pole, the whole globe inside the portrait Whole Earth and Far Out frames, and in the
+`night-sky-*` cases round, coloured stars, none over the Earth's disc, fainter by day. An all-black
+or uniform image means rendering failed.
 
 ### README pictures
 
@@ -246,7 +263,8 @@ The pictures in `README.md` are renders of the product made by the same harness:
 `xvfb-run --auto-display` display (xcb, the OpenGL RHI, Mesa llvmpipe, checked with `glxinfo`, printed
 as `readme-pictures: display :<N>`; Xvfb's output in `build/readme-pictures/xvfb.log`, shown on
 failure). The test loads `build/package/contents/ui/EarthView.qml` with the shipped textures and the
-bundled cloud map (`cloudMode: "bundled"`, so nothing contacts the live-cloud server), pins the instant
+bundled cloud map (`cloudMode: "bundled"`, so nothing contacts the live-cloud server) and the night sky
+off (`nightSky: false`: the pictures show the globe alone), pins the instant
 with `motion: "fixed"`, `timeScale: 0` and `clockStart`, waits until the view is `ready`, the
 normal-specular map and the bundled cloud map are loaded and two frames have been rendered, asserts the
 OpenGL RHI and that the grab is neither all black nor uniform, and saves it losslessly as
@@ -296,8 +314,7 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tools/pacing-test.sh tests/pacing/tst_flight.qml tests/pacing/tst_pacing.qml`. The tests count
   frames with a `SignalSpy` on the window's `frameSwapped`, so they need a real scene graph: the
   `offscreen` platform does not work for them either. They count frames over real time and wait for
-  camera flights to settle, so the run lasts as long as its longest file, `tst_infoline.qml`: 66 to
-  69 s of test time on this project's development host.
+  camera flights to settle, so the run lasts as long as its longest file, `tst_infoline.qml`.
 - `tests/pacing/tst_flight.qml` flies an `EarthView` with a frozen clock and counts the flight's
   scheduler updates and frames ([camera.md](camera.md#tests)); `tests/pacing/tst_wallpaperview.qml`
   loads `WallpaperView.qml` with plain JavaScript objects as configuration (chosen and default place,
@@ -306,6 +323,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   off or paused, frames per minute) and writes the screenshots
   `build/screenshots/wallpaper-infoline-landscape.png` and `…-portrait.png`;
   `tests/pacing/tst_maxquality.qml` tests the "maximum quality" setting ([pacing.md](pacing.md#tests)).
+- `tests/pacing/tst_skypacing.qml` tests the scheduler's sky term with the night sky on: the
+  interval and frame counts per motion mode and view in deep night, no extra updates by day or with
+  the night sky off, switching it on and pausing ([pacing.md](pacing.md#tests)).
   `tools/pacing-test.sh` sets `TZ=UTC` and unsets every `LC_*` variable, so `LANG` (`C.UTF-8` in the
   gate environment) alone decides the info line's date and number formats, and preloads KI18n's QML
   library (below).
@@ -321,6 +341,12 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
 - `pixelWidth`/`pixelHeight` override the size in device pixels used for pacing, so a small test
   window paces like a large screen.
 - `debugLogPeriodMs` shortens the frame counter's log period.
+- `nightSky` is set to `false` in every test that creates an `EarthView` (and `NightSky: false` in
+  every `WallpaperView` configuration), so those views draw and pace as the globe alone; only the
+  night-sky tests (the `night-sky-*` render cases, `tst_starfield.qml`, `tst_skypacing.qml`,
+  `test_nightSkyEntry`) turn it on, and the settings test's view keeps the page's default (on).
+  `NightSky.sizeScale` (default: the device pixel ratio) stands in for another ratio in
+  `tst_starfield.qml`.
 - `cloudMode` is set to `off` in the render and pacing tests (the bundled clouds where a render case
   or the info-line screenshots select them); `bundledCloudMap`, `liveCloudsBaseUrl`, `liveCloudCheckOffsetMs` and
   `liveCloudRequestTimeoutMs` are the live-cloud tests' inputs (below).

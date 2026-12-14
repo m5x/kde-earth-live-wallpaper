@@ -527,7 +527,10 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   - **Boost, default motion, frame counter:** `boost(0)` renders one frame and re-arms the timer;
     `boost(400)` makes at most `0.4 · maxFps + 2` scheduler updates and hands over to the timer;
     a frame-rate limit or size change renders one frame; the default motion is `fixed`; the frame counter's
-    frames per minute equals 60 times the frames the test counted in its 1000 ms period, within 60.
+    frames per minute equals the frames a test-side `Connections` on the window's `frameSwapped`
+    counted in the counter's 1000 ms period, normalised by that period as the test measured it,
+    within 60. The `Connections` is connected before the counter is switched on, reset in the same
+    JavaScript turn and read when the counter logs, so both receive the same frames.
   - **Texture load:** in a settled `fixed` real-time view, swapping the night map's source for a
     fixture that loads asynchronously makes exactly one scheduler update once it is `Image.Ready`,
     and a frame is rendered.

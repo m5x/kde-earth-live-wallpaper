@@ -2,7 +2,8 @@
 // Headless pacing tests of the assembled EarthView (build/package, see tools/build.sh)
 // under Mesa llvmpipe on Xvfb (tools/pacing-test.sh, which also generates the fixtures
 // in build/pacing/fixtures/). Frames are counted with a SignalSpy
-// on the window's frameSwapped, i.e. frames the scene graph actually rendered.
+// on the window's frameSwapped, i.e. frames the scene graph actually rendered; the debug frame
+// counter's case counts them with a Connections, as the counter does.
 // - frame counts per motion mode at four screen sizes (time warp makes each computed
 //   interval about 100 ms), the frame-rate cap (30 and 60) and the maximum interval;
 // - pause: zero frames while paused, exactly one redraw on resume, the instant shown
@@ -41,18 +42,34 @@ Item {
         readonly property int litMin: 40
         readonly property int darkMax: 16
 
-        property int spyCountAtLog: -1
+        // Frames frameWatch received since the frame-counter case reset it; the count and the
+        // time when the counter logged its period (framesAtLog -1 before the log).
+        property int framesSeen: 0
+        property int framesAtLog: -1
+        property real logAtMs: 0
 
         SignalSpy {
             id: frameSpy
             signalName: "frameSwapped"
         }
 
+        // The frame-counter case's reference count, delivered through the same QML path as the
+        // counter's: a SignalSpy gets the render thread's frameSwapped through a separate queued
+        // connection, so it can count a frame swapped before the counter's period began.
+        Connections {
+            id: frameWatch
+            target: null
+            function onFrameSwapped() {
+                testCase.framesSeen += 1;
+            }
+        }
+
         Connections {
             id: logWatch
             target: null
             function onFramesPerMinuteChanged() {
-                testCase.spyCountAtLog = frameSpy.count;
+                testCase.framesAtLog = testCase.framesSeen;
+                testCase.logAtMs = Date.now();
             }
         }
 
@@ -506,14 +523,23 @@ Item {
             compare(r.scheduler.framesPerMinute, 0);
 
             logWatch.target = r.scheduler;
-            spyCountAtLog = -1;
+            framesAtLog = -1;
+            // Connected before the counter and reset with it in the same JS turn, so both count
+            // the frames delivered from here to the log.
+            frameWatch.target = r.view.Window.window;
             r.view.debugFrameCounter = true;
-            frameSpy.clear();
+            framesSeen = 0;
+            const startMs = Date.now();
             verify(r.scheduler.counterRunning);
-            tryVerify(() => spyCountAtLog >= 0, 3000, "one log period");
+            tryVerify(() => framesAtLog >= 0, 3000, "one log period");
             const fpm = r.scheduler.framesPerMinute;
-            console.log("pacing frame counter: " + fpm.toFixed(1) + " fpm, spy " + spyCountAtLog + " frames in the period");
-            verify(Math.abs(fpm - 60 * spyCountAtLog) <= 60, fpm + " fpm vs " + spyCountAtLog + " frames");
+            const periodMs = logAtMs - startMs;
+            const expectedFpm = framesAtLog * 60000 / periodMs;
+            console.log("pacing frame counter: " + fpm.toFixed(1) + " fpm (" + (fpm * periodMs / 60000).toFixed(2)
+                + " frames), " + framesAtLog + " frames in the period of " + periodMs + " ms ("
+                + expectedFpm.toFixed(1) + " fpm)");
+            verify(Math.abs(fpm - expectedFpm) <= 60, fpm + " fpm vs " + framesAtLog + " frames in " + periodMs + " ms");
+            frameWatch.target = null;
             logWatch.target = null;
             r.view.debugFrameCounter = false;
             verify(!r.scheduler.counterRunning);

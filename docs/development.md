@@ -353,7 +353,12 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   a run without totals. Given file arguments, it runs only those files:
   `tools/pacing-test.sh tests/pacing/tst_flight.qml tests/pacing/tst_pacing.qml`. The tests count
   frames with a `SignalSpy` on the window's `frameSwapped`, so they need a real scene graph: the
-  `offscreen` platform does not work for them either. They count frames over real time and wait for
+  `offscreen` platform does not work for them either. The frame counter's case counts them with a
+  `Connections` instead, as the counter does: the spy receives the render thread's signal through a
+  separate queued connection, so it can count a frame swapped just before the counter's period
+  began, which the counter's `Connections` never receives. A test that checks a QML handler's count
+  of a render-thread signal takes its reference count from a `Connections` connected before the
+  handler's and reset in the same JavaScript turn as the handler's count. They count frames over real time and wait for
   camera flights to settle, so the run lasts as long as its longest file, `tst_infoline.qml`.
 - `tests/pacing/tst_flight.qml` flies an `EarthView` with a frozen clock and counts the flight's
   scheduler updates and frames ([camera.md](camera.md#tests)); `tests/pacing/tst_wallpaperview.qml`

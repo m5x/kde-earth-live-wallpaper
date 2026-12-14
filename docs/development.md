@@ -786,11 +786,21 @@ decoder, KTX header reader, inverse propagation), which are written independentl
 `package/contents/ui/astronomy.mjs` computes, for a given instant, the sub-solar point
 (`subsolarOfDate`, latitude and east-positive longitude in degrees, longitude in [−180, 180)) and
 Greenwich mean sidereal time (`gmstDegOfDate`, degrees in [0, 360)), and converts latitude/longitude
-to a unit direction in the Earth-fixed frame (`latLonToVec`). It also exports the time helpers
-`daysSinceJ2000` and `julianCenturiesSinceJ2000`, the angle helpers `wrap180` and `wrap360`, and
-its constants. The formulas are ported from Earth Now's `web/planets.js` and `latLonToVec` in
-`web/index.html` (see `reference/earth-now/`) with the same names, constants and order of
+to a unit direction in the Earth-fixed frame (`latLonToVec`). Its section "Other bodies" computes the
+Moon and the planets Mercury to Neptune ([Other bodies](#other-bodies)): `moonFromEarth`,
+`moonPositionEarthFixed`, `bodyState`, `bodyRotationDegPerDay`, `heliocentricLongitude`,
+`planetGeocentricJ2000`, `bodyToIcrf`, `BODY_IDS` and `BODY_RADII_KM`. It also exports the time
+helpers `daysSinceJ2000` and `julianCenturiesSinceJ2000`, the angle helpers `wrap180` and `wrap360`,
+and its constants (among them `AU_KM`). The formulas are ported from Earth Now's `web/planets.js` and
+`latLonToVec` in `web/index.html` (see `reference/earth-now/`) with the same constants and order of
 arithmetic; the file's header carries the attribution.
+
+Sources: the Sun from the Astronomical Almanac's low-precision formulas;
+the planets from E. M. Standish, JPL "Keplerian Elements for Approximate Positions of the Major
+Planets", table 1 (valid 1800–2050); the Moon from the main periodic terms of Meeus, *Astronomical
+Algorithms*, chapter 47; the orientation of the Moon and the planets from the IAU WGCCRE 2015
+rotation elements without the periodic terms. The formulas take the instant as UT where Terrestrial
+Time is defined, as upstream does.
 
 ### Module form
 
@@ -804,8 +814,9 @@ runtimes without a build step or a loader:
 
 A QML `.pragma library` script is not used because Node can neither parse the `.pragma library`
 line nor obtain exports from such a script. The file stays self-contained: no imports of other
-files, no top-level `await`, no `import.meta`. The Moon, planets and the ISS, when added, go into
-the marked section of `astronomy.mjs` and reuse its time and angle helpers.
+files, no top-level `await`, no `import.meta`. The Moon and the planets are in the section
+"Other bodies" of `astronomy.mjs` and reuse its time and angle helpers; the ISS goes there when it is
+added.
 
 `package/contents/ui/camera.mjs` has the same form and imports `latLonToVec` from it with a relative
 `import { latLonToVec } from "./astronomy.mjs"`, which both Qt Quick and Node resolve next to the
@@ -826,6 +837,96 @@ latitude 0/longitude 0 is `+x`, longitude +90° (east) is `−z`. This is upstre
 matches the layout of an equirectangular texture on its sphere, so shaders that sample the Earth
 textures must use the same frame. QML callers build a `Qt.vector3d` from the result.
 
+### Other bodies
+
+`BODY_IDS` lists the bodies in upstream's order: `moon`, `mercury`, `venus`, `mars`, `jupiter`,
+`saturn`, `uranus`, `neptune`. `BODY_RADII_KM` holds the equatorial radius in km of the Sun, the
+Earth and each of them: the Earth's is upstream's 6378.137 km, the others are the "Target radii" of
+the JPL Horizons responses in `tests/node/fixtures/horizons/`. A name outside the accepted set throws
+`RangeError`; time arguments are those of [Time argument](#time-argument).
+
+- `moonFromEarth(time)`: the Moon from the Earth's centre, `{ lat, lon, distance }`: the sub-lunar
+  point in degrees (equinox of date, the mean obliquity of date and GMST, like `subsolarOfDate`;
+  `lon` east-positive in [−180, 180)) and the distance in Earth radii of 6378.137 km.
+- `moonPositionEarthFixed(time)`: the Moon's centre in the Earth-fixed frame in Earth radii,
+  `latLonToVec(lat, lon) × distance` of `moonFromEarth`.
+- `bodyState(name, time, options)`: the Sun and the Earth as seen from a body of `BODY_IDS`,
+  `{ sun: { lat, lon }, earth: { lat, lon }, sunDistance, earthDistance }`: the sub-solar and
+  sub-Earth points in planetocentric degrees, east-positive, in the body's IAU frame, and the
+  distances in AU. `options` is omitted or an object whose `lightTime`, when present, is a boolean;
+  anything else throws `TypeError`. Without `lightTime: true` the result is upstream's `bodyState`.
+  With it the body is taken as its light reaches the Earth at `t`: the light-time
+  τ = |E(t) − P(t − τ)| / c (c = 299792.458 km/s) is iterated from the geometric distance until it
+  changes by less than 1 ms, at most five times; the body's position, rotation and Sun direction are
+  evaluated at t − τ and the Earth at t, so `sunDistance` = |P(t − τ)| and `earthDistance` =
+  |E(t) − P(t − τ)|. Only the motion "As seen from the Earth" uses the light-time
+  ([decisions.md](decisions.md), "Planets and Moon").
+- `bodyRotationDegPerDay(name)`: the prime meridian's rate in degrees per day, negative for a
+  retrograde body; for `earth`, `sun` (0, as upstream) and `BODY_IDS`.
+- `heliocentricLongitude(name, time)`: the heliocentric J2000 ecliptic longitude in [0, 360) of
+  `earth` or a body of `BODY_IDS` (the Moon as the Earth plus the Moon).
+- `planetGeocentricJ2000(name, time)`: the geocentric position of a body of `BODY_IDS` in AU,
+  geometric (no light-time), on the J2000 equator in the sky-vector layout of `sky.mjs`:
+  `latLonToVec(dec, ra) × distance`. Its length is `bodyState(name, time).earthDistance`.
+- `bodyToIcrf(name, time)`: the rotation from a body's IAU frame to the J2000 equator, a frozen
+  row-major array of 9 numbers applied to a column vector. It maps a body-fixed vector in the
+  `latLonToVec` layout of the body (`y` = the body's north pole, longitude 0 → `+x`, longitude 90°
+  east → `−z`, the layout of an equirectangular body map) to the sky-vector layout. A caller that
+  applies the light-time passes t − τ.
+
+**Frames.** Heliocentric positions are in the J2000 ecliptic in AU; the Moon's series is of date and
+is turned back to J2000 by the general precession in longitude. The equator is reached with the
+fixed obliquity 23.43928°: upstream's frame, close to the ICRF. A body-fixed vector reaches the
+Earth-fixed frame by the chain Earth-fixed = `skyMatrix(t) · bodyToIcrf(name, t) · v`
+([Sky module](#sky-module)); the sub-Earth point of `bodyState` is the latitude and longitude of
+`bodyToIcrf(name, t)ᵀ · (−planetGeocentricJ2000(name, t))`.
+
+### Accuracy
+
+Measured by `tests/node/astronomy.horizons.test.mjs` against JPL Horizons: 26 instants from
+2000-01-01 00:00 UTC in steps of 737.3 days and 5.3 hours for every body, and for the Moon 21 more
+instants along the central lines of the solar eclipses of 2023-10-14, 2024-04-08 and 2026-08-12.
+
+| Body | Position or direction, max (rms) | Sub-Earth longitude with the light-time, max (rms) | Without the light-time, max |
+|---|---|---|---|
+| Moon | 123.2 km (87.2 km); 61.9″ (45.8″) from the Earth's centre | 0.09° (0.05°) | 0.10° |
+| Mercury | 0.65′ (0.38′) | 0.02° (0.01°) | 0.05° |
+| Venus | 0.54′ (0.31′) | 0.01° (0.004°) | 0.02° |
+| Mars | 2.17′ (0.63′) | 1.35° (1.02°) | 4.26° |
+| Jupiter | 7.24′ (3.13′) | 0.82° (0.71°) | 30.08° |
+| Saturn | 10.22′ (6.24′) | 0.74° (0.57°) | 49.28° |
+| Uranus | 1.74′ (0.97′) | 0.43° (0.39°) | 60.01° |
+| Neptune | 0.93′ (0.48′) | 0.47° (0.34°) | 96.60° |
+
+The Moon's position is `skyMatrix(t)ᵀ · moonPositionEarthFixed(t)` against the astrometric ICRF
+position; a planet's direction is `planetGeocentricJ2000` against the astrometric ICRF direction;
+the sub-Earth longitude is `bodyState(name, t, { lightTime: true }).earth.lon` against Horizons'
+observer sub-longitude, east-positive. The errors come from the instant taken as UT instead of TT
+(no ΔT), the Moon's truncated series, the Standish elements of table 1 without the outer planets'
+perturbation terms, the dropped periodic terms of the rotation elements, and, with the light-time,
+the light-time computed from the model's own distance.
+
+### Horizons reference rows
+
+`tests/node/fixtures/horizons/` holds the raw Horizons responses the accuracy test reads, one per
+body (`moon.txt`, `sun.txt`, `mercury.txt` … `neptune.txt`): observer tables from the Earth's centre
+at the instants above, with astrometric and apparent RA/Dec, magnitudes, angular diameters, the
+sub-observer and sub-solar points, distances and the phase angle. `requests.jsonl` holds one line per
+query: its URL, retrieval time, status, size and SHA-256. `tests/node/horizons-fixtures.mjs` parses
+them.
+
+Refresh them in the dev shell with network access (9 requests to `ssd.jpl.nasa.gov`, no other
+host):
+
+```sh
+nix develop --command node tools/horizons-reference.mjs
+```
+
+Nothing is written unless every request returns an ephemeris. The responses are not byte-identical
+between runs (the header carries the request time and the ephemeris version), so a refresh is a new
+measurement: run `tests/node/astronomy.horizons.test.mjs`, set its bounds from the maxima it prints
+(rounded up at 0.1 km, 0.01′ and 0.01°) and update the table above.
+
 ### Tests
 
 The gate runs all astronomy tests (steps (f) and (g)). To run them on their own in the dev shell:
@@ -843,13 +944,28 @@ QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml
   time compared modulo 360°). 1e-6° is about 0.1 m on the Earth's surface, far below one pixel in
   any view, and well above double-precision rounding of the largest intermediate value (the GMST
   hour term reaches about 1.8e6 hours in 1800, where one rounding step is about 3.5e-9°); a
-  difference in the formulas, such as a dropped term, exceeds it by orders of magnitude.
+  difference in the formulas, such as a dropped term, exceeds it by orders of magnitude. At the same
+  instants it compares `moonFromEarth`, `moonPositionEarthFixed`, `bodyState` (without the
+  light-time, also with `{}` and `{ lightTime: false }`), `heliocentricLongitude` and
+  `bodyRotationDegPerDay` with upstream for every body, within 1e-9° and 1e-9 relative for
+  distances; `planetGeocentricJ2000` and `bodyToIcrf` must reproduce upstream's sub-Earth point and
+  distance, and `bodyToIcrf` must be a rotation. The largest difference found is 1.1e-13°, in the
+  sub-Earth latitude through `bodyToIcrf`; the other quantities agree exactly.
 - `tests/node/astronomy.events.test.mjs` checks the module against known events independently of
   upstream: sidereal time at J2000.0, the sub-solar latitude at equinoxes and solstices, the
   sub-solar longitude at 12:00 UTC against the equation of time, the east-positive longitude
-  convention, the `latLonToVec` frame, input handling and that no function reads the clock.
+  convention, the `latLonToVec` frame, input handling and that no function reads the clock, for the
+  Moon and the planets too: invalid times, unknown names (`RangeError`) and invalid `bodyState`
+  options (`TypeError`). Two light-time checks: Jupiter's sub-Earth point with the light-time lies
+  east by its rotation over the light-time (870.536° per day × τ, within 0.05°), and the sub-solar
+  point with the light-time equals `bodyState` at t − τ.
+- `tests/node/astronomy.horizons.test.mjs` measures the [accuracy](#accuracy) against the
+  [Horizons reference rows](#horizons-reference-rows), prints the maxima and rms values, and checks
+  `BODY_RADII_KM` against the response headers. Each bound is the measured maximum rounded up at
+  the table's precision, so it fails only when the model or the fixtures change.
 - `tests/qml/tst_astronomy.qml` imports the module from QML and checks that Qt Quick evaluates it to
-  the values Node gives.
+  the values Node gives, for the Sun and, at two instants (2024 and 1850), for every function of
+  "Other bodies" and every body, with and without the light-time.
 
 ## Sky module
 

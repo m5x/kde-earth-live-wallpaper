@@ -3,13 +3,26 @@
 // reference/earth-now/web/planets.js at fixed instants across 1800–2050, the range
 // upstream's header documents as valid.
 //
-// Tolerance: 1e-6° for latitude, longitude and sidereal time. 1e-6° (about 0.0036″, about
+// Tolerance for the Sun and the sidereal time: 1e-6° for latitude, longitude and
+// sidereal time. 1e-6° (about 0.0036″, about
 // 0.1 m on the Earth's surface) is far below one pixel in any view, and well above the
 // double-precision rounding of the largest intermediate value: the GMST hour term
 // reaches about 1.8e6 hours in 1800, where one rounding step is about 3.5e-9°. Any
 // difference in the formulas exceeds it by orders of magnitude:
 // dropping the obliquity rate term moves the result by up to about 0.03° in 1800,
 // dropping the 0.020·sin 2g term by up to 0.02°.
+//
+// The Moon and the planets (section "Other bodies") are compared with upstream's
+// moonFromEarth, bodyState, heliocentricLongitude and rotationDegPerDay for every body of
+// BODY_IDS at the same instants. Tolerance: 1e-9° for latitudes and longitudes, 1e-9
+// relative for distances and positions. The port keeps upstream's constants, tables and
+// order of arithmetic, so 1e-9° leaves room only for double-precision rounding: the
+// largest intermediate value is a Moon argument, 4·D ≈ 3.6e6° in 1800, where one rounding
+// step is about 5e-10°. A displacement of the Moon by 1e-9° is about 7e-6 km. A change to
+// any coefficient or term exceeds it by orders of magnitude: the smallest Moon term
+// (115e-6°) is about 1e5 times larger. planetGeocentricJ2000 and bodyToIcrf, which
+// upstream does not have, are tied to upstream by the sub-Earth point and the distance
+// they reproduce at every instant.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -84,4 +97,139 @@ test("a millisecond count gives the same results as the equivalent Date", () => 
         assert.deepEqual(astronomy.subsolarOfDate(ms), astronomy.subsolarOfDate(new Date(ms)));
         assert.equal(astronomy.gmstDegOfDate(ms), astronomy.gmstDegOfDate(new Date(ms)));
     }
+});
+
+// --- Other bodies -------------------------------------------------------------------
+
+const NEW_TOLERANCE_DEG = 1e-9;
+const NEW_TOLERANCE_REL = 1e-9;
+const DEG = Math.PI / 180;
+
+const PLANET_NAMES = Object.keys(upstream.BODIES).filter((name) => name !== "sun" && name !== "earth");
+
+// The largest differences found, reported by the last test.
+const largest = {};
+function record(what, diff) {
+    if (!(largest[what] >= diff))
+        largest[what] = diff;
+}
+
+function assertAngle(actual, expected, what, ms) {
+    const diff = Math.abs(wrap180(actual - expected));
+    record(what, diff);
+    assert.ok(diff <= NEW_TOLERANCE_DEG,
+        `${what} at ${new Date(ms).toISOString()}: ${actual} vs upstream ${expected} (|Δ| = ${diff}°)`);
+}
+
+function assertRelative(actual, expected, what, ms) {
+    const diff = Math.abs(actual - expected) / Math.abs(expected);
+    record(what, diff);
+    assert.ok(diff <= NEW_TOLERANCE_REL,
+        `${what} at ${new Date(ms).toISOString()}: ${actual} vs upstream ${expected} (relative |Δ| = ${diff})`);
+}
+
+// The lat/lon of a vector in the latLonToVec layout (y = north, lon 0 → +x, east → −z).
+function latLonOf(v) {
+    const r = Math.hypot(v.x, v.y, v.z);
+    return { lat: Math.asin(v.y / r) / DEG, lon: Math.atan2(-v.z, v.x) / DEG };
+}
+
+function transposeApply(m, v) {
+    return {
+        x: m[0] * v.x + m[3] * v.y + m[6] * v.z,
+        y: m[1] * v.x + m[4] * v.y + m[7] * v.z,
+        z: m[2] * v.x + m[5] * v.y + m[8] * v.z,
+    };
+}
+
+test("BODY_IDS are upstream's bodies without the Sun and the Earth, in upstream's order", () => {
+    assert.deepEqual([...astronomy.BODY_IDS], PLANET_NAMES);
+    assert.ok(Object.isFrozen(astronomy.BODY_IDS));
+    for (const name of ["sun", "earth", ...PLANET_NAMES])
+        assert.ok(astronomy.BODY_RADII_KM[name] > 0, `radius of ${name}`);
+});
+
+test("moonFromEarth and moonPositionEarthFixed agree with upstream moonFromEarth", () => {
+    for (const ms of INSTANTS) {
+        const ours = astronomy.moonFromEarth(ms);
+        const theirs = upstream.moonFromEarth(new Date(ms));
+        const latDiff = Math.abs(ours.lat - theirs.lat);
+        record("moonFromEarth lat", latDiff);
+        assert.ok(latDiff <= NEW_TOLERANCE_DEG, `Moon latitude at ${new Date(ms).toISOString()}: |Δ| = ${latDiff}°`);
+        assertAngle(ours.lon, theirs.lon, "moonFromEarth lon", ms);
+        assertRelative(ours.distance, theirs.distance, "moonFromEarth distance", ms);
+        assert.ok(ours.lon >= -180 && ours.lon < 180, `longitude ${ours.lon} outside [-180, 180)`);
+
+        const position = astronomy.moonPositionEarthFixed(ms);
+        const unit = astronomy.latLonToVec(theirs.lat, theirs.lon);
+        const diff = Math.hypot(position.x - unit.x * theirs.distance, position.y - unit.y * theirs.distance,
+            position.z - unit.z * theirs.distance) / theirs.distance;
+        record("moonPositionEarthFixed", diff);
+        assert.ok(diff <= NEW_TOLERANCE_REL, `Moon position at ${new Date(ms).toISOString()}: relative |Δ| = ${diff}`);
+    }
+});
+
+test("bodyState without the light-time agrees with upstream bodyState for every body", () => {
+    for (const name of astronomy.BODY_IDS) {
+        for (const ms of INSTANTS) {
+            const theirs = upstream.bodyState(name, new Date(ms));
+            for (const ours of [astronomy.bodyState(name, ms), astronomy.bodyState(name, ms, {}),
+                astronomy.bodyState(name, ms, { lightTime: false })]) {
+                for (const point of ["sun", "earth"]) {
+                    assertAngle(ours[point].lat, theirs[point].lat, `bodyState ${point}.lat`, ms);
+                    assertAngle(ours[point].lon, theirs[point].lon, `bodyState ${point}.lon`, ms);
+                }
+                assertRelative(ours.sunDistance, theirs.sunDistance, "bodyState sunDistance", ms);
+                assertRelative(ours.earthDistance, theirs.earthDistance, "bodyState earthDistance", ms);
+            }
+        }
+    }
+});
+
+test("heliocentricLongitude and bodyRotationDegPerDay agree with upstream", () => {
+    for (const name of ["earth", ...astronomy.BODY_IDS]) {
+        for (const ms of INSTANTS) {
+            const ours = astronomy.heliocentricLongitude(name, ms);
+            assertAngle(ours, upstream.heliocentricLongitude(name, new Date(ms)), "heliocentricLongitude", ms);
+            assert.ok(ours >= 0 && ours < 360, `${name}: ${ours} outside [0, 360)`);
+        }
+    }
+    for (const name of ["earth", "sun", ...astronomy.BODY_IDS])
+        assert.equal(astronomy.bodyRotationDegPerDay(name), upstream.rotationDegPerDay(name), name);
+});
+
+test("planetGeocentricJ2000 and bodyToIcrf give upstream's sub-Earth point and distance", () => {
+    for (const name of astronomy.BODY_IDS) {
+        for (const ms of INSTANTS) {
+            const theirs = upstream.bodyState(name, new Date(ms));
+            const p = astronomy.planetGeocentricJ2000(name, ms);
+            assertRelative(Math.hypot(p.x, p.y, p.z), theirs.earthDistance, "|planetGeocentricJ2000|", ms);
+            const m = astronomy.bodyToIcrf(name, ms);
+            const subEarth = latLonOf(transposeApply(m, { x: -p.x, y: -p.y, z: -p.z }));
+            assertAngle(subEarth.lat, theirs.earth.lat, "bodyToIcrfᵀ · −planetGeocentricJ2000 lat", ms);
+            assertAngle(subEarth.lon, theirs.earth.lon, "bodyToIcrfᵀ · −planetGeocentricJ2000 lon", ms);
+        }
+    }
+});
+
+test("bodyToIcrf is a frozen rotation: orthonormal with determinant +1", () => {
+    for (const name of astronomy.BODY_IDS) {
+        for (const ms of INSTANTS) {
+            const m = astronomy.bodyToIcrf(name, ms);
+            assert.ok(Object.isFrozen(m) && m.length === 9);
+            for (let i = 0; i < 3; i++) {
+                for (let j = 0; j < 3; j++) {
+                    const dot = m[i * 3] * m[j * 3] + m[i * 3 + 1] * m[j * 3 + 1] + m[i * 3 + 2] * m[j * 3 + 2];
+                    assert.ok(Math.abs(dot - (i === j ? 1 : 0)) <= 1e-12, `${name}: rows ${i}·${j} = ${dot}`);
+                }
+            }
+            const det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+            assert.ok(Math.abs(det - 1) <= 1e-12, `${name}: determinant ${det}`);
+        }
+    }
+});
+
+test("report: the largest differences from upstream", () => {
+    console.log("largest differences from upstream (degrees, or relative for distances): "
+        + Object.entries(largest).map(([what, diff]) => `${what} ${diff.toExponential(2)}`).join("; "));
 });

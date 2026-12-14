@@ -113,6 +113,8 @@ test("the sub-solar direction turns about 90° westward about the pole from 12:0
     }
 });
 
+const BAD_TIMES = [new Date(NaN), NaN, Infinity, -Infinity, "2024-01-01", undefined, null, {}];
+
 test("time may be a Date or epoch milliseconds; anything else throws TypeError", () => {
     const date = at("2024-05-01T10:20:30Z");
     const ms = date.getTime();
@@ -126,10 +128,22 @@ test("time may be a Date or epoch milliseconds; anything else throws TypeError",
         astronomy.gmstDegOfDate,
         astronomy.daysSinceJ2000,
         astronomy.julianCenturiesSinceJ2000,
+        astronomy.moonFromEarth,
+        astronomy.moonPositionEarthFixed,
     ];
     for (const fn of timeFunctions) {
-        for (const bad of [new Date(NaN), NaN, Infinity, -Infinity, "2024-01-01", undefined, null, {}]) {
+        for (const bad of BAD_TIMES) {
             assert.throws(() => fn(bad), TypeError, `${fn.name}(${String(bad)})`);
+        }
+    }
+    for (const name of astronomy.BODY_IDS) {
+        for (const bad of BAD_TIMES) {
+            for (const fn of [astronomy.bodyState, astronomy.heliocentricLongitude,
+                astronomy.planetGeocentricJ2000, astronomy.bodyToIcrf]) {
+                assert.throws(() => fn(name, bad), TypeError, `${fn.name}(${name}, ${String(bad)})`);
+            }
+            assert.throws(() => astronomy.bodyState(name, bad, { lightTime: true }), TypeError,
+                `bodyState(${name}, ${String(bad)}, light-time)`);
         }
     }
 });
@@ -141,6 +155,16 @@ test("no function reads the clock", () => {
         astronomy.gmstDegOfDate(time),
         astronomy.daysSinceJ2000(time),
         astronomy.julianCenturiesSinceJ2000(time),
+        astronomy.moonFromEarth(time),
+        astronomy.moonPositionEarthFixed(time),
+        astronomy.heliocentricLongitude("earth", time),
+        ...astronomy.BODY_IDS.map((name) => [
+            astronomy.bodyState(name, time),
+            astronomy.bodyState(name, time, { lightTime: true }),
+            astronomy.heliocentricLongitude(name, time),
+            astronomy.planetGeocentricJ2000(name, time),
+            astronomy.bodyToIcrf(name, time),
+        ]),
     ];
     const expectedFromMs = run(ms);
 
@@ -170,4 +194,79 @@ test("no function reads the clock", () => {
     }
     assert.deepEqual(fromMs, expectedFromMs);
     assert.deepEqual(fromDate, expectedFromMs);
+});
+
+// --- Other bodies -------------------------------------------------------------------
+
+test("a millisecond count and the equivalent Date give the same Moon and planet results", () => {
+    const date = at("2027-02-03T04:05:06Z");
+    const ms = date.getTime();
+    assert.deepEqual(astronomy.moonFromEarth(ms), astronomy.moonFromEarth(date));
+    assert.deepEqual(astronomy.moonPositionEarthFixed(ms), astronomy.moonPositionEarthFixed(date));
+    for (const name of astronomy.BODY_IDS) {
+        assert.deepEqual(astronomy.bodyState(name, ms), astronomy.bodyState(name, date));
+        assert.deepEqual(astronomy.bodyState(name, ms, { lightTime: true }), astronomy.bodyState(name, date, { lightTime: true }));
+        assert.equal(astronomy.heliocentricLongitude(name, ms), astronomy.heliocentricLongitude(name, date));
+        assert.deepEqual(astronomy.planetGeocentricJ2000(name, ms), astronomy.planetGeocentricJ2000(name, date));
+        assert.deepEqual(astronomy.bodyToIcrf(name, ms), astronomy.bodyToIcrf(name, date));
+    }
+});
+
+test("unknown body names throw RangeError", () => {
+    const ms = Date.UTC(2026, 0, 1);
+    for (const name of ["pluto", "", undefined, null, "Moon", "earth", "sun", 3]) {
+        assert.throws(() => astronomy.bodyState(name, ms), RangeError, `bodyState(${String(name)})`);
+        assert.throws(() => astronomy.planetGeocentricJ2000(name, ms), RangeError, `planetGeocentricJ2000(${String(name)})`);
+        assert.throws(() => astronomy.bodyToIcrf(name, ms), RangeError, `bodyToIcrf(${String(name)})`);
+    }
+    for (const name of ["pluto", "", undefined, null, "Moon", "sun"])
+        assert.throws(() => astronomy.heliocentricLongitude(name, ms), RangeError, `heliocentricLongitude(${String(name)})`);
+    for (const name of ["pluto", "", undefined, null, "Moon"])
+        assert.throws(() => astronomy.bodyRotationDegPerDay(name), RangeError, `bodyRotationDegPerDay(${String(name)})`);
+    // Upstream turns the Sun at 0° per day; the Earth has rotation elements and a heliocentric longitude.
+    assert.equal(astronomy.bodyRotationDegPerDay("sun"), 0);
+    assert.equal(astronomy.bodyRotationDegPerDay("earth"), 360.9856235);
+    assert.ok(Number.isFinite(astronomy.heliocentricLongitude("earth", ms)));
+});
+
+test("bodyState options must be an object with a boolean lightTime", () => {
+    const ms = Date.UTC(2026, 0, 1);
+    for (const bad of [5, "yes", true, null, { lightTime: "yes" }, { lightTime: 1 }, { lightTime: null }])
+        assert.throws(() => astronomy.bodyState("mars", ms, bad), TypeError, `options ${JSON.stringify(bad)}`);
+    assert.deepEqual(astronomy.bodyState("mars", ms, {}), astronomy.bodyState("mars", ms));
+    assert.deepEqual(astronomy.bodyState("mars", ms, { lightTime: false }), astronomy.bodyState("mars", ms));
+});
+
+// The speed of light in AU per day, from c = 299792.458 km/s and the IAU astronomical unit.
+const LIGHT_AU_PER_DAY = 299792.458 * 86400 / 149597870.7;
+
+test("with the light-time, Jupiter's sub-Earth point lies east by its rotation over the light-time", () => {
+    // System III turns 870.536° per day (IAU WGCCRE 2015), prograde: its east longitude under
+    // a fixed direction decreases with time. Taking Jupiter at t − τ, before it turned by
+    // 870.536° · τ, puts the sub-Earth point that far east; Jupiter's orbital motion over τ
+    // changes it by far less (about 0.003°).
+    const ms = Date.UTC(2026, 6, 1, 12, 0, 0);
+    const geometric = astronomy.bodyState("jupiter", ms);
+    const delayed = astronomy.bodyState("jupiter", ms, { lightTime: true });
+    const tau = delayed.earthDistance / LIGHT_AU_PER_DAY;
+    const expected = 870.536 * tau;
+    const turn = wrap180(delayed.earth.lon - geometric.earth.lon);
+    assert.ok(Math.abs(turn - expected) <= 0.05, `turned ${turn}°, expected ${expected}° (τ = ${tau * 1440} min)`);
+    // The Earth stays at t: the distance changes only by Jupiter's motion over τ.
+    assert.ok(Math.abs(delayed.earthDistance - geometric.earthDistance) <= 1e-3,
+        `distance ${delayed.earthDistance} vs ${geometric.earthDistance} AU`);
+});
+
+test("the light-time is the distance over the speed of light, converged to a millisecond", () => {
+    const ms = Date.UTC(2031, 2, 4, 5, 6, 7);
+    for (const name of astronomy.BODY_IDS) {
+        const delayed = astronomy.bodyState(name, ms, { lightTime: true });
+        const tauMs = delayed.earthDistance / LIGHT_AU_PER_DAY * 86400000;
+        // Recompute the body's state at t − τ with the Earth at t: the sub-solar point
+        // depends only on the body at t − τ, so it must match bodyState at t − τ.
+        const atEmission = astronomy.bodyState(name, ms - tauMs);
+        assert.ok(Math.abs(wrap180(delayed.sun.lon - atEmission.sun.lon)) <= 1e-4, `${name}: ${delayed.sun.lon} vs ${atEmission.sun.lon}`);
+        assert.ok(Math.abs(delayed.sun.lat - atEmission.sun.lat) <= 1e-4, `${name}: ${delayed.sun.lat} vs ${atEmission.sun.lat}`);
+        assert.ok(Math.abs(delayed.sunDistance - atEmission.sunDistance) <= 1e-9, `${name} sun distance`);
+    }
 });

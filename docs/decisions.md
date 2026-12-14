@@ -31,7 +31,10 @@ The globe is one fragment shader on a `ShaderEffect` sized to its bounding box: 
 view ray with the sphere and composes surface, clouds and atmosphere in a single pass. The night sky
 (the stars, the Milky Way and the constellation figures) is drawn by additional `ShaderEffect` items
 over the whole view; the stars are mesh quads placed from a data texture and added over the globe.
-The constellation names and the deep-sky objects' symbols are Qt Quick `Text` and `Shape` items. Whether a mesh renderer is used for the 3D ISS model is
+The constellation names and the deep-sky objects' symbols are Qt Quick `Text` and `Shape` items.
+Another body (the Moon, a planet or the Sun) is drawn by a body shader next to the globe's, one
+`ShaderEffect` per shown body sized to its bounding box, with Saturn's rings and the halo in the same
+pass ([Planets and Moon](#planets-and-moon)). Whether a mesh renderer is used for the 3D ISS model is
 decided at the ISS milestone.
 
 The Earth's size is defined relative to half of the shorter screen side, and the field of view
@@ -58,7 +61,7 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 
 - 4K day map, 4K night lights, 2K normal + specular packed into one texture, 2K clouds.
 - Stored in plain git.
-- Budget: at most 120 MB of GPU memory per screen in views up to zoom 1.5, and at most 155 MB per
+- Budget: at most 125 MB of GPU memory per screen in views up to zoom 1.5, and at most 155 MB per
   screen in close views (zoom above 1.5), where the live cloud map is 4096×2048. The night sky with
   the Milky Way map loaded counts toward them.
 - 8K and Ultra belong to the last milestone.
@@ -74,6 +77,9 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 - Failures back off from 1 to 60 minutes while the bundled clouds are shown.
 - The greyscale JPEG is used: 2K by default, 4K for close views.
 - There is no disk cache across plasmashell restarts.
+- A second host, NASA's Solar Dynamics Observatory (`sdo.gsfc.nasa.gov`), serves the Sun's live
+  image. It follows these rules except where [Planets and Moon](#planets-and-moon) sets its own: one
+  conditional GET instead of HEAD and GET, and its own check interval.
 
 ## Bundled clouds
 
@@ -103,7 +109,10 @@ Quick places (upstream's `Place.quick`; the South Pole mirrors upstream's North 
 Redraws are triggered by a re-armed single-shot timer whose interval is the time until the image
 moves one pixel, computed from wall-clock time. The night sky's motion enters this one-pixel rule
 only while the view is dark (upstream's `dark > 0.01`); this choice is to be confirmed by measurement
-on real hardware. A vsync-driven animation runs only during camera flights and setting changes.
+on real hardware. The motions of [Planets and Moon](#planets-and-moon) enter the same rule: the solar
+eclipse shadow's motion while an eclipse is in progress, the Moon's motion while the Moon is in frame
+by day, and the bands of Jupiter and Saturn while their animation is on. A vsync-driven animation
+runs only during camera flights and setting changes.
 
 ## Pause
 
@@ -143,7 +152,8 @@ A flake (package, dev shell, checks) and a release tarball installable with `kpa
 Sunlight and twilight, city lights, atmosphere, live clouds with offline fallback, the five views
 (Whole Earth, Close-up, Horizon, Side View, Far Out), your place, the motion modes (orbit, stay
 above place, follow the sun), adaptive frame rate with pause, and a settings page showing the
-EUMETSAT notice. The Moon's eclipse shadow belongs to the Planets & Moon milestone.
+EUMETSAT notice. The Moon's eclipse shadow belongs to the [Planets and Moon](#planets-and-moon)
+milestone.
 
 v1 also includes:
 
@@ -179,7 +189,7 @@ without code changes.
 In order:
 
 1. Night sky and constellations
-2. Planets and Moon
+2. [Planets and Moon](#planets-and-moon)
 3. Auroras
 4. ISS
 5. 8K/Ultra detail
@@ -193,9 +203,10 @@ The decisions of the night-sky milestone. Upstream is Earth Now.
   and the deep-sky symbols are `Text` and `Shape` items. Stars are mesh quads placed from a data
   texture and added over the globe. No Qt Quick 3D.
 - **Frame pacing:** the sky's motion enters the one-pixel rule only while the view is dark
-  (upstream's `dark > 0.01`). This choice is to be confirmed by measurement on real hardware.
+  (upstream's `dark > 0.01`). This choice is to be confirmed by measurement on real hardware. The
+  Moon also enters the rule while it is in frame by day ([Planets and Moon](#planets-and-moon)).
 - **Milky Way:** one BC1-compressed 4096×2048 map in a KTX 1.1 file, loaded when the view first gets
-  dark and kept once loaded. The GPU memory budgets are 120 MB and 155 MB per screen. Loading on
+  dark and kept once loaded. The GPU memory budgets are 125 MB and 155 MB per screen. Loading on
   AMD and Nvidia is to be verified on real hardware.
 - **Star positions:** stars stand at their true directions (at infinity), precessed to the date.
   Proper motion is applied when the data is derived: the shipped positions are at the epoch J2030.0
@@ -212,6 +223,51 @@ The decisions of the night-sky milestone. Upstream is Earth Now.
 - **Data:** the Yale Bright Star Catalogue (Harvard TDC copy); d3-celestial (BSD 3-Clause) for the
   figures, names and deep-sky objects; the Milky Way derived from Earth Now's processed images of
   NASA SVS *Deep Star Maps 2020*.
+
+## Planets and Moon
+
+The decisions of the Planets and Moon milestone. Upstream is Earth Now.
+
+- **Scope:** the solar eclipse's shadow on the Earth with a notice in the info line, the
+  "Earth & Moon" view, the Moon and the seven planets as the wallpaper, the Sun with NASA's live SDO
+  image, and the Moon and the planets in the night sky.
+- **Order:** the astronomy, the eclipse, the Moon and the planets in the sky, Earth & Moon, the body
+  shader and the body switch, the bodies as the wallpaper, the procedural Sun, the Sun's live image.
+  Each part lands on its own.
+- **Astronomy:** upstream's `planets.js` is ported for the Moon and the planets. The eclipse shadow
+  alone uses an improved model: the full Meeus series of the Moon, a 51-term VSOP87 Sun, ΔT, the
+  shadow's axis through the Sun's centre and the WGS 84 ellipsoid. `subsolarOfDate`, which lights
+  the Earth, stays upstream's.
+- **Eclipse look:** the shadow follows upstream's shading. Martin confirms the look on the 4K
+  screens.
+- **Eclipse notice:** the info line shows a notice whenever a solar eclipse is in progress anywhere
+  on the Earth.
+- **Eclipse pacing:** the shadow's motion enters the one-pixel rule only while an eclipse is in
+  progress.
+- **Moon and planets in the sky:** they belong to the "Night sky" switch, and their names to the
+  "Show constellations & deep-sky objects" switch. The Moon is drawn by day too; while it is in
+  frame by day, its motion enters the one-pixel rule.
+- **Earth & Moon:** a built-in view that places its own camera. Its side rule stays stable at full
+  and new Moon: the camera's side is the ecliptic direction perpendicular to the Moon. On a
+  portrait screen the view is fitted with north up. It is entered and left by a cut, without a
+  flight.
+- **Moon map:** the Moon map of the sky and of Earth & Moon is 1024×512 with mipmaps.
+- **GPU memory:** the budgets of [Textures in v1](#textures-in-v1) hold for every part: at most
+  125 MB per screen in views up to zoom 1.5 and at most 155 MB in close views.
+- **Other bodies:** a body shader next to the Earth's draws them, one `ShaderEffect` per shown body
+  sized to its bounding box, with Saturn's rings and the halo in the same pass. Only the shown
+  body's maps are held; on a switch the Earth's maps are released before the body's maps are loaded.
+- **Band animation:** the bands of Jupiter and Saturn move only when a setting asks for it, off by
+  default; when on, they are paced by the one-pixel rule.
+- **Planet rotation:** the light-time is applied in the motion "As seen from the Earth" only: there
+  a body is turned as its light reaching the Earth shows it, in every other motion as it is at the
+  instant.
+- **Body textures:** Solar System Scope, CC BY 4.0, credited per file. The Moon, Mars, Jupiter and
+  Saturn at 4096×2048; Mercury, Venus, Uranus and Neptune at 2048×1024.
+- **The Sun:** a procedural Sun, with NASA's live SDO image as a setting that is on by default and
+  loads only while the Sun is shown. The image is the 1024×1024 one, checked with one conditional
+  GET per check interval; the interval is a setting with the default 30 minutes; the other rules
+  are those of [Live clouds](#live-clouds). The lock screen shows the procedural Sun.
 
 ## Distribution
 

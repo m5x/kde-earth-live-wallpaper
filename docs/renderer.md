@@ -864,11 +864,11 @@ The cloud map adds, per cloud mode:
 | `live`, most views | live map 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) | 113268536 (113.3 MB) | 117462840 (117.5 MB) |
 | `live`, close views (zoom above 1.5) | live map 4096×2048, 13 levels | 44739244 (42.7 MiB) | 145402544 (145.4 MB) | 146822968 (146.8 MB) | 151017272 (151.0 MB) |
 
-[decisions.md](decisions.md) sets two budgets of GPU memory per screen: at most 120 MB in views up to
+[decisions.md](decisions.md) sets two budgets of GPU memory per screen: at most 125 MB in views up to
 zoom 1.5 and at most 155 MB in close views (zoom above 1.5); the night sky with the Milky Way map
 counts toward them. Without the constellations, without clouds, with the bundled map and with the
 2048×1024 live map the total is at most 117.5 MB with the Milky Way map loaded (113.3 MB before it,
-111.8 MB with the night sky off), within the 120 MB budget by 2.5 MB. In close views the 4096×2048
+111.8 MB with the night sky off), within the 125 MB budget by 7.5 MB. In close views the 4096×2048
 live map brings the total to 151.0 MB (151017272 bytes) with the Milky Way map loaded, within the
 155 MB budget by 4.0 MB, 146.8 MB before the Milky Way map and 145.4 MB with the night sky off.
 
@@ -889,7 +889,7 @@ larger when a new glyph does not fit. Measured with an apitrace trace of the nig
 2139×56 in another (the packing order varies between runs), the larger total given above; making all
 218 texts visible uploaded no further glyph. With the constellations on, the totals with the Milky Way
 map loaded become 106.7 MB without clouds, 117.9 MB with the bundled or a 2048×1024 live map (within
-the 120 MB budget by 2.1 MB) and 151.4 MB (151434287 bytes) in close views with the 4096×2048 live map
+the 125 MB budget by 7.1 MB) and 151.4 MB (151434287 bytes) in close views with the 4096×2048 live map
 (within the 155 MB budget by 3.6 MB); before the first dark update they are 102.5, 113.7 and
 147.2 MB, within the budgets.
 
@@ -898,13 +898,15 @@ creates an `Image`'s texture when a consumer first asks for it, here the shader 
 old map's image source is cleared right after the swap, so both textures coexist at most around that
 scene-graph synchronisation: 2 × 11184812 bytes (123.0 MB in total) from the bundled to a
 2048×1024 live map, 11184812 + 44739244 bytes (156.6 MB) towards a 4096×2048 map, and
-2 × 44739244 bytes (190.1 MB) between two 4096×2048 maps. These transient peaks are above the budgets
-as written: 123.0 MB is above the 120 MB budget of views up to zoom 1.5, 156.6 MB is above both
-budgets, and 190.1 MB is above the 155 MB budget of close views. With the night sky on, each peak is
-1.42 MB higher before the first dark update, 124.5 MB, 158.0 MB and 191.6 MB, and 5.61 MB higher with
-the Milky Way map loaded, 128.6 MB, 162.2 MB and 195.8 MB, and with the constellations on 0.42 MB
-higher again; each of these peaks is above the same budgets as the peak it raises. When the GPU memory is actually released
-is to be confirmed on real hardware.
+2 × 44739244 bytes (190.1 MB) between two 4096×2048 maps. Against the budgets, 123.0 MB is within the
+125 MB budget of views up to zoom 1.5 by 2.0 MB, 156.6 MB is above both budgets, and 190.1 MB is
+above the 155 MB budget of close views. With the night sky on, each peak is 1.42 MB higher before the
+first dark update, 124.5 MB, 158.0 MB and 191.6 MB, and 5.61 MB higher with the Milky Way map loaded,
+128.6 MB, 162.2 MB and 195.8 MB; the constellations add 0.42 MB to each. The swap to a 2048×1024 live
+map stays within the 125 MB budget before the first dark update (by 0.5 MB, by 0.1 MB with the
+constellations) and is above it with the Milky Way map loaded (128.6 MB, 129.1 MB with the
+constellations); every other peak is above the same budgets as the peak it raises. When the GPU memory
+is actually released is to be confirmed on real hardware.
 
 In the process's main memory, Qt Quick's pixmap cache keeps the decoded image of each map an `Image`
 shows (one byte per pixel for a greyscale JPEG: 2 MiB for 2048×1024, 8 MiB for 4096×2048), once per

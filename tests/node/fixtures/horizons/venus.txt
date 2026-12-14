@@ -1,0 +1,213 @@
+API VERSION: 1.2
+API SOURCE: NASA/JPL Horizons API
+
+
+
+*******************************************************************************
+Ephemeris / API_USER Mon Dec 14 08:51:56 2026 Pasadena, USA      / Horizons    
+*******************************************************************************
+Target body name: Venus (299)                     {source: DE441}
+Center body name: Earth (399)                     {source: DE441}
+Center-site name: GEOCENTRIC
+*******************************************************************************
+Start time      : A.D. 2000-Jan-01 00:00:00.0000 UT      
+Stop  time      : A.D. 2050-Jun-25 00:29:59.9997 UT      
+Step-size       : DISCRETE TIME-LIST
+*******************************************************************************
+Target pole/equ : IAU_VENUS                       {East-longitude positive}
+Target radii    : 6051.8, 6051.8, 6051.8 km       {Equator_a, b, pole_c}       
+Center geodetic : 0.0, 0.0, -6378.137             {E-lon(deg),Lat(deg),Alt(km)}
+Center cylindric: 0.0, 0.0, 0.0                   {E-lon(deg),Dxy(km),Dz(km)}
+Center pole/equ : ITRF93                          {East-longitude positive}
+Center radii    : 6378.137, 6378.137, 6356.752 km {Equator_a, b, pole_c}       
+Target primary  : Sun
+Vis. interferer : MOON (R_eq= 1737.400) km        {source: DE441}
+Rel. light bend : Sun                             {source: DE441}
+Rel. lght bnd GM: 1.3271E+11 km^3/s^2                                          
+Atmos refraction: NO (AIRLESS)
+RA format       : DEG
+Time format     : CAL 
+Calendar mode   : Mixed Julian/Gregorian
+EOP file        : eop.261211.p270309                                           
+EOP coverage    : DATA-BASED 1962-JAN-20 TO 2026-DEC-11. PREDICTS-> 2027-MAR-08
+Units conversion: 1 au= 149597870.700 km, c= 299792.458 km/s, 1 day= 86400.0 s 
+Table cut-offs 1: Elevation (-90.0deg=NO ),Airmass (>38.000=NO), Daylight (NO )
+Table cut-offs 2: Solar elongation (  0.0,180.0=NO ),Local Hour Angle( 0.0=NO )
+Table cut-offs 3: RA/DEC angular rate (     0.0=NO )                           
+Table format    : Comma Separated Values (spreadsheet)
+********************************************************************************************************************************************************************************************************************************
+ Date__(UT)__HR:MN:SC.fff, , , R.A.___(ICRF), DEC____(ICRF),  R.A.__(a-app), DEC___(a-app),    APmag,  S-brt,      Illu%,  Ang-diam,  ObsSub-LON, ObsSub-LAT,  SunSub-LON, SunSub-LAT,             delta,     deldot,     S-T-O,
+********************************************************************************************************************************************************************************************************************************
+$$SOE
+ 2000-Jan-01 00:00:00.000, , , 239.280727645, -18.316572982,  239.272307442, -18.313617287,   -4.068,  1.205,   75.65294,  14.71206,  257.465316,  -1.015815,  198.318256,  -2.187706,  1.13433361071957, 11.2526038,   59.1277,
+ 2002-Jan-07 12:30:00.000, , , 286.735086245, -23.195230343,  286.754303943, -23.193280502,   -3.910,  0.775,   99.95557,  9.759906,  314.413271,   0.960345,  312.176986,   1.875676,  1.70989186986544,  0.6166302,    2.4103,
+ 2004-Jan-15 01:00:00.000, , , 332.996849982, -12.849024189,  333.043715191, -12.832633217,   -4.002,  1.161,   79.87447,  13.60684,   11.960522,   0.978833,   65.281287,   1.480663,  1.22647051525863,-10.1843339,   53.3144,
+ 2006-Jan-21 13:30:00.000, , , 289.856769787, -15.428775344,  289.937153237, -15.420571048,   -4.242,  0.486,    2.72275,  60.33285,  343.249975,  -6.456862,  180.056207,  -2.447772,  0.27660526690549,  4.1400682,  160.9998,
+ 2008-Jan-29 02:00:00.000, , , 276.191887096, -22.433487412,  276.311580521, -22.430874778,   -3.961,  1.096,   83.89267,  12.64814,  342.382515,  -0.369646,  295.057459,  -0.431973,  1.31943357224208,  9.7144764,   47.3190,
+ 2010-Feb-04 14:30:00.000, , , 324.050110096, -15.740422220,  324.188011229, -15.695728095,   -3.905,  0.785,   99.52264,  9.806508,   40.438737,   0.937751,   48.181952,   2.637406,  1.70176624618240, -1.4953298,    7.9292,
+ 2012-Feb-12 03:00:00.000, , ,   4.127044717,   1.494798845,    4.282974123,   1.562226501,   -4.133,  1.269,   70.53918,  16.16565,   96.133710,  -0.847070,  161.884712,  -0.564195,  1.03233633730670,-11.7349899,   65.7502,
+ 2014-Feb-18 15:30:00.000, , , 289.652405440, -16.578349947,  289.853748740, -16.550359437,   -4.852,  1.441,   28.52916,  38.30595,   33.082038,  -5.337195,  277.261287,  -2.387851,  0.43566033892644, 12.0873539,  115.4262,
+ 2016-Feb-26 04:00:00.000, , , 313.492745714, -17.991763999,  313.714625551, -17.929498026,   -3.899,  0.994,   90.21641,  11.30925,   67.732894,   0.281466,   31.295596,   1.576950,  1.47563955996185,  8.0096742,   36.4494,
+ 2018-Mar-04 16:30:00.000, , , 357.665564367,  -2.438612131,  357.890349610,  -2.341023509,   -3.900,  0.828,   97.52060,  10.08297,  126.269493,   0.273671,  144.328256,   1.793680,  1.65510656697011, -3.7677004,   18.1247,
+ 2020-Mar-11 05:00:00.000, , ,  33.326304293,  15.459277832,   33.593724649,  15.550332686,   -4.336,  1.375,   58.16972,  20.52152,  178.238414,  -3.175968,  258.940016,  -2.268184,  0.81321386626545,-13.0068925,   80.6000,
+ 2022-Mar-18 17:30:00.000, , , 313.078562288, -15.262683573,  313.380166651, -15.181486588,   -4.511,  1.443,   48.66158,  25.10099,  105.665516,  -2.459447,   14.094754,  -0.821130,  0.66484969040176, 13.5160358,   91.5299,
+ 2024-Mar-25 06:00:00.000, , , 347.816159559,  -6.730946094,  348.123850414,  -6.602174187,   -3.876,  0.897,   94.96073,  10.43108,  153.180066,   0.493420,  127.310910,   2.616508,  1.59987120739742,  6.0969624,   25.9396,
+ 2026-Apr-01 18:30:00.000, , ,  30.189498921,  11.858694893,   30.537476736,  11.984796425,   -3.899,  0.905,   93.69368,  10.65496,  211.760853,  -0.824753,  240.842682,  -0.164357,  1.56625487603371, -6.3005035,   29.0934,
+ 2028-Apr-08 07:00:00.000, , ,  60.465994212,  24.960539258,   60.891762364,  25.039096726,   -4.615,  1.453,   41.00460,  28.81524,  255.516205,  -5.246186,  356.171627,  -2.532230,  0.57915133471258,-13.2948192,  100.3683,
+ 2030-Apr-15 19:30:00.000, , , 342.636273271,  -7.847583901,  343.031379443,  -7.686242359,   -4.206,  1.363,   62.75047,  18.51111,  185.620614,  -0.370259,  110.406929,   1.242040,  0.90153358138200, 13.2608558,   75.2217,
+ 2032-Apr-22 08:00:00.000, , ,  20.314686599,   7.075882182,   20.734189204,   7.242646676,   -3.882,  0.812,   98.23185,  9.890098,  238.576468,   0.152298,  223.410345,   2.064792,  1.68738305225910,  3.8293565,   15.2772,
+ 2034-Apr-29 20:30:00.000, , ,  65.070989100,  22.364463776,   65.577287025,  22.441116104,   -3.913,  1.015,   87.71930,  11.65513,  296.769716,  -1.880087,  337.822725,  -2.034442,  1.43184886344392, -8.9557257,   41.0332,
+ 2036-May-06 09:00:00.000, , ,  75.267509057,  27.577142133,   75.826778002,  27.625132376,   -4.705,  1.318,   15.63748,  45.70609,  319.254290,  -5.652520,   93.107917,  -1.192473,  0.36512382823843, -9.9636965,  133.4176,
+ 2038-May-13 21:30:00.000, , ,  12.982085898,   3.607656736,   13.468149614,   3.811890251,   -4.007,  1.254,   73.70360,  14.81710,  268.133854,   0.616378,  206.433825,   2.536578,  1.12629243732803, 12.2302527,   61.6967,
+ 2040-May-20 10:00:00.000, , ,  54.408604423,  18.824439041,   54.978159232,  18.952909699,   -3.897,  0.760,   99.87085,  9.639947,  323.885720,  -0.529966,  319.838819,   0.237871,  1.73116970491566,  1.1132613,    4.1135,
+ 2042-May-27 22:30:00.000, , , 102.297864257,  24.868979957,  102.940670060,  24.820268264,   -3.961,  1.150,   79.41719,  13.32148,   21.050551,  -2.308109,   75.064097,  -2.616813,  1.25274275448744,-11.3707097,   53.9650,
+ 2044-Jun-03 11:00:00.000, , ,  60.457212481,  20.563283481,   61.102460443,  20.685184901,   -4.037, -0.017,    1.61438,  56.56383,  354.918406,  -0.946558,  189.519356,   0.878747,  0.29503632590287,  3.5341578,  165.3952,
+ 2046-Jun-10 23:30:00.000, , ,  44.893620208,  15.108505012,   45.537208441,  15.291430827,   -3.903,  1.125,   82.63000,  12.57300,  351.752554,   0.641098,  302.499148,   2.288953,  1.32731969570491, 10.5754173,   49.2574,
+ 2048-Jun-17 12:00:00.000, , ,  91.811795397,  23.971442114,   92.551691801,  23.960980509,   -3.904,  0.757,   99.56052,  9.677921,   49.147610,  -1.134225,   56.727099,  -1.752778,  1.72437693041251, -1.9181109,    7.6078,
+ 2050-Jun-25 00:30:00.000, , , 137.145563965,  18.433145482,  137.854385530,  18.225006495,   -4.076,  1.290,   68.80941,  16.09501,  104.155344,  -1.618275,  172.086787,  -1.537124,  1.03686711783469,-13.1208599,   67.9064,
+$$EOE
+********************************************************************************************************************************************************************************************************************************
+Column meaning:
+ 
+TIME
+
+  Times PRIOR to 1962 are UT1, a mean-solar time closely related to the
+prior but now-deprecated GMT. Times AFTER 1962 are in UTC, the current
+civil or "wall-clock" time-scale. UTC is kept within 0.9 seconds of UT1
+using integer leap-seconds for 1972 and later years.
+
+  Conversion from the internal Barycentric Dynamical Time (TDB) of solar
+system dynamics to the non-uniform civil UT time-scale requested for output
+has not been determined for UTC times after the next July or January 1st.
+Therefore, the last known leap-second is used as a constant over future
+intervals.
+
+  Time tags refer to the UT time-scale conversion from TDB on Earth
+regardless of observer location within the solar system, although clock
+rates may differ due to the local gravity field and no analog to "UT"
+may be defined for that location.
+
+  Any 'b' symbol in the 1st-column denotes a B.C. date. First-column blank
+(" ") denotes an A.D. date.
+ 
+CALENDAR SYSTEM
+
+  Mixed calendar mode was active such that calendar dates after AD 1582-Oct-15
+(if any) are in the modern Gregorian system. Dates prior to 1582-Oct-5 (if any)
+are in the Julian calendar system, which is automatically extended for dates
+prior to its adoption on 45-Jan-1 BC.  The Julian calendar is useful for
+matching historical dates. The Gregorian calendar more accurately corresponds
+to the Earth's orbital motion and seasons. A "Gregorian-only" calendar mode is
+available if such physical events are the primary interest.
+
+  NOTE: "n.a." in output means quantity "not available" at the print-time.
+ 
+ 'R.A.___(ICRF), DEC____(ICRF),' =
+  Astrometric right ascension and declination of the target center with
+respect to the observing site (coordinate origin) in the reference frame of
+the planetary ephemeris (ICRF). Compensated for down-leg light-time delay
+aberration.
+
+  Units: RA  in decimal degrees,  ddd.fffff{ffff}
+         DEC in decimal degrees,  sdd.fffff{ffff}
+ 
+ 'R.A.__(a-app), DEC___(a-app),' =
+  Airless apparent right ascension and declination of the target center
+with respect to an instantaneous reference frame defined by the Earth equator
+of-date (z-axis) and meridian containing the Earth equinox of-date (x-axis,
+EOP-corrected IAU76/80). Compensated for down-leg light-time delay,
+gravitational deflection of light, stellar aberration, precession & nutation.
+Note: equinox (RA origin) is offset -53 mas from the of-date frame defined by
+the IAU06/00a P & N system.
+
+  Units: RA  in decimal degrees, ddd.fffff{ffff}
+         DEC in decimal degrees  sdd.fffff{ffff}
+
+ 
+ 'APmag,  S-brt,' =
+  The targets' approximate apparent visual magnitude and surface brightness.
+For planets and natural satellites, output is restricted to solar phase angles
+covered by observational data. Outside the observed phase angle range, "n.a."
+may be output to avoid extrapolation beyond the limit of model validity.
+
+   For Earth-based observers, the estimated dimming due to atmospheric
+absorption (extinction) is available as a separate, requestable quantity.
+
+   Surface brightness is the average airless visual magnitude of a
+square-arcsecond of the illuminated portion of the apparent disk. It is
+computed only if the target radius is known.
+
+   Units: MAGNITUDES & MAGNITUDES PER SQUARE ARCSECOND
+ 
+ 'Illu%,' =
+   Fraction of the target objects' assumed circular disk illuminated by Sun
+(phase), as seen by the observer.  Units: PERCENT
+ 
+ 'Ang-diam,' =
+   The equatorial angular width of the target body full disk, if it were fully
+illuminated and visible to the observer. If the target body diameter is unknown
+"n.a." is output.
+
+   Units: ARCSECONDS
+ 
+ 'ObsSub-LON, ObsSub-LAT,' =
+   Apparent planetodetic longitude and latitude of the center of the target
+disc seen by the OBSERVER at print-time.  This is NOT exactly the same as the
+"nearest" sub-point for a non-spherical target shape (since the center of the
+disc might not be the point closest to the observer), but is generally very
+close if not a very irregular body shape.  Down-leg light travel-time from
+target to observer is taken into account.  Latitude is the angle between the
+equatorial plane and the line perpendicular to the reference ellipsoid of the
+body, so includes body oblateness. The reference ellipsoid is an oblate
+spheroid with a single flatness coefficient in which the y-axis body radius
+is taken to be the same value as the x-axis radius.  Positive longitude is
+to the EAST for this target. Cartographic system is given in the header.
+   Units: DEGREES DEGREES
+ 
+ 'SunSub-LON, SunSub-LAT,' =
+   Apparent sub-solar longitude and latitude of the Sun on the target. The
+apparent planetodetic longitude and latitude of the center of the target disc
+as seen from the Sun, as seen by the observer at print-time. This is NOT
+exactly the same as the "sub-solar" (nearest) point for a non-spherical target
+shape (since the center of the disc seen from the Sun might not be the closest
+point to the Sun), but is very close if not a highly irregular body shape.
+Light travel-time from Sun to target and from target to observer is taken into
+account.  Latitude is the angle between the equatorial plane and the line
+perpendicular to the reference ellipsoid of the body. The reference ellipsoid
+is an oblate spheroid with a single flatness coefficient in which the y-axis
+body radius is taken to be the same value as the x-axis radius.  Positive
+longitude is to the EAST for this target. Cartographic system is given in the
+header.  Units: DEGREES DEGREES
+ 
+ 'delta,     deldot,' =
+   Apparent range ("delta", light-time aberrated) and range-rate ("delta-dot")
+of the target center relative to the observer. A positive "deldot" means the
+target center is moving away from the observer, negative indicates movement
+toward the observer.  Units: AU and KM/S
+ 
+ 'S-T-O,' =
+   The Sun-Target-Observer angle; the interior vertex angle at target center
+formed by a vector from the target to the apparent center of the Sun (at
+reflection time on the target) and the apparent vector from target to the
+observer at print-time. Slightly different from true PHASE ANGLE (requestable
+separately) at the few arcsecond level in that it includes stellar aberration
+on the down-leg from target to observer.  Units: DEGREES
+
+Computations by ...
+
+    Solar System Dynamics Group, Horizons On-Line Ephemeris System
+    4800 Oak Grove Drive, Jet Propulsion Laboratory
+    Pasadena, CA  91109   USA
+
+    General site: https://ssd.jpl.nasa.gov/
+    Mailing list: https://ssd.jpl.nasa.gov/email_list.html
+    System news : https://ssd.jpl.nasa.gov/horizons/news.html
+    User Guide  : https://ssd.jpl.nasa.gov/horizons/manual.html
+    Connect     : browser        https://ssd.jpl.nasa.gov/horizons/app.html#/x
+                  API            https://ssd-api.jpl.nasa.gov/doc/horizons.html
+                  command-line   telnet ssd.jpl.nasa.gov 6775
+                  e-mail/batch   https://ssd.jpl.nasa.gov/ftp/ssd/horizons_batch.txt
+                  scripts        https://ssd.jpl.nasa.gov/ftp/ssd/SCRIPTS
+    Inquiries   : Jon.D.Giorgini@jpl.nasa.gov
+
+********************************************************************************************************************************************************************************************************************************

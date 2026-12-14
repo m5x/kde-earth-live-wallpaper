@@ -100,6 +100,14 @@ reference the night-sky tests compare the shipped files with, written by
 d3-celestial (BSD 3-Clause, notice above). `proper-motion.json` holds the proper motions of the
 *Yale Bright Star Catalogue*.
 
+The files in `tests/node/fixtures/horizons/` in the repository (not part of the package) are the
+reference the Moon and planet accuracy test compares the astronomy module with: observer tables of
+the Moon, the Sun and the planets from the Earth's centre, the raw responses of
+[JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) (Solar System Dynamics Group, NASA/JPL-Caltech;
+the Moon, the Sun, Mercury and Venus from the DE441 ephemeris, Mars to Neptune from the system
+solutions the response headers name), written with their queries by
+[`tools/horizons-reference.mjs`](tools/horizons-reference.mjs).
+
 ## Not affiliated
 
 Earth Live is an independent open-source project. It is not affiliated with, endorsed or sponsored

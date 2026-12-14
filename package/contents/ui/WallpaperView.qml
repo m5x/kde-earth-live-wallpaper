@@ -43,7 +43,8 @@ Item {
             Motion: c.Motion,
             MaximumQuality: c.MaximumQuality,
             InfoLine: c.InfoLine,
-            NightSky: c.NightSky
+            NightSky: c.NightSky,
+            SkyLabels: c.SkyLabels
         } : null);
     }
 
@@ -140,6 +141,7 @@ Item {
             maxFps: root.settings.maxFps
             minuteTicks: root.settings.infoLine
             nightSky: root.settings.nightSky
+            skyLabels: root.settings.skyLabels
             cloudMode: root.configuration && root.configuration.Clouds ? root.configuration.Clouds : "live"
             debugFrameCounter: root.configuration ? root.configuration.DebugFrameCounter === true : false
         }

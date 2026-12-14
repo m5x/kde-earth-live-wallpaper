@@ -45,6 +45,7 @@ ColumnLayout {
     property bool cfg_MaximumQuality: false
     property bool cfg_InfoLine: false
     property bool cfg_NightSky: true
+    property bool cfg_SkyLabels: false
     property bool cfg_DebugFrameCounter: false
 
     // The current values under their entry names, as the sections and settingslogic.mjs read them.
@@ -69,6 +70,7 @@ ColumnLayout {
             MaximumQuality: page.cfg_MaximumQuality,
             InfoLine: page.cfg_InfoLine,
             NightSky: page.cfg_NightSky,
+            SkyLabels: page.cfg_SkyLabels,
             DebugFrameCounter: page.cfg_DebugFrameCounter
         })
 

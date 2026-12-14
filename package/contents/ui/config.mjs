@@ -88,10 +88,10 @@ function entry(values, name) {
  * The validated settings of the raw configuration entries
  * { View, SideViewLeft, FineTuned, Zoom, Pitch, Heading, Tilt, Fov, ShiftX, ShiftY,
  *   PlaceChosen, PlaceName, PlaceLatitude, PlaceLongitude, OrbitSpeed, Motion, MaximumQuality,
- *   InfoLine, NightSky }:
+ *   InfoLine, NightSky, SkyLabels }:
  * { view, viewId, camera: { zoom, pitch, heading, tilt, fov, shiftX, shiftY }, fineTuned,
- *   place: { chosen, name, lat, lon }, orbitSpeed, motion, maxFps, infoLine, nightSky }. Every number is
- *   finite.
+ *   place: { chosen, name, lat, lon }, orbitSpeed, motion, maxFps, infoLine, nightSky,
+ *   skyLabels }. Every number is finite.
  *
  * - View outside CONFIG_VIEWS → wholeEarth; viewId is sideViewMirrored for sideView with
  *   SideViewLeft === true, otherwise the view.
@@ -107,6 +107,8 @@ function entry(values, name) {
  *   (30); infoLine is InfoLine === true.
  * - nightSky is false only for NightSky === false; any other value (missing included) keeps
  *   the night sky on, its default.
+ * - skyLabels is SkyLabels === true; any other value (missing included) keeps the constellations
+ *   off, their default.
  */
 export function settingsFromValues(values) {
     const rawView = entry(values, "View");
@@ -142,6 +144,7 @@ export function settingsFromValues(values) {
         maxFps: entry(values, "MaximumQuality") === true ? MAXIMUM_QUALITY_FPS : DEFAULT_MAX_FPS,
         infoLine: entry(values, "InfoLine") === true,
         nightSky: entry(values, "NightSky") !== false,
+        skyLabels: entry(values, "SkyLabels") === true,
     };
 }
 

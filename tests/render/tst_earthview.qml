@@ -15,7 +15,9 @@
 // Every view has the night sky off except the night-sky reference cases, which show the stars and,
 // in deep night, the Milky Way (tests/render/tst_starfield.qml and tests/render/tst_milkyway.qml
 // hold their pixel assertions); the Milky Way cases also check that the Milky Way is in view, and
-// the day-side case that its map is not loaded.
+// the day-side case that its map is not loaded. The sky-labels cases show the constellation figures,
+// names and deep-sky objects too (tests/render/tst_skylabels.qml holds their pixel assertions) and
+// check that a name or an object is shown.
 // Fixtures (build/render/fixtures/: day maps grey.png, quadrants.png, polar.png; night maps
 // night-black.png, night-grey.png; normal-specular maps flat.png, ocean.png, no-ocean.png;
 // cloud maps clouds-none.png, clouds-full.png, clouds-patch.png; Milky Way map milkyway-black.ktx)
@@ -173,6 +175,11 @@ Item {
                 tryVerify(() => milkyWayImage.status !== Image.Loading && (milkyWayImage.status !== Image.Ready || milkyWay.shown),
                     30000, "the Milky Way map did not settle");
             }
+            // With the constellations on too, wait until they are drawn (their line table loaded and
+            // shown by an update).
+            if (view.nightSky && view.skyLabels)
+                tryVerify(() => findChild(view, "skyLabels") !== null && findChild(view, "skyLabels").ready, 30000,
+                    "the constellations did not become ready");
 
             // Wait for two frames rendered with the loaded textures.
             for (let i = 0; i < 2; ++i) {
@@ -343,11 +350,13 @@ Item {
         // only the brighter stars show and the Milky Way map is not loaded; at night all stars, and in
         // deep night the Milky Way. The milky-way cases show the galactic band around the globe
         // (Whole Earth over France at midnight) and across the sky (Horizon over the Sahara at
-        // midnight), both in deep night (chosen with camera.mjs and sky.mjs).
+        // midnight), both in deep night (chosen with camera.mjs and sky.mjs). The sky-labels cases
+        // add the constellations to the night Whole Earth and night Horizon cases.
         function nightSkyReferenceCases() {
             const june = "2024-06-20T12:00:00Z";
             const sunJune = subsolar(june);
             const on = { nightSky: true };
+            const labels = { nightSky: true, skyLabels: true };
             return [
                 { name: "night-sky-whole-earth-day", time: june, view: "wholeEarth", lat: sunJune.lat, lon: sunJune.lon, extra: on,
                     milkyWay: "unloaded" },
@@ -357,7 +366,11 @@ Item {
                 { name: "milky-way-whole-earth", time: "2024-12-21T00:00:00Z", view: "wholeEarth", lat: 45, lon: 0, extra: on,
                     milkyWay: "in view" },
                 { name: "milky-way-horizon", time: "2024-03-20T00:00:00Z", view: "horizon", lat: 20, lon: 0, extra: on,
-                    milkyWay: "in view" }
+                    milkyWay: "in view" },
+                // The constellation figures, names and deep-sky objects over the night sky.
+                { name: "sky-labels-whole-earth-night", time: june, view: "wholeEarth", lat: -sunJune.lat, lon: wrap180(sunJune.lon + 180),
+                    extra: labels },
+                { name: "sky-labels-horizon-night", time: "2024-12-21T00:00:00Z", view: "horizon", lat: 45, lon: 10, extra: labels }
             ];
         }
 
@@ -404,6 +417,12 @@ Item {
                             ++lit;
                 console.log(data.tag + ": " + lit + " lit pixels outside the globe's item");
                 verify(lit >= 3, data.tag + ": stars outside the globe's item: " + lit);
+            }
+            if (data.c.extra && data.c.extra.skyLabels) {
+                const labels = findChild(r.view, "skyLabels");
+                console.log(data.tag + ": shown texts " + JSON.stringify(labels.shownIds) + ", shown symbols "
+                    + JSON.stringify(labels.shownSymbolIds));
+                verify(labels.shownIds.length + labels.shownSymbolIds.length >= 1, data.tag + ": a name or an object is shown");
             }
             if (data.c.milkyWay === "unloaded") {
                 const image = findChild(r.view, "milkyWayImage");

@@ -10,7 +10,8 @@
 #    catalog: tools/extract-messages.sh writes the template, every message is translated to
 #    "⟦<message>⟧" and the catalog is installed as
 #    build/settings/share/locale/de/LC_MESSAGES/plasma_wallpaper_io.github.m5x.earthlive.mo, with
-#    build/settings/share first in XDG_DATA_DIRS. KI18n translates through gettext, which needs a
+#    build/settings/share first in XDG_DATA_DIRS. The pass covers the settings page, the info line and
+#    the night sky's names (SkyNames.qml, SkyLabels.qml). KI18n translates through gettext, which needs a
 #    glibc locale for de_DE.UTF-8: the dev shell's EARTHLIVE_TEST_LOCALE_ARCHIVE provides it.
 #
 # Fails on a failing, erroring or skipped test, on a test file that does not load, and on any

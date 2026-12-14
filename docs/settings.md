@@ -172,11 +172,19 @@ The frame counter writes one line per minute to the journal for measuring the co
   sets it back to on. It can be switched off through the configuration
   ([camera.md](camera.md#configuration-entries)); off, the wallpaper draws and redraws as without the
   night sky.
+- `SkyLabels` (the constellation figures with their names, and the nebulae, star clusters and galaxies
+  marked with their symbols and names, off by default,
+  [renderer.md](renderer.md#constellations-and-deep-sky-objects)) has no control yet: the page keeps
+  its value, and **Defaults** sets it back to off. It can be switched on through the configuration;
+  it shows only while the night sky is on, and while it is off nothing of it is loaded, drawn or
+  computed.
 
 Every entry of `main.xml` has a property on the page, and the page offers nothing the wallpaper does
 not read.
 
 ## Languages
 
-The page and the info line are in English; every text is translatable without code changes
+The page, the info line and the night sky's names are in English (the constellation names in Latin);
+every text is translatable without code changes, the constellation names and the deep-sky objects'
+common names included; designations such as M57 stay as they are
 ([development.md](development.md#translations)).

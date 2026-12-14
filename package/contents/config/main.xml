@@ -86,6 +86,10 @@
       <label>Show the night sky: the stars, at their true places, around the Earth (docs/renderer.md).</label>
       <default>true</default>
     </entry>
+    <entry name="SkyLabels" type="Bool">
+      <label>Show the constellation figures with their names and mark nebulae, star clusters and galaxies (needs the night sky; docs/renderer.md).</label>
+      <default>false</default>
+    </entry>
     <entry name="DebugFrameCounter" type="Bool">
       <label>Log frames per minute to the journal (docs/pacing.md).</label>
       <default>false</default>

@@ -8,6 +8,9 @@
 # tests/render/tst_starfield.qml asserts the night sky's star field against the star
 # catalogue, which this script decodes from the assembled star table into
 # build/render/fixtures/stars.mjs (tests/render/stars-fixture.mjs);
+# tests/render/tst_skylabels.qml asserts the constellation figures, names and deep-sky objects
+# against the figure segments, which this script decodes from the assembled line table into
+# build/render/fixtures/lines.mjs (tests/render/lines-fixture.mjs), and against skylayout.mjs;
 # tests/render/tst_milkyway.qml asserts the Milky Way against fixture maps that this script
 # writes as BC1 KTX files (tests/render/milkyway-fixtures.mjs). The script then compares
 # every grab with tests/render/reference/<case>-<orientation>.png. The X server picks its
@@ -87,6 +90,9 @@ magick -size 4096x2048 xc:black -fill white -draw 'rectangle 2162,1001 2207,1046
 # The star catalogue of the assembled star table, for tests/render/tst_starfield.qml.
 node tests/render/stars-fixture.mjs build/package/contents/textures/star-table.png \
     build/package/contents/data/sky-tables.mjs "$fixture_dir/stars.mjs"
+# The constellation figures of the assembled line table, for tests/render/tst_skylabels.qml.
+node tests/render/lines-fixture.mjs build/package/contents/textures/sky-lines.png \
+    build/package/contents/data/sky-tables.mjs "$fixture_dir/lines.mjs"
 # Milky Way maps in the shipped map's BC1 KTX form: all black (adds nothing) and a white spot
 # on black, for tests/render/tst_milkyway.qml and tests/render/tst_starfield.qml.
 node tests/render/milkyway-fixtures.mjs "$fixture_dir"

@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: MIT
+// Headless pacing tests of the night sky's constellations (SkyLabels.qml in the assembled
+// EarthView, build/package, see tools/build.sh) under Mesa llvmpipe on Xvfb
+// (tools/pacing-test.sh). Frames are counted with a SignalSpy on the window's frameSwapped, as in
+// tests/pacing/tst_skypacing.qml: the time warp makes each computed interval 100 ms, counted over
+// 2000 ms. At Prague Castle in deep night:
+// - the layout runs once per scheduler update and never otherwise, and the constellations add no
+//   update to the night sky's interval;
+// - a settled view with a frozen clock draws and lays out nothing;
+// - switching the constellations on redraws only through the scheduler's updates;
+// - zero frames, updates and layouts while paused with the constellations on; a switch while paused
+//   takes effect in the one update on resume;
+// - with the constellations off, or with the night sky off, nothing of them exists and the interval
+//   is the night sky's, or the globe's.
+import QtQuick
+import QtQuick.Window
+import QtTest
+import "../../build/package/contents/ui/pacing.mjs" as Pacing
+import "../../build/package/contents/ui/camera.mjs" as Camera
+import "../../build/package/contents/ui/sky.mjs" as Sky
+import "../../build/package/contents/ui/clouds.mjs" as Clouds
+
+Item {
+    id: root
+
+    width: 192
+    height: 108
+
+    TestCase {
+        id: testCase
+
+        name: "SkyLabelsPacing"
+        when: windowShown
+
+        // Real observation period of the frame-count cases, milliseconds.
+        readonly property int period: 2000
+        // Target real interval of the frame-count cases, milliseconds.
+        readonly property real targetInterval: 100
+        // Band of the frame counts: measured within [expected · (1 − low) − 1,
+        // expected · (1 + high) + 1].
+        readonly property real bandLow: 0.2
+        readonly property real bandHigh: 0.1
+        // Prague Castle and a deep-night instant there.
+        readonly property var place: ({ lat: 50.09, lon: 14.40 })
+        readonly property real darkTime: Date.parse("2024-12-21T23:00:00Z")
+        readonly property var landscape4k: ({ w: 3840, h: 2160 })
+
+        SignalSpy {
+            id: frameSpy
+            signalName: "frameSwapped"
+        }
+
+        // --- Helpers ------------------------------------------------------------------
+
+        // Creates an EarthView at the place with clouds off and the given properties; returns
+        // { view, scheduler }.
+        function create(props) {
+            compare(GraphicsInfo.api, GraphicsInfo.OpenGL, "scene graph is not using the OpenGL RHI");
+            const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/EarthView.qml"));
+            compare(component.status, Component.Ready, "EarthView.qml failed to load: " + component.errorString());
+            const view = createTemporaryObject(component, root, Object.assign({ width: root.width, height: root.height,
+                cloudMode: "off", lat: place.lat, lon: place.lon, clockStart: darkTime }, props));
+            verify(view, "EarthView could not be instantiated");
+            const scheduler = findChild(view, "redrawScheduler");
+            verify(scheduler, "RedrawScheduler 'redrawScheduler' not found");
+            return { view: view, scheduler: scheduler };
+        }
+
+        // Waits until the view shows the globe (with the night sky on, the stars and a settled Milky
+        // Way map; with the constellations on too, their line table shown) and has rendered a frame.
+        function waitShown(r) {
+            frameSpy.target = r.view.Window.window;
+            verify(frameSpy.valid, "the window does not expose frameSwapped");
+            tryVerify(() => r.view.ready, 30000, "the view did not become ready");
+            if (r.view.nightSky) {
+                tryVerify(() => findChild(r.view, "nightSky") !== null && findChild(r.view, "nightSky").ready, 30000,
+                    "the night sky did not become ready");
+                const milkyWay = findChild(r.view, "milkyWay"), milkyWayImage = findChild(r.view, "milkyWayImage");
+                tryVerify(() => milkyWayImage.status !== Image.Loading && (milkyWayImage.status !== Image.Ready || milkyWay.shown),
+                    30000, "the Milky Way map did not settle");
+                if (r.view.skyLabels)
+                    tryVerify(() => findChild(r.view, "skyLabels") !== null && findChild(r.view, "skyLabels").ready, 30000,
+                        "the constellations did not become ready");
+            }
+            const effect = findChild(r.view, "earthEffect");
+            verify(effect.status !== ShaderEffect.Error, "shader error: " + effect.log);
+            frameSpy.clear();
+            effect.update();
+            frameSpy.wait(10000);
+        }
+
+        // Waits until no frame has been swapped for quietMs.
+        function settle(quietMs) {
+            for (let i = 0; i < 50; ++i) {
+                frameSpy.clear();
+                wait(quietMs);
+                if (frameSpy.count === 0)
+                    return;
+            }
+            fail("frames kept arriving");
+        }
+
+        function countFrames(ms) {
+            frameSpy.clear();
+            wait(ms);
+            return frameSpy.count;
+        }
+
+        function inBand(count, expected) {
+            return count >= expected * (1 - bandLow) - 1 && count <= expected * (1 + bandHigh) + 1;
+        }
+
+        // The night Whole Earth orbit's intervals at the dark instant (pacing.mjs): with the night sky
+        // and of the globe alone, for the time warp.
+        function orbitIntervals(timeScale, limits) {
+            const camera = Object.assign({ lat: place.lat, lon: place.lon }, Camera.VIEWS.wholeEarth);
+            const dark = Sky.exposureAt(camera.lat, camera.lon, darkTime).dark;
+            const common = { motion: "orbit", speed: Pacing.DEFAULT_ORBIT_SPEED, pixelWidth: landscape4k.w, pixelHeight: landscape4k.h,
+                maxFps: limits ? 1e6 : Pacing.DEFAULT_MAX_FPS, maxIntervalMs: limits ? 1e12 : Pacing.DEFAULT_MAX_INTERVAL_MS,
+                timeScale: timeScale };
+            return {
+                withSky: Pacing.redrawIntervalWithSkyMs(Object.assign({ camera: camera, dark: dark }, common)),
+                globe: Pacing.redrawIntervalMs(Object.assign({ zoom: camera.zoom, pitch: camera.pitch }, common))
+            };
+        }
+
+        // A night orbit (orbitSpeed 0.4, Whole Earth) warped so that its night-sky interval is
+        // intervalMs; returns { r, intervals }.
+        function nightOrbit(intervalMs, props) {
+            const timeScale = orbitIntervals(1, true).withSky / intervalMs;
+            const intervals = orbitIntervals(timeScale, false);
+            const r = create(Object.assign({ view: "wholeEarth", motion: "orbit", orbitSpeed: 0.4, timeScale: timeScale,
+                pixelWidth: landscape4k.w, pixelHeight: landscape4k.h }, props));
+            waitShown(r);
+            return { r: r, intervals: intervals };
+        }
+
+        function noItems(view, label) {
+            compare(findChild(view, "skyLabels"), null, label + ": no SkyLabels item");
+            compare(findChild(view, "skyNames"), null, label + ": no SkyNames");
+            compare(findChild(view, "skyLinesImage"), null, label + ": no line table");
+        }
+
+        function initTestCase() {
+            console.log("GraphicsInfo: api " + GraphicsInfo.api + ", OpenGL " + GraphicsInfo.majorVersion + "."
+                + GraphicsInfo.minorVersion + ", profile " + GraphicsInfo.profile);
+            compare(Sky.exposureAt(place.lat, place.lon, darkTime).dark, 1, "deep night at the dark instant");
+        }
+
+        // No view of this test made a live-cloud request.
+        function cleanupTestCase() {
+            compare(JSON.stringify(Clouds.sharedHub.requestLog), "[]", "live-cloud requests were made");
+        }
+
+        // --- One layout per update -----------------------------------------------------
+
+        function test_layoutOnlyInUpdates() {
+            const o = nightOrbit(targetInterval, { nightSky: true, skyLabels: true });
+            const r = o.r, labels = findChild(r.view, "skyLabels");
+            verify(Math.abs(r.scheduler.intervalMs - o.intervals.withSky) < 1e-6,
+                "the night sky's interval: " + r.scheduler.intervalMs + " against " + o.intervals.withSky);
+            const layouts = labels.layoutCount, updates = r.scheduler.updateCount;
+            const count = countFrames(period);
+            const dLayouts = labels.layoutCount - layouts, dUpdates = r.scheduler.updateCount - updates;
+            const expected = period / targetInterval;
+            console.log("skylabels pacing: night orbit with the constellations: " + dUpdates + " updates, " + dLayouts + " layouts, "
+                + count + " frames in " + period + " ms (expected " + expected.toFixed(1) + "); interval "
+                + r.scheduler.intervalMs.toFixed(3) + " ms");
+            compare(dLayouts, dUpdates, "one layout per update");
+            verify(dUpdates > 0, "the orbit updates");
+            verify(inBand(count, expected), count + " frames, expected " + expected.toFixed(1));
+        }
+
+        // --- A settled view draws and lays out nothing ---------------------------------
+
+        function test_settledFrozen() {
+            const r = create({ view: "wholeEarth", motion: "fixed", timeScale: 0, nightSky: true, skyLabels: true });
+            waitShown(r);
+            settle(200);
+            const labels = findChild(r.view, "skyLabels");
+            const layouts = labels.layoutCount, updates = r.scheduler.updateCount;
+            compare(countFrames(period), 0, "frames of a settled view");
+            compare(labels.layoutCount, layouts, "layouts of a settled view");
+            compare(r.scheduler.updateCount, updates, "updates of a settled view");
+        }
+
+        // --- Switching the constellations on ---------------------------------------------
+
+        function test_switchOnRedrawsThroughScheduler() {
+            const r = create({ view: "wholeEarth", motion: "fixed", timeScale: 0, nightSky: true, skyLabels: false });
+            waitShown(r);
+            settle(200);
+            noItems(r.view, "before the switch");
+            const updates = r.scheduler.updateCount;
+            r.view.skyLabels = true;
+            wait(1500);
+            const added = r.scheduler.updateCount - updates;
+            console.log("skylabels pacing: switching the constellations on took " + added + " updates");
+            verify(added >= 1 && added <= 2, "the switch and the line table becoming ready: " + added + " updates");
+            const labels = findChild(r.view, "skyLabels");
+            verify(labels !== null && labels.ready, "the constellations are drawn");
+            settle(100);
+            const after = r.scheduler.updateCount;
+            compare(countFrames(period), 0, "frames after the switch");
+            compare(r.scheduler.updateCount, after);
+        }
+
+        // --- Pause with the constellations on --------------------------------------------
+
+        function test_pausedWithLabels() {
+            const o = nightOrbit(300, { nightSky: true, skyLabels: true });
+            const r = o.r;
+            verify(countFrames(900) >= 2, "the orbit draws before the pause");
+            const labels = findChild(r.view, "skyLabels");
+
+            r.view.pauseRequested = true;
+            verify(r.view.paused);
+            wait(100); // a frame requested by the last update before the pause may still swap
+            const updates = r.scheduler.updateCount, layouts = labels.layoutCount;
+            compare(countFrames(period), 0, "frames while paused");
+            compare(r.scheduler.updateCount, updates, "updates while paused");
+            compare(labels.layoutCount, layouts, "layouts while paused");
+
+            // Switching the constellations off while paused draws nothing and keeps them until the next update.
+            r.view.skyLabels = false;
+            compare(countFrames(300), 0, "frames after switching the constellations off while paused");
+            verify(findChild(r.view, "skyLabels") !== null, "the constellations stay until the next update");
+            compare(r.scheduler.updateCount, updates);
+
+            // The orbit keeps drawing at its short interval after resume, so only the update is compared.
+            r.view.pauseRequested = false;
+            verify(!r.view.paused);
+            compare(r.scheduler.updateCount, updates + 1, "one update on resume");
+            // The loader releases the item with a deferred delete.
+            tryVerify(() => findChild(r.view, "skyLabels") === null, 1000, "the constellations are gone after the update");
+        }
+
+        function test_resumeSettledRedrawsOnce() {
+            const r = create({ view: "wholeEarth", motion: "fixed", timeScale: 0, nightSky: true, skyLabels: true });
+            waitShown(r);
+            settle(200);
+            r.view.pauseRequested = true;
+            verify(r.view.paused);
+            wait(100);
+            const updates = r.scheduler.updateCount;
+            r.view.skyLabels = false;
+            compare(countFrames(300), 0, "frames after switching the constellations off while paused");
+            compare(r.scheduler.updateCount, updates);
+            frameSpy.clear();
+            r.view.pauseRequested = false;
+            verify(!r.view.paused);
+            compare(r.scheduler.updateCount, updates + 1, "one update on resume");
+            wait(1500);
+            compare(frameSpy.count, 1, "frames after resume");
+            compare(r.scheduler.updateCount, updates + 1);
+            compare(findChild(r.view, "skyLabels"), null, "the constellations are gone after the update");
+        }
+
+        // --- Nothing of the constellations while off -------------------------------------------
+
+        function test_offNoItems() {
+            const o = nightOrbit(targetInterval, { nightSky: true, skyLabels: false });
+            const r = o.r;
+            noItems(r.view, "before");
+            verify(Math.abs(r.scheduler.intervalMs - o.intervals.withSky) < 1e-6,
+                "the night sky's interval: " + r.scheduler.intervalMs + " against " + o.intervals.withSky);
+            const count = countFrames(period);
+            const expected = period / targetInterval;
+            console.log("skylabels pacing: night orbit without the constellations: " + count + " frames in " + period
+                + " ms (expected " + expected.toFixed(1) + ")");
+            verify(inBand(count, expected), count + " frames, expected " + expected.toFixed(1));
+            noItems(r.view, "after");
+        }
+
+        function test_nightSkyOffLabelsOn() {
+            const timeScale = orbitIntervals(1, true).globe / targetInterval;
+            const globe = orbitIntervals(timeScale, false).globe;
+            const r = create({ view: "wholeEarth", motion: "orbit", orbitSpeed: 0.4, timeScale: timeScale,
+                pixelWidth: landscape4k.w, pixelHeight: landscape4k.h, nightSky: false, skyLabels: true });
+            waitShown(r);
+            noItems(r.view, "night sky off");
+            compare(findChild(r.view, "nightSky"), null, "no night-sky item");
+            verify(Math.abs(r.scheduler.intervalMs - globe) < 1e-6, "the globe's interval: " + r.scheduler.intervalMs + " against " + globe);
+        }
+    }
+}

@@ -11,8 +11,10 @@
 // bundled or none) comes from the CloudLayer child (docs/clouds.md). With the night sky on, a
 // NightSky item above the globe item adds the Milky Way and the stars to the picture
 // (NightSky.qml); it is loaded and drawn only from the scheduler's updates, the Milky Way map only
-// once the view has been dark. The star table and the Milky Way map reaching Image.Ready each ask
-// the scheduler for a redraw. The renderer's time and camera inputs are written
+// once the view has been dark. With the constellations on too (skyLabels), the night sky also draws
+// the constellation figures, names and deep-sky objects (SkyLabels.qml), laid out once per
+// scheduler update. The star table, the Milky Way map and the constellations' line table reaching
+// Image.Ready each ask the scheduler for a redraw. The renderer's time and camera inputs are written
 // only by the RedrawScheduler, which redraws when the picture has moved one device pixel (with
 // the night sky on and the view dark, when a star has) and stops while the view is paused. A change of the camera's target
 // (place, view, camera parameters, motion) makes the camera fly to it (docs/camera.md).
@@ -102,6 +104,11 @@ Item {
     property bool nightSky: true
     // Test input: the Milky Way map (KTX 1.1, BC1). The wallpaper leaves it at its default.
     property url milkyWayMap: Qt.resolvedUrl("../textures/milkyway.ktx")
+    // Constellations (docs/renderer.md "Constellations and deep-sky objects"): the constellation
+    // figures, their names and the deep-sky objects, drawn while this and the night sky are on.
+    // Off (the default), nothing of them is loaded, drawn or computed. A change takes effect with
+    // the next scheduler update.
+    property bool skyLabels: false
 
     // Debug: log frames per minute to the journal every debugLogPeriodMs (docs/pacing.md).
     property bool debugFrameCounter: false
@@ -173,10 +180,11 @@ Item {
         debugLogPeriodMs: root.debugLogPeriodMs
         nightSky: root.nightSky
 
-        // One frame per update. The night sky follows the nightSky input only here, so a change
-        // while paused draws nothing until the next update.
+        // One frame per update. The night sky and the constellations follow the nightSky and
+        // skyLabels inputs only here, so a change while paused draws nothing until the next update.
         onFrameRequested: {
             priv.nightSkyActive = root.nightSky;
+            priv.skyLabelsActive = root.skyLabels;
             earthEffect.update();
             if (nightSkyLoader.item)
                 (nightSkyLoader.item as NightSky).update();
@@ -188,10 +196,14 @@ Item {
 
         // The nightSky input as of the last scheduler update: whether the NightSky item exists.
         property bool nightSkyActive: false
+        // The skyLabels input as of the last scheduler update: whether the night sky's SkyLabels
+        // item exists (with the night sky on).
+        property bool skyLabelsActive: false
     }
 
     onWidthChanged: scheduler.boost(0)
     onCloudModeChanged: scheduler.boost(0)
+    onSkyLabelsChanged: scheduler.boost(0)
     onHeightChanged: scheduler.boost(0)
 
     function vector3(v) {
@@ -288,8 +300,8 @@ Item {
     }
 
     // The night sky over the globe (NightSky.qml), loaded only while the night sky is on as of
-    // the last scheduler update. Its star table and its Milky Way map reaching Image.Ready each ask
-    // for one update.
+    // the last scheduler update. Its star table, its Milky Way map and its constellations' line table
+    // reaching Image.Ready each ask for one update.
     Loader {
         id: nightSkyLoader
         objectName: "nightSkyLoader"
@@ -305,6 +317,7 @@ Item {
             devicePixelRatio: Screen.devicePixelRatio
             globeShown: root.texturesReady
             milkyWayMap: root.milkyWayMap
+            labelsOn: priv.skyLabelsActive
 
             onLoaded: scheduler.boost(0)
             onMilkyWayReady: scheduler.boost(0)

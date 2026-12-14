@@ -56,10 +56,10 @@ Every change must pass the gate. Its steps:
   the installed package lists the plugin and contains the metadata, the configuration schema
   (`contents/config/main.xml`), the QML files (`main.qml`, `WallpaperView.qml`, `EarthView.qml`,
   `RedrawScheduler.qml`, `CloudLayer.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
-  `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`), the settings
-  page (`config.qml` and the six section files in
-  `contents/ui/settings/`), the astronomy, sky, camera, pacing, clouds, config, flight, place, city-search,
-  settings-logic and info-line modules, the generated sky names (`contents/ui/SkyNames.qml`), the
+  `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
+  `SkyLabels.qml`), the settings page (`config.qml` and the six section files in
+  `contents/ui/settings/`), the astronomy, sky, sky-layout, camera, pacing, clouds, config, flight,
+  place, city-search, settings-logic and info-line modules, the generated sky names (`contents/ui/SkyNames.qml`), the
   four data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
   `contents/data/sky-labels.mjs`, `contents/data/sky-tables.mjs`), the day map, the night map, the
   normal-specular map, the bundled cloud map, the night-sky textures (`contents/textures/star-table.png`,
@@ -94,7 +94,8 @@ end even when another one fails; the gate then exits non-zero with
 with `gate: PASS (<seconds>s)`. An interrupt or termination of the gate stops every running step
 together with everything it started (X servers, test runners, the loopback server): each step runs
 in its own process group, and the gate signals the groups. On this project's 16-CPU development host
-the gate measured 75 to 76 s, and 77 s limited to 4 CPUs (`taskset -c 0-3`).
+the gate measured 135 s, and 140 s limited to 4 CPUs (`taskset -c 0-3`); the render step (e) takes
+nearly all of it.
 
 A single step runs alone with its own command in the dev shell (for (b) to (d), the commands in the
 list above); every step but (c), (f) and (g) needs `build/package` from `tools/build.sh` first:
@@ -216,7 +217,10 @@ The star catalogue `stars.mjs` comes from `node tests/render/stars-fixture.mjs`,
 assembled `contents/textures/star-table.png` with the tests' own PNG reader
 (`tests/node/sky-files.mjs`) and writes every star in table order as `[ra, dec, mag, bv]` (degrees in
 the J2000.0 equinox at the epoch J2030.0, V magnitude, B−V) with `STAR_EPOCH` and `STAR_EQUINOX`; the
-same table always gives the same file.
+same table always gives the same file. The figure segments `lines.mjs` come from
+`node tests/render/lines-fixture.mjs`, which decodes the assembled `contents/textures/sky-lines.png`
+with the same reader and writes `SEGMENTS`, every segment in table order as `[ra0, dec0, ra1, dec1]`
+(degrees, J2000.0), equally deterministic.
 
 `tests/render/tst_earthview.qml` loads `build/package/contents/ui/EarthView.qml` and imports `camera.mjs` and
 `astronomy.mjs` from the same assembled package. Every case renders in a 16:9 landscape frame
@@ -224,10 +228,12 @@ same table always gives the same file.
 the source of the `Image` items `dayMapImage`, `nightMapImage` and `normalSpecularImage`, and the
 cloud map through the view's `bundledCloudMap` with `cloudMode: "bundled"` (every view has
 `cloudMode: "off"` otherwise), and the Milky Way map through the view's `milkyWayMap`. Every view has
-`nightSky: false` except the `night-sky-*` and `milky-way-*` reference cases. For each view it waits
+`nightSky: false` except the `night-sky-*`, `milky-way-*` and `sky-labels-*` reference cases, and
+`skyLabels` is on only in the `sky-labels-*` cases. For each view it waits
 until every texture (or its fixture) and the cloud map are loaded, the view is `ready` (and, with the
 night sky on, its `NightSky` item `ready` and its Milky Way map settled: `milkyWayImage` not
-`Image.Loading` and, once `Image.Ready`, `milkyWay.shown`, i.e. shown by a scheduler update) and two
+`Image.Loading` and, once `Image.Ready`, `milkyWay.shown`, i.e. shown by a scheduler update; with
+the constellations on, `skyLabels.ready`: shown with the line table loaded) and two
 frames have been rendered, then reads the grab; without the Milky Way wait a grab in deep night would
 race the map's asynchronous load. The reference cases save their grabs as `build/render/<case>-<orientation>.png`; the
 assertion tests check rendered pixels against `camera.mjs` and `astronomy.mjs`. The cases and
@@ -253,6 +259,16 @@ Each scenario renders a view with one Milky Way map (the shipped map, `milkyway-
 file), grabs it and destroys it, then renders the same view with `milkyway-black.ktx` and compares the
 two grabs. Its scenarios are listed in [renderer.md](renderer.md#render-tests); it saves no grabs.
 
+`tests/render/tst_skylabels.qml` asserts the night sky's constellation figures, names and deep-sky
+objects in the same window and frames. It imports `camera.mjs`, `astronomy.mjs`, `sky.mjs`,
+`skylayout.mjs` and `data/sky-labels.mjs` from the assembled package and the figure segments from
+`build/render/fixtures/lines.mjs`. Every view has the night sky on and shows `milkyway-black.ktx`; a
+scenario toggles `skyLabels` on one view (waiting for `skyLabels.ready`, or for the item to be gone),
+sets `NightSky.sizeScale` to stand in for a scale factor of 2, and reads the `Text` and `Shape`
+delegates (`skyText:<id>`, `skySymbol:<id>`) to compare them with `skylayout.mjs`. Its scenarios are
+listed in [renderer.md](renderer.md#render-tests); it saves no grabs and logs the measured cost of one
+`SkyLabels.update()`.
+
 The script then compares every grab with `tests/render/reference/<case>-<orientation>.png`: the
 sizes must match, and at most 0.5 % of the pixels may differ by more than 2 % in any channel. A
 reference without a grab and a grab without a reference both fail. On failure it leaves a
@@ -273,7 +289,8 @@ terminator and dark over the night side, no line at the ±180° meridian (day, n
 spot at the pole, the whole globe inside the portrait Whole Earth and Far Out frames, and in the
 `night-sky-*` cases round, coloured stars, none over the Earth's disc, fainter by day, and in deep
 night the Milky Way behind them, continuous across RA 0 and the poles and absent from the Earth's
-disc. An all-black or uniform image means rendering failed.
+disc, and in the `sky-labels-*` cases thin lines from star to star, names in capitals, symbols with
+their texts, and no line or symbol over the Earth's disc. An all-black or uniform image means rendering failed.
 
 ### README pictures
 
@@ -352,6 +369,10 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   night, the night sky off and switched off and on, a load finishing while paused, and a missing and a
   truncated map ([pacing.md](pacing.md#tests)). Qt ends the truncated map's load in `Image.Error`
   (`Invalid values in header of KTX file`).
+- `tests/pacing/tst_skylabels.qml` tests the constellations' cost in updates, layouts and frames: one
+  layout per scheduler update in a running night orbit at the night sky's interval, nothing in a
+  settled view, switching them on, pausing with them on and switching them off while paused, and no
+  object of them with them or the night sky off ([pacing.md](pacing.md#tests)).
   `tools/pacing-test.sh` sets `TZ=UTC` and unsets every `LC_*` variable, so `LANG` (`C.UTF-8` in the
   gate environment) alone decides the info line's date and number formats, and preloads KI18n's QML
   library (below).
@@ -373,7 +394,10 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tst_milkyway.qml` in `tests/render/` and `tests/pacing/`, `tst_skypacing.qml`,
   `test_nightSkyEntry`) turn it on, and the settings test's view keeps the page's default (on).
   `NightSky.sizeScale` (default: the device pixel ratio) stands in for another ratio in
-  `tst_starfield.qml`.
+  `tst_starfield.qml` and `tst_skylabels.qml`.
+- `skyLabels` (default `false`) switches the constellations on; only the constellations' tests (the
+  `sky-labels-*` render cases, `tst_skylabels.qml` in `tests/render/` and `tests/pacing/`,
+  `test_skyLabelsEntry`, the translation pass) turn it on, so no other test helper needs to pin it.
 - `milkyWayMap` (default `contents/textures/milkyway.ktx`) replaces the Milky Way map: the render tests
   set fixture maps and a missing file, the pacing tests a missing, a truncated and an uncached map.
 - `cloudMode` is set to `off` in the render and pacing tests (the bundled clouds where a render case
@@ -484,9 +508,10 @@ Settings link the library and load it on their main thread at start.
 
 ## Translations
 
-The package ships in English. Every user-visible text of the settings page and the info line is a
-message of the translation domain `plasma_wallpaper_io.github.m5x.earthlive`, so a translation is a
-compiled catalog dropped into place, without code changes.
+The package ships in English. Every user-visible text of the settings page and the info line, and every
+constellation name and common name of a deep-sky object in the night sky, is a message of the
+translation domain `plasma_wallpaper_io.github.m5x.earthlive`, so a translation is a compiled catalog
+dropped into place, without code changes.
 
 **Domain.** plasmashell loads a wallpaper with a `KLocalizedQmlContext` whose domain is
 `plasma_wallpaper_` plus the plugin id (libplasma `src/plasmaquick/plasmoid/wallpaperitem.cpp`,
@@ -534,8 +559,22 @@ cp package/contents/locale/de/LC_MESSAGES/plasma_wallpaper_io.github.m5x.earthli
 ```
 
 `tools/extract-messages.sh` runs `xgettext` with its JavaScript parser over every `.qml` and `.mjs`
-file of the package except the generated data files, with the KDE keywords (`i18n`, `i18nc`,
-`i18np`, `i18ncp`, their `d` and `x` variants); the qualified calls are found as the plain names.
+file of the package except the generated data files in `contents/data/`, with the KDE keywords
+(`i18n`, `i18nc`, `i18np`, `i18ncp`, their `d` and `x` variants); the qualified calls are found as the
+plain names.
+
+**Sky names.** The night sky's names are messages of the generated
+`package/contents/ui/SkyNames.qml`: a `QtObject` with its own `KI18nContext` in the package's domain
+and two maps, `constellations` (keyed by the constellation's key in `contents/data/sky-labels.mjs`,
+each value a literal `tr.i18nc("@label:sky constellation name (Latin)", "<Latin name>")`) and
+`objects` (keyed by the object's designation, or its `src` when it has none, each value a literal
+`tr.i18nc("@label:sky common name of a deep-sky object", "<English common name>")`): 89 constellation
+names and 43 common names, 132 messages. Designations (M57, NGC 2264) are not messages; the
+constellations' item (`SkyLabels.qml`) shows them as they are and looks up a common name only for an
+object that has one. Because the file lives in `contents/ui/`, the extraction reads it while it skips
+`contents/data/`. It is regenerated with the rest of the night-sky data,
+`nix develop --command tools/build-sky.sh`, which needs network access
+([Night-sky data](#night-sky-data)); never edit it by hand.
 
 **Numbers, dates and coordinates** follow the system locale through `Qt.locale()`. Measured with
 `qmltestrunner` in the dev shell: numbers follow `LC_NUMERIC` (`LANG=de_DE.UTF-8
@@ -553,7 +592,12 @@ first in `XDG_DATA_DIRS` and `LOCALE_ARCHIVE` set to `EARTHLIVE_TEST_LOCALE_ARCH
 `de_DE.UTF-8` locale). It checks that every visible text of the page except bare numbers contains
 `⟦`, that the info line's separator, Sun and live-clouds parts are translated, that coordinates and
 the date use the German formats (`50,09° N`, `20.03.26 14:05`) and that the latitude field accepts
-`50,5`. This proves the domain, the template's extraction of the qualified calls and the locale
+`50,5`. For the night sky it checks that every constellation name and every common name of
+`SkyNames.qml` is translated (a name the extraction missed would stay untranslated), that
+`SkyLabels.qml` created without a frame logs no warning, shows `⟦Orion⟧` in capitals and
+`M57 ⟦Ring Nebula⟧`, keeps a designation-only object's bare designation and translates no
+designation. `SkyNames.qml` and `SkyLabels.qml` run there without a Plasma host or wallpaper domain, as
+in the lock-screen greeter, so the names translate on the lock screen too. This proves the domain, the template's extraction of the qualified calls and the locale
 handling in one run. The test's catalog is a build product in `build/settings/`; the repository holds
 no catalog.
 
@@ -855,6 +899,38 @@ Steps (f) and (g) run them:
 - `tests/qml/tst_sky.qml` imports `sky.mjs` and `pacing.mjs` from QML and checks that Qt Quick
   evaluates a star direction, the exposure, the per-day cache and the interval with the sky to the
   values Node gives.
+
+## Sky layout module
+
+`package/contents/ui/skylayout.mjs` lays out the night sky's constellation names, object texts and
+object symbols ([renderer.md](renderer.md#constellations-and-deep-sky-objects)): `textItems(names,
+dso, translations)` builds the text items in upstream's order with their priority, tint and text
+(`translations` is `SkyNames.qml`'s `{ constellations, objects }`, or `null` for the English data
+texts), `layoutLabels(items, widths, view)` gives each its box and whether it shows (or the first rule
+that hid it: `behind`, `offscreen`, `earth`, `overlap`), `symbolPlacements(dso, view)` places the
+symbols, and `labelOpacity(dark)` and `lineOpacity(dark)` give upstream's opacities; `view` is
+`{ camera, width, height, skyMatrix, scale }`. It has the [module form](#module-form), imports
+`camera.mjs` and `astronomy.mjs`, and only `SkyLabels.qml` imports it. Every function is pure; a
+non-finite size, scale or width, a sky matrix that is not 9 finite numbers or a missing camera throws
+`TypeError`.
+
+Step (f) runs `tests/node/skylayout.test.mjs`. Its reference, `tests/node/sky-labels-reference.mjs`,
+is an independent port of upstream's `buildSkyLabels` ordering and `updateSkyLabels` in upstream's own
+coordinates (three.js-style view and projection matrices with lens shift, normalised device
+coordinates, half-screen pixels with y up, `unproject` through the inverse view-projection matrix),
+fed with upstream's `sky.json` and the sky turned by −GMST after `sky.mjs` `precess`; it never imports
+`skylayout.mjs` or the shipped data. The test checks:
+
+- the same shown texts at the same boxes (within 10⁻⁴ px) and the same symbols as the reference, for
+  night Whole Earth, night Horizon, night Close-up, day Whole Earth, Side View and Far Out at 1920×1080
+  and 1080×1920, night Whole Earth at 320×180 and night Horizon at scale 2, with one deterministic text
+  width per text and kind on both sides;
+- that the cases exercise every rule (each reason occurs, at least 6 cases show 3 texts or more, a
+  text of priority 30 or more shows);
+- priority and ties, the Earth-edge rule 1 px inside and outside the radius² 1.03 sphere, the symbol
+  rule (no overlap rule, a corner 1 px inside or outside the disc, behind the camera), the opacities,
+  the texts with and without translations (a common name is looked up only for an object that has
+  one), the input checks, and that no function reads the clock.
 
 ## Release tarball
 

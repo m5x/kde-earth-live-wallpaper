@@ -3,7 +3,9 @@
 Earth Live draws the Earth and its atmosphere with one fragment shader, `shaders/earth.frag`, on one
 `ShaderEffect` in `package/contents/ui/EarthView.qml`. The [night sky](#night-sky) is drawn by further
 `ShaderEffect` items over the whole view (`NightSky.qml`, `MilkyWay.qml`, `StarField.qml`), which add
-the Milky Way and the stars to the picture. All camera math is in
+the Milky Way and the stars to the picture, and, while the constellations are on, `SkyLabels.qml`
+draws the [constellation figures, names and deep-sky objects](#constellations-and-deep-sky-objects)
+over them with one more `ShaderEffect` and Qt Quick `Text` and `Shape` items. All camera math is in
 `package/contents/ui/camera.mjs`; the Sun's position comes from `package/contents/ui/astronomy.mjs`.
 The design, the shading and the camera are ported from Earth Now
 (`reference/earth-now/web/index.html`: the fragment shaders of the Earth material, the cloud material
@@ -495,9 +497,10 @@ holds their shared inputs: the camera uniforms for the whole view (`camera.mjs` 
 with the item's full rect), the sky matrix of the instant (`sky.mjs` `skyMatrix()`: precession from
 J2000.0 to the date, then the rotation by −GMST) and upstream's exposure for the camera (`sky.mjs`
 `exposure()`: `dark`, `deep`, the star exposure, 2.2 on the day side and up to 60.2 in deep night, and
-the Milky Way strength `0.085 · deep`). Its items are `MilkyWay.qml`, the [Milky Way](#milky-way), and
-above it `StarField.qml`, the stars. `shaders/earth.frag` and `earthEffect` are the same with the
-night sky on or off.
+the Milky Way strength `0.085 · deep`). Its items are `MilkyWay.qml`, the [Milky Way](#milky-way),
+above it `StarField.qml`, the stars, and, while the constellations are on, `SkyLabels.qml` over them,
+the [constellations and deep-sky objects](#constellations-and-deep-sky-objects). `shaders/earth.frag`
+and `earthEffect` are the same with the night sky on or off.
 
 **Composition.** The night-sky items draw with `blending: true` and output alpha 0, so Qt Quick's
 premultiplied blending adds their colour to what lies below: the globe item's opaque black outside the
@@ -657,6 +660,123 @@ drawn and costs nothing.
   and 17.0 px from the unprecessed one.
 - A full texel adds 23 of 255 in deep night and 14 at `deep` 0.501, as `0.085 · deep` predicts.
 
+## Constellations and deep-sky objects
+
+With `skyLabels` on (configuration entry `SkyLabels`, off by default,
+[camera.md](camera.md#configuration-entries)) and the night sky on, `NightSky` loads `SkyLabels.qml`
+over the stars (a synchronous `Loader`, `skyLabelsLoader`, declared after the Milky Way and the star
+field, so it draws on top). It draws the constellation figures, the constellation names and the
+deep-sky objects as Earth Now draws them (`web/index.html` lines 1668–1811, `buildSkyLabels` and
+`updateSkyLabels`). With either switch off no `SkyLabels`, `SkyNames`, line table, `Text` or `Shape`
+object exists and `skylayout.mjs` is not evaluated.
+
+**Figure lines.** `contents/textures/sky-lines.png` holds the 743 segments of the figures in an opaque
+8-bit RGB image of 384×8 texels: 96 segments per row, 4 texels each, RA and Dec of the start and of the
+end (J2000.0) in the star records' 24-bit form ([development.md](development.md#night-sky-data)). One
+`ShaderEffect` (`skyLines`) draws them as one `GridMesh` of resolution `(4·743 − 1, 1)`, 5,944
+vertices in one draw call, with `shaders/skylines.vert` and `shaders/skylines.frag`:
+
+- The vertex stage reads both ends of its segment from the table (four nearest-filtered `textureLod`
+  fetches at texel centres), maps each J2000.0 sky vector through the stars' sky matrix (`skyToEarth`,
+  the same uniform as the stars, so the lines stay on their stars and turn with them) and projects the
+  directions at infinity. An end closer than 0.02 to the plane through the camera (as the component of
+  its direction along the view direction) is moved along the chord between the two directions to 0.02
+  in front of it; the chord projects onto the same image line as the great circle between the stars. A
+  segment with both ends behind that plane gets a quad outside the item. Columns 1 and 2 of a segment's
+  4 vertex columns are the quad's start and end, half the line width plus one pixel beyond each end and
+  on each side; columns 0 and 3 collapse, so the cells between quads have no area.
+- The fragment stage box-filters the line at the pixel centre,
+  `cover = clamp(0.5 · lineWidth + 0.5 − distance, 0, 1)`, with `lineWidth` = `sizeScale` device pixels
+  (one logical pixel), and multiplies it by `1 − coverage`, the Earth's coverage of the pixel exactly as
+  in [Per-pixel work](#per-pixel-work) step 2. It outputs `vec4(rgb · a, a) · qt_Opacity` with
+  `a = cover · alpha · (1 − coverage)`: normal premultiplied blending over what lies below, as
+  upstream's transparent `LineBasicMaterial`, with upstream's colour `0x7f9bd0` and alpha `0.34 · k`.
+  No pixel of the Earth's disc changes.
+
+**Names and objects.** One `Text` per text item (218: the 89 constellation names, then the text of each
+of the 130 objects that has a designation or a common name) and one `Shape` per object (130), in
+upstream's construction order. Sizes are upstream's CSS pixels times the label scale
+`s = NightSky.sizeScale / devicePixelRatio`, in logical pixels, which follow the desktop's scale factor
+by themselves; in the wallpaper `sizeScale` is the device pixel ratio, so `s` is 1, and the tests set
+`sizeScale` 2 at ratio 1 to stand in for a 200 % desktop.
+
+- Names: the Latin name from `SkyNames.qml` with `font.capitalization: Font.AllUppercase`, weight 600
+  (`Font.DemiBold`), letter spacing `0.16 · 9.5 · s`, colour `(0.56, 0.68, 0.92)` with alpha 0.95,
+  0.8 and 0.62 for ranks 1, 2 and 3, centred on the anchor.
+- Object texts: `[designation, common name]` joined by a space, the common name from `SkyNames.qml`
+  (designations are not messages), weight 500 (`Font.Medium`), letter spacing `0.03 · 9.5 · s`, colour
+  `(0.9, 0.82, 0.66)` with alpha 0.85 with a common name and 0.6 for a designation only, starting
+  `8 · s` right of the object.
+- Every text: `font.pixelSize` `round(9.5 · s)` (10 at `s` 1, 19 at `s` 2), a box `14.5 · s` high
+  (upstream's `ceil(9.5 · 2 · 1.5) / 2`) and `implicitWidth + 1 · s` wide, centred vertically on the
+  anchor.
+- Symbols (`Shape` with `Shape.CurveRenderer`, stroke `1.1 · s`, colour `(0.9, 0.82, 0.66)` at 0.85,
+  in a box of side `15 · s` centred on the object), with `r = 4.2 · s`: open cluster a circle of radius
+  r as 14 dash arcs, each 1.1/1.9 of its 360°/14 pitch (upstream's dash pattern 2.2, 1.6 at its atlas
+  scale), globular cluster a circle with a cross of half-length r, galaxy an ellipse of 1.25 r × 0.6 r
+  turned by −0.5 rad, nebula a square of side 1.7 r, the position marker a cross. The dashes are explicit
+  arcs, so every Shape renderer draws them.
+
+**Layout.** `skylayout.mjs` decides what shows, with upstream's rules, from the camera, the item size,
+the sky matrix, the label scale and each `Text`'s `implicitWidth`:
+
+- Texts in order of priority: names `rank · 10`, objects with a common name `15 + 0.1 · mag`,
+  designation-only objects `35 + 0.1 · mag`; ties keep the construction order.
+- A text is hidden, by the first rule that applies: its anchor is behind the camera; its box padded by
+  `4 · s` horizontally and `2 · s` vertically lies entirely off the item; the Earth's edge would cut it,
+  that is the view ray of the left end, the middle or the right end of the padded box's middle line hits
+  upstream's sphere of radius² 1.03 (`b < 0` and `b² − (|P|² − 1.03) > 0` with the unit ray and the
+  camera position `P`); its padded box overlaps one already taken. Otherwise it shows and takes its
+  padded box.
+- Symbols have no overlap rule. A symbol shows when its object is in front of the camera, its box
+  meets the item and none of the box's four corners and its centre lies on the solid Earth (radius²
+  1). This is the one deviation from upstream, which depth-tests its symbol quads and so cuts a symbol
+  at the limb per pixel: a `Shape` cannot be cut per pixel, so a symbol the Earth's edge would cut is
+  dropped whole, as a text is. Symbols and lines therefore never change a pixel of the Earth's disc.
+- Everything stands at infinity: only directions are projected, as for the stars (upstream places the
+  labels on its sphere of radius 400).
+
+**Opacity.** `k = 0.5 + 0.5 · dark` with `dark` from `sky.mjs` `exposure()` (upstream: more restrained
+over the day side, where only the brightest stars show): every `Text` and `Shape` has `opacity` k, the
+lines alpha `0.34 · k`.
+
+**Updates.** `SkyLabels.update()`, which `NightSky.update()` calls after the stars on each scheduler
+update, is the only place that changes what it draws: it latches whether it is shown (frame and sky
+matrix present) and whether the line table is loaded, runs the layout once, assigns the placements and
+`k`, and redraws the lines. Nothing lays out from a change handler, a timer or `Qt.callLater`; a resize
+and a camera flight reach the layout through the updates they cause. `EarthView` latches `skyLabels` in
+`onFrameRequested` next to `nightSky`, so a change while paused draws nothing until the update on
+resume. The line table (`asynchronous`, `smooth: false`, `mipmap: false`) reaching `Image.Ready` asks
+the scheduler for one update; the texts and symbols show from the first update, the lines from the one
+after the table has loaded.
+
+**Cost per redraw**, measured in night Horizon (2024-12-21 00:00 UTC, lat 45, lon 10) at 1920×1080
+with 13 texts and 8 symbols shown:
+
+| | Value |
+|---|---|
+| `SkyLabels.update()` (layout, placements, redraw request) | 1.65 and 1.80 ms mean over 20 calls in two runs, best 1 ms (AMD Ryzen 9 5900X; `Date.now()` resolution 1 ms) |
+| Lines | 5,944 vertices, 5,946 indices, one draw call; 4 vertex texture fetches per vertex |
+| Scene graph (`QSG_RENDERER_DEBUG=render`) | 22 more nodes in 6 more batches: the line mesh, the 8 symbols merged into one batch of 1,572 vertices, the 13 texts in 4 merged batches |
+
+The layout runs only on scheduler updates, so it adds nothing to a settled view; a running view lays
+out once per redraw.
+
+**Measured** by `tests/render/tst_skylabels.qml` ([Render tests](#render-tests)) in 960×540 and
+540×960 frames on Mesa llvmpipe:
+
+- No pixel of the Earth's disc outside the shown texts changes with the constellations on (85,908 disc
+  pixels in Whole Earth in each orientation, 294,100 ground pixels with the camera inside the shell),
+  while 7,173 and 8,934 pixels outside the disc change in Whole Earth and 3,647 inside the shell.
+- Across a figure line the summed gain of 7 pixels varies by 5.5 % (coefficient of variation) along
+  the line, every profile has a partly covered pixel, and at `sizeScale` 2 the sum grows by 1.89.
+- The brightest pixel of each profile lies within 0.38 pixels of the segment projected from its stars'
+  directions, also half an hour later when the line has moved 126.7 pixels.
+- From deep night to the day side the texts and symbols go from opacity 1 to 0.5 and the line gain
+  falls by 2.01.
+- Name texts have `font.pixelSize` 10 at `sizeScale` 1 and 19 at 2, widths grow by 1.92 (median), the
+  symbol boxes from 15 to 30 pixels; at `sizeScale` 2 the open-cluster circle shows 14 separate dashes.
+
 ## Extension points
 
 Functions in `shaders/earth.frag` with neutral values; they read no textures and fold away at
@@ -670,8 +790,9 @@ compile time. No Moon position is passed.
 
 `tools/build.sh` compiles every shader to SPIR-V, GLSL 150, GLSL 120 and GLSL 100 es; the star
 field's vertex shader `shaders/stars.vert` is compiled with `-b` (the batchable variant Qt Quick needs
-for vertex shaders). The star field reads its table in the vertex stage, so it needs vertex texture
-fetch: OpenGL 3.0 and later and OpenGL ES 3.0 require at least 16 vertex texture units, while an
+for vertex shaders), and so is the constellation figures' `shaders/skylines.vert`, with
+`shaders/skylines.frag`. The star field and the figure lines read their tables in the vertex stage, so
+they need vertex texture fetch: OpenGL 3.0 and later and OpenGL ES 3.0 require at least 16 vertex texture units, while an
 OpenGL 2.x or OpenGL ES 2.0 context may offer none. `textureLod` in
 a fragment shader becomes `texture2DLod` with `GL_ARB_shader_texture_lod` in the GLSL 120 variant
 and `texture2DLodEXT` with `GL_EXT_shader_texture_lod` (and `highp`) in the GLSL 100 es variant; an
@@ -685,7 +806,8 @@ The package ships the v1 texture set in `package/contents/textures/`. The direct
 night-sky data textures `star-table.png`, `sky-lines.png` and `milkyway.ktx`
 ([development.md](development.md#night-sky-data)); the [star field](#night-sky) loads
 `star-table.png` while the night sky is on, the [Milky Way](#milky-way) loads `milkyway.ktx` once the
-view has been dark with the night sky on, and no item loads `sky-lines.png`. The day map, the night
+view has been dark with the night sky on, and the [constellations](#constellations-and-deep-sky-objects)
+load `sky-lines.png` while they and the night sky are on. The day map, the night
 map and the normal-specular map are always loaded; `clouds.jpg`, the bundled cloud map, is loaded in
 the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](clouds.md)).
 
@@ -743,12 +865,33 @@ The cloud map adds, per cloud mode:
 
 [decisions.md](decisions.md) sets two budgets of GPU memory per screen: at most 120 MB in views up to
 zoom 1.5 and at most 150 MB in close views (zoom above 1.5); the night sky with the Milky Way map
-counts toward them. Without clouds, with the bundled map and with the 2048×1024 live map the total is
-at most 117.5 MB with the Milky Way map loaded (113.3 MB before it, 111.8 MB with the night sky off),
-within the 120 MB budget by 2.5 MB. In close views the 4096×2048 live map brings the total to
+counts toward them. Without the constellations, without clouds, with the bundled map and with the
+2048×1024 live map the total is at most 117.5 MB with the Milky Way map loaded (113.3 MB before it,
+111.8 MB with the night sky off), within the 120 MB budget by 2.5 MB. In close views the 4096×2048 live map brings the total to
 146.8 MB with the night sky before the Milky Way map (145.4 MB with the night sky off), within the
 150 MB budget; with the Milky Way map loaded it is 151.0 MB, 1017272 bytes (1.0 MB) above the 150 MB
 budget.
+
+The constellations add, while they and the night sky are on:
+
+| Constellations item | Size | Bytes |
+|---|---|---|
+| `sky-lines.png` | 384×8, RGBA8, 1 level | 12288 (0.01 MB) |
+| Line mesh, vertices and indices | 5,944 and 5,946 | 95104 + 11892 (0.11 MB) |
+| Glyph cache | two single-channel textures, one per font weight | 297731 (0.30 MB) |
+| Constellations, per screen | | 417015 (0.42 MB) |
+
+The glyph cache is Qt Quick's distance-field cache (qtdeclarative
+`src/quick/scenegraph/qsgrhidistancefieldglyphcache.cpp`): one `RED_OR_ALPHA8` texture (one byte per
+texel) per font, sized to the bounding rectangle of the glyph cells allocated in it and re-created
+larger when a new glyph does not fit. Measured with an apitrace trace of the night Horizon view at
+1920×1080 on llvmpipe: two textures with 78 glyphs, 749×217 and 777×174 texels in one run, 777×174 and
+2139×56 in another (the packing order varies between runs), the larger total given above; making all
+218 texts visible uploaded no further glyph. With the constellations on, the totals with the Milky Way
+map loaded become 106.7 MB without clouds, 117.9 MB with the bundled or a 2048×1024 live map (within
+the 120 MB budget by 2.1 MB) and 151.4 MB (151434287 bytes) in close views with the 4096×2048 live map,
+1434287 bytes (1.4 MB) above the 150 MB budget; before the first dark update they are 102.5, 113.7 and
+147.2 MB, within the budgets.
 
 During a swap the old and the new cloud map exist together until the old one is released. Qt Quick
 creates an `Image`'s texture when a consumer first asks for it, here the shader at the swap, and the
@@ -759,7 +902,8 @@ scene-graph synchronisation: 2 × 11184812 bytes (123.0 MB in total) from the bu
 as written: 123.0 MB is above the 120 MB budget of views up to zoom 1.5, 156.6 MB is above both
 budgets, and 190.1 MB is above the 150 MB budget of close views. With the night sky on, each peak is
 1.42 MB higher before the first dark update, 124.5 MB, 158.0 MB and 191.6 MB, and 5.61 MB higher with
-the Milky Way map loaded, 128.6 MB, 162.2 MB and 195.8 MB. When the GPU memory is actually released
+the Milky Way map loaded, 128.6 MB, 162.2 MB and 195.8 MB, and with the constellations on 0.42 MB
+higher again. When the GPU memory is actually released
 is to be confirmed on real hardware.
 
 In the process's main memory, Qt Quick's pixmap cache keeps the decoded image of each map an `Image`
@@ -787,8 +931,9 @@ portrait frame (180×320); see [development.md](development.md#headless-renderin
 A case pins its instant through the scheduler's clock: `motion: "fixed"` (the camera stays above the
 place), `timeScale: 0` (the clock stands still) and `clockStart` (the instant, ms since the Unix
 epoch). Every view has the cloud mode `off` unless the case selects `bundled`; no render case uses
-live clouds. Every view has the night sky off (`nightSky: false`) except the `night-sky-*` and
-`milky-way-*` cases, so all other cases show the globe alone.
+live clouds. Every view has the night sky off (`nightSky: false`) except the `night-sky-*`,
+`milky-way-*` and `sky-labels-*` cases, so all other cases show the globe alone; the constellations
+(`skyLabels`) are on only in the `sky-labels-*` cases.
 
 Reference cases (real textures), saved as `<case>-<orientation>.png` and compared with
 `tests/render/reference/`:
@@ -815,6 +960,8 @@ Reference cases (real textures), saved as `<case>-<orientation>.png` and compare
 | `night-sky-horizon-night` | Horizon, 2024-12-21 00:00, lat 45, lon 10, night sky on | the stars and the Milky Way above the night-side horizon |
 | `milky-way-whole-earth` | Whole Earth, 2024-12-21 00:00, lat 45, lon 0, night sky on | deep night: the galactic band around the globe |
 | `milky-way-horizon` | Horizon, 2024-03-20 00:00, lat 20, lon 0, night sky on | deep night: the galactic band across the sky |
+| `sky-labels-whole-earth-night` | as `night-sky-whole-earth-night`, constellations on | figure lines, names and deep-sky objects around the night side |
+| `sky-labels-horizon-night` | as `night-sky-horizon-night`, constellations on | Lyra, Hercules, Cygnus and their clusters and nebulae above the horizon |
 
 The cases without clouds render exactly as with the cloud layer absent. Each `night-sky-*` and
 `milky-way-*` case waits until the night sky is drawn and its Milky Way map has settled (not loading
@@ -822,7 +969,9 @@ and, once loaded, shown by an update) and asserts at least 3 lit pixels outside 
 `night-sky-whole-earth-day` the Milky Way map is not requested (empty source, `Image.Null`) and not
 drawn. Each `milky-way-*` case is rendered again with the all-black fixture map: of the pixels outside
 the globe's item at least 18 % are brighter with the shipped map and the brightest by at least 11
-levels (half the smallest measured values, 36.4 % and 22).
+levels (half the smallest measured values, 36.4 % and 22). Each `sky-labels-*` case also waits until
+the constellations are ready (shown, line table loaded) and asserts that at least one name or object
+is shown.
 
 The Close-up cases stand 2° west of the ±180° meridian so that the meridian crosses the 2×2 pixel
 quads in which GPUs take derivatives; along a quad boundary a derivative-based seam would not show.
@@ -964,3 +1113,42 @@ Dec +30° (J2000.0). The spot cases use Horizon over lat 45, lon 10, where the s
 - **Load error** (a missing map in deep night): the `Image` ends in `Image.Error`, exactly one
   `MilkyWay: the Milky Way map failed to load` warning appears, the effect is not drawn, and the grab
   equals the black map's, which shows stars (sky pixels of 40 or more).
+
+`tests/render/tst_skylabels.qml` asserts the [constellations](#constellations-and-deep-sky-objects) in
+the same frames, with the night sky on, the real globe textures and the all-black Milky Way fixture
+map. The figure segments come from the shipped line table, decoded by `tools/render-test.sh` into
+`build/render/fixtures/lines.mjs` (`tests/render/lines-fixture.mjs`); a segment's expected place is
+`sky.mjs` `skyDirection` of both ends projected with `camera.mjs`. Gains are measured in the encoded
+channel values, in which the lines blend, so a line's gain is proportional to its coverage. A segment
+is measured when it is fully in view (at least 10 pixels inside the frame, at least 40 pixels long, at
+20° to 70° from the horizontal, at least 10 pixels outside the Earth's disc), no shown text or symbol
+lies within 10 pixels of it and no other segment within 8 pixels of its 10 profiles (7 pixels across
+the line at 0.2 to 0.8 of its length). The thresholds:
+
+- **(a) Hidden by the Earth** (Whole Earth over the antisolar point at 2024-06-20 12:00 in both
+  orientations, and Horizon with zoom 12 and pitch 75 inside the shell, constellations off against
+  on): every pixel whose ray passes more than 2 pixels inside the Earth's limb and that lies outside
+  every shown text (grown by 1 pixel) is identical, and more than 50 pixels outside the disc change.
+- **(b) Antialiased lines:** the profile sums along a segment have a coefficient of variation of at
+  most 0.15, at least 5 of the 10 profiles hold a pixel between 10 % and 90 % of their maximum, and
+  with `NightSky.sizeScale` 2 the mean sum grows by 1.6 to 2.4.
+- **(c) Lines at their stars:** each profile's brightest pixel lies within 1 pixel of the projected
+  segment, at the instant and half an hour later, when the segment has moved by more than 20 pixels.
+- **(d) Layout:** in night Horizon and night Whole Earth, both orientations, `skylayout.mjs` given the
+  view's camera, `sky.mjs` `skyMatrix` of the instant, the item size and the `Text` delegates'
+  `implicitWidth` shows exactly the visible `Text` and `Shape` items, at their positions within 0.01
+  pixels; across these cases at least one text is rejected for overlap and one for the Earth's edge.
+- **(e) Opacity:** over the equator at midnight on 2024-03-20 (`dark` 1) and 182 sidereal days later
+  (`dark` 0), every shown text and symbol has `opacity` 1 and 0.5 (within 10⁻⁶), and the line gain of
+  a segment at both instants falls by 1.8 to 2.2.
+- **(f) Sizes:** name texts have `font.pixelSize` 10 at `sizeScale` 1 and 19 at 2, their median
+  `implicitWidth` ratio is 1.8 to 2.2, and every symbol box doubles.
+- **(g) Symbols:** at `sizeScale` 2, for an isolated shown symbol of each kind `oc`, `gc`, `gal` and
+  `neb` (Far Out over the equator, searched over the hours of 2024-06-20 and 30° steps of longitude),
+  no pixel changed by the constellations lies outside the symbol's box (grown by 1 pixel) apart from
+  its own text, more than 6 pixels inside it change, the open cluster's circle of radius r shows at
+  least 8 separate runs above half its maximum (its dashes), and the globular cluster's at most one.
+- **(h) Off:** with the constellations off and the night sky on, and with the constellations on and
+  the night sky off, there is no `SkyLabels` item, no `SkyNames`, no line table `Image` and no line
+  `ShaderEffect`.
+- **(i) Cost:** `SkyLabels.update()` is timed 20 times in night Horizon at 1920×1080 and logged.

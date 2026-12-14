@@ -4,9 +4,12 @@
 // under the package's translation domain in a standard locale directory (XDG_DATA_DIRS). Proves in
 // one run that every visible text of the settings page and of the info line goes through the
 // domain, that the template extraction finds the qualified tr.i18nc(...) calls, and that numbers,
-// dates and coordinates follow the system locale. Any warning fails a test.
+// dates and coordinates follow the system locale; and that every constellation name and common
+// name of the night sky (SkyNames.qml) goes through the domain while designations do not. Any
+// warning fails a test.
 import QtQuick
 import QtTest
+import "../../build/package/contents/data/sky-labels.mjs" as SkyData
 
 Item {
     id: root
@@ -92,6 +95,45 @@ Item {
             compare(line.text, "Prague⟦  ·  ⟧20.03.26 14:05⟦  ·  ⟧⟦Sun overhead at ⟦0,0° N⟧, ⟦29,4° W⟧⟧⟦  ·  ⟧⟦Live clouds⟧");
             const fallback = createTemporaryObject(component, root, { placeSource: "fallback", minuteMs: Date.UTC(2026, 2, 20, 14, 5, 0) });
             verify(fallback.text.indexOf("⟦Prague Castle⟧") === 0, fallback.text);
+        }
+    
+        // The night sky's names. Like the info line, SkyNames.qml and SkyLabels.qml run here without a
+        // Plasma host or wallpaper domain, as in the lock-screen greeter, so the pass also shows that
+        // the names translate on the lock screen through the files' own KI18nContext.
+        function test_skyNamesAreTranslated() {
+            const namesComponent = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/SkyNames.qml"));
+            compare(namesComponent.status, Component.Ready, namesComponent.errorString());
+            const names = createTemporaryObject(namesComponent, root);
+            let constellations = 0, objects = 0;
+            for (const n of SkyData.NAMES) {
+                compare(names.constellations[n.key], "⟦" + n.text + "⟧", n.key);
+                ++constellations;
+            }
+            for (const d of SkyData.DSO) {
+                if (!d.name)
+                    continue;
+                compare(names.objects[d.desig || d.src], "⟦" + d.name + "⟧", d.desig || d.src);
+                ++objects;
+            }
+            console.log("translation: " + constellations + " constellation names and " + objects + " common names translated");
+
+            // The constellations' item without a frame: no warning, the texts translated.
+            const labelsComponent = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/SkyLabels.qml"));
+            compare(labelsComponent.status, Component.Ready, labelsComponent.errorString());
+            const labels = createTemporaryObject(labelsComponent, root, { width: 320, height: 180 });
+            const orion = findChild(labels, "skyText:name:Ori");
+            compare(orion.text, "⟦Orion⟧");
+            compare(orion.font.capitalization, Font.AllUppercase, "the Latin name in capitals");
+            compare(findChild(labels, "skyText:dso:M57").text, "M57 ⟦Ring Nebula⟧");
+            const designationOnly = SkyData.DSO.find(d => d.desig && !d.name);
+            compare(findChild(labels, "skyText:dso:" + designationOnly.desig).text, designationOnly.desig, "a bare designation");
+            const designations = SkyData.DSO.filter(d => d.desig).map(d => d.desig);
+            for (const it of labels.items) {
+                const text = findChild(labels, "skyText:" + it.id).text;
+                verify(!designations.some(desig => text.indexOf("⟦" + desig) >= 0), "a designation translated: " + text);
+            }
+            console.log("translation: " + labels.items.length + " sky texts, e.g. \"" + orion.text + "\", \""
+                + findChild(labels, "skyText:dso:M57").text + "\", \"" + designationOnly.desig + "\"");
         }
     }
 }

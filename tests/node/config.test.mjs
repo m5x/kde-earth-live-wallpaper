@@ -208,6 +208,14 @@ test("the night sky is on unless NightSky is the boolean false", () => {
     assert.equal(config.settingsFromValues({ NightSky: false }).nightSky, false);
 });
 
+test("the constellations are on only for SkyLabels the boolean true", () => {
+    for (const values of [{}, undefined, null, { SkyLabels: false }])
+        assert.equal(config.settingsFromValues(values).skyLabels, false, JSON.stringify(values));
+    for (const hostile of [1, "true", "yes", NaN, {}])
+        assert.equal(config.settingsFromValues({ SkyLabels: hostile }).skyLabels, false, "SkyLabels " + String(hostile));
+    assert.equal(config.settingsFromValues({ SkyLabels: true }).skyLabels, true);
+});
+
 test("the settings-page writes: select a view, reset to the view, start fine-tuning", () => {
     assert.deepEqual(config.selectViewWrites("closeUp"), { View: "closeUp", FineTuned: false });
     assert.deepEqual(config.selectViewWrites("sideView", true), { View: "sideView", FineTuned: false, SideViewLeft: true });

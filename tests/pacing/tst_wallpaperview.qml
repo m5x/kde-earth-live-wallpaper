@@ -208,6 +208,18 @@ Item {
             compare(r.view.nightSky, true, "a missing value keeps the default");
         }
 
+        // SkyLabels reaches the view; only the boolean true switches the constellations on.
+        function test_skyLabelsEntry() {
+            const r = create(config({ SkyLabels: true }));
+            compare(r.view.skyLabels, true);
+            r.wallpaper.configuration = config({ SkyLabels: false });
+            compare(r.view.skyLabels, false);
+            r.wallpaper.configuration = config({ SkyLabels: "yes" });
+            compare(r.view.skyLabels, false, "a hostile value keeps the default");
+            r.wallpaper.configuration = config({ SkyLabels: undefined });
+            compare(r.view.skyLabels, false, "a missing value keeps the default");
+        }
+
         // --- Fine-tuning ----------------------------------------------------------------
 
         function test_fineTuningAndReset() {

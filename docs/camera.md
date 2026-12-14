@@ -39,6 +39,7 @@ Files:
 | `MaximumQuality` | Bool | false | `true` sets the frame-rate cap to 60 instead of 30 ([settings.md](settings.md#maximum-quality)) |
 | `InfoLine` | Bool | false | `true` shows the info line ([settings.md](settings.md#info-line)) |
 | `NightSky` | Bool | true | only `false` switches the night sky off; any other value keeps it on ([renderer.md](renderer.md#night-sky)) |
+| `SkyLabels` | Bool | false | `true` draws the constellation figures, names and deep-sky objects while the night sky is on; any other value keeps them off ([renderer.md](renderer.md#constellations-and-deep-sky-objects)) |
 | `DebugFrameCounter` | Bool | false | [pacing.md](pacing.md#frame-counter) |
 
 The fine-tuning defaults are the Whole Earth view's values. The ranges are upstream's slider ranges

@@ -51,13 +51,14 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `minuteTicks` | false | The info line's minute ticks: a redraw at least on every minute boundary of the clock ([below](#info-line)). |
 | `minuteMs` | — | Read-only: the start of the minute of the instant shown (ms since the Unix epoch), written by each update while `minuteTicks` is true; NaN otherwise. |
 | `nightSky` | true | The night sky ([renderer.md](renderer.md#night-sky)); while it is on and the view is dark, the stars' motion enters the redraw interval ([below](#the-schedulers-sky-term)). Off, the view draws and redraws as without it. |
+| `skyLabels` | false | The constellation figures, names and deep-sky objects, drawn while the night sky is on ([renderer.md](renderer.md#constellations-and-deep-sky-objects)); laid out once per scheduler update, with no update of their own beyond the switch and their line table loading. Off, nothing of them exists. |
 
 `clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override and `debugLogPeriodMs` exist for
 tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
 configuration (`contents/config/main.xml`, group `General`) to `WallpaperView.qml`, which sets the
 view, the camera parameters, the place, `motion`, `orbitSpeed`, `cloudMode`, `maxFps` (60 with
-`MaximumQuality`, otherwise 30), `minuteTicks` (with `InfoLine`), `nightSky` (with `NightSky`) and
-`debugFrameCounter` from it
+`MaximumQuality`, otherwise 30), `minuteTicks` (with `InfoLine`), `nightSky` (with `NightSky`),
+`skyLabels` (with `SkyLabels`) and `debugFrameCounter` from it
 ([camera.md](camera.md#configuration-entries)); the settings page writes these entries
 ([settings.md](settings.md)).
 
@@ -295,7 +296,9 @@ item's `width` or `height`, each of the three textures (day map, night map, norm
 reaching `Image.Ready`, each new cloud map shown (the bundled map, or a new live map after its swap),
 each `cloudMode` change, each `nightSky` change, the star table reaching `Image.Ready` (once per
 `NightSky` item) and the Milky Way map reaching `Image.Ready` (once per `NightSky` item, after the
-first dark update requested it; [renderer.md](renderer.md#milky-way)). A live-cloud check that finds
+first dark update requested it; [renderer.md](renderer.md#milky-way)), each `skyLabels` change and the
+constellations' line table reaching `Image.Ready` (once per `SkyLabels` item;
+[renderer.md](renderer.md#constellations-and-deep-sky-objects)). A live-cloud check that finds
 no new map, a failure, a cloud timer firing or a Milky Way map ending in `Image.Error` causes no
 redraw.
 
@@ -439,7 +442,9 @@ In `RedrawScheduler.qml` and `CloudLayer.qml`; nothing else in the package has a
 `FrameAnimation`, `Behavior` or running animation. Camera flights add none: they run on the boost's
 `FrameAnimation`. The info line adds none either: it has no timer object of its own, and the redraw
 `Timer` fires on its minute boundaries (the row below). The night-sky items (`NightSky.qml`,
-`StarField.qml`) add none: they change only on the scheduler's updates. The settings page has no
+`StarField.qml`, `MilkyWay.qml`, `SkyLabels.qml`) add none: they change only on the scheduler's
+updates. `SkyLabels.qml` lays its names and symbols out once per update, flight ticks included, and
+from no change handler or `Qt.callLater`. The settings page has no
 timer.
 
 While no place is chosen, `TimeZoneSource.qml` connects a Plasma5Support `DataSource` to the time
@@ -591,6 +596,23 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     `Image.Error` with exactly one `MilkyWay: the Milky Way map failed to load` warning and one update
     for the clock change; day and night again cost one update each, without a further warning or a
     status change.
+- `tests/pacing/tst_skylabels.qml`: the [constellations](renderer.md#constellations-and-deep-sky-objects),
+  with the setup of `tst_skypacing.qml`, at Prague Castle in deep night (2024-12-21 23:00 UTC):
+  - **One layout per update:** a night Whole Earth orbit (0.4°/s) warped to a 100 ms interval with
+    the constellations on keeps the night sky's interval, makes 20 updates, 20 layouts and 20 frames
+    in 2000 ms (the layout count rises exactly with the update count) and its frame count lies in the
+    band.
+  - **Settled:** with a frozen clock no frame, no update and no layout in 2000 ms.
+  - **Switching on:** with a frozen clock, switching the constellations on makes one or two scheduler
+    updates (the switch, the line table ready; 2 measured), after which they are ready and no frame
+    follows.
+  - **Pause:** in a night orbit with the constellations on, zero frames, updates and layouts while
+    paused; switching them off while paused draws nothing and keeps the item; on resume exactly one
+    update, after which the item is gone. A settled view paused, switched off and resumed makes
+    exactly one update and one frame.
+  - **Off:** with the constellations off, no `SkyLabels`, `SkyNames` or line table object exists and
+    the night orbit keeps the night sky's interval and frame count; with the night sky off and the
+    constellations on, none exists either and the interval is the globe's.
 - `tests/clouds/tst_liveclouds.qml` ([clouds.md](clouds.md#tests)) checks the cloud layer's share:
   a live-cloud check that finds the same map makes no scheduler update, a new map exactly one, and a
   paused view runs neither cloud timer.

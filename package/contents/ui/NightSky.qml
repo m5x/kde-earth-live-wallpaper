@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT
 // The night sky: the container of the night-sky items, which are drawn over the whole view and
 // add their light to the globe below (MilkyWay.qml: the Milky Way, under StarField.qml: the
-// stars). It turns EarthView's inputs into the items' shared inputs: the camera uniforms for the
+// stars), and, while the constellations are on, of SkyLabels.qml over them (the constellation
+// figures, names and deep-sky objects). It turns EarthView's inputs into the items' shared inputs: the camera uniforms for the
 // whole view, the sky matrix of the instant (sky.mjs: precession to the date and the Earth's
 // rotation) and upstream's exposure (sky.mjs exposure(): the star exposure, dark, deep and the
 // Milky Way strength). It changes what it draws only in update(), which EarthView calls on each
 // scheduler update, so nothing changes while the view is paused; it owns no timer, animation or
 // clock read. See docs/renderer.md "Night sky" and "Milky Way".
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import "camera.mjs" as Camera
 import "sky.mjs" as Sky
@@ -29,6 +32,9 @@ Item {
     property real sizeScale: sky.devicePixelRatio
     // The Milky Way map (EarthView.milkyWayMap).
     property url milkyWayMap
+    // Whether the constellations are on (EarthView.skyLabels as of the last scheduler update):
+    // SkyLabels.qml exists only while it is true.
+    property bool labelsOn: false
 
     // --- Derived inputs ---------------------------------------------------------------------
 
@@ -52,7 +58,8 @@ Item {
     // True while the night sky is drawn: as of the last update, the star table and the globe
     // were loaded and the inputs were there.
     readonly property bool ready: priv.shown
-    // Emitted once when the star table has loaded; EarthView asks the scheduler for an update.
+    // Emitted once when the star table has loaded, and once when the constellations' line table has
+    // loaded; EarthView asks the scheduler for an update.
     signal loaded()
     // Emitted once when the Milky Way map has loaded; EarthView asks the scheduler for an update.
     signal milkyWayReady()
@@ -62,6 +69,8 @@ Item {
         priv.shown = starField.tableReady && sky.globeShown && sky.frame !== null && sky.skyMatrix !== null;
         milkyWay.update();
         starField.update();
+        if (skyLabelsLoader.item)
+            (skyLabelsLoader.item as SkyLabels).update();
     }
 
     QtObject {
@@ -100,5 +109,26 @@ Item {
         devicePixelRatio: sky.devicePixelRatio
 
         onLoaded: sky.loaded()
+    }
+
+    // The constellations over the stars: declared last, so they draw on top. Loaded synchronously
+    // while labelsOn is true, so the update that switches them on lays them out.
+    Loader {
+        id: skyLabelsLoader
+        objectName: "skyLabelsLoader"
+
+        anchors.fill: parent
+        active: sky.labelsOn
+        sourceComponent: SkyLabels {
+            visible: priv.shown
+            frame: sky.frame
+            skyMatrix: sky.skyMatrix
+            cameraParams: sky.cameraParams
+            dark: sky.skyExposure ? sky.skyExposure.dark : 0
+            sizeScale: sky.sizeScale
+            devicePixelRatio: sky.devicePixelRatio
+
+            onLoaded: sky.loaded()
+        }
     }
 }

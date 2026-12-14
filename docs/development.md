@@ -372,7 +372,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   after the view became ready (the decoded maps drawn for the first time, which on a loaded host can
   hold the render thread, and the GUI thread's next sync, for seconds) and the frame at the new clock
   have been swapped (`drainFrames`), and counts from the next minute boundary ([pacing.md](pacing.md#tests));
-  `tests/pacing/tst_maxquality.qml` tests the "maximum quality" setting ([pacing.md](pacing.md#tests)).
+  `tests/pacing/tst_maxquality.qml` tests the "maximum quality" setting and, the same way, starts
+  its still camera's zero-frame window only after `drainFrames` ([pacing.md](pacing.md#tests)).
 - `tests/pacing/tst_skypacing.qml` tests the scheduler's sky term with the night sky on: the
   interval and frame counts per motion mode and view in deep night, no extra updates by day or with
   the night sky off, switching it on and pausing ([pacing.md](pacing.md#tests)).
@@ -1000,7 +1001,10 @@ load locally, run the gate under a CPU limit, for example
 CPU affinity, so it starts one render thread per allowed CPU there. Exporting
 `QT_LOGGING_RULES=qt.scenegraph.time.renderloop=true` before the gate makes the scene graph log, per
 frame, the render thread's time for it and how long the GUI thread was blocked for its sync; the
-pacing script's log checks still pass with it.
+pacing script's log checks still pass with it. QtTest stops printing a test file's messages after
+its 2000th (`qmltestrunner -maxwarnings`), which these lines reach within a few test functions; to
+keep the rest of a file's log, put a scratch `qmltestrunner` wrapper that adds `-maxwarnings 0`
+ahead of the real one on `PATH` inside `nix develop`.
 
 Merges happen on the development host and are pushed to GitHub afterwards, so CI reports on `main`
 after the push; it does not gate merges. The badge in `README.md` shows the latest result on

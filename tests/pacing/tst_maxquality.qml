@@ -68,6 +68,24 @@ Item {
             fail("frames kept arriving");
         }
 
+        // Waits until the scene graph has drawn everything requested so far: requests one more
+        // frame and waits for a swap that follows a synchronisation made after the request. A
+        // quiet period alone does not show that, because the first frame drawing the decoded maps
+        // can keep the render thread busy longer than the period while the GUI thread is blocked
+        // in its synchronisation, and that frame's swap then arrives after the period.
+        function drainFrames(window) {
+            let synced = false;
+            let swapped = false;
+            const onSync = () => { synced = true; };
+            const onSwap = () => { if (synced) swapped = true; };
+            window.afterSynchronizing.connect(onSync);
+            window.frameSwapped.connect(onSwap);
+            window.update();
+            tryVerify(() => swapped, 30000, "the requested frame was not swapped");
+            window.afterSynchronizing.disconnect(onSync);
+            window.frameSwapped.disconnect(onSwap);
+        }
+
         function inBand(count, expected) {
             return count >= expected * (1 - bandLow) - 1 && count <= expected * (1 + bandHigh) + 1;
         }
@@ -132,11 +150,18 @@ Item {
             const intervals = [];
             const frames = [];
             const updates = [];
+            const drained = [];
             for (const on of [true, false]) {
                 const r = create(config({ MaximumQuality: on, Motion: "fixed" }));
                 r.view.pixelWidth = 3840;
                 r.view.pixelHeight = 2160;
                 settle(500);
+                // The window starts once every frame requested so far has been swapped; the swaps
+                // while draining (the requested one, plus any still in flight) are logged.
+                frameSpy.clear();
+                const drainStart = Date.now();
+                drainFrames(r.view.Window.window);
+                drained.push(frameSpy.count + " frames in " + (Date.now() - drainStart) + " ms");
                 intervals.push(r.scheduler.intervalMs);
                 const before = r.scheduler.updateCount;
                 // When each frame swapped, for the log.
@@ -152,6 +177,7 @@ Item {
                 frames.push(frameSpy.count);
                 updates.push(r.scheduler.updateCount - before);
             }
+            console.log("maxquality: still camera drained " + drained.join(" / ") + " before the window (on / off)");
             console.log("maxquality: still camera updates in 2000 ms " + updates.join(" / "));
             console.log("maxquality: still camera interval " + intervals.map(i => i.toFixed(1)).join(" / ")
                 + " ms, frames in 2000 ms " + frames.join(" / ") + " (on / off)");

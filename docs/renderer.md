@@ -18,7 +18,9 @@ night side with the city lights, the atmospheric rim haze on the lit side, the
 [cloud layer](#clouds) over the surface, and the [atmosphere glow](#atmosphere) around the globe.
 During a solar eclipse the Moon's umbra and penumbra darken the surface and the cloud shell
 ([Solar eclipse](#solar-eclipse)); outside one a uniform flag skips the term. Where the cloud map comes from (live, bundled or none) is described in
-[clouds.md](clouds.md).
+[clouds.md](clouds.md). With another body shown instead of the Earth (the Moon or a planet,
+`EarthView.body`), `earth.frag`'s item is hidden and the body shader `shaders/body.frag` draws that
+body on its own item ([Other bodies](#other-bodies)).
 
 ## Single pass
 
@@ -34,6 +36,9 @@ During a solar eclipse the Moon's umbra and penumbra darken the surface and the 
   front one is the cloud map, a new map loads into the other and they swap once it is ready;
 - `ShaderEffect { objectName: "earthEffect" }` with `blending: false`, which draws the globe, its
   clouds and the atmosphere glow;
+- two invisible `Image`s for [another body](#other-bodies), `"bodyMapImage"` (`mipmap: true`) and
+  `"ringMapImage"` (`mipmap: false`, Saturn only), both `asynchronous: true` and with an empty source
+  while the Earth is shown;
 - `RedrawScheduler { objectName: "redrawScheduler" }`, a non-visual item without size that supplies
   the time and camera ([pacing.md](pacing.md));
 - `Loader { objectName: "nightSkyLoader" }` above `earthEffect`, active while the night sky is on as
@@ -43,7 +48,10 @@ During a solar eclipse the Moon's umbra and penumbra darken the surface and the 
   `"milkyWayEffect"` ([Milky Way](#milky-way)), and above it
   `StarField { objectName: "starField" }` with the invisible star table `Image`
   (`"starTableImage"`) and the two star meshes, `ShaderEffect`s `"starMesh0"` and `"starMesh1"`
-  ([Night sky](#night-sky)).
+  ([Night sky](#night-sky));
+- `ShaderEffect { objectName: "bodyEffect" }` above the night sky, with `blending: true`, which draws
+  another body, its halo and Saturn's rings; hidden while the Earth is shown
+  ([Other bodies](#other-bodies)).
 
 The globe needs no mesh: `earthEffect` is a plain quad. The star field uses a `GridMesh`, the only
 mesh of the view. There is no depth buffer, no MSAA, no `ShaderEffectSource`, no `layer` and no
@@ -148,6 +156,11 @@ Moon, with both bodies fitted in the frame (`earthmoon.mjs`, [camera.md](camera.
 The camera enters as ordinary parameters (`camera.mjs` `paramsFromBasis`), so the globe is drawn by
 `earth.frag` with it unchanged; the Moon is the second item described in
 [The Earth & Moon view's Moon](#the-earth--moon-views-moon).
+
+With [another body](#other-bodies) the views apply to that body, in its radii, with the zoom
+multiplied by the body's fit (`bodylook.mjs` `fit`, upstream's `BODIES[...].fit`): 0.5 for Saturn, so
+that its rings fit in the frame, and 1 for every other body. The factor applies to a fine-tuned zoom
+too. `earthMoon` acts as `wholeEarth` with another body ([camera.md](camera.md#views-for-another-body)).
 
 ### Camera basis
 
@@ -538,7 +551,8 @@ colour = albedo · (light · (1 − hidden) + night + glow)
 **Cost per pixel**, static counts of the compiled SPIR-V (`spirv-dis`): with the flag off one uniform
 comparison and branch; `lunarShadow` 8 arithmetic operations and 8 library calls (two Length, Cross,
 Atan2, FClamp, Asin, SmoothStep, FMax) plus `occult` 17 and 4, inside the penumbra and in the umbra
-alike, and no texture fetch. The compiled `body.frag.qsb` grows from 4882 to 6472 bytes.
+alike, and no texture fetch. The compiled `body.frag.qsb`, with the halo and the rings of
+[other bodies](#other-bodies) too, is 10783 bytes.
 
 **Measured** by `tests/render/tst_earthmoon.qml` on a grey Moon map at the greatest eclipse of
 2025-03-14: the mean linear luminance of the view's Moon in totality is 0.0446 (landscape) and 0.0459
@@ -620,7 +634,7 @@ J2000.0 to the date, then the rotation by −GMST) and upstream's exposure for t
 `exposure()`: `dark`, `deep`, the star exposure, 2.2 on the day side and up to 60.2 in deep night, and
 the Milky Way strength `0.085 · deep`). Its items are `MilkyWay.qml`, the [Milky Way](#milky-way),
 above it `StarField.qml`, the stars, above them `SkyBodies.qml`, [the Moon and the
-planets](#the-moon-and-the-planets), and, while the constellations are on, `SkyLabels.qml` over them,
+planets](#the-moon-and-the-planets) (loaded only while the Earth is shown, `NightSky.bodiesOn`), and, while the constellations are on, `SkyLabels.qml` over them,
 the [constellations and deep-sky objects](#constellations-and-deep-sky-objects) with the names of the
 Moon and the planets. `shaders/earth.frag` and `earthEffect` are the same with the night sky on or
 off.
@@ -630,7 +644,9 @@ premultiplied blending adds their colour to what lies below: the globe item's op
 disc, the atmosphere glow next to the limb, and for the stars the Milky Way, which is declared first
 and so drawn first. The one exception is the Moon's disc: it is drawn over what lies below
 (premultiplied alpha equal to its coverage), so it hides the stars, the planets, the Milky Way and the
-atmosphere glow behind it; apart from the Moon's disc the night sky never darkens a pixel. The Earth
+atmosphere glow behind it; apart from the Moon's disc the night sky never darkens a pixel. Another
+body shown instead of the Earth is drawn by `bodyEffect` above the night sky in the same way
+([Other bodies](#other-bodies)). The Earth
 hides a
 star with the renderer's own limb coverage: for the ray through the pixel's centre,
 `coverage = tca > 0 ? clamp(0.5 + (1 − m) / (pixelAngle · tca), 0, 1) : 0` with
@@ -1026,6 +1042,100 @@ out once per redraw.
 - Name texts have `font.pixelSize` 10 at `sizeScale` 1 and 19 at 2, widths grow by 1.92 (median), the
   symbol boxes from 15 to 30 pixels; at `sizeScale` 2 the open-cluster circle shows 14 separate dashes.
 
+## Other bodies
+
+`EarthView.body` (configuration entry `Body`, [camera.md](camera.md#views-for-another-body)) shows the
+Moon, Mercury, Venus, Mars, Jupiter, Saturn, Uranus or Neptune instead of the Earth, as upstream's
+`applyBody` (`reference/earth-now/web/index.html`) does. One more `ShaderEffect`, `bodyEffect`, draws
+it with `shaders/body.frag` in a single pass; `earth.frag` is not involved and its item is hidden.
+
+**Item and frame.** The body's frame is its IAU frame in the `latLonToVec` layout, in body radii
+(`astronomy.mjs` `bodyState`, [development.md](development.md#astronomy-module)); the camera
+parameters are read in it, so the camera stands over a place on the body, and the Sun is
+`latLonToVec` of the body's sub-solar point. `bodyEffect` covers `camera.mjs` `globeScreenRect` of
+the body's bounding sphere, `bodylook.mjs` `boundRadius`: 1.03 (the 1.025 halo shell inside the
+Earth's atmosphere radius) for the ringless bodies and 2.33 (the rings' outer edge 2.32 plus 0.01) for
+Saturn. Its uniforms are `camera.mjs` `shaderUniforms` for that rect, as for the Earth, and the
+body's look from `bodylook.mjs` `BODY_LOOK` (upstream's `planets.js` `BODIES`).
+
+**Composition.** The item is declared after the night sky and draws with `blending: true` and
+premultiplied output: the disc with alpha equal to its limb coverage, the rings blended over it (or
+under it where they pass behind) with the ring map's opacity, and the halo added with alpha 0. So the
+disc and the opaque parts of the rings hide the stars and the Milky Way behind them, the gaps of the
+rings let them through, and the halo adds light. The stars and the Milky Way keep the Earth's
+orientation, as upstream draws them for another body: `NightSky` reads the same camera parameters as
+Earth-fixed. Their exposure (`sky.mjs` `exposure`) is taken with the body's camera and Sun.
+
+**Shading**, upstream's `planetMat`, `haloMat` and ring material:
+
+- **Light:** Minnaert, `pow(mu0, rough) · pow(max(mu, 0.05), rough − 1)` × `smoothstep(−0.02, 0.06,
+  mu0) · 1.08`, capped at 1.4, with the body's `rough` (0.55 the Moon and Mercury, 0.7 Mars, 0.85
+  Venus, Jupiter and Saturn, 0.9 Uranus and Neptune).
+- **Night side:** `ambient · 2.5 · (1 − smoothstep(0, 0.2, mu0))` with the body's ambient (the Moon's
+  bluish 0.0045, 0.006, 0.009, the planets' 0.0006, 0.0006, 0.0007).
+- **Limb haze** of the bodies with a halo (Venus, Mars and the giant planets):
+  `haloColor · (1 − mu)³ · haloAmt · 0.6 · smoothstep(−0.1, 0.35, mu0)`.
+- **Halo:** for a ray that passes the disc within 1.025 radii, `haloColor · haloAmt ·
+  pow(1 − h, 2.5) · smoothstep(0, 0.08, t)` with `h` the closest approach above the surface in units
+  of the shell's 0.025 radii, lit by `smoothstep(−0.15, 0.3, n · sunDir)` at the closest point, and
+  weighted by `1 − coverage` at the limb.
+- **Saturn's rings:** the view ray against the plane `y = 0`; between 1.22 and 2.32 radii the ring
+  strip is sampled at its radius (one tap at level 0; the strip is uploaded premultiplied, so its
+  colour is divided by its alpha). The lit side shows `0.25 + 0.95 · |sy| / (|sy| + 0.05)` of it
+  (`sy` the Sun's height above the ring plane), the unlit side the light passing through,
+  `0.35 · (1 − 0.6 · alpha)`. The planet's shadow on the rings: where the ray from the ring point
+  towards the Sun meets the sphere, × 0.04. The rings' shadow on the planet: where the ray from the
+  surface point towards the Sun crosses the rings, the light × `1 − 0.8 · alpha`. Rings in front of
+  the disc are drawn over it; rings behind it only where the disc does not cover.
+- **The Moon:** during a lunar eclipse the Earth's shadow darkens it as on the night sky's Moon
+  ([Lunar eclipse](#lunar-eclipse)): the uniforms come from `skybodies.mjs` `moonEclipseUniforms` in
+  the Moon's frame, with no Earth in front of it.
+
+There is no band flow (upstream's `STORMS`).
+
+**Earth-only parts.** With another body there are no clouds (the cloud layer's mode is `off`: no
+cloud map, out of the live-cloud hub), no night map and so no city lights, no solar-eclipse geometry,
+no night-sky Moon and planets (`NightSky.bodiesOn` false: `SkyBodies.qml` is not loaded) and no Earth
+& Moon view.
+
+**The switch.** Only the shown body's maps are held. A change of the body is latched by a scheduler
+update, like the night-sky inputs, and works in two phases. Phase 1, in that update: every map source
+is cleared (the Earth's day, night and normal-specular maps and its cloud map, or the body's map and
+ring strip), both globe items hide, and a frame of the window is requested. Phase 2 starts only after
+that frame without a globe has been synchronised and swapped: the view waits for the window's
+`afterAnimating` (emitted on the GUI thread just before it hands the frame to the render thread, so
+the synchronisation that follows sees phase 1), then `afterSynchronizing`, then `frameSwapped`, and
+then sets the new body's sources. A synchronisation or a swap already in flight at phase 1 belongs to
+an earlier frame and is not taken. Each map reaching `Image.Ready` asks for one update, and the body
+item is shown from the first update that finds its maps loaded. So one frame without a globe is drawn,
+the old and the new maps are never requested at the same time, and the GPU peak of a switch is the
+larger of the two sets, not their sum ([Textures](#textures)); the same holds on the way back to the
+Earth. A further change while a switch is pending only changes the body drawn. While paused nothing
+happens; the resume update makes the switch. The camera does not fly: the switch is a cut
+([camera.md](camera.md#when-there-is-no-flight)).
+
+**Pixels shaded per redraw** (`globeScreenRect` areas, re-measured with `camera.mjs`; the same in
+both orientations except Close-up):
+
+| View | 3840×2160: ringless body | Saturn | 2160×3840: ringless body | Saturn |
+|---|---|---|---|---|
+| Whole Earth | 1386×1386 = 1,920,996 (23.2 %) | 1590×1590 = 2,528,100 (30.5 %) | 1,920,996 (23.2 %) | 2,528,100 (30.5 %) |
+| Close-up | 3840×1527 = 5,863,680 (70.7 %) | the whole frame, 8,294,400 (100 %) | 2160×2367 = 5,112,720 (61.6 %) | 2160×3108 = 6,713,280 (80.9 %) |
+| Far Out | 672×672 = 451,584 (5.4 %) | 762×762 = 580,644 (7.0 %) | 451,584 (5.4 %) | 580,644 (7.0 %) |
+
+A ringless body covers the Earth's rect (the same radius). Saturn's zoom is halved, so its rect is
+larger than the Earth's only by the rings' extent; in Close-up at 3840×2160 the camera stands inside
+its bounding sphere and the rect is the whole frame. Per pixel the body shader makes one map tap (and
+for Saturn up to two ring taps); what that costs on real hardware is in
+[measurement.md](measurement.md).
+
+**Measured** by `tests/render/tst_bodies.qml` ([Render tests](#render-tests)) with the grey fixture
+maps: the Moon's night side keeps 15 in blue from its ambient where Mars's is 1; Venus's halo just
+outside the lit limb reaches 133 where the Moon's is 0; Saturn's opaque ring over the disc is white,
+the rings' shadow halves the planet's brightness there (52 against 127 at a lit place), the planet's
+shadow takes a ring point from 105 to 17, and the half-transparent strip gives 128 against the opaque
+strip's 255.
+
 ## Extension points
 
 Functions in `shaders/earth.frag` that carry an upstream term and return 1 outside it; they read no
@@ -1042,10 +1152,12 @@ textures.
 `eclipseOn`, not by a compiled variant, so no pipeline is compiled when an eclipse starts or ends.
 
 `shaders/body.frag`, next to it, is the body shader: it draws [the Moon of the night
-sky](#the-moon-and-the-planets) and [the Earth & Moon view's Moon](#the-earth--moon-views-moon) (the
-disc, its map, its light, the Earth in front and the [lunar eclipse](#lunar-eclipse), switched by the
-uniform `lunarEclipseOn`, not by a compiled variant); later parts of the Planets and Moon milestone
-extend it. `shaders/skypoint.frag` draws a planet as a point. Both are
+sky](#the-moon-and-the-planets), [the Earth & Moon view's Moon](#the-earth--moon-views-moon) and
+[another body shown instead of the Earth](#other-bodies) (the disc, its map, its light, the Earth in
+front, the [lunar eclipse](#lunar-eclipse), the limb haze, the halo and Saturn's rings). The lunar
+eclipse is switched by the uniform `lunarEclipseOn`, the haze and the halo by `haloAmt > 0`, the rings
+by `ringOuter > 0`, none by a compiled variant; `earth.frag` stays the Earth's shader alone.
+`shaders/skypoint.frag` draws a planet as a point. Both are
 fragment shaders with Qt Quick's default vertex stage; `body.frag` samples its map with `textureLod`,
 so its GLSL 100 es variant carries `GL_EXT_shader_texture_lod`, as `earth.frag`'s does
 (`qsb -d build/package/contents/shaders/body.frag.qsb`).
@@ -1062,8 +1174,11 @@ OpenGL ES 2.0 context without that extension cannot run the shader. The headless
 Mesa llvmpipe in an OpenGL 4.6 compatibility-profile context, where Qt selects the GLSL 150
 variant.
 
-The lunar-eclipse term of `body.frag.qsb` is `highp` too: its GLSL 100 es variant declares
-`precision highp float`. The eclipse term is `highp` in every target of `earth.frag.qsb`: the GLSL 100 es variant declares
+`body.frag.qsb` is `highp` too: its GLSL 100 es variant declares `precision highp float` and
+`precision highp int` for the whole shader, so the lunar-eclipse term, the ray–sphere and the
+ray–plane intersections all run at full precision; it carries `GL_EXT_shader_texture_lod`
+(`texture2DLodEXT` for the body map and the ring strip), and its GLSL 120 variant
+`GL_ARB_shader_texture_lod`. The compiled file is 10783 bytes. The eclipse term is `highp` in every target of `earth.frag.qsb`: the GLSL 100 es variant declares
 `precision highp float` (and `highp int`), the GLSL 120 and 150 variants carry no precision
 qualifiers (their floats are full precision), and the SPIR-V has no `RelaxedPrecision` decoration.
 To repeat the check after `tools/build.sh`:
@@ -1096,6 +1211,25 @@ the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](c
 | `normal-specular.png` | 1731890 | 2048×1024 | R = normal x, G = normal y, B = ocean mask | `normal.jpg` (red, green) and `specular.jpg` (red), lossless PNG |
 | `clouds.jpg` | 671893 | 2048×1024 | grey = cloud coverage | the alpha channel of `clouds.png`, greyscale JPEG quality 90 |
 | `moon-sky.jpg` | 160614 | 1024×512 | RGB (sRGB) | Solar System Scope's `8k_moon.jpg` (CC BY 4.0, not Earth Now's), 8192×4096, resized in linear light (Lanczos), JPEG quality 86 |
+
+The maps of [the bodies shown instead of the Earth](#other-bodies) are in
+`package/contents/textures/planets/`, with upstream's file names; each is loaded only while its body
+is shown. Sources: Solar System Scope's textures (CC BY 4.0, [`CREDITS.md`](../CREDITS.md)), all JPEG
+quality 86 with 4:2:0 chroma subsampling, metadata stripped:
+
+| File | Bytes | Pixels | Source and derivation |
+|---|---|---|---|
+| `planets/moon.jpg` | 2853379 | 4096×2048 | `8k_moon.jpg`, 8192×4096, resized in linear light (Lanczos) |
+| `planets/mars.jpg` | 1345581 | 4096×2048 | `8k_mars.jpg`, 8192×4096, resized in linear light (Lanczos) |
+| `planets/jupiter.jpg` | 848872 | 4096×2048 | `8k_jupiter.jpg` (4096×2048), re-encoded |
+| `planets/saturn.jpg` | 331757 | 4096×2048 | `8k_saturn.jpg` (4096×2048), re-encoded |
+| `planets/mercury.jpg` | 537458 | 2048×1024 | `2k_mercury.jpg`, re-encoded |
+| `planets/venus.jpg` | 133843 | 2048×1024 | `2k_venus_atmosphere.jpg` (the cloud tops, as upstream), re-encoded |
+| `planets/uranus.jpg` | 26508 | 2048×1024 | `2k_uranus.jpg`, re-encoded |
+| `planets/neptune.jpg` | 61973 | 2048×1024 | `2k_neptune.jpg`, re-encoded |
+| `planets/saturn-ring.png` | 5600 | 2048×4 | `8k_saturn_ring_alpha.png`, 8192×500, rows averaged (box filter) into an RGBA strip: `u` is the radius from the inner (1.22) to the outer (2.32) edge, alpha the rings' opacity |
+
+Together the nine files are 6144971 bytes.
 
 The normal map's blue channel is dropped because the shading reads only its x and y. The packed map
 is a lossless PNG because JPEG's colour transform would bleed the channels into each other. The
@@ -1199,6 +1333,26 @@ bytes) in close views with the 4096×2048 live map (within the 155 MB budget by 
 Moon map they are 106.8, 118.0 and 151.6 MB, and before the first dark update with the Moon map
 105.5, 116.6 and 150.2 MB, all within the budgets.
 
+With [another body](#other-bodies) shown, the view holds that body's map instead of the Earth's
+three maps and its cloud map (the body map with a full mip chain, the ring strip as one level of
+RGBA8, `mipmap: false`); the night sky's items are those above, without the Moon map (the night sky
+draws no Moon and planets then):
+
+| Body | Maps | Night sky off | Night sky on, before the first dark update | Milky Way map loaded | Milky Way map and constellations |
+|---|---|---|---|---|---|
+| Moon, Mars, Jupiter | 4096×2048, 13 levels | 44739244 (44.7 MB) | 46159668 (46.2 MB) | 50353972 (50.4 MB) | 50925320 (50.9 MB) |
+| Saturn | 4096×2048, 13 levels, and the ring strip 2048×4, 1 level (32768) | 44772012 (44.8 MB) | 46192436 (46.2 MB) | 50386740 (50.4 MB) | 50958088 (51.0 MB) |
+| Mercury, Venus, Uranus, Neptune | 2048×1024, 12 levels | 11184812 (11.2 MB) | 12605236 (12.6 MB) | 16799540 (16.8 MB) | 17370888 (17.4 MB) |
+
+Every body is within the 125 MB budget in every view, by 74 MB at the least, and well below the
+Earth's totals. A switch between the Earth and a body never holds both sets (the two-phase switch of
+[Other bodies](#other-bodies)): its peak is the larger set, the Earth's, whose totals are given above
+(at most 154.4 MB in a close view with the 4096×2048 live map, the Milky Way and Moon maps and the
+constellations); the night-sky items stay loaded across the switch and count in both. When the GPU
+memory is actually released is to be confirmed on real hardware ([measurement.md](measurement.md)).
+In main memory, Qt Quick's pixmap cache keeps the decoded body map as a 32-bit image while it is shown
+(4096 × 2048 × 4 = 33554432 bytes, 32 MiB, or 8 MiB for a 2048×1024 map).
+
 During a swap the old and the new cloud map exist together until the old one is released. Qt Quick
 creates an `Image`'s texture when a consumer first asks for it, here the shader at the swap, and the
 old map's image source is cleared right after the swap, so both textures coexist at most around that
@@ -1240,10 +1394,11 @@ git-ignored `.scratch/textures/`, checks each against its pinned SHA-256, and wr
 files without metadata or timestamps, so every run produces byte-identical outputs. Sources,
 licences and credits are listed per file in [`CREDITS.md`](../CREDITS.md).
 
-`tools/build-planets.sh` produces `moon-sky.jpg` from Solar System Scope's `8k_moon.jpg`, pinned by
-URL and SHA-256 in the script's source table, in the same way: it downloads the source once into the
-git-ignored `.scratch/planets/`, checks its SHA-256 and size on every run, and writes the output
-without metadata, byte-identical on every run ([development.md](development.md#textures)):
+`tools/build-planets.sh` produces `moon-sky.jpg` and the nine files of `planets/` from Solar System
+Scope's textures, pinned by URL and SHA-256 in the script's source table, in the same way: it
+downloads each source once into the git-ignored `.scratch/planets/`, checks its SHA-256 and pixel size
+on every run, checks the outputs' pixel sizes, and writes the outputs without metadata, byte-identical
+on every run ([development.md](development.md#textures)):
 
 ```sh
 nix develop --command tools/build-planets.sh
@@ -1560,3 +1715,36 @@ The reference cases render at 960×540 and 540×960 with the shipped maps, the b
 night sky on, and are saved as `earth-moon-<case>-<orientation>.png`: `gibbous` (2026-01-29 18:00
 UTC) and `lunar-eclipse` (the greatest eclipse of 2025-03-14, 06:58:41.7 UT). Each also checks that
 the night sky's Moon is not drawn and its map not requested in the view.
+
+`tests/render/tst_bodies.qml` asserts [the bodies shown instead of the Earth](#other-bodies) in the
+320×180 and 180×320 frames with `motion: "fixed"` (the references `"sun"`), a frozen clock, the cloud
+mode `off` and the night sky off unless stated. The pixel assertions use the fixture maps that
+`tools/render-test.sh` writes into `build/render/fixtures/planets/` (a uniform grey map per body,
+Saturn's ring strip opaque white, and in `half/` at alpha 128) through `EarthView.bodyMapBase`; every
+position is computed in the test from `camera.mjs` and the body's Sun (`astronomy.mjs` `bodyState`):
+
+- **Day and night:** with the camera above the terminator (2026-01-15 06:00), a place 40° towards the
+  Sun is brighter by more than 60 in luminance than a place 40° away from it, for Mars and the Moon;
+  the Moon's night side keeps at least 6 in blue (its ambient) and is brighter than Mars's.
+- **Halo:** just outside the lit limb, at a pixel whose ray passes the centre at 1.01 to 1.024 radii,
+  Venus is above 40, the Moon black.
+- **Saturn's rings** (2032-07-01 00:00, the Sun 26.7° south of the ring plane): a ring pixel in front
+  of the disc (camera at 25° S, the lit side) shows the opaque white strip (every channel at least
+  240); with the camera at 25° N a place at 20° N in the rings' computed shadow is darker than 0.6 of a
+  lit place at 2° N on the same meridian; a ring point at 1.8 radii in the planet's computed shadow is
+  darker than half a lit one at the same radius; over the black background the half-transparent strip
+  gives 0.44 to 0.56 of the opaque strip's value, so the premultiplied upload is undone exactly once.
+- **The rings hide the sky:** over Saturn's night side (`dark` 1) with the night sky on against off on
+  one view, no pixel of the disc (ray within 0.97 radii) or of the opaque rings (1.25 to 2.29 radii, in
+  front of the disc or beside it) changes, while sky pixels around it gain light.
+- **Only the shown body's maps:** with a body (and the cloud mode `bundled`), the day, night,
+  normal-specular and both cloud `Image`s have an empty source and `Image.Null`, and the ring strip
+  only for Saturn; with the Earth, `bodyMapImage` and `ringMapImage` are empty and `bodyEffect` is
+  hidden.
+
+The reference cases render the shipped maps, each body over the latitude of its first place
+([camera.md](camera.md#views-for-another-body)) in Whole Earth with `motion: "sun"`, and are saved as
+`body-<case>-<orientation>.png`: `moon` (2026-01-28 20:00 UTC), `mercury`, `venus`, `jupiter`,
+`uranus` and `neptune` (2026-01-15 12:00), `mars` (2026-01-15 06:00), `saturn-rings-open`
+(2032-07-01 00:00, the Sun 26.7° south of the ring plane) and `saturn-ring-plane-crossing`
+(2025-05-15 00:00, the Sun 0.16° south of it).

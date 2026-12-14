@@ -286,6 +286,32 @@ nix develop --command node --input-type=module -e 'import { earthMoonParams } fr
 | 10c | GPU memory with the Moon map | 10a and 10b, then 2b in Whole Earth with the night sky off | the `… GPU memory` rows of 10a, 10b and 2b | 10a against 2b: the Moon map, 2.80 MB per screen; totals per screen with the 2048×1024 live map 114.6 MB (10a) and up to 120.3 MB with the Milky Way map (10b, 120.8 MB with the constellations), against the 125 MB budget ([renderer.md](renderer.md#textures)) |
 | 10d | The cut | 2b (Whole Earth), then switch `View` to `earthMoon` and back with the desktop script during the run | `tools/measure.sh earth-moon-cut 120 > earth-moon-cut.md` | no burst of flight frames: the frame counter's period with the switch shows at most two frames more than 2b's (the switch and the Moon map's load) |
 
+### Other-body scenarios
+
+These scenarios price [another body](renderer.md#other-bodies) shown instead of the Earth. Each runs
+with the desktop script above with `Body` set inside the loop (`d.writeConfig("Body", "mars");`), the
+frame counter on, `Motion` `fixed`, `NightSky` false and `Clouds` `live`; `Body` `earth` returns to
+the Earth. The camera stands over the body's first place, whatever the place entries say. The
+expected rates are those of [pacing.md](pacing.md#other-bodies) at real time (the same on both 4K
+screens):
+
+| # | Scenario | Set-up | Command | Expected |
+|---|---|---|---|---|
+| 11a | GPU memory with a 4096×2048 body map | `Body` `mars` in Whole Earth; then `saturn`; against 2b (the Earth) | `tools/measure.sh body-mars 300 > body-mars.md`, `tools/measure.sh body-saturn 300 > body-saturn.md` | per screen 44.7 MB (Mars) and 44.8 MB (Saturn, with the ring strip) against the Earth's 111.8 MB with the 2048×1024 live map ([renderer.md](renderer.md#textures)): the `… GPU memory` rows fall by about 67 MB per screen (no cloud map is held and no live-cloud request is made); 2.84 fpm (Mars) and 3.29 fpm (Saturn) |
+| 11b | The switch's peak | 2b (the Earth, Whole Earth); during the run set `Body` `saturn`, wait 60 s, set `Body` `earth`, and sample the GPU memory once per second meanwhile (below) | `tools/measure.sh body-switch 180 > body-switch.md` | the GPU memory never above the Earth's 111.8 MB per screen (the larger of the two sets, never their sum); one dark frame at each switch and no burst of flight frames |
+| 11c | Saturn in Close-up | `Body` `saturn`, `View` `closeUp`; against 2b with `View` `closeUp` (the Earth) | `tools/measure.sh body-saturn-closeup 300 > body-saturn-closeup.md` | 19.66 fpm against the Earth's 17.46 fpm in the same view; Saturn's item covers the whole 3840×2160 screen (8.29 Mpx per redraw against the Earth's 5.86 Mpx) and 6.71 Mpx of the 2160×3840 screen (5.11 Mpx), with one map tap per pixel; the GPU busy and power rows against the Earth's Close-up price it |
+
+`tools/measure.sh` reads the GPU memory once, at the end of the run, so scenario 11b samples it
+during the switches with the same sources, once per second:
+
+```sh
+while sleep 1; do date +%T; nvidia-smi -q -d PIDS | grep -A4 plasmashell | grep "Used GPU Memory"; done
+while sleep 1; do date +%T; grep -h "drm-memory-vram" /proc/$(pidof plasmashell)/fdinfo/* | sort -u; done
+```
+
+(the first line for NVIDIA, the second for AMD). A peak shorter than the second between two samples
+can be missed; repeat the switch a few times.
+
 ## The table
 
 | Row | Meaning | Source |

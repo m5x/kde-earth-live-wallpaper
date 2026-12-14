@@ -460,6 +460,27 @@ Item {
             verify(!find(host, "placeOwnCameraNote").visible);
         }
 
+        function test_bodyKeptOnApply_data() {
+            return [{ tag: "desktop" }, { tag: "kcm" }];
+        }
+
+        // Body has no control on the page: a change of another entry and Apply keep the stored body,
+        // and the page never writes it.
+        function test_bodyKeptOnApply(data) {
+            const host = createHost(data.tag, { Body: "saturn" });
+            compare(cfg(host, "Body"), "saturn");
+            click(host, "viewCloseUp");
+            compare(cfg(host, "View"), "closeUp");
+            if (data.tag === "desktop") {
+                verify(host.unsavedChanges);
+                host.saveConfig();
+            }
+            compare(host.values().Body, "saturn", "the stored body is kept");
+            compare(host.values().View, "closeUp");
+            compare(cfg(host, "Body"), "saturn");
+            verify(host.mapWrites.indexOf("Body") < 0, "the page wrote nothing to Body");
+        }
+
         // --- Defaults ----------------------------------------------------------------------------
 
         function test_defaults() {
@@ -617,8 +638,8 @@ Item {
             verify(all.indexOf("Gaia DR2: ESA/Gaia/DPAC") >= 0, "the Milky Way map is credited");
             const sky = find(host, "skyCredit");
             verify(sky.visible && sky.height > 0, "the sky credit is visible in mode " + data.mode);
-            verify(all.indexOf("Moon map: Solar System Scope (solarsystemscope.com), licensed under CC BY 4.0, modified.") >= 0,
-                "the Moon map is credited");
+            verify(all.indexOf("Moon and planet maps: Solar System Scope (solarsystemscope.com), licensed under CC BY 4.0, modified.") >= 0,
+                "the Moon and planet maps are credited");
             const moon = find(host, "moonCredit");
             verify(moon.visible && moon.height > 0, "the Moon map credit is visible in mode " + data.mode);
         }

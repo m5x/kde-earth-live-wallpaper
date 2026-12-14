@@ -59,13 +59,16 @@ Every change must pass the gate. Its steps:
   `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
   `SkyLabels.qml`, `SkyBodies.qml`, `SkyBodyNames.qml`), the settings page (`config.qml` and the six
   section files in `contents/ui/settings/`), the astronomy, sky, sky-layout, sky-bodies, shadow,
-  camera, pacing, clouds, config, flight, place, city-search, settings-logic and info-line modules, the
+  Earth & Moon, body-look, camera, pacing, clouds, config, flight, place, city-search, settings-logic
+  and info-line modules, the
   generated sky names (`contents/ui/SkyNames.qml`), the
   four data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
   `contents/data/sky-labels.mjs`, `contents/data/sky-tables.mjs`), the day map, the night map, the
   normal-specular map, the bundled cloud map, the night-sky textures (`contents/textures/star-table.png`,
   `contents/textures/sky-lines.png`, `contents/textures/milkyway.ktx`), the Moon map
-  (`contents/textures/moon-sky.jpg`) and one `.qsb` per shader source.
+  (`contents/textures/moon-sky.jpg`), the maps of the other bodies (`contents/textures/planets/`:
+  `moon.jpg`, `mercury.jpg`, `venus.jpg`, `mars.jpg`, `jupiter.jpg`, `saturn.jpg`, `uranus.jpg`,
+  `neptune.jpg` and `saturn-ring.png`) and one `.qsb` per shader source.
 - **(e) Render:** `tools/render-test.sh`, the headless render tests described below.
 - **(f) Node tests:** `node --test` over `tests/node/**/*.test.mjs`.
 - **(g) QML tests:** `qmltestrunner -input tests/qml` with `QT_QPA_PLATFORM=offscreen` and KI18n's
@@ -211,6 +214,10 @@ references, and only the PNGs directly in `build/render/` are. The fixture maps 
   north on black).
 - the Moon map of the night sky: `moon-grey.png`, uniform mid-grey, so the Moon's lit share depends
   on the light alone (`tests/render/tst_skybodies.qml`).
+- the body maps (`tests/render/tst_bodies.qml`), in `planets/`: a uniform mid-grey `<body>.jpg` for
+  each of the eight bodies and Saturn's ring strip `saturn-ring.png` opaque white (PNG32, alpha 255);
+  in `planets/half/` Saturn's map and the strip white at alpha 128, so the ring's premultiplied upload
+  shows.
 
 The Milky Way maps come from `node tests/render/milkyway-fixtures.mjs`, which encodes them with the
 derivation's own BC1 encoder and KTX 1.1 writer (`tools/sky/milkyway.mjs` `encodeBc1`, `ktx1`) in the
@@ -295,6 +302,15 @@ are listed in [renderer.md](renderer.md#render-tests); its reference cases save
 `build/render/earth-moon-<case>-<orientation>.png` at 960×540 and 540×960 with the shipped maps,
 compared like the others.
 
+`tests/render/tst_bodies.qml` asserts the bodies shown instead of the Earth in the 320×320 window of
+`tst_earthview.qml` (320×180 and 180×320 frames). It imports `camera.mjs`, `astronomy.mjs`,
+`bodylook.mjs` and `sky.mjs` from the assembled package, gives the views the body fixture maps
+through `bodyMapBase` (and the Earth's fixture maps through `dayMap`, `nightMap` and
+`normalSpecularMap`), computes every position from the camera and the body's Sun, and toggles
+`nightSky` on one view for the sky check. Its scenarios are listed in
+[renderer.md](renderer.md#render-tests); its reference cases save
+`build/render/body-<case>-<orientation>.png` with the shipped maps, compared like the others.
+
 The script then compares every grab with `tests/render/reference/<case>-<orientation>.png`: the
 sizes must match, and at most 0.5 % of the pixels may differ by more than 2 % in any channel. A
 reference without a grab and a grab without a reference both fail. On failure it leaves a
@@ -361,8 +377,11 @@ are the same with 1 and 3 llvmpipe threads and with a 128-bit vector width (`LP_
 
 The redraw scheduler and the motion modes are described in [pacing.md](pacing.md). Their tests:
 
-- `tests/node/pacing.test.mjs` tests `package/contents/ui/pacing.mjs` in Node and
-  `tests/node/pacing.sky.test.mjs` its sky section ([pacing.md](pacing.md#sky-motion)) (gate step (f)).
+- `tests/node/pacing.test.mjs` tests `package/contents/ui/pacing.mjs` in Node,
+  `tests/node/pacing.sky.test.mjs` its sky section ([pacing.md](pacing.md#sky-motion)) and
+  `tests/node/pacing.bodies.test.mjs` its bodies section ([pacing.md](pacing.md#other-bodies)) (gate
+  step (f)); `tests/node/bodylook.test.mjs` tests `package/contents/ui/bodylook.mjs` against
+  upstream's `planets.js` and `main.swift`.
 - `tools/pacing-test.sh` (gate step (h)) generates its fixtures in `build/pacing/fixtures/` (the
   grey day map, the black night map and the flat normal-specular map of the render tests;
   `night-swap.png`, loaded only by the texture-load redraw test; `milkyway-pause.ktx`, a copy of the
@@ -370,7 +389,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   before; `milkyway-truncated.ktx`, the shipped map's first 100 bytes; `moon-load-0.jpg` to
   `moon-load-3.jpg`, copies of the shipped Moon map, each loaded by one test of `tst_skybodies.qml`
   only; `moon-view-rate.jpg` and `moon-view-0.jpg` to `moon-view-11.jpg`, copies loaded by
-  `tst_earthmoon.qml`, the numbered ones by one case each), then runs every
+  `tst_earthmoon.qml`, the numbered ones by one case each; `set-0/` to `set-9/`, each with the Earth's
+  three fixture maps, a grey cloud map `clouds.png` and in `planets/` a grey map per body and Saturn's
+  white ring strip, each set loaded by one case of `tst_bodies.qml` only), then runs every
   `tests/pacing/tst_*.qml` file at the same time, each in its own `qmltestrunner` in the render
   test's environment (xcb on its own `xvfb-run --auto-display` display, the OpenGL RHI, Mesa
   llvmpipe, checked with `glxinfo`), with the scene graph setup logged (`QSG_INFO=1`) and its own
@@ -471,6 +492,15 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   render tests set the uniform grey fixture `build/render/fixtures/moon-grey.png`, the pacing tests
   uncached copies and a missing file. Harnesses that grab a view with the night sky on wait until
   `SkyBodies.settled` (the Moon map not requested, failed, or loaded and seen by an update).
+- `dayMap`, `nightMap` and `normalSpecularMap` (default the shipped files) replace the Earth's three
+  maps through the view's own bindings, so a body switch still clears and sets them; `bodyMapBase`
+  (default `contents/textures/planets/`, a directory URL ending in `/`) is where the body maps and
+  Saturn's ring strip are read. The body tests (`tests/render/tst_bodies.qml`,
+  `tests/pacing/tst_bodies.qml`) and the live-cloud tests set them to fixtures; older harnesses that
+  assign the Earth `Image`s' `source` directly keep working for the Earth, but a view whose sources
+  were assigned that way no longer clears them on a body switch.
+- `body` (default `"earth"`) shows another body; only the body tests and the body cases of
+  `tst_wallpaperview.qml` and `tst_liveclouds.qml` set it, so no other helper pins it.
 - `cloudMode` is set to `off` in the render and pacing tests (the bundled clouds where a render case
   or the info-line screenshots select them); `bundledCloudMap`, `liveCloudsBaseUrl`, `liveCloudCheckOffsetMs` and
   `liveCloudRequestTimeoutMs` are the live-cloud tests' inputs (below).
@@ -504,6 +534,9 @@ tests:
   failing, erroring or skipped test, on a test file that does not load, and when a request target
   with a URL fragment reached the server (the ETag travels only in the image cache key's fragment);
   the test's `cleanupTestCase` checks that every request of the hub went to the loopback server.
+  The views take the fixture globe maps through `dayMap`, `nightMap` and `normalSpecularMap`;
+  `test_otherBody` shows Mars (the shipped map) and checks that no request is made and no cloud map
+  held, also across a window's check, and that a live Earth view switched to Mars and back resumes.
   Logs are kept in `build/clouds/` (`clouds.log`, `server.log`, `xvfb.log`).
 
 ## Settings page
@@ -746,12 +779,25 @@ The maps of the Moon and the planets come from Solar System Scope's textures (CC
 nix develop --command tools/build-planets.sh
 ```
 
-Its source table pins each source by name, URL and SHA-256 (one row, `8k_moon.jpg`, for the night
-sky's Moon); later parts of the Planets and Moon milestone add the body maps to it. It downloads each
-source once with `curl` into the git-ignored `.scratch/planets/`, checks its SHA-256 (and the Moon's
-8192×4096 size) on every run, resizes in linear light with Lanczos, writes JPEG quality 86 with 4:2:0
-chroma and no metadata, and prints each output's bytes, size and SHA-256; two runs print the same
-values. Each output needs its `CREDITS.md` row with the creator, the licence and the modification, and
+Its source table pins each source by name, URL (`https://www.solarsystemscope.com/textures/download/
+<name>`) and SHA-256: `8k_moon.jpg` (the night sky's Moon and the body Moon), `8k_mars.jpg`,
+`8k_jupiter.jpg`, `8k_saturn.jpg`, `8k_saturn_ring_alpha.png`, `2k_mercury.jpg`,
+`2k_venus_atmosphere.jpg`, `2k_uranus.jpg` and `2k_neptune.jpg`. It downloads each source once with
+`curl` into the git-ignored `.scratch/planets/`, checks its SHA-256 and its pixel size (8192×4096 for
+the Moon and Mars; 4096×2048 for the "8k" Jupiter and Saturn; 8192×500 for the ring; 2048×1024 for
+the 2k files) on every run, and derives:
+
+- `moon-sky.jpg` (1024×512) and `planets/moon.jpg`, `planets/mars.jpg` (4096×2048), resized in linear
+  light with Lanczos;
+- `planets/jupiter.jpg`, `planets/saturn.jpg`, `planets/mercury.jpg`, `planets/venus.jpg` (from the
+  atmosphere map), `planets/uranus.jpg` and `planets/neptune.jpg`, re-encoded at the source size;
+- `planets/saturn-ring.png`, the ring averaged (box filter) into a 2048×4 RGBA strip, PNG32 without
+  time chunks.
+
+Every JPEG is quality 86 with 4:2:0 chroma and no metadata. The script checks the outputs' pixel sizes
+and prints each output's bytes, size and SHA-256; two runs print the same values, `moon-sky.jpg`
+included. To regenerate after changing a pin or a derivation, run it and commit the changed outputs
+with their `CREDITS.md` rows; the downloads stay in `.scratch/`. Each output needs its `CREDITS.md` row with the creator, the licence and the modification, and
 a CC BY 4.0 source its credit line in the README and on the settings page's About section.
 
 ## Place data

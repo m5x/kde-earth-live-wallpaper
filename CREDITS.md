@@ -79,18 +79,41 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ### The Moon and the planets
 
-The Moon map of the night sky is produced by [`tools/build-planets.sh`](tools/build-planets.sh) from
-Solar System Scope's texture `https://www.solarsystemscope.com/textures/download/8k_moon.jpg`, which
-the script fetches and verifies by SHA-256
-(`d1875bcec83588ca25e4802e576f6bb9f88b39e1e403cb41ff55867419c54796`).
+The Moon map of the night sky and the maps of the bodies shown instead of the Earth are produced by
+[`tools/build-planets.sh`](tools/build-planets.sh) from Solar System Scope's textures
+`https://www.solarsystemscope.com/textures/download/<texture>`, which the script fetches and
+verifies by SHA-256:
+
+| Texture | SHA-256 |
+|---|---|
+| `8k_moon.jpg` | `d1875bcec83588ca25e4802e576f6bb9f88b39e1e403cb41ff55867419c54796` |
+| `8k_mars.jpg` | `4cc52149924abc6ae507d63032f994e1d42a55cb82c09e002d1a567ff66c23ee` |
+| `8k_jupiter.jpg` | `0bd844bf20822c4e3e80882b077859833c0dac44c7e4e1e0cd63d1b1b6d43085` |
+| `8k_saturn.jpg` | `0d39a4a490c87c3edabe00a3881a29bb3418364178c79c534fe0986e97e09853` |
+| `8k_saturn_ring_alpha.png` | `f1f826933c9ff87d64ecf0518d6256b8ed990b003722794f67e96e3d2b876ae4` |
+| `2k_mercury.jpg` | `5a5c80607f643496bac9a631e71957def35ed788895f18b678ac849c2b38e48a` |
+| `2k_venus_atmosphere.jpg` | `225012ad4911730605c4e189ca2a3bf674fce50cc48aab4102b936b47d6991ac` |
+| `2k_uranus.jpg` | `d15239d46f82d3ea13d2b260b5b29b2a382f42f2916dae0694d0387b1204a09d` |
+| `2k_neptune.jpg` | `cb42ea82709741d28b0af44d8b283cbc6dbd0c521a7f0e1e1e010ade00977df6` |
 
 | Shipped file | Original source | Licence / required credit | Modification |
 |---|---|---|---|
 | `contents/textures/moon-sky.jpg` | [Solar System Scope](https://www.solarsystemscope.com/textures/) (www.solarsystemscope.com), "Invented and Developed by INOVE": the texture `8k_moon.jpg` (8192×4096), based on NASA elevation and imagery data | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Solar System Scope (www.solarsystemscope.com), CC BY 4.0". The licensed material is provided as is, without warranties (licence §5) | Resized from 8192×4096 to 1024×512 in linear light (Lanczos) and re-encoded as JPEG quality 86, metadata stripped |
+| `contents/textures/planets/moon.jpg` | [Solar System Scope](https://www.solarsystemscope.com/textures/) (www.solarsystemscope.com), "Invented and Developed by INOVE": the texture `8k_moon.jpg` (8192×4096), based on NASA elevation and imagery data | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Solar System Scope (www.solarsystemscope.com), CC BY 4.0". The licensed material is provided as is, without warranties (licence §5) | Resized from 8192×4096 to 4096×2048 in linear light (Lanczos) and re-encoded as JPEG quality 86, metadata stripped |
+| `contents/textures/planets/mars.jpg` | [Solar System Scope](https://www.solarsystemscope.com/textures/) (www.solarsystemscope.com), "Invented and Developed by INOVE": the texture `8k_mars.jpg` (8192×4096), based on NASA elevation and imagery data | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Solar System Scope (www.solarsystemscope.com), CC BY 4.0". The licensed material is provided as is, without warranties (licence §5) | Resized from 8192×4096 to 4096×2048 in linear light (Lanczos) and re-encoded as JPEG quality 86, metadata stripped |
+| `contents/textures/planets/jupiter.jpg` | [Solar System Scope](https://www.solarsystemscope.com/textures/) (www.solarsystemscope.com), "Invented and Developed by INOVE": the texture `8k_jupiter.jpg` (4096×2048), based on NASA elevation and imagery data | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Solar System Scope (www.solarsystemscope.com), CC BY 4.0". The licensed material is provided as is, without warranties (licence §5) | Re-encoded as JPEG quality 86 at the source size, metadata stripped |
+| `contents/textures/planets/saturn.jpg` | [Solar System Scope](https://www.solarsystemscope.com/textures/) (www.solarsystemscope.com), "Invented and Developed by INOVE": the texture `8k_saturn.jpg` (4096×2048), based on NASA elevation and imagery data | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Solar System Scope (www.solarsystemscope.com), CC BY 4.0". The licensed material is provided as is, without warranties (licence §5) | Re-encoded as JPEG quality 86 at the source size, metadata stripped |
+| `contents/textures/planets/saturn-ring.png` | [Solar System Scope](https://www.solarsystemscope.com/textures/) (www.solarsystemscope.com), "Invented and Developed by INOVE": the texture `8k_saturn_ring_alpha.png` (8192×500), based on NASA elevation and imagery data | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Solar System Scope (www.solarsystemscope.com), CC BY 4.0". The licensed material is provided as is, without warranties (licence §5) | Averaged from 8192×500 to a 2048×4 RGBA strip (box filter), metadata stripped |
+| `contents/textures/planets/mercury.jpg` | [Solar System Scope](https://www.solarsystemscope.com/textures/) (www.solarsystemscope.com), "Invented and Developed by INOVE": the texture `2k_mercury.jpg` (2048×1024), based on NASA elevation and imagery data | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Solar System Scope (www.solarsystemscope.com), CC BY 4.0". The licensed material is provided as is, without warranties (licence §5) | Re-encoded as JPEG quality 86 at the source size, metadata stripped |
+| `contents/textures/planets/venus.jpg` | [Solar System Scope](https://www.solarsystemscope.com/textures/) (www.solarsystemscope.com), "Invented and Developed by INOVE": the texture `2k_venus_atmosphere.jpg` (2048×1024), based on NASA elevation and imagery data | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Solar System Scope (www.solarsystemscope.com), CC BY 4.0". The licensed material is provided as is, without warranties (licence §5) | Re-encoded as JPEG quality 86 at the source size, metadata stripped |
+| `contents/textures/planets/uranus.jpg` | [Solar System Scope](https://www.solarsystemscope.com/textures/) (www.solarsystemscope.com), "Invented and Developed by INOVE": the texture `2k_uranus.jpg` (2048×1024), based on NASA elevation and imagery data | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Solar System Scope (www.solarsystemscope.com), CC BY 4.0". The licensed material is provided as is, without warranties (licence §5) | Re-encoded as JPEG quality 86 at the source size, metadata stripped |
+| `contents/textures/planets/neptune.jpg` | [Solar System Scope](https://www.solarsystemscope.com/textures/) (www.solarsystemscope.com), "Invented and Developed by INOVE": the texture `2k_neptune.jpg` (2048×1024), based on NASA elevation and imagery data | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Solar System Scope (www.solarsystemscope.com), CC BY 4.0". The licensed material is provided as is, without warranties (licence §5) | Re-encoded as JPEG quality 86 at the source size, metadata stripped |
 
 The licence sentence of the source page: "Textures in this pack are based on NASA elevation and
 imagery data. [...] Distributed under Attribution 4.0 International license: You may use, adapt, and
-share these textures for any purpose, even commercially."
+share these textures for any purpose, even commercially." The same page notes that parts of the
+planets not yet mapped are filled with fictional terrain and that the colours are slightly more
+saturated than in true-colour photographs.
 
 ### Coefficient tables
 

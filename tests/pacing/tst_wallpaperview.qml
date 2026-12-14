@@ -10,7 +10,10 @@
 // - hostile values assigned to the EarthView directly;
 // - the Earth & Moon view: its own camera whatever the stored fine-tuning, a cut into and out of
 //   it, and the live cloud map's resolution chosen by its camera (read from the cloud layer with
-//   the clouds off, so no request is made).
+//   the clouds off, so no request is made);
+// - the Body entry: another body over its first place without a flight, Earth & Moon acting as
+//   Whole Earth with another body, a wrongly cased body acting as the Earth, and the info line
+//   without the Earth's items.
 import QtQuick
 import QtQuick.Window
 import QtTest
@@ -319,6 +322,71 @@ Item {
             // The same stored zoom outside the view selects the close map.
             r.wallpaper.configuration = config({ View: "closeUp", FineTuned: true, Zoom: 8 });
             tryVerify(() => layer.liveUrl === Clouds.liveImageUrl(Clouds.LIVE_BASE_URL, Clouds.liveResolutionForZoom(8)), 2000);
+        }
+
+        // --- Body -----------------------------------------------------------------------------
+
+        // Another body is shown once its maps are loaded (the shipped maps).
+        function waitBodyShown(r) {
+            frameSpy.target = r.view.Window.window;
+            tryVerify(() => r.view.ready, 30000, "the body did not become ready");
+            frameSpy.clear();
+            findChild(r.view, "bodyEffect").update();
+            frameSpy.wait(10000);
+        }
+
+        // Body mars: the view draws Mars over its first place (bodylook.mjs: Valles Marineris), not
+        // over the chosen place, and the first camera is there without a flight.
+        function test_bodyEntry() {
+            const r = create(config({ Body: "mars", PlaceChosen: true, PlaceName: "Oslo", PlaceLatitude: 59.91, PlaceLongitude: 10.75 }));
+            compare(r.view.body, "mars");
+            compare(r.view.effectiveBody, "mars");
+            compare(r.view.cameraParams.lat, -13.9);
+            compare(r.view.cameraParams.lon, -59.2);
+            verify(!r.view.flying);
+            waitBodyShown(r);
+            compare(r.view.shownBody, "mars");
+            verify(findChild(r.view, "bodyEffect").visible);
+            verify(!findChild(r.view, "earthEffect").visible);
+            compare(r.view.flightDurationMs, 0, "no flight at start-up");
+            checkFinite(r, "mars");
+        }
+
+        // With another body a stored Earth & Moon view acts as Whole Earth: no Earth & Moon camera, no
+        // view's Moon and no Moon map of that view.
+        function test_bodyEarthMoonView() {
+            const r = create(config({ Body: "moon", View: "earthMoon" }));
+            compare(r.view.view, "wholeEarth");
+            verify(!r.view.earthMoon);
+            waitBodyShown(r);
+            verify(!r.scheduler.earthMoonActive);
+            compare(r.view.cameraParams.zoom, 0.62, "the Whole Earth zoom");
+            const viewMoon = findChild(r.view, "viewMoon"), viewMoonImage = findChild(r.view, "viewMoonImage");
+            verify(!viewMoon.visible, "no Earth & Moon Moon");
+            compare(String(viewMoonImage.source), "");
+            compare(viewMoonImage.status, Image.Null);
+        }
+
+        // Body names are case-sensitive: "Venus" is not a body and shows the Earth.
+        function test_bodyWrongCase() {
+            const r = create(config({ Body: "Venus" }));
+            compare(r.view.body, "earth");
+            waitShown(r);
+            verify(findChild(r.view, "earthEffect").visible);
+            compare(String(findChild(r.view, "bodyMapImage").source), "");
+        }
+
+        // The info line with another body: the date and time, none of the Earth's items.
+        function test_bodyInfoLine() {
+            const r = create(config({ Body: "jupiter", InfoLine: true, PlaceChosen: true, PlaceName: "Oslo", PlaceLatitude: 59.91,
+                PlaceLongitude: 10.75 }));
+            waitBodyShown(r);
+            const line = findChild(r.wallpaper, "infoLine");
+            verify(line, "the info line is loaded");
+            tryVerify(() => line.text !== "", 5000, "the info line has a text");
+            compare(line.text, Qt.locale().toString(new Date(r.view.minuteMs), Locale.ShortFormat), "the date and time only");
+            verify(line.text.indexOf("Sun overhead") < 0);
+            verify(line.text.indexOf("Oslo") < 0);
         }
 
         // No view of this test made a live-cloud request.

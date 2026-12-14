@@ -31,7 +31,7 @@
 //   lon +90° east → −z).
 // - Matrices are frozen row-major arrays of 9 numbers applied to a column vector [x, y, z].
 
-import { DEG, MS_PER_DAY, daysSinceJ2000, gmstDegOfDate, julianCenturiesSinceJ2000, latLonToVec, subsolarOfDate, wrap360 } from "./astronomy.mjs";
+import { DEG, MS_PER_DAY, bodyState, daysSinceJ2000, gmstDegOfDate, julianCenturiesSinceJ2000, latLonToVec, subsolarOfDate, wrap360 } from "./astronomy.mjs";
 import { LAT_CLAMP } from "./camera.mjs";
 
 // --- Exposure constants (web/index.html, updateStars) --------------------------------
@@ -220,12 +220,14 @@ export function exposure(cameraPosition, sunDirection) {
 /**
  * exposure() for a camera above (lat, lon) at the instant, with the Sun at the sub-solar
  * point. The latitude is clamped to ±LAT_CLAMP as camera.mjs cameraBasis does; the result
- * depends on the place under the camera only, not on the view.
+ * depends on the place under the camera only, not on the view. With body, another body shown
+ * instead of the Earth (one of astronomy.mjs BODY_IDS), (lat, lon) is on that body and the Sun is
+ * at its sub-solar point (astronomy.mjs bodyState); "earth", the default, is the above.
  */
-export function exposureAt(lat, lon, time) {
+export function exposureAt(lat, lon, time, body = "earth") {
     finite("lat", lat);
     finite("lon", lon);
     const camera = latLonToVec(Math.max(-LAT_CLAMP, Math.min(LAT_CLAMP, lat)), lon);
-    const sun = subsolarOfDate(time);
+    const sun = body === "earth" ? subsolarOfDate(time) : bodyState(body, time).sun;
     return exposure(camera, latLonToVec(sun.lat, sun.lon));
 }

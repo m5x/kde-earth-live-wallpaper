@@ -95,6 +95,21 @@ for n in 0 1 2 3 4 5 6 7 8 9 10 11; do
     cp build/package/contents/textures/moon-sky.jpg "$out_dir/fixtures/moon-view-$n.jpg"
 done
 
+# Map sets for tests/pacing/tst_bodies.qml: set-<n>/ holds the Earth's fixture maps, a grey cloud
+# map, a grey map per body and Saturn's white ring strip; each set is loaded by one case only, so
+# none of its maps is in Qt's pixmap cache when that case requests it.
+for n in 0 1 2 3 4 5 6 7 8 9; do
+    set_dir="$out_dir/fixtures/set-$n"
+    mkdir -p "$set_dir/planets"
+    cp "$out_dir/fixtures/grey.png" "$out_dir/fixtures/night-black.png" "$out_dir/fixtures/flat.png" "$set_dir/"
+    cp "$out_dir/fixtures/grey.png" "$set_dir/clouds.png"
+    for body in moon mercury venus mars jupiter saturn uranus neptune; do
+        magick -size 64x32 xc:'#808080' -strip -quality 95 "$set_dir/planets/$body.jpg"
+    done
+    magick -size 64x4 xc:'rgba(255,255,255,1)' -strip -define png:exclude-chunks=date,time \
+        "PNG32:$set_dir/planets/saturn-ring.png"
+done
+
 # LANG alone decides the locale (the gate environment sets C.UTF-8), so the info line's date and
 # numbers are the same whatever LC_* variables the caller's session sets.
 unset LC_ALL LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY LC_MESSAGES LC_PAPER LC_NAME LC_ADDRESS \

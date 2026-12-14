@@ -26,6 +26,9 @@ ColumnLayout {
 
     // One property per configuration entry, with the defaults of main.xml.
     property string cfg_Motion: "fixed"
+    // The body shown (docs/settings.md "Entries without a control of their own"): no control on
+    // this page reads or writes it, so Apply keeps the stored value.
+    property string cfg_Body: "earth"
     property string cfg_View: "wholeEarth"
     property bool cfg_SideViewLeft: false
     property bool cfg_FineTuned: false
@@ -51,6 +54,7 @@ ColumnLayout {
     // The current values under their entry names, as the sections and settingslogic.mjs read them.
     readonly property var values: ({
             Motion: page.cfg_Motion,
+            Body: page.cfg_Body,
             View: page.cfg_View,
             SideViewLeft: page.cfg_SideViewLeft,
             FineTuned: page.cfg_FineTuned,

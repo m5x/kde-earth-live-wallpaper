@@ -310,8 +310,8 @@ Thank you, Henning, for making it and for publishing it under a licence that all
   Scientific Visualization Studio (Deep Star Maps 2020), Gaia DR2: ESA/Gaia/DPAC, via Earth Now.
   Constellations and deep-sky objects: [d3-celestial](https://github.com/ofrohn/d3-celestial) by Olaf
   Frohn (BSD 3-Clause).
-- Moon map: [Solar System Scope](https://www.solarsystemscope.com/textures/), licensed under CC BY 4.0,
-  modified.
+- Moon and planet maps: [Solar System Scope](https://www.solarsystemscope.com/textures/), licensed
+  under CC BY 4.0, modified.
 
 Earth Live is an independent open-source project. It is not affiliated with, endorsed or sponsored
 by NASA, EUMETSAT, NOAA, CelesTrak, Solar System Scope, GeoNames, KDE or the Earth Now project.

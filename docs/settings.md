@@ -239,9 +239,14 @@ The frame counter writes one line per minute to the journal for measuring the co
 - `PlaceChosen` is written by the search, the quick places and the coordinates (on) and by **Use the
   Default Place** (off); `PlaceName`, `PlaceLatitude` and `PlaceLongitude` are written together with
   it.
+- `Body` (the body shown, `earth` by default; [camera.md](camera.md#views-for-another-body)) has no
+  control: the page keeps its value in `cfg_Body` and never writes it, so **Apply** leaves the stored
+  body as it is. It is set in the configuration file or with Plasma's desktop scripting, as in
+  [measurement.md](measurement.md#configure-the-desktop) (`d.writeConfig("Body", "saturn")`).
 
 Every entry of `main.xml` has a property on the page, and the page offers nothing the wallpaper does
-not read.
+not read. The About section's credit line names the Moon and planet maps (Solar System Scope, CC BY
+4.0, modified).
 
 ## Languages
 

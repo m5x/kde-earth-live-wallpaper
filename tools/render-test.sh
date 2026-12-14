@@ -17,7 +17,10 @@
 # point in 3840×2160 and 2160×3840 frames and saves its grabs in build/render/eclipse-4k/, which
 # are not compared with references; tests/render/tst_earthmoon.qml asserts the Earth & Moon view
 # (geometry, the Moon over the stars, lunar eclipses) and saves its assertion grabs in
-# build/render/earth-moon-4k/, also not compared. The script then compares every grab directly in
+# build/render/earth-moon-4k/, also not compared; tests/render/tst_bodies.qml asserts the bodies
+# shown instead of the Earth against fixture body maps that this script writes into
+# build/render/fixtures/planets/ and saves one grab per body case and orientation as
+# build/render/body-<case>-<orientation>.png. The script then compares every grab directly in
 # build/render/ with tests/render/reference/<case>-<orientation>.png. The X screen is
 # 3840×3840 at 24 bits, large enough for the 4K frames in both orientations. The X server
 # picks its own free display, so runs in several worktrees at the same time do not share or
@@ -95,6 +98,16 @@ magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$
 magick -size 64x32 xc:white -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/clouds-full.png"
 magick -size 4096x2048 xc:black -fill white -draw 'rectangle 2162,1001 2207,1046' \
     -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/clouds-patch.png"
+# Body maps (tests/render/tst_bodies.qml): a uniform mid-grey map per body, Saturn's ring strip
+# opaque white, and in half/ Saturn's map with a white ring strip at alpha 128.
+mkdir -p "$fixture_dir/planets/half"
+for body in moon mercury venus mars jupiter saturn uranus neptune; do
+    magick -size 64x32 xc:'#808080' -strip -quality 95 "$fixture_dir/planets/$body.jpg"
+done
+cp "$fixture_dir/planets/saturn.jpg" "$fixture_dir/planets/half/saturn.jpg"
+magick -size 64x4 xc:'rgba(255,255,255,1)' -strip -define png:exclude-chunks=date,time "PNG32:$fixture_dir/planets/saturn-ring.png"
+magick -size 64x4 xc:'rgba(255,255,255,0.50196)' -strip -define png:exclude-chunks=date,time \
+    "PNG32:$fixture_dir/planets/half/saturn-ring.png"
 # The star catalogue of the assembled star table, for tests/render/tst_starfield.qml.
 node tests/render/stars-fixture.mjs build/package/contents/textures/star-table.png \
     build/package/contents/data/sky-tables.mjs "$fixture_dir/stars.mjs"

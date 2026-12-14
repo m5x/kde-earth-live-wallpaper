@@ -17,6 +17,8 @@
 // - mode switching: off holds no cloud texture, bundled makes no request;
 // - back to live mode from off or bundled in a checked window: one GET of the window's
 //   version, the live map shown again; during a backoff, nothing until the retry time;
+// - another body shown instead of the Earth: no request, no cloud map, also across a window's check;
+//   back to the Earth, the requests resume;
 // - every request of the hub went to the loopback server.
 import QtQuick
 import QtTest
@@ -124,13 +126,13 @@ Item {
                 nightSky: false,
                 liveCloudsBaseUrl: base(prefix),
                 liveCloudCheckOffsetMs: offset,
-                bundledCloudMap: Qt.resolvedUrl("../../build/package/contents/textures/clouds.jpg")
+                bundledCloudMap: Qt.resolvedUrl("../../build/package/contents/textures/clouds.jpg"),
+                // Small fixture textures for the globe, so views become ready quickly.
+                dayMap: fixture("grey.png"),
+                nightMap: fixture("night-black.png"),
+                normalSpecularMap: fixture("flat.png")
             }, props || {}));
             verify(view, "EarthView could not be instantiated");
-            // Small fixture textures for the globe, so views become ready quickly.
-            findChild(view, "dayMapImage").source = fixture("grey.png");
-            findChild(view, "nightMapImage").source = fixture("night-black.png");
-            findChild(view, "normalSpecularImage").source = fixture("flat.png");
             return {
                 view: view,
                 layer: findChild(view, "cloudLayer"),
@@ -465,6 +467,42 @@ Item {
             expectRequests(p, 4, "the next window's check");
             compare(methods(p), "HEAD,GET,GET,HEAD");
             verify(showsVersion(r, "\"a\""));
+        }
+
+        // A live-cloud view showing Mars makes no request and holds no cloud map, also past a window's
+        // check; a live Earth view switched to Mars stops, and back to the Earth it resumes.
+        function test_otherBody() {
+            const p = "otherbody";
+            control(p, { etag: "\"a\"", body: "big" });
+            const mars = create(p, t0 + 5 * minute, { body: "mars" });
+            tryVerify(() => mars.view.ready && mars.view.shownBody === "mars", 10000, "Mars is shown");
+            setTime(mars, t0 + offset + minute);
+            setTime(mars, t0 + windowMs + offset + minute);
+            wait(500);
+            compare(JSON.stringify(serverLog(p)), "[]", "no request for Mars");
+            compare(findChild(mars.view, "cloudMapImageA").status, Image.Null);
+            compare(findChild(mars.view, "cloudMapImageB").status, Image.Null);
+            verify(!mars.layer.active, "Mars's cloud layer is out of the live-cloud hub");
+
+            const q = "otherbodyswitch";
+            control(q, { etag: "\"a\"", body: "big" });
+            const r = create(q, t0 + 5 * minute);
+            expectRequests(q, 2, "start-up");
+            compare(methods(q), "HEAD,GET");
+            tryVerify(() => showsVersion(r, "\"a\"") && r.view.ready, 10000, "the live map is shown");
+            r.view.body = "mars";
+            tryVerify(() => r.view.ready && r.view.shownBody === "mars", 10000, "Mars is shown");
+            compare(findChild(r.view, "cloudMapImageA").status, Image.Null);
+            compare(findChild(r.view, "cloudMapImageB").status, Image.Null);
+            verify(!r.view.liveCloudsShown);
+            setTime(r, t0 + 100 * minute);
+            expectRequests(q, 2, "Mars later in the same window");
+
+            r.view.body = "earth";
+            tryVerify(() => r.view.shownBody === "earth", 10000, "the Earth is shown again");
+            expectRequests(q, 3, "back to the Earth in the checked window");
+            compare(methods(q), "HEAD,GET,GET", "one GET, no HEAD");
+            tryVerify(() => showsVersion(r, "\"a\"") && r.view.ready, 10000, "the live map is shown again");
         }
 
         function test_returnFromBuiltIn() {

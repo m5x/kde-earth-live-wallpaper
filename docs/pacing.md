@@ -55,12 +55,16 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `solarEclipse` | true | Test input: the solar eclipse ([renderer.md](renderer.md#solar-eclipse)); while it is on, the shadow is drawn during an eclipse and its motion enters the redraw interval while it is in frame ([below](#solar-eclipse)). Off, the view draws and redraws exactly as without the eclipse. The wallpaper leaves it on. |
 | `lunarEclipse` | true | Test input: the lunar eclipse ([renderer.md](renderer.md#lunar-eclipse)); while it is on, the Moon of the night sky and of the Earth & Moon view shows the Earth's shadow during an eclipse. Off, both Moons are drawn without the eclipse term. The wallpaper leaves it on. |
 | `earthMoon` | — | Read-only: `view` is `earthMoon`, the [Earth & Moon view](#the-earth--moon-view), which places its own camera and paces at its own image speed. |
+| `body` | `"earth"` | The body shown: `earth` or one of `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, `uranus`, `neptune` (any other value acts as `earth`); another body's rotation and sub-solar point drive the motion and the redraw interval ([below](#other-bodies)), and its zoom is multiplied by its fit. A change is a cut ([camera.md](camera.md#when-there-is-no-flight)). |
+| `effectiveBody`, `shownBody`, `bodySwitchPending` | — | Read-only: the body the input names (unknown → `earth`), the body drawn as of the last scheduler update, and whether a [body switch](renderer.md#other-bodies) is waiting for its frame without a globe. |
+| `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase` | the shipped files, `contents/textures/planets/` | Test inputs: the Earth's three maps and the directory of the body maps (ending in `/`); the wallpaper leaves them at their defaults. |
 | `skyLabels` | false | The constellation figures, names and deep-sky objects, drawn while the night sky is on ([renderer.md](renderer.md#constellations-and-deep-sky-objects)); laid out once per scheduler update, with no update of their own beyond the switch and their line table loading. Off, nothing of them exists. |
 
 `clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override, `solarEclipse`, `lunarEclipse`,
-`skyMoonMap` and `debugLogPeriodMs` exist for tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
+`skyMoonMap`, `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase` and `debugLogPeriodMs` exist
+for tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
 configuration (`contents/config/main.xml`, group `General`) to `WallpaperView.qml`, which sets the
-view, the camera parameters, the place, `motion`, `orbitSpeed`, `cloudMode`, `maxFps` (60 with
+body (with `Body`), the view, the camera parameters, the place (another body's first place), `motion`, `orbitSpeed`, `cloudMode`, `maxFps` (60 with
 `MaximumQuality`, otherwise 30), `minuteTicks` (with `InfoLine`), `nightSky` (with `NightSky`),
 `skyLabels` (with `SkyLabels`) and `debugFrameCounter` from it
 ([camera.md](camera.md#configuration-entries)); the settings page writes these entries
@@ -74,15 +78,18 @@ flights `flying`, `flightDurationMs`, `flightStartReal` (real ms since the Unix 
 `targetCamera` (the safe target camera of the last update), and for [the Moon's day
 term](#the-moons-day-term) `moonPxPerSec` (the Moon's image speed as of the last update, device
 pixels per simulated second; 0 when the term was not evaluated or the Moon is not in frame and
-visible) and `moonTermCount` (how often the term has been evaluated), and `earthMoonActive` (the
-scheduler's `earthMoon` input as of the last update).
+visible) and `moonTermCount` (how often the term has been evaluated), `earthMoonActive` (the
+scheduler's `earthMoon` input as of the last update) and `effectiveBody` (its `body` input, unknown →
+`earth`).
 
 `pacing.mjs` exports, besides the globe's functions, the sky section (`SKY_PACING`,
 `skyEntersPacing`, `skyDegPerSec`, `skyPxPerRad`, `skyIntervalMs`, `redrawIntervalWithSkyMs`), the
 Moon's day term (`MOON_PACING`, `moonEntersPacing`, `moonIntervalMs` and the optional `moon` argument
 of `redrawIntervalWithSkyMs`), the eclipse section (`ECLIPSE_PACING`, `eclipsePxPerSec`,
-`eclipseIntervalMs`) and the Earth & Moon section (`EARTH_MOON_PACING`, `skyPxPerSecBetween`,
-`earthMoonPxPerSec`, `earthMoonIntervalMs`).
+`eclipseIntervalMs`), the Earth & Moon section (`EARTH_MOON_PACING`, `skyPxPerSecBetween`,
+`earthMoonPxPerSec`, `earthMoonIntervalMs`) and the bodies section (`SUBSOLAR_RATE_HALF_STEP_MS`,
+`subsolarLonRateDegPerSec` and the optional `body` and `timeMs` arguments of `motionDegPerSec`,
+`redrawIntervalMs`, `skyDegPerSec`, `skyIntervalMs` and `redrawIntervalWithSkyMs`).
 
 ## Clock
 
@@ -109,6 +116,10 @@ user's.
 - **`sun`**: `lon = wrap180(subsolarLon(t) + sunOffset)` with `subsolarOfDate` from
   `astronomy.mjs`. With the default −55° the camera stands 55° west of the sub-solar point, so the
   day side and the terminator are both in view.
+
+With [another body](#other-bodies) the same rules hold on that body: `fixed` stays above its place
+(the body's first place), `orbit` circles it at `orbitSpeed`, and `sun` follows the body's sub-solar
+longitude (`astronomy.mjs` `bodyState(body, t).sun.lon`), upstream's `targetLon` with `bodySun`.
 
 ## Redraw interval
 
@@ -139,7 +150,8 @@ fpm = frames per minute. Other views at 3840×2160: Close-up (zoom 2.2, pitch 20
 3436.6 ms / 3427.3 ms (orbit / fixed / sun); Horizon (zoom 4.2, pitch 66) reaches the 30 fps cap in
 `orbit` and takes 1072.3 ms in `fixed`; Far Out (zoom 0.3) 442.1 ms / 42 441.3 ms / 42 325.4 ms.
 No default view reaches `maxIntervalMs` at these sizes; a frozen clock (`timeScale` 0) or a still
-orbit (`orbitSpeed` 0) waits exactly `maxIntervalMs`.
+orbit (`orbitSpeed` 0) waits exactly `maxIntervalMs`. Another body's `degPerSec` is in
+[Other bodies](#other-bodies).
 
 ## Sky motion
 
@@ -163,6 +175,13 @@ degrees per second of simulated time:
 The `sun` value is an upper bound: under `subsolarOfDate` the Sun's rate in right ascension reaches
 at most 1.1101 °/day (every hour of 2000, 2026 and 2050), and the bound is that maximum rounded up
 at the fourth significant digit.
+
+With [another body](#other-bodies) the stars keep the Earth's orientation (their Earth-fixed
+longitude decreases at the GMST rate) while the camera stands on the body: `fixed` and `orbit` are as
+above, and in `sun`, where the camera follows the body's sub-solar longitude, the speed is
+`|GMST_DEG_PER_SEC + subsolarLonRateDegPerSec(body, t)|`, for Jupiter 0.005897 °/s (509.5 °/day) at
+2026-01-15 12:00 UTC. The dark test that gates the term (`sky.mjs` `exposureAt(lat, lon, t, body)`)
+uses the body's Sun.
 
 ### Image speed
 
@@ -447,6 +466,70 @@ Earth's shadow moves across the view's Moon at 0.031 (2025-03-14) to 0.037 px/s 
 Measured as the pacing tests measure (`tests/pacing/tst_earthmoon.qml`, the time warp making each
 interval 100 ms): at the gibbous Moon and the 2025-03-14 eclipse at both sizes and at the crescent
 with the stars, 19 or 20 frames in 2000 ms against the expected 20.
+
+## Other bodies
+
+With another body shown instead of the Earth (`EarthView.body`, [renderer.md](renderer.md#other-bodies)),
+the one-pixel rule is the same with the body's motion, in the bodies section of `pacing.mjs`:
+
+- `degPerSec`: `orbit` → `|orbitSpeed|`; `sun` → `|bodyRotationDegPerDay(body)| / 86400`, the body's
+  rotation (upstream's `desiredFps` for another body, as the Earth's `sun` uses the sidereal day);
+  `fixed` → `|subsolarLonRateDegPerSec(body, t)|`, the terminator over the body's surface.
+- `subsolarLonRateDegPerSec(body, t)` is the central difference of `bodyState(body, t).sun.lon` over
+  ±30 minutes (`SUBSOLAR_RATE_HALF_STEP_MS`), so it needs the update's instant. A body-fixed longitude
+  sampled once a day aliases: Mars and the giant planets turn 350 to 870° a day, so a daily difference
+  sees only the remainder (Mars 9.7 °/day instead of 350.3). Over an hour they turn at most about 36°.
+- The radius is that of the Earth's rule with the zoom multiplied by the body's fit (Saturn 0.5).
+- `RedrawScheduler.qml` passes `body` and the update's instant to `redrawIntervalMs` and
+  `redrawIntervalWithSkyMs`; the [sky's term](#sky-motion) uses the body's Sun for its dark test and
+  the body's sub-solar rate in `sun`. The Moon's day term and the eclipse's term do not enter (the
+  night sky draws no Moon and the globe no eclipse then).
+
+The rates at 2026-01-15 12:00 UTC (`tests/node/pacing.bodies.test.mjs`, degrees per day; the
+sub-solar rate is negative for a body turning east faster than it goes round the Sun):
+
+| Body | Rotation (`sun`) | Sub-solar rate (`fixed`) |
+|---|---|---|
+| Moon | 13.176 | −12.182 |
+| Mercury | 6.139 | −3.245 |
+| Venus | −1.481 | 3.063 |
+| Mars | 350.892 | −350.322 |
+| Jupiter | 870.536 | −870.453 |
+| Saturn | 810.794 | −810.764 |
+| Uranus | −501.160 | 501.174 |
+| Neptune | 541.140 | −541.134 |
+
+The sub-solar rate changes with the body's distance from the Sun: Mercury's is −1.808 °/day at
+2025-05-15 00:00 UTC and −3.285 at 2032-07-01 00:00 UTC.
+
+**Redraw intervals** at 3840×2160, the defaults (orbit speed 0.4, 30 fps, 60 s) and real time, at
+2026-01-15 12:00 UTC; the same at 2160×3840 (the radius follows the shorter side):
+
+| Body | Whole Earth (`fixed` / `sun` / `orbit`) | Close-up | Horizon | Side View | Far Out |
+|---|---|---|---|---|---|
+| Moon | 60 s / 60 s / 213.9 ms | 60 s / 60 s / 35.8 ms | 31.7 s / 29.3 s / 33.3 ms | 60 s / 60 s / 106.1 ms | 60 s / 60 s / 442.1 ms |
+| Mercury, Venus | 60 s / 60 s / 213.9 ms | 60 s / 60 s / 35.8 ms | 60 s / 60 s / 33.3 ms | 60 s / 60 s / 106.1 ms | 60 s / 60 s / 442.1 ms |
+| Mars | 21.1 s / 21.1 s / 213.9 ms | 3.53 s / 3.53 s / 35.8 ms | 1.10 s / 1.10 s / 33.3 ms | 10.5 s / 10.5 s / 106.1 ms | 43.6 s / 43.5 s / 442.1 ms |
+| Jupiter | 8.49 s / 8.49 s / 213.9 ms | 1.42 s / 1.42 s / 35.8 ms | 443.5 ms / 443.4 ms / 33.3 ms | 4.21 s / 4.21 s / 106.1 ms | 17.6 s / 17.6 s / 442.1 ms |
+| Saturn (zoom × 0.5) | 18.2 s / 18.2 s / 427.8 ms | 3.05 s / 3.05 s / 71.6 ms | 952.3 ms / 952.2 ms / 33.3 ms | 9.05 s / 9.05 s / 212.2 ms | 37.7 s / 37.7 s / 884.2 ms |
+| Uranus | 14.8 s / 14.8 s / 213.9 ms | 2.47 s / 2.47 s / 35.8 ms | 770.3 ms / 770.3 ms / 33.3 ms | 7.32 s / 7.32 s / 106.1 ms | 30.5 s / 30.5 s / 442.1 ms |
+| Neptune | 13.7 s / 13.7 s / 213.9 ms | 2.29 s / 2.29 s / 35.8 ms | 713.4 ms / 713.4 ms / 33.3 ms | 6.78 s / 6.78 s / 106.1 ms | 28.2 s / 28.2 s / 442.1 ms |
+
+For the fast rotators `fixed` and `sun` nearly coincide; the slow ones (the Moon, Mercury, Venus)
+wait the maximum interval except in Horizon. Jupiter in Horizon is the fastest still camera, 2.3
+frames per second against the Earth's 0.9 in the same view.
+
+Measured as the pacing tests measure (`tests/pacing/tst_bodies.qml`, the time warp making the
+interval 100 ms): Jupiter in `sun` at 3840×2160 and 2160×3840 and Mars in `fixed` at 3840×2160,
+20 frames in 2000 ms against the expected 20.
+
+**The switch** costs one update for the switch itself (its frame is the one without a globe) and one
+per loaded map, at most: measured 2 updates for every switch of the sequence Earth → Moon → Saturn →
+Mars → Earth in `tests/pacing/tst_bodies.qml` (Saturn's map and ring strip loaded in one turn), and
+nothing afterwards with a frozen clock. Each update renders one frame; when a newly loaded map is
+first drawn Qt Quick's texture provider asks for one frame more, so a switch to another body drew 3
+frames and back to the Earth 2. While paused a change of the body costs nothing; the resume update
+makes the switch.
 
 ## Scheduling
 
@@ -773,7 +856,37 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   a jump; no flight at start-up or on resume; an `orbitSpeed` change makes no flight and a size change
   one frame.
 - `tests/pacing/tst_wallpaperview.qml` ([camera.md](camera.md#tests), [place.md](place.md#tests)):
-  the configured view with plain JavaScript objects as configuration.
+  the configured view with plain JavaScript objects as configuration, among them the `Body` entry
+  (another body over its first place without a flight, `earthMoon` acting as `wholeEarth` with
+  another body, a wrongly cased body acting as the Earth, the info line without the Earth's items).
+- `tests/node/pacing.bodies.test.mjs`: the [bodies section](#other-bodies). The sub-solar rate of
+  every body at 2026-01-15 12:00, 2032-07-01 00:00 and 2025-05-15 00:00 UTC against an independent
+  ±1 min difference of `bodyState` (within 0.5 %), within 1 % of the rotation for Mars and the giant
+  planets, and the solar-day rates of the Moon, Mercury and Venus; the one-pixel rule per body, view
+  and motion at 3840×2160 and 2160×3840 (the report lines are the table above); the Earth's results
+  unchanged without `body` or with `"earth"`; the sky's `sun` term against a numerical derivative of
+  the stars' Earth-fixed longitude minus the camera's; `exposureAt` with the body's Sun; input checks
+  and no clock read.
+- `tests/pacing/tst_bodies.qml`, with the map sets `build/pacing/fixtures/set-<n>/` that
+  `tools/pacing-test.sh` writes (each loaded by one case only, so its maps are not in the pixmap
+  cache):
+  - **Switch sequence** Earth → Moon → Saturn → Mars → Earth: no flight and the flight duration
+    unchanged; the updates between 1 and 1 + the maps loaded; the frames at least 1 and at most one
+    more than the updates; after the drain no update and no frame in 1000 ms; only the shown body's
+    `Image`s hold a source.
+  - **Release order**, Earth → Mars and Mars → Earth with the cloud mode `bundled`, with the Earth's
+    maps cold and warm in the pixmap cache (a second view showing the Earth): one timeline of every map
+    `Image`'s source and status changes and the window's `afterSynchronizing` and `frameSwapped`
+    (through a `Connections` connected before the view's own) shows every old source cleared, then a
+    synchronised and a swapped frame, then the first new source, and never an old and a new source at
+    once.
+  - **Paused:** a body change while paused (after 300 ms) makes no update, no frame and no source
+    change in 1000 ms; the resume makes the switch.
+  - **Rates:** above.
+  - **Earth-only parts:** with the night sky on the night sky's `SkyBodies` item exists for the Earth
+    and is unloaded for Mars while the stars stay; at the greatest solar eclipse of 2024-04-08 in
+    Close-up at 3840×2160, Mars's interval equals the body rule's (3532.3 ms) while the Earth's view
+    over the shadow is shorter than the globe's rule (2198.2 ms against 3436.6 ms).
 - `tests/pacing/tst_infoline.qml` (time zone UTC, C locale): the info line through `WallpaperView`:
   - **Content:** at 2026-03-20 14:05:30 UTC above Prague the line reads
     `Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.0° N, 29.4° W` (the sub-solar latitude

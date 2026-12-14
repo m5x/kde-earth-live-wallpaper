@@ -30,6 +30,15 @@
 // in the Earth & Moon view, when that view's picture has) and stops while the view is paused. A
 // change of the camera's target (place, view, camera parameters, motion) makes the camera fly to
 // it, except into and out of the Earth & Moon view, which is a cut (docs/camera.md).
+// Another body (body: the Moon or a planet) is drawn instead of the Earth by a second globe item,
+// bodyEffect (shaders/body.frag, one ShaderEffect sized to the body's bounding box, above the night
+// sky) with the body's map from contents/textures/planets/ (and Saturn's ring strip). Only the shown
+// body's maps are held: a change of the body is a cut in two phases, latched by a scheduler update:
+// every map source is cleared (the Earth's maps and its cloud map, or the body's), one frame without
+// a globe is drawn, and only after that frame has been synchronised and swapped are the new body's
+// maps requested. With another body the clouds, the city lights, the eclipses' terms, the night
+// sky's Moon and planets and the Earth & Moon view are off (a view earthMoon acts as wholeEarth);
+// the stars and the Milky Way stay in the Earth's orientation (docs/renderer.md "Other bodies").
 // JavaScript runs only when an input changes and during a camera flight, never per frame
 // otherwise. See docs/renderer.md and docs/pacing.md.
 pragma ComponentBehavior: Bound
@@ -42,6 +51,7 @@ import "pacing.mjs" as Pacing
 import "clouds.mjs" as Clouds
 import "shadow.mjs" as Shadow
 import "skybodies.mjs" as SkyBodies
+import "bodylook.mjs" as BodyLook
 
 Item {
     id: root
@@ -54,7 +64,28 @@ Item {
     // and entering or leaving it is a cut (docs/camera.md).
     property string view: "wholeEarth"
     readonly property var preset: Camera.viewPreset(root.view)
-    readonly property bool earthMoon: root.view === Camera.EARTH_MOON_VIEW
+    // The Earth & Moon view is shown only with the Earth; with another body the view earthMoon acts
+    // as wholeEarth (its preset is wholeEarth's).
+    readonly property bool earthMoon: root.view === Camera.EARTH_MOON_VIEW && root.effectiveBody === "earth"
+
+    // The body shown (config.mjs CONFIG_BODIES): "earth" (the default), "moon", "mercury", "venus",
+    // "mars", "jupiter", "saturn", "uranus" or "neptune"; any other value acts as "earth". Another
+    // body is drawn by bodyEffect with its own map; the zoom is multiplied by its fit (bodylook.mjs:
+    // Saturn 0.5, so that its rings fit), and "sun" and the pacing use its rotation and sub-solar
+    // point. A change takes effect with the next scheduler update, as a cut in two phases (see the
+    // header).
+    property string body: "earth"
+    readonly property string effectiveBody: scheduler.effectiveBody
+    // The body drawn as of the last scheduler update, and whether its maps are requested (false in
+    // the frame without a globe of a body change).
+    readonly property string shownBody: priv.body
+    readonly property bool bodySwitchPending: priv.switchPending
+    // Test inputs: the Earth's maps and the base URL of the body maps (a directory URL ending in
+    // "/", holding <body>.jpg and saturn-ring.png). The wallpaper leaves them at their defaults.
+    property url dayMap: Qt.resolvedUrl("../textures/day.jpg")
+    property url nightMap: Qt.resolvedUrl("../textures/night.jpg")
+    property url normalSpecularMap: Qt.resolvedUrl("../textures/normal-specular.png")
+    property url bodyMapBase: Qt.resolvedUrl("../textures/planets/")
 
     // Place under the camera, degrees (upstream's default place).
     property real lat: 28
@@ -159,29 +190,45 @@ Item {
     readonly property bool flying: scheduler.flying
     readonly property real flightDurationMs: scheduler.flightDurationMs
 
-    // True once all three textures are loaded, the clouds have been complete once since the
-    // start (latched, so a later cloud mode change never hides the globe), and the globe is shown.
-    readonly property bool texturesReady: dayImage.status === Image.Ready && nightImage.status === Image.Ready
-        && normalSpecularImage.status === Image.Ready && cloudLayer.readyOnce
-    readonly property bool ready: root.texturesReady && earthEffect.visible
+    // The Earth: true once all three textures are loaded, the clouds have been complete once since
+    // the start (latched, so a later cloud mode change never hides the globe). Another body: true
+    // once its map (and Saturn's ring strip) is loaded. False while a body change is pending.
+    readonly property bool texturesReady: priv.mapsBody === priv.body && (priv.body === "earth"
+        ? dayImage.status === Image.Ready && nightImage.status === Image.Ready
+            && normalSpecularImage.status === Image.Ready && cloudLayer.readyOnce
+        : bodyImage.status === Image.Ready && (root.bodyLook === null || root.bodyLook.ring === null || ringImage.status === Image.Ready))
+    // True once the textures are loaded and the globe (the Earth or the body) is shown.
+    readonly property bool ready: root.texturesReady && (priv.body === "earth" ? earthEffect.visible : bodyEffect.visible)
 
+    // The look of the body drawn (bodylook.mjs; null for the Earth) and its state at the scheduler's
+    // instant (astronomy.mjs bodyState; null for the Earth).
+    readonly property var bodyLook: BodyLook.bodyLook(priv.body)
+    readonly property var bodyState: root.bodyLook !== null && isFinite(scheduler.timeMs)
+        ? Astronomy.bodyState(priv.body, scheduler.timeMs) : null
+
+    // The unit direction to the Sun in the frame of the body drawn (Earth-fixed for the Earth).
     readonly property var sunDirection: {
         if (!isFinite(scheduler.timeMs))
             return Astronomy.latLonToVec(0, 0);
-        const subsolar = Astronomy.subsolarOfDate(scheduler.timeMs);
+        const subsolar = root.bodyState !== null ? root.bodyState.sun : Astronomy.subsolarOfDate(scheduler.timeMs);
         return Astronomy.latLonToVec(subsolar.lat, subsolar.lon);
     }
     // The shadow's geometry for the scheduler's instant (null with the eclipse input off as of
-    // the last scheduler update) and the shader's eclipse uniforms from it.
-    readonly property var shadowGeometry: priv.solarEclipseActive && isFinite(scheduler.timeMs)
+    // the last scheduler update, or with another body) and the shader's eclipse uniforms from it.
+    readonly property var shadowGeometry: priv.solarEclipseActive && priv.body === "earth" && isFinite(scheduler.timeMs)
         ? Shadow.shadowGeometry(scheduler.timeMs) : null
     readonly property var eclipseUniforms: Shadow.eclipseUniforms(root.shadowGeometry)
     // The Earth's shadow at the Moon for the scheduler's instant (shadow.mjs lunarShadowGeometry):
     // null with the lunar-eclipse input off as of the last scheduler update, before the first
-    // update, or while no Moon is drawn (the night sky off and not the Earth & Moon view).
-    readonly property var lunarShadow: priv.lunarEclipseActive && (priv.nightSkyActive || priv.earthMoonActive)
+    // update, or while no Moon is drawn (with the Earth: the night sky off and not the Earth & Moon
+    // view; with another body: a body other than the Moon).
+    readonly property var lunarShadow: priv.lunarEclipseActive
+        && (priv.body === "earth" ? priv.nightSkyActive || priv.earthMoonActive : priv.body === "moon")
         && isFinite(scheduler.timeMs) ? Shadow.lunarShadowGeometry(scheduler.timeMs) : null
-    readonly property var globeRect: root.cameraParams ? Camera.globeScreenRect(root.cameraParams, root.width, root.height)
+    // The screen rectangle of the globe item: the atmosphere shell of the Earth, the bounding sphere of
+    // another body (bodylook.mjs boundRadius: Saturn with its rings).
+    readonly property var globeRect: root.cameraParams
+        ? Camera.globeScreenRect(root.cameraParams, root.width, root.height, BodyLook.boundRadius(priv.body))
         : ({ x: 0, y: 0, width: 0, height: 0 })
     readonly property var frame: Camera.shaderUniforms({
             params: root.cameraParams ? root.cameraParams : Camera.VIEWS.wholeEarth,
@@ -200,7 +247,7 @@ Item {
 
         placeLat: root.lat
         placeLon: root.lon
-        zoom: root.zoom
+        zoom: root.zoom * BodyLook.fit(root.body)
         pitch: root.pitch
         heading: root.heading
         tilt: root.tilt
@@ -223,11 +270,14 @@ Item {
         nightSky: root.nightSky
         solarEclipse: root.solarEclipse
         earthMoon: root.earthMoon
+        body: root.body
 
-        // One frame per update. The night sky, the constellations, the eclipses and the Earth &
-        // Moon view's Moon follow the nightSky, skyLabels, solarEclipse, lunarEclipse and view inputs
-        // only here, so a change while paused draws nothing until the next update.
+        // One frame per update. The night sky, the constellations, the eclipses, the Earth &
+        // Moon view's Moon and the body follow the nightSky, skyLabels, solarEclipse, lunarEclipse,
+        // view and body inputs only here, so a change while paused draws nothing until the next
+        // update.
         onFrameRequested: {
+            root.latchBody();
             priv.solarEclipseActive = root.solarEclipse;
             priv.lunarEclipseActive = root.lunarEclipse;
             priv.nightSkyActive = root.nightSky;
@@ -238,6 +288,8 @@ Item {
             if (nightSkyLoader.item)
                 (nightSkyLoader.item as NightSky).update();
             viewMoon.update();
+            priv.bodyShown = priv.body !== "earth" && root.texturesReady;
+            bodyEffect.update();
         }
     }
 
@@ -263,6 +315,79 @@ Item {
         property bool viewMoonShown: false
         // The Moon map's failure has been logged (once per map).
         property bool viewMoonErrorLogged: false
+
+        // The body drawn, as of the last scheduler update (the scheduler's effectiveBody), and the
+        // body whose maps are requested: the same, or "" in the frame without a globe of a body
+        // change. Both start bound to the body given at creation, whose maps load at once; the
+        // bindings are released when the view is complete.
+        property string body: scheduler.effectiveBody
+        property string mapsBody: scheduler.effectiveBody
+        property bool completed: false
+        // A body change is pending (phase 1 done: every map source cleared) and how far the frame
+        // without a globe has got: 0 = requested, 1 = its synchronisation started
+        // (afterAnimating), 2 = synchronised (afterSynchronizing); the swap after 2 ends it.
+        property bool switchPending: false
+        property int switchStage: 0
+        // The body map's failure has been logged (once per map).
+        property bool bodyMapErrorLogged: false
+        // Whether the last scheduler update found the maps of the body drawn loaded: the body item is
+        // shown only from an update, so a map reaching Image.Ready draws with that update's frame.
+        property bool bodyShown: false
+    }
+
+    Component.onCompleted: {
+        // Keep the body of the creation and release the bindings.
+        priv.body = scheduler.effectiveBody;
+        priv.mapsBody = priv.body;
+        priv.completed = true;
+    }
+
+    // Called on each scheduler update, first: a body different from the one drawn starts a body
+    // change (phase 1): the new body is drawn from now on, every map source is cleared (both globe
+    // items hide), and a frame of the window is requested, so that the frame without a globe is
+    // drawn also when nothing visible changed. A further change while one is pending only changes
+    // the body drawn. Phase 2 (finishBodySwitch) follows the frame.
+    function latchBody() {
+        if (!priv.completed || scheduler.effectiveBody === priv.body)
+            return;
+        priv.body = scheduler.effectiveBody;
+        if (priv.switchPending)
+            return;
+        priv.mapsBody = "";
+        priv.switchStage = 0;
+        priv.switchPending = true;
+        if (root.Window.window)
+            root.Window.window.update();
+    }
+
+    // Phase 2 of a body change: the frame without a globe has been synchronised and swapped, so the
+    // old maps are no longer held by the scene graph; the maps of the body drawn are requested.
+    function finishBodySwitch() {
+        priv.switchPending = false;
+        priv.switchStage = 0;
+        priv.mapsBody = priv.body;
+    }
+
+    // Phase 2's trigger, connected only while a body change is pending. afterAnimating is emitted on
+    // the GUI thread right before it hands the frame to the render thread for synchronisation and
+    // waits for it, so the synchronisation that follows sees phase 1; afterSynchronizing and
+    // frameSwapped are emitted on the render thread and queued to the GUI thread in their order. A
+    // synchronisation or a swap already in flight when phase 1 ran belongs to an earlier frame: it
+    // may be delivered after phase 1, but before this frame's afterAnimating, so it is not taken.
+    Connections {
+        target: priv.switchPending ? root.Window.window : null
+        function onAfterAnimating() {
+            if (priv.switchStage === 0)
+                priv.switchStage = 1;
+        }
+        function onAfterSynchronizing() {
+            if (priv.switchStage === 1)
+                priv.switchStage = 2;
+        }
+        function onFrameSwapped() {
+            if (priv.switchStage === 2)
+                root.finishBodySwitch();
+        }
     }
 
     // The view's Moon for the scheduler's instant and camera, once per scheduler update: computed
@@ -292,6 +417,11 @@ Item {
     onSkyLabelsChanged: scheduler.boost(0)
     onHeightChanged: scheduler.boost(0)
 
+    // The URL of a file under bodyMapBase.
+    function bodyMapUrl(file: string): url {
+        return root.bodyMapBase.toString() + file;
+    }
+
     function vector3(v) {
         return Qt.vector3d(v.x, v.y, v.z);
     }
@@ -302,13 +432,14 @@ Item {
     }
 
     // The texture sources (invisible): day map, night map, and the packed map with the
-    // normal map's x and y in red and green and the ocean mask in blue. Each loads
-    // asynchronously; reaching Image.Ready requests one redraw through the scheduler.
+    // normal map's x and y in red and green and the ocean mask in blue, requested only while the
+    // Earth's maps are (priv.mapsBody). Each loads asynchronously; reaching Image.Ready requests
+    // one redraw through the scheduler.
     Image {
         id: dayImage
         objectName: "dayMapImage"
         visible: false
-        source: Qt.resolvedUrl("../textures/day.jpg")
+        source: priv.mapsBody === "earth" ? root.dayMap : ""
         mipmap: true
         smooth: true
         asynchronous: true
@@ -319,7 +450,7 @@ Item {
         id: nightImage
         objectName: "nightMapImage"
         visible: false
-        source: Qt.resolvedUrl("../textures/night.jpg")
+        source: priv.mapsBody === "earth" ? root.nightMap : ""
         mipmap: true
         smooth: true
         asynchronous: true
@@ -330,20 +461,63 @@ Item {
         id: normalSpecularImage
         objectName: "normalSpecularImage"
         visible: false
-        source: Qt.resolvedUrl("../textures/normal-specular.png")
+        source: priv.mapsBody === "earth" ? root.normalSpecularMap : ""
         mipmap: true
         smooth: true
         asynchronous: true
         onStatusChanged: if (status === Image.Ready) scheduler.boost(0)
     }
 
-    // The cloud map and the view's live-cloud agent. A new map shown asks for one redraw.
+    // The body's map and Saturn's ring strip, requested only while that body's maps are
+    // (priv.mapsBody). Each loads asynchronously; reaching Image.Ready requests one redraw through
+    // the scheduler; a failure logs one warning and the body is not shown. The strip has no mipmaps
+    // (one tap at level 0, docs/renderer.md "Other bodies").
+    Image {
+        id: bodyImage
+        objectName: "bodyMapImage"
+        visible: false
+        readonly property var look: BodyLook.bodyLook(priv.mapsBody)
+        source: bodyImage.look !== null ? root.bodyMapUrl(bodyImage.look.map) : ""
+        mipmap: true
+        smooth: true
+        asynchronous: true
+        onSourceChanged: priv.bodyMapErrorLogged = false
+        onStatusChanged: {
+            if (bodyImage.status === Image.Ready) {
+                scheduler.boost(0);
+            } else if (bodyImage.status === Image.Error && !priv.bodyMapErrorLogged) {
+                priv.bodyMapErrorLogged = true;
+                console.warn("EarthView: the body map failed to load: " + bodyImage.source);
+            }
+        }
+    }
+
+    Image {
+        id: ringImage
+        objectName: "ringMapImage"
+        visible: false
+        readonly property var look: BodyLook.bodyLook(priv.mapsBody)
+        source: ringImage.look !== null && ringImage.look.ring !== null ? root.bodyMapUrl(ringImage.look.ring.map) : ""
+        mipmap: false
+        smooth: true
+        asynchronous: true
+        onStatusChanged: {
+            if (ringImage.status === Image.Ready)
+                scheduler.boost(0);
+            else if (ringImage.status === Image.Error)
+                console.warn("EarthView: the ring map failed to load: " + ringImage.source);
+        }
+    }
+
+    // The cloud map and the view's live-cloud agent, in the cloud mode while the Earth's maps are
+    // requested and "off" otherwise (no cloud map, out of the live-cloud hub). A new map shown asks
+    // for one redraw.
     CloudLayer {
         id: cloudLayer
         objectName: "cloudLayer"
 
         redrawScheduler: scheduler
-        mode: root.cloudMode
+        mode: priv.mapsBody === "earth" ? root.cloudMode : "off"
         bundledMap: root.bundledCloudMap
         baseUrl: root.liveCloudsBaseUrl
         // The Earth & Moon view's own camera sets the resolution there (well below CLOSE_ZOOM).
@@ -362,7 +536,7 @@ Item {
         y: root.globeRect.y
         width: root.globeRect.width
         height: root.globeRect.height
-        visible: root.globeRect.width > 0 && root.globeRect.height > 0 && root.texturesReady
+        visible: root.globeRect.width > 0 && root.globeRect.height > 0 && root.texturesReady && priv.body === "earth"
         blending: false
         fragmentShader: Qt.resolvedUrl("../shaders/earth.frag.qsb")
 
@@ -413,6 +587,8 @@ Item {
             labelsOn: priv.skyLabelsActive
             lunarShadow: root.lunarShadow
             moonSuppressed: priv.earthMoonActive
+            // The night sky's Moon and planets only with the Earth.
+            bodiesOn: priv.body === "earth"
 
             onLoaded: scheduler.boost(0)
             onMilkyWayReady: scheduler.boost(0)
@@ -481,5 +657,67 @@ Item {
         property real shadowRadius: viewMoon.u ? viewMoon.u.shadowRadius : 0
         property real shadowSunRadius: viewMoon.u ? viewMoon.u.shadowSunRadius : 0
         property Image bodyMap: viewMoonImage
+        // No halo and no rings (shaders/body.frag skips both); the ring sampler is bound to the Moon map
+        // so that it has a texture.
+        property vector3d haloColor: Qt.vector3d(0, 0, 0)
+        property real haloAmt: 0
+        property real ringInner: 0
+        property real ringOuter: 0
+        property Image ringMap: viewMoonImage
+    }
+
+    // The Moon's lunar-eclipse uniforms when the Moon is the body drawn (skybodies.mjs
+    // moonEclipseUniforms in the Moon's frame, from the Earth's shadow of shadow.mjs); null otherwise.
+    readonly property var bodyEclipse: priv.body === "moon" && isFinite(scheduler.timeMs)
+        ? SkyBodies.moonEclipseUniforms(root.lunarShadow, SkyBodies.moonToEarthFixed(scheduler.timeMs)) : null
+
+    // The body drawn instead of the Earth (shaders/body.frag): upstream's body light with the body's
+    // look, the limb haze and the halo, Saturn's rings with both shadows, and for the Moon the Earth's
+    // shadow during a lunar eclipse, in one pass over the body's bounding box (globeRect). Declared
+    // after the night sky, so its disc and its rings cover the stars and the Milky Way; the halo adds
+    // light; transparent elsewhere. Shown from the first scheduler update that finds the maps of the
+    // body drawn loaded; drawn only from the scheduler's updates.
+    ShaderEffect {
+        id: bodyEffect
+        objectName: "bodyEffect"
+
+        readonly property var look: root.bodyLook
+        readonly property bool rings: bodyEffect.look !== null && bodyEffect.look.ring !== null
+
+        x: root.globeRect.x
+        y: root.globeRect.y
+        width: root.globeRect.width
+        height: root.globeRect.height
+        visible: priv.bodyShown && bodyEffect.look !== null && root.globeRect.width > 0 && root.globeRect.height > 0 && root.texturesReady
+        blending: true
+        fragmentShader: Qt.resolvedUrl("../shaders/body.frag.qsb")
+
+        property vector3d camPos: root.vector3(root.frame.camPos)
+        property vector3d camForward: root.vector3(root.frame.camForward)
+        property vector3d camRight: root.vector3(root.frame.camRight)
+        property vector3d camUp: root.vector3(root.frame.camUp)
+        property vector4d planeMap: Qt.vector4d(root.frame.planeMap.x, root.frame.planeMap.y, root.frame.planeMap.z, root.frame.planeMap.w)
+        property real planePerPixel: root.frame.planePerPixel
+        property vector3d sunDir: root.vector3(root.frame.sunDir)
+        property vector2d mapTexSize: Qt.vector2d(Math.max(bodyImage.sourceSize.width, 1), Math.max(bodyImage.sourceSize.height, 1))
+        property vector3d ambient: bodyEffect.look ? Qt.vector3d(bodyEffect.look.ambient[0], bodyEffect.look.ambient[1],
+            bodyEffect.look.ambient[2]) : Qt.vector3d(0, 0, 0)
+        property real rough: bodyEffect.look ? bodyEffect.look.rough : 1
+        property vector3d haloColor: bodyEffect.look && bodyEffect.look.halo ? Qt.vector3d(bodyEffect.look.halo[0], bodyEffect.look.halo[1],
+            bodyEffect.look.halo[2]) : Qt.vector3d(0, 0, 0)
+        property real haloAmt: bodyEffect.look ? bodyEffect.look.haloAmt : 0
+        property real ringInner: bodyEffect.rings ? bodyEffect.look.ring.inner : 0
+        property real ringOuter: bodyEffect.rings ? bodyEffect.look.ring.outer : 0
+        // No Earth in front of the body.
+        property vector3d earthPos: Qt.vector3d(0, 0, 0)
+        property real earthRadius: 0
+        property real lunarEclipseOn: root.bodyEclipse ? root.bodyEclipse.lunarEclipseOn : 0
+        property vector3d shadowPos: root.bodyEclipse ? root.vector3(root.bodyEclipse.shadowPos) : Qt.vector3d(0, 0, 0)
+        property vector3d shadowSunDir: root.bodyEclipse ? root.vector3(root.bodyEclipse.shadowSunDir) : Qt.vector3d(0, 0, 1)
+        property real shadowRadius: root.bodyEclipse ? root.bodyEclipse.shadowRadius : 0
+        property real shadowSunRadius: root.bodyEclipse ? root.bodyEclipse.shadowSunRadius : 0
+        property Image bodyMap: bodyImage
+        // The ring strip for Saturn; the body map otherwise (no rings), so that the sampler has a texture.
+        property Image ringMap: bodyEffect.rings ? ringImage : bodyImage
     }
 }

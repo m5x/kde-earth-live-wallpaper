@@ -22,13 +22,23 @@
  * the solar-eclipse notice (upstream's order), or while a lunar eclipse is in progress (the umbra
  * on the Moon) the lunar-eclipse notice at the same place (the two never coincide), joined with
  * tr.separator.
- * parts: { placeName, dateTimeText, sunLatText, sunLonText, liveClouds, solarEclipse, lunarEclipse }.
+ * With another body shown instead of the Earth (earthShown === false), only what is right for it:
+ * the date and time, and the lunar-eclipse notice when shownBody is "moon"; the place, where the
+ * Sun is overhead on the Earth, the live-clouds note and the solar-eclipse notice are omitted.
+ * parts: { placeName, dateTimeText, sunLatText, sunLonText, liveClouds, solarEclipse, lunarEclipse,
+ * earthShown (default true), shownBody }.
  * tr: { separator, sunOverhead(latText, lonText), liveClouds, solarEclipse, lunarEclipse } with the
  * translated texts.
  */
 export function composeInfoLine(parts, tr) {
     const p = parts || {};
     const items = [];
+    if (p.earthShown === false) {
+        items.push(String(p.dateTimeText));
+        if (p.lunarEclipse === true && p.shownBody === "moon")
+            items.push(tr.lunarEclipse);
+        return items.join(tr.separator);
+    }
     if (typeof p.placeName === "string" && p.placeName.trim() !== "")
         items.push(p.placeName.trim());
     items.push(String(p.dateTimeText));

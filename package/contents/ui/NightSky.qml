@@ -44,6 +44,10 @@ Item {
     // Whether the Earth & Moon view draws its own Moon (EarthView, as of the last scheduler update):
     // the sky Moon is then not drawn and its map not loaded (SkyBodies.moonSuppressed).
     property bool moonSuppressed: false
+    // Whether the Moon and the planets are drawn (EarthView: only while the Earth is the body drawn,
+    // as of the last scheduler update): SkyBodies.qml exists only while it is true, so without it
+    // nothing of them is loaded, computed or drawn.
+    property bool bodiesOn: true
 
     // --- Derived inputs ---------------------------------------------------------------------
 
@@ -80,7 +84,8 @@ Item {
         priv.shown = starField.tableReady && sky.globeShown && sky.frame !== null && sky.skyMatrix !== null;
         milkyWay.update();
         starField.update();
-        skyBodies.update();
+        if (skyBodiesLoader.item)
+            (skyBodiesLoader.item as SkyBodies).update();
         if (skyLabelsLoader.item)
             (skyLabelsLoader.item as SkyLabels).update();
     }
@@ -123,25 +128,31 @@ Item {
         onLoaded: sky.loaded()
     }
 
-    // The planets and the Moon over the stars.
-    SkyBodies {
-        id: skyBodies
-        objectName: "skyBodies"
+    // The planets and the Moon over the stars, loaded synchronously while bodiesOn is true, so the
+    // update that switches them on draws them.
+    Loader {
+        id: skyBodiesLoader
+        objectName: "skyBodiesLoader"
 
         anchors.fill: parent
-        visible: priv.shown
-        timeMs: sky.timeMs
-        cameraParams: sky.cameraParams
-        sunDirection: sky.sunDirection
-        devicePixelRatio: sky.devicePixelRatio
-        exposure: sky.exposure
-        sizeScale: sky.sizeScale
-        frame: sky.frame
-        moonMap: sky.moonMap
-        lunarShadow: sky.lunarShadow
-        moonSuppressed: sky.moonSuppressed
+        active: sky.bodiesOn
+        sourceComponent: SkyBodies {
+            objectName: "skyBodies"
 
-        onMoonMapReady: sky.moonMapReady()
+            visible: priv.shown
+            timeMs: sky.timeMs
+            cameraParams: sky.cameraParams
+            sunDirection: sky.sunDirection
+            devicePixelRatio: sky.devicePixelRatio
+            exposure: sky.exposure
+            sizeScale: sky.sizeScale
+            frame: sky.frame
+            moonMap: sky.moonMap
+            lunarShadow: sky.lunarShadow
+            moonSuppressed: sky.moonSuppressed
+
+            onMoonMapReady: sky.moonMapReady()
+        }
     }
 
     // The constellations over the stars: declared last, so they draw on top. Loaded synchronously
@@ -160,8 +171,8 @@ Item {
             dark: sky.skyExposure ? sky.skyExposure.dark : 0
             sizeScale: sky.sizeScale
             devicePixelRatio: sky.devicePixelRatio
-            // Written by skyBodies.update(), which update() calls first.
-            bodyAnchors: skyBodies.labelAnchors
+            // Written by the SkyBodies update, which update() calls first; none without the bodies.
+            bodyAnchors: skyBodiesLoader.item ? (skyBodiesLoader.item as SkyBodies).labelAnchors : []
 
             onLoaded: sky.loaded()
         }

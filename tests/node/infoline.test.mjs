@@ -75,6 +75,29 @@ test("the separator and every text come from the translator", () => {
         "Prague | 20 03 2026 14:05 | [sun 0.1° S 32.6° W] | [live] | [eclipse]");
 });
 
+test("the Earth: earthShown true or missing gives the same line", () => {
+    const all = Object.assign({}, PARTS, { liveClouds: true, solarEclipse: true });
+    for (const parts of [PARTS, all, Object.assign({}, PARTS, { lunarEclipse: true })]) {
+        const line = composeInfoLine(parts, EN);
+        assert.equal(composeInfoLine(Object.assign({}, parts, { earthShown: true }), EN), line);
+        assert.equal(composeInfoLine(Object.assign({}, parts, { earthShown: "no" }), EN), line, "only false switches it");
+    }
+});
+
+test("another body: the date and time only, no place, Sun overhead, live clouds or solar eclipse", () => {
+    const body = Object.assign({}, PARTS, { liveClouds: true, solarEclipse: true, earthShown: false, shownBody: "mars" });
+    assert.equal(composeInfoLine(body, EN), "20 03 2026 14:05");
+    assert.equal(composeInfoLine(Object.assign({}, body, { shownBody: "jupiter" }), MARKED), "20 03 2026 14:05");
+});
+
+test("another body: the lunar-eclipse notice is kept for the Moon and omitted for Mars", () => {
+    const moon = Object.assign({}, PARTS, { earthShown: false, shownBody: "moon", lunarEclipse: true });
+    assert.equal(composeInfoLine(moon, EN), "20 03 2026 14:05  ·  Lunar eclipse in progress");
+    assert.equal(composeInfoLine(moon, MARKED), "20 03 2026 14:05 | [lunar]");
+    assert.equal(composeInfoLine(Object.assign({}, moon, { lunarEclipse: false }), EN), "20 03 2026 14:05");
+    assert.equal(composeInfoLine(Object.assign({}, moon, { shownBody: "mars" }), EN), "20 03 2026 14:05");
+});
+
 test("coordinates: one decimal, hemisphere from the sign, the magnitude without a sign", () => {
     assert.equal(formatCoordinate(23.44, N, S, C_NUMBER), "23.4° N");
     assert.equal(formatCoordinate(-23.44, N, S, C_NUMBER), "23.4° S");

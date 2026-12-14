@@ -282,3 +282,37 @@ of 2025-03-14) show what to expect.
    ends with "Lunar eclipse in progress" from the umbra's first to its last contact on the desktop and
    on the lock screen, in every view, translated in both hosts with a catalog installed (section 5);
    in the Earth & Moon view and wherever the Moon shows in the night sky it darkens and reddens.
+
+## 15. Other bodies
+
+`Body` shows the Moon or a planet instead of the Earth ([renderer.md](renderer.md#other-bodies),
+[camera.md](camera.md#views-for-another-body)); it has no control on the settings page yet, so set it
+with the desktop script of [measurement.md](measurement.md#configure-the-desktop)
+(`d.writeConfig("Body", "saturn");`), with the frame counter on. The headless references
+`tests/render/reference/body-<case>-<orientation>.png` (320×180 and 180×320) show what to expect.
+
+1. **Each body's look,** on both 4K screens (landscape and portrait), in Whole Earth with `Motion`
+   `sun`: `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, `uranus`, `neptune`. Expected: the
+   map's features sharp and in their places, the terminator soft, the night side black (the Moon's a
+   faint blue-grey), the haze at the lit limb and a thin glow just outside it for Venus, Mars and the
+   giant planets, none for the Moon and Mercury; the stars and the Milky Way around the body, never
+   through its disc.
+2. **Saturn's rings and both shadows** as the present shows them (the wallpaper shows the present: in
+   2026 and 2027 the Sun stands a few degrees from the ring plane, so the rings are lit thinly; they
+   open towards 2032): the camera stands at 25° S, so the rings show tilted; lit on the Sun's side and
+   dim seen from the other side; the planet's shadow cut out of the rings behind it; the rings' shadow
+   as a band on the planet where the Sun is high enough above the rings; the rings passing in front of
+   the planet over it and behind it hidden; the gaps showing the stars. Compare the look with the
+   references `body-saturn-rings-open-*.png` (2032) and `body-saturn-ring-plane-crossing-*.png`
+   (2025).
+3. **Saturn in Close-up** (scenario 11c of [measurement.md](measurement.md#other-body-scenarios)):
+   smooth, no stutter at the frame rate the counter logs (19.66 fpm expected in `fixed`); record the
+   GPU busy and power figures against the Earth's Close-up.
+4. **One dark frame on a switch:** switch `Body` `earth` → `saturn` → `earth` during a run (scenario
+   11b): the picture goes black for about one frame, then the new body appears (once its map has
+   loaded) with no camera flight; the GPU memory never shows both sets at once.
+5. **No cloud request with another body:** with `Clouds` `live` and a body shown across a live-cloud
+   window's check (the windows are three hours long, [clouds.md](clouds.md)), `ss -tnp | grep
+   plasmashell` shows no connection to the cloud server; back on the Earth the live clouds return.
+6. **Both orientations:** every check above on the landscape and the portrait screen: the body
+   centred as the Earth is, Saturn's rings wholly in frame in Whole Earth on both.

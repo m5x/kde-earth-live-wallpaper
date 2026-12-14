@@ -254,5 +254,12 @@ Item {
         property real shadowRadius: moonDisc.u ? moonDisc.u.shadowRadius : 0
         property real shadowSunRadius: moonDisc.u ? moonDisc.u.shadowSunRadius : 0
         property Image bodyMap: moonImage
+        // No halo and no rings (shaders/body.frag skips both); the ring sampler is bound to the Moon map
+        // so that it has a texture.
+        property vector3d haloColor: Qt.vector3d(0, 0, 0)
+        property real haloAmt: 0
+        property real ringInner: 0
+        property real ringOuter: 0
+        property Image ringMap: moonImage
     }
 }

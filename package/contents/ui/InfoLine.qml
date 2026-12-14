@@ -10,7 +10,9 @@
 // instead of being clipped. Dates and numbers follow the given locale (the system locale), texts
 // go through the package's translation domain. The text changes only when minuteMs (written by
 // the redraw scheduler on the minute), the place or the live-cloud state changes: no timer, no
-// animation, no clock read; the eclipse notices switch on the minute ticks. WallpaperView loads it only while the info line is switched on.
+// animation, no clock read; the eclipse notices switch on the minute ticks. With another body shown
+// instead of the Earth (body), it shows the date and time only, and for the Moon the lunar-eclipse
+// notice. WallpaperView loads it only while the info line is switched on.
 // See docs/settings.md.
 import QtQuick
 import org.kde.ki18n
@@ -28,6 +30,8 @@ Item {
     property real minuteMs: NaN
     // Whether a live cloud map is shown (EarthView liveCloudsShown).
     property bool liveCloudsShown: false
+    // The body shown (EarthView effectiveBody): "earth" or another body.
+    property string body: "earth"
     // The locale of dates and numbers.
     property var locale: Qt.locale()
 
@@ -36,6 +40,17 @@ Item {
         if (!isFinite(root.minuteMs))
             return "";
         const loc = root.locale;
+        if (root.body !== "earth") {
+            return InfoLineText.composeInfoLine({
+                earthShown: false,
+                shownBody: root.body,
+                dateTimeText: loc.toString(new Date(root.minuteMs), Locale.ShortFormat),
+                lunarEclipse: root.body === "moon" && Shadow.lunarEclipseInProgress(root.minuteMs)
+            }, {
+                separator: tr.i18nc("@info info line separator", "  ·  "),
+                lunarEclipse: tr.i18nc("@info the Earth's shadow is on the Moon now", "Lunar eclipse in progress")
+            });
+        }
         const formatNumber = (value, decimals) => Number(value).toLocaleString(loc, 'f', decimals);
         const sun = Astronomy.subsolarOfDate(root.minuteMs);
         const place = root.placeSource === "fallback" ? tr.i18nc("@info default place", "Prague Castle") : root.placeName;

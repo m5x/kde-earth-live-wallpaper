@@ -16,6 +16,7 @@
 // The file is an ECMAScript module that Node imports natively and QML imports with
 // `import "config.mjs" as Config`. No top-level await, no `import.meta`.
 
+import { BODY_IDS } from "./astronomy.mjs";
 import { VIEWS, viewPreset, EARTH_MOON_VIEW } from "./camera.mjs";
 import { wrap180, DEFAULT_ORBIT_SPEED, MOTIONS, DEFAULT_MOTION, DEFAULT_SUN_OFFSET, DEFAULT_MAX_FPS,
     MAXIMUM_QUALITY_FPS, DEFAULT_MAX_INTERVAL_MS } from "./pacing.mjs";
@@ -31,6 +32,14 @@ const freeze = Object.freeze;
 export const CONFIG_VIEWS = freeze(["wholeEarth", "closeUp", "horizon", "sideView", "farOut", EARTH_MOON_VIEW]);
 /** The default view. */
 export const DEFAULT_VIEW = "wholeEarth";
+
+/**
+ * The bodies the configuration entry Body may name: the Earth and astronomy.mjs BODY_IDS (the Moon
+ * and the planets), drawn by shaders/body.frag instead of the Earth (docs/camera.md).
+ */
+export const CONFIG_BODIES = freeze(["earth"].concat(BODY_IDS));
+/** The default body. */
+export const DEFAULT_BODY = "earth";
 
 /** The seven camera parameters in the order of camera.mjs VIEWS. */
 export const CAMERA_KEYS = freeze(["zoom", "pitch", "heading", "tilt", "fov", "shiftX", "shiftY"]);
@@ -89,15 +98,17 @@ function entry(values, name) {
 
 /**
  * The validated settings of the raw configuration entries
- * { View, SideViewLeft, FineTuned, Zoom, Pitch, Heading, Tilt, Fov, ShiftX, ShiftY,
+ * { Body, View, SideViewLeft, FineTuned, Zoom, Pitch, Heading, Tilt, Fov, ShiftX, ShiftY,
  *   PlaceChosen, PlaceName, PlaceLatitude, PlaceLongitude, OrbitSpeed, Motion, MaximumQuality,
  *   InfoLine, NightSky, SkyLabels }:
- * { view, viewId, camera: { zoom, pitch, heading, tilt, fov, shiftX, shiftY }, fineTuned,
+ * { body, view, viewId, camera: { zoom, pitch, heading, tilt, fov, shiftX, shiftY }, fineTuned,
  *   place: { chosen, name, lat, lon }, orbitSpeed, motion, maxFps, infoLine, nightSky,
  *   skyLabels }. Every number is finite.
  *
+ * - body is Body when it is one of CONFIG_BODIES exactly (case-sensitive), otherwise earth.
  * - View outside CONFIG_VIEWS → wholeEarth; viewId is sideViewMirrored for sideView with
- *   SideViewLeft === true, otherwise the view.
+ *   SideViewLeft === true, otherwise the view. With a body other than the Earth, the Earth & Moon
+ *   view gives viewId wholeEarth (view keeps the stored value, so the settings page still shows it).
  * - FineTuned !== true → camera = the view's values; the stored values are ignored.
  *   FineTuned === true → each stored value clamped to RANGES; a rejected value falls back to
  *   the view's value of that parameter.
@@ -117,9 +128,12 @@ function entry(values, name) {
  *   off, their default.
  */
 export function settingsFromValues(values) {
+    const rawBody = entry(values, "Body");
+    const body = typeof rawBody === "string" && CONFIG_BODIES.indexOf(rawBody) >= 0 ? rawBody : DEFAULT_BODY;
     const rawView = entry(values, "View");
     const view = typeof rawView === "string" && CONFIG_VIEWS.indexOf(rawView) >= 0 ? rawView : DEFAULT_VIEW;
-    const viewId = view === "sideView" && entry(values, "SideViewLeft") === true ? "sideViewMirrored" : view;
+    const viewId = view === "sideView" && entry(values, "SideViewLeft") === true ? "sideViewMirrored"
+        : view === EARTH_MOON_VIEW && body !== DEFAULT_BODY ? DEFAULT_VIEW : view;
     const preset = viewPreset(viewId);
 
     const fineTuned = view !== EARTH_MOON_VIEW && entry(values, "FineTuned") === true;
@@ -140,6 +154,7 @@ export function settingsFromValues(values) {
     const speed = toFiniteNumber(entry(values, "OrbitSpeed"));
     const rawMotion = entry(values, "Motion");
     return {
+        body: body,
         view: view,
         viewId: viewId,
         camera: camera,

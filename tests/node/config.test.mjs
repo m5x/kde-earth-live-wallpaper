@@ -69,6 +69,46 @@ test("the Earth & Moon view: never fine-tuned, the Whole Earth values kept unuse
     assert.equal(back.camera.zoom, 3);
 });
 
+test("Body: the Earth by default, the nine bodies accepted exactly, anything else the Earth", () => {
+    assert.deepEqual(config.CONFIG_BODIES, ["earth", "moon", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"]);
+    assert.equal(config.DEFAULT_BODY, "earth");
+    for (const values of [{}, undefined, null, 42, "x"])
+        assert.equal(config.settingsFromValues(values).body, "earth");
+    for (const body of config.CONFIG_BODIES)
+        assert.equal(config.settingsFromValues({ Body: body }).body, body);
+    for (const bad of ["Earth", "MARS", " moon", "moon ", "sun", "pluto", "", "toString", "__proto__", 3, 0, true, null, undefined,
+        NaN, ["moon"], { moon: true }])
+        assert.equal(config.settingsFromValues({ Body: bad }).body, "earth", String(bad));
+});
+
+test("Body with the Earth & Moon view: another body shows Whole Earth, the stored view kept", () => {
+    for (const body of ["moon", "mars", "saturn"]) {
+        const s = config.settingsFromValues({ Body: body, View: "earthMoon" });
+        assert.equal(s.view, "earthMoon", "the stored view is kept for the settings page");
+        assert.equal(s.viewId, "wholeEarth");
+        assert.deepEqual(s.camera, cameraOf("wholeEarth"));
+        assert.equal(s.fineTuned, false);
+    }
+    const earth = config.settingsFromValues({ Body: "earth", View: "earthMoon" });
+    assert.equal(earth.viewId, EARTH_MOON_VIEW);
+});
+
+test("Body leaves every other field as without it", () => {
+    const stored = { View: "horizon", FineTuned: true, Zoom: 3, Pitch: 40, Heading: 90, Tilt: -10, Fov: 50, ShiftX: 1, ShiftY: -1,
+        PlaceChosen: true, PlaceName: "Oslo", PlaceLatitude: 59.91, PlaceLongitude: 10.75, OrbitSpeed: -1, Motion: "sun",
+        MaximumQuality: true, InfoLine: true, NightSky: false, SkyLabels: true };
+    const without = config.settingsFromValues(stored);
+    assert.equal(without.body, "earth");
+    assert.equal(without.fineTuned, true);
+    delete without.body;
+    for (const body of config.CONFIG_BODIES) {
+        const s = config.settingsFromValues(Object.assign({ Body: body }, stored));
+        assert.equal(s.body, body);
+        delete s.body;
+        assert.deepEqual(s, without, body);
+    }
+});
+
 test("unknown or non-string views fall back to Whole Earth", () => {
     for (const view of ["sideViewMirrored", "WholeEarth", "earthmoon", "earthMoon ", "", 42, null, {}, ["closeUp"], ["earthMoon"]]) {
         const s = config.settingsFromValues({ View: view });

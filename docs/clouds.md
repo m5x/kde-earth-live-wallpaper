@@ -74,7 +74,8 @@ after it appears.
 ### When a map is checked
 
 For each live map URL that at least one active view wants (a view is active when it is in `live`
-mode and not paused), the next request is due:
+mode and not paused; a view showing another body than the Earth runs its cloud layer in `off`,
+[renderer.md](renderer.md#other-bodies)), the next request is due:
 
 1. after `n > 0` consecutive failures: a check at the failure time plus min(60, 2^(n−1)) minutes;
 2. otherwise, when no check of this URL has happened in the current window and no view shows a live
@@ -144,7 +145,8 @@ its own request.
 ### Pause, abort and resume
 
 - While a view is paused (the scheduler's `paused`, [pacing.md](pacing.md#pause)) or not in `live`
-  mode, it makes no request and runs no cloud timer.
+  mode, it makes no request and runs no cloud timer; so does a view that shows another body than the
+  Earth, whose cloud layer is in `off` until the Earth is shown again.
 - When no active view wants the URL of the request in flight any more, the request is aborted
   (`XMLHttpRequest.abort()`, or the back images' sources are cleared, which cancels the image load).
   An aborted attempt is neither a check nor a failure.

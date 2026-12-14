@@ -30,7 +30,7 @@ const BY_NAME = Object.fromEntries(ENTRIES.map((e) => [e.name, e]));
 
 test("the schema lists exactly these entries, each with a type, a default and a label", () => {
     assert.deepEqual(ENTRIES.map((e) => e.name + ":" + e.type), [
-        "Motion:String", "View:String", "SideViewLeft:Bool", "FineTuned:Bool",
+        "Motion:String", "Body:String", "View:String", "SideViewLeft:Bool", "FineTuned:Bool",
         "Zoom:Double", "Pitch:Double", "Heading:Double", "Tilt:Double", "Fov:Double", "ShiftX:Double", "ShiftY:Double",
         "PlaceChosen:Bool", "PlaceName:String", "PlaceLatitude:Double", "PlaceLongitude:Double",
         "OrbitSpeed:Double", "Clouds:String", "MaximumQuality:Bool", "InfoLine:Bool", "NightSky:Bool", "SkyLabels:Bool",
@@ -46,6 +46,7 @@ test("the schema lists exactly these entries, each with a type, a default and a 
 test("the defaults are those of docs/decisions.md \"Defaults\"", () => {
     assert.equal(BY_NAME.Motion.default, "fixed", "stay above your place");
     assert.equal(BY_NAME.View.default, "wholeEarth", "Whole Earth");
+    assert.equal(BY_NAME.Body.default, "earth", "the Earth");
     assert.equal(BY_NAME.PlaceChosen.default, "false", "the place is derived from the system");
     assert.equal(BY_NAME.Clouds.default, "live", "live clouds on");
     assert.equal(BY_NAME.MaximumQuality.default, "false", "30 frames per second");

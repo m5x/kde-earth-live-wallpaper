@@ -10,6 +10,10 @@
       <label>Camera motion: fixed (stay above the place), orbit or sun.</label>
       <default>fixed</default>
     </entry>
+    <entry name="Body" type="String">
+      <label>The body shown: earth, moon, mercury, venus, mars, jupiter, saturn, uranus or neptune (docs/camera.md).</label>
+      <default>earth</default>
+    </entry>
     <entry name="View" type="String">
       <label>Built-in view: wholeEarth, closeUp, horizon, sideView, farOut or earthMoon (docs/camera.md).</label>
       <default>wholeEarth</default>

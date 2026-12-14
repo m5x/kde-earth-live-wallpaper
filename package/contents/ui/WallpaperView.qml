@@ -7,12 +7,15 @@
 // its own camera, it is a cut. While no place is chosen, DefaultPlace.qml
 // (loaded only then) derives one offline (docs/place.md). The EarthView is created once the
 // place is known, so the first frame shows it and no flight follows start-up. The info line
-// (InfoLine.qml) is loaded above it only while it is switched on.
+// (InfoLine.qml) is loaded above it only while it is switched on. With another body shown instead
+// of the Earth (Body), the camera stands over that body's first place (bodylook.mjs firstPlace) and a
+// change of the body is a cut.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import "config.mjs" as Config
 import "place.mjs" as Place
+import "bodylook.mjs" as BodyLook
 
 Item {
     id: root
@@ -26,6 +29,7 @@ Item {
     readonly property var settings: {
         const c = root.configuration;
         return Config.settingsFromValues(c ? {
+            Body: c.Body,
             View: c.View,
             SideViewLeft: c.SideViewLeft,
             FineTuned: c.FineTuned,
@@ -54,6 +58,9 @@ Item {
     readonly property var defaultPlace: defaultPlaceLoader.status === Loader.Ready && readings.place
         ? readings.place : Place.defaultPlace(null, null)
     readonly property var place: root.settings.place.chosen ? root.settings.place : root.defaultPlace
+    // The place the camera stands over: the place for the Earth, the body's first place otherwise.
+    readonly property var cameraPlace: root.settings.body === Config.DEFAULT_BODY ? root.place
+        : BodyLook.firstPlace(root.settings.body)
     // Read-only, for the info line: the place's name and where it comes from ("chosen",
     // "timezone", "region" or "fallback").
     readonly property string placeName: root.place.name
@@ -117,6 +124,8 @@ Item {
             placeSource: root.placeSource
             minuteMs: viewLoader.item ? (viewLoader.item as EarthView).minuteMs : NaN
             liveCloudsShown: viewLoader.item ? (viewLoader.item as EarthView).liveCloudsShown : false
+            // The body drawn as of the last scheduler update, so that the line changes with the picture.
+            body: viewLoader.item ? (viewLoader.item as EarthView).shownBody : "earth"
         }
     }
 
@@ -127,6 +136,7 @@ Item {
             id: earthView
             objectName: "earthView"
 
+            body: root.settings.body
             view: root.settings.viewId
             zoom: root.settings.camera.zoom
             pitch: root.settings.camera.pitch
@@ -135,8 +145,8 @@ Item {
             fov: root.settings.camera.fov
             shiftX: root.settings.camera.shiftX
             shiftY: root.settings.camera.shiftY
-            lat: root.place.lat
-            lon: root.place.lon
+            lat: root.cameraPlace.lat
+            lon: root.cameraPlace.lon
             motion: root.settings.motion
             orbitSpeed: root.settings.orbitSpeed
             maxFps: root.settings.maxFps

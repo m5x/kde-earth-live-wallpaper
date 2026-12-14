@@ -77,7 +77,7 @@ Kirigami.FormLayout {
         Layout.fillWidth: true
         Layout.maximumWidth: section.textWidth
         wrapMode: Text.WordWrap
-        text: tr.i18nc("@info", "Moon map: Solar System Scope (solarsystemscope.com), licensed under CC BY 4.0, modified.")
+        text: tr.i18nc("@info", "Moon and planet maps: Solar System Scope (solarsystemscope.com), licensed under CC BY 4.0, modified.")
     }
 
     QQC2.Label {

@@ -385,20 +385,28 @@ Item {
 
         // The info line with another body at a pinned clock: the body's name, the date and time, where
         // the Sun is overhead on it and its distance; not the place. The Moon at a lunar-eclipse
-        // instant ends with the notice.
+        // instant ends with the notice; Venus at inferior conjunction as seen from the Earth (the
+        // motion passed through WallpaperView and EarthView.effectiveMotion) with the night-side note.
         function test_bodyInfoLine_data() {
             return [
                 { tag: "jupiter", body: "jupiter", clock: Date.UTC(2026, 0, 15, 12, 0), name: "Jupiter",
                     last: "AU from the Earth" },
                 { tag: "moon-lunar-eclipse", body: "moon", clock: Date.UTC(2026, 2, 3, 11, 33), name: "Moon",
-                    last: "Lunar eclipse in progress" }
+                    last: "Lunar eclipse in progress" },
+                { tag: "venus-inferior-conjunction", body: "venus", motion: "fromEarth", clock: Date.UTC(2026, 9, 24, 14, 0),
+                    name: "Venus", last: "we see its night side (" + Number(0.6).toLocaleString(Qt.locale(), 'f', 1) + " % lit)" }
             ];
         }
 
         function test_bodyInfoLine(data) {
-            const r = create(config({ Body: data.body, InfoLine: true, PlaceChosen: true, PlaceName: "Oslo", PlaceLatitude: 59.91,
-                PlaceLongitude: 10.75 }));
+            const entries = { Body: data.body, InfoLine: true, PlaceChosen: true, PlaceName: "Oslo", PlaceLatitude: 59.91,
+                PlaceLongitude: 10.75 };
+            if (data.motion !== undefined)
+                entries.Motion = data.motion;
+            const r = create(config(entries));
             r.view.clockStart = data.clock;
+            if (data.motion !== undefined)
+                compare(r.view.effectiveMotion, data.motion);
             waitBodyShown(r);
             const line = findChild(r.wallpaper, "infoLine");
             verify(line, "the info line is loaded");

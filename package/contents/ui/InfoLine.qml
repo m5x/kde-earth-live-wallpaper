@@ -13,7 +13,10 @@
 // timer, no animation, no clock read; the eclipse notices switch on the minute ticks. With another
 // body shown instead of the Earth (body), it shows the body's name, the date and time, where the Sun is
 // overhead on the body and its distance from the Earth (bodylook.mjs bodyStateForMotion for the
-// shown minute: with the light-time in "fromEarth"), and for the Moon the lunar-eclipse notice; with
+// shown minute: with the light-time in "fromEarth"), in "fromEarth" while the body stands almost
+// exactly between the Earth and the Sun (less than 6 % of its disc lit, bodylook.mjs litFromEarth)
+// upstream's note "almost exactly between the Earth and the Sun – we see its night side (… % lit)",
+// switching on the minute ticks like the eclipse notices, and for the Moon the lunar-eclipse notice; with
 // the Sun shown, its name, the date and time and its distance from the Earth (astronomy.mjs
 // earthSunDistanceAu for the shown minute); while NASA's live image of the Sun is shown, the name is
 // "Sun (live image: NASA SDO)" (upstream's), changing with sunLiveImageShown.
@@ -86,12 +89,14 @@ Item {
         if (root.body !== "earth") {
             const state = BodyLook.bodyStateForMotion(root.body, root.motion, root.minuteMs);
             const distance = InfoLineText.distanceParts(state.earthDistance, Astronomy.AU_KM);
+            const lit = BodyLook.litFromEarth(root.body, root.motion, state);
             return InfoLineText.composeInfoLine({
                 body: {
                     id: root.body,
                     name: names.bodyName(root.body),
                     distanceUnit: distance.unit,
-                    distanceText: formatNumber(distance.value, distance.unit === "km" ? 0 : 2)
+                    distanceText: formatNumber(distance.value, distance.unit === "km" ? 0 : 2),
+                    nightSideLitText: BodyLook.seesNightSide(lit) ? formatNumber(lit * 100, 1) : ""
                 },
                 dateTimeText: loc.toString(new Date(root.minuteMs), Locale.ShortFormat),
                 sunLatText: latText(state.sun.lat),
@@ -102,6 +107,8 @@ Item {
                 sunOverhead: sunOverhead,
                 distanceAu: distanceAu,
                 distanceKm: distanceKm,
+                nightSide: (t) => tr.i18nc("@info the shown body stands almost exactly between the Earth and the Sun, %1 the lit percentage of its disc",
+                    "almost exactly between the Earth and the Sun – we see its night side (%1 % lit)", t),
                 lunarEclipse: tr.i18nc("@info the Earth's shadow is on the Moon now", "Lunar eclipse in progress")
             });
         }

@@ -241,7 +241,10 @@ now, with its real phase (upstream's motion `earth`, `targetLon`/`targetLat` in
 - the state is `bodylook.mjs` `bodyStateForMotion(body, "fromEarth", t)`, which is
   `astronomy.mjs` `bodyState(body, t, { lightTime: true })`: the body as its light now reaching the
   Earth left it. The same helper gives the scheduler's camera, the body's Sun in the shader, the night
-  sky's exposure and the info line, so all four agree;
+  sky's exposure and the info line, so all four agree. From it `bodylook.mjs` `litFromEarth` gives the
+  share of the disc lit as seen from the Earth; below 6 % the night side of every body but the Moon is
+  raised slightly ([renderer.md](renderer.md#other-bodies)) and the info line adds its night-side note
+  ([settings.md](settings.md#info-line)), as in Earth Now;
 - longitude `pacing.mjs` `cameraLonAt({ motion: "fromEarth", subEarthLon })`, the sub-Earth longitude
   wrapped; latitude `cameraLatAt({ motion: "fromEarth", subEarthLat })`, the sub-Earth latitude (every
   other motion keeps the place's latitude);

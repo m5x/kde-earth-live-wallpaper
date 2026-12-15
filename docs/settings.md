@@ -267,7 +267,14 @@ in km below 0.02 AU (only the Moon) and otherwise in AU with two decimals, for e
 `Jupiter  ·  15 01 2026 12:00  ·  Sun overhead at 1.4° N, 20.9° W  ·  4.23 AU from the Earth`; for
 the Moon the lunar-eclipse notice too. No place name, no live-clouds note and no solar-eclipse notice.
 In "As seen from the Earth" the sub-solar point and the distance are those of the light reaching the
-Earth now, as the picture shows them. With the Sun the line shows its name, the date and time and its
+Earth now, as the picture shows them. In that motion, while the body stands almost exactly between
+the Earth and the Sun (less than 6 % of its disc lit: Venus and Mercury near inferior conjunction, the
+Moon around new Moon), the line adds "almost exactly between the Earth and the Sun – we see its night
+side (… % lit)" after the distance, as in Earth Now, for example
+`Venus  ·  24 10 2026 14:00  ·  Sun overhead at 1.2° N, 155.5° E  ·  0.27 AU from the Earth  ·  almost exactly between the Earth and the Sun – we see its night side (0.6 % lit)`
+(2026-10-24 14:00 UTC). The note appears and disappears on the minute; the picture then brightens
+the night side of Venus and Mercury slightly so the planet's silhouette stays visible
+([renderer.md](renderer.md#other-bodies)). With the Sun the line shows its name, the date and time and its
 distance from the Earth, between 0.98 AU in early January and 1.02 AU in early July, for example
 `Sun  ·  20 03 2026 14:05  ·  1.00 AU from the Earth` (Earth Now shows a constant 1.00 AU); no
 sub-solar point and no eclipse notice. While NASA's [live image](#live-image-of-the-sun) is shown the

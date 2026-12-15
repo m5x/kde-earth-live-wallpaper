@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Checks of package/contents/ui/infoline.mjs: the composition of the info line (with and
 // without the place, with and without live clouds and the solar- and lunar-eclipse notices, the separator and
-// texts from the translator; another body's line through the chain InfoLine.qml uses), the
+// texts from the translator; another body's line through the chain InfoLine.qml uses, with the
+// night-side note near inferior conjunction and around new Moon as seen from the Earth), the
 // distance's unit (km below 0.02 AU)
 // and the coordinate format (one decimal, hemisphere from the value as shown, the locale's
 // number format passed in).
@@ -10,7 +11,7 @@ import assert from "node:assert/strict";
 
 import { composeInfoLine, distanceParts, formatCoordinate, KM_BELOW_AU } from "../../package/contents/ui/infoline.mjs";
 import { AU_KM, BODY_IDS, bodyState, earthSunDistanceAu } from "../../package/contents/ui/astronomy.mjs";
-import { bodyStateForMotion } from "../../package/contents/ui/bodylook.mjs";
+import { bodyStateForMotion, litFromEarth, seesNightSide } from "../../package/contents/ui/bodylook.mjs";
 import { lunarEclipseInProgress } from "../../package/contents/ui/shadow.mjs";
 
 // A stub translator: English texts, as the package ships them.
@@ -22,6 +23,7 @@ const EN = {
     lunarEclipse: "Lunar eclipse in progress",
     distanceAu: (text) => text + " AU from the Earth",
     distanceKm: (text) => text + " km from the Earth",
+    nightSide: (text) => "almost exactly between the Earth and the Sun – we see its night side (" + text + " % lit)",
     sunLiveImage: "Sun (live image: NASA SDO)",
 };
 // A stub with recognisable texts, to show that every text comes from the translator.
@@ -33,6 +35,7 @@ const MARKED = {
     lunarEclipse: "[lunar]",
     distanceAu: (text) => "[au " + text + "]",
     distanceKm: (text) => "[km " + text + "]",
+    nightSide: (text) => "[night " + text + "]",
     sunLiveImage: "[sdo]",
 };
 
@@ -131,7 +134,8 @@ test("distanceParts: km below 0.02 AU (rounded), AU from 0.02 on", () => {
 });
 
 // The chain InfoLine.qml uses for another body: bodyStateForMotion (with the light-time in
-// "fromEarth") → formatCoordinate → distanceParts → composeInfoLine, with the C locale's numbers.
+// "fromEarth") → formatCoordinate → distanceParts, litFromEarth → seesNightSide → composeInfoLine,
+// with the C locale's numbers.
 const NAMES = { moon: "Moon", mercury: "Mercury", venus: "Venus", mars: "Mars", jupiter: "Jupiter", saturn: "Saturn",
     uranus: "Uranus", neptune: "Neptune" };
 const C_GROUPED = (value, decimals) => value.toLocaleString("en-US", { minimumFractionDigits: decimals,
@@ -140,9 +144,11 @@ const C_GROUPED = (value, decimals) => value.toLocaleString("en-US", { minimumFr
 function lineThroughTheChain(body, motion, timeMs) {
     const state = bodyStateForMotion(body, motion, timeMs);
     const distance = distanceParts(state.earthDistance, AU_KM);
+    const lit = litFromEarth(body, motion, state);
     return composeInfoLine({
         body: { id: body, name: NAMES[body], distanceUnit: distance.unit,
-            distanceText: C_GROUPED(distance.value, distance.unit === "km" ? 0 : 2) },
+            distanceText: C_GROUPED(distance.value, distance.unit === "km" ? 0 : 2),
+            nightSideLitText: seesNightSide(lit) ? C_GROUPED(lit * 100, 1) : "" },
         dateTimeText: "15 01 2026 12:00",
         sunLatText: formatCoordinate(state.sun.lat, N, S, C_NUMBER),
         sunLonText: formatCoordinate(state.sun.lon, E, W, C_NUMBER),
@@ -235,6 +241,38 @@ test("the Moon at a lunar-eclipse instant has the notice and Mars at that instan
     assert.equal(lunarEclipseInProgress(t), true);
     assert.ok(lineThroughTheChain("moon", "fixed", t).endsWith("  ·  Lunar eclipse in progress"));
     assert.ok(!lineThroughTheChain("mars", "fixed", t).includes("Lunar eclipse"));
+});
+
+const NIGHT_NOTE = "  ·  almost exactly between the Earth and the Sun – we see its night side (";
+
+test("Venus at inferior conjunction as seen from the Earth: the night-side note after the distance", () => {
+    const t = Date.UTC(2026, 9, 24, 14, 0);
+    const line = lineThroughTheChain("venus", "fromEarth", t);
+    assert.ok(line.endsWith(" AU from the Earth" + NIGHT_NOTE + "0.6 % lit)"), line);
+    assert.ok(!lineThroughTheChain("venus", "fixed", t).includes("night side"), "no note in another motion");
+    for (const motion of ["sun", "orbit"])
+        assert.ok(!lineThroughTheChain("venus", motion, t).includes("night side"), motion);
+});
+
+test("the Moon around new Moon as seen from the Earth has the note too", () => {
+    const line = lineThroughTheChain("moon", "fromEarth", Date.UTC(2026, 0, 18, 18, 0));
+    assert.ok(line.endsWith(" km from the Earth" + NIGHT_NOTE + "0.1 % lit)"), line);
+});
+
+test("the night-side note: after the distance, before the lunar-eclipse notice, from the translator", () => {
+    const venus = Object.assign({}, PARTS, { body: { id: "venus", name: "Venus", distanceText: "0.27", distanceUnit: "au",
+        nightSideLitText: "0.6" } });
+    assert.equal(composeInfoLine(venus, MARKED), "Venus | 20 03 2026 14:05 | [sun 0.1° S 32.6° W] | [au 0.27] | [night 0.6]");
+    const moon = Object.assign({}, PARTS, { lunarEclipse: true, body: { id: "moon", name: "Moon", distanceText: "384,400",
+        distanceUnit: "km", nightSideLitText: "3.1" } });
+    assert.equal(composeInfoLine(moon, MARKED), "Moon | 20 03 2026 14:05 | [sun 0.1° S 32.6° W] | [km 384,400] | [night 3.1] | [lunar]");
+    for (const value of ["", undefined, null, 0.6])
+        assert.equal(composeInfoLine(Object.assign({}, venus, { body: Object.assign({}, venus.body, { nightSideLitText: value }) }), MARKED),
+            "Venus | 20 03 2026 14:05 | [sun 0.1° S 32.6° W] | [au 0.27]", String(value));
+    // The Sun ignores it.
+    const sun = { body: { id: "sun", name: "Sun", distanceUnit: "au", distanceText: "0.98", nightSideLitText: "0.6" },
+        dateTimeText: "DATE TIME" };
+    assert.equal(composeInfoLine(sun, MARKED), "Sun | DATE TIME | [au 0.98]");
 });
 
 test("coordinates: one decimal, hemisphere from the sign, the magnitude without a sign", () => {

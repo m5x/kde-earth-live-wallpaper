@@ -17,6 +17,11 @@
 //   January 2026, the camera over the sub-Earth point with the light-time (bodylook.mjs
 //   bodyStateForMotion), and with the grey fixture map the half phase (lit towards the Sun, dark
 //   away from it);
+// - near inferior conjunction as seen from the Earth (bodylook.mjs nightAmbient, upstream's frame()):
+//   a reference of Venus at its October 2026 inferior conjunction, the body shader's ambient raised
+//   by 0.012 per channel for Venus and Mercury and not in another motion or for the Moon, and with
+//   the grey fixture map Venus's night side raised to the shader's night term against the same view
+//   in the motion "fixed", the Moon around new Moon unchanged;
 // - the band flow (shaders/body.frag, bandAnimation): references of Jupiter in Close-up over the
 //   Great Red Spot at two instants a quarter cycle apart that differ in the flow, the same two
 //   instants equal with the band animation off, the vortex at the Great Red Spot and not at its
@@ -513,11 +518,13 @@ Item {
         // Sun and its sub-Earth point (with the light-time) is closest to 90° while it decreases.
         readonly property string firstQuarter: "2026-01-26T05:00:00Z"
 
-        function checkFromEarthCamera(r, body) {
+        // The scheduler shows the instant time (ISO text; the first quarter when omitted) in the motion
+        // fromEarth, its camera over the body's sub-Earth point with the light-time; returns that state.
+        function checkFromEarthCamera(r, body, time) {
             const scheduler = findChild(r.view, "redrawScheduler");
             compare(scheduler.effectiveMotion, "fromEarth");
             const state = BodyLook.bodyStateForMotion(body, "fromEarth", scheduler.timeMs);
-            compare(scheduler.timeMs, new Date(firstQuarter).getTime());
+            compare(scheduler.timeMs, new Date(time === undefined ? firstQuarter : time).getTime());
             compare(scheduler.targetCamera.lat, Pacing.cameraLatAt({ motion: "fromEarth", placeLat: 0, subEarthLat: state.earth.lat }));
             compare(scheduler.targetCamera.lon, Pacing.cameraLonAt({ motion: "fromEarth", placeLon: 0, timeMs: scheduler.timeMs,
                 orbitOriginMs: 0, orbitBaseLon: 0, speed: 0, subsolarLon: 0, sunOffset: 0, subEarthLon: state.earth.lon }));
@@ -568,6 +575,131 @@ Item {
             console.log("bodies: the Moon as seen from the Earth at its first quarter " + JSON.stringify(values));
             verify(values.lit > 60, "lit towards the Sun: " + values.lit);
             verify(values.dark < 25, "dark away from it: " + values.dark);
+        }
+
+        // --- Near inferior conjunction -------------------------------------------------------
+
+        // Venus's 2026 inferior conjunction: the hour of 2025–2026 where the least of its disc is lit
+        // as seen from the Earth (bodylook.mjs litFromEarth, about 0.6 %); Mercury's 2026 November
+        // one (about 0.01 %); a January 2026 new Moon (about 0.1 %).
+        readonly property string venusConjunction: "2026-10-24T14:00:00Z"
+        readonly property string mercuryConjunction: "2026-11-04T15:00:00Z"
+        readonly property string newMoon: "2026-01-18T18:00:00Z"
+
+        function srgbToLinear(c) {
+            return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        }
+
+        function linearToSrgb(c) {
+            c = Math.min(Math.max(c, 0), 1);
+            return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+        }
+
+        // The colour of the surface point nearest the camera: { red, green, blue, luminance, mu0 },
+        // mu0 the cosine of the Sun's height there (sun: the body's Sun, a unit vector).
+        function nearestPoint(r, sun) {
+            const n = norm(Camera.cameraBasis(r.params).position);
+            const s = project(r, n);
+            verify(inside(r, s, 2), "the nearest point in frame");
+            const x = Math.floor(s.x), y = Math.floor(s.y);
+            return { red: r.image.red(x, y), green: r.image.green(x, y), blue: r.image.blue(x, y),
+                luminance: luminance(r.image, x, y), mu0: dot(n, sun) };
+        }
+
+        function test_inferiorConjunctionReference_data() {
+            return orientations.map(o => ({ tag: o.name, size: o }));
+        }
+
+        // The reference: Venus as seen from the Earth at inferior conjunction, the shipped map; its
+        // night side raised (upstream's frame()), the thin lit edge and the halo towards the Sun.
+        function test_inferiorConjunctionReference(data) {
+            const r = render({ body: "venus", time: venusConjunction, motion: "fromEarth", view: "wholeEarth" }, data.size);
+            compare(r.view.shownBody, "venus");
+            const state = checkFromEarthCamera(r, "venus", venusConjunction);
+            const lit = BodyLook.litFromEarth("venus", "fromEarth", state);
+            verify(lit < 0.06, "Venus shows its night side: lit " + lit);
+            r.image.save(localPath("../../build/render/body-venus-inferior-conjunction-" + data.tag + ".png"));
+        }
+
+        function test_nightSideAmbient_data() {
+            return orientations.map(o => ({ tag: o.name, size: o }));
+        }
+
+        // The body shader's ambient: raised by 0.012 per channel for Venus and Mercury as seen from the
+        // Earth at inferior conjunction; the look's for Venus in another motion and for the Moon.
+        function test_nightSideAmbient(data) {
+            const cases = [
+                { body: "venus", time: venusConjunction, motion: "fromEarth", boost: 0.012 },
+                { body: "mercury", time: mercuryConjunction, motion: "fromEarth", boost: 0.012 },
+                { body: "venus", time: venusConjunction, motion: "fixed", boost: 0 },
+                { body: "moon", time: newMoon, motion: "fromEarth", boost: 0 }
+            ];
+            for (const c of cases) {
+                const r = render(fixtureProps(c.body, c.time, 0, 0, { motion: c.motion, view: "wholeEarth" }), data.size);
+                const look = BodyLook.bodyLook(c.body).ambient;
+                const ambient = findChild(r.view, "bodyEffect").ambient;
+                const what = c.body + " " + c.motion + ": " + ambient;
+                fuzzyCompare(ambient.x, look[0] + c.boost, 1e-6, what);
+                fuzzyCompare(ambient.y, look[1] + c.boost, 1e-6, what);
+                fuzzyCompare(ambient.z, look[2] + c.boost, 1e-6, what);
+                r.view.visible = false;
+                r.view.destroy();
+            }
+        }
+
+        function test_nightSideRaised_data() {
+            return orientations.map(o => ({ tag: o.name, size: o }));
+        }
+
+        // The symptom, with the grey fixture map: Venus at inferior conjunction as seen from the Earth
+        // against Venus in the motion "fixed" over the same sub-Earth point (geometric, no raise). At
+        // the surface point nearest the camera the raised night side matches the shader's night term
+        // (#808080 decoded × (ambient + 0.012) · 2.5, encoded), the plain one stays black.
+        function test_nightSideRaised(data) {
+            const t = new Date(venusConjunction).getTime();
+            const raised = render(fixtureProps("venus", venusConjunction, 0, 0, { motion: "fromEarth", view: "wholeEarth" }), data.size);
+            const state = checkFromEarthCamera(raised, "venus", venusConjunction);
+            const a = nearestPoint(raised, Astronomy.latLonToVec(state.sun.lat, state.sun.lon));
+            raised.view.visible = false;
+            raised.view.destroy();
+            const geometric = Astronomy.bodyState("venus", t);
+            const plain = render(fixtureProps("venus", venusConjunction, geometric.earth.lat, geometric.earth.lon,
+                { motion: "fixed", view: "wholeEarth" }), data.size);
+            const n = norm(Camera.cameraBasis(plain.params).position);
+            verify(dot(n, Astronomy.latLonToVec(geometric.earth.lat, geometric.earth.lon)) > 0.9999, "the camera over the sub-Earth point");
+            const b = nearestPoint(plain, Astronomy.latLonToVec(geometric.sun.lat, geometric.sun.lon));
+            verify(a.mu0 < -0.9 && b.mu0 < -0.9, "the night side: mu0 " + a.mu0 + ", " + b.mu0);
+            const grey = srgbToLinear(128 / 255), look = BodyLook.bodyLook("venus").ambient;
+            const channel = (i) => 255 * linearToSrgb(grey * (look[i] + 0.012) * 2.5);
+            const expected = 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
+            console.log("bodies: night side near inferior conjunction " + JSON.stringify({ raised: a.luminance,
+                plain: b.luminance, expected: expected }));
+            verify(b.luminance <= 3, "without the raise the night side is black: " + b.luminance);
+            verify(a.luminance >= b.luminance + 12, "the raised night side is visible: " + a.luminance + " vs " + b.luminance);
+            verify(Math.abs(a.luminance - expected) <= 3, "the raised night side is the shader's: " + a.luminance + " vs " + expected);
+        }
+
+        function test_newMoonNotRaised_data() {
+            return orientations.map(o => ({ tag: o.name, size: o }));
+        }
+
+        // The Moon around new Moon as seen from the Earth keeps its own night-side ambient: the same
+        // blue as in the motion "fixed" over its geometric sub-Earth point.
+        function test_newMoonNotRaised(data) {
+            const t = new Date(newMoon).getTime();
+            const fromEarth = render(fixtureProps("moon", newMoon, 0, 0, { motion: "fromEarth", view: "wholeEarth" }), data.size);
+            const state = checkFromEarthCamera(fromEarth, "moon", newMoon);
+            verify(BodyLook.litFromEarth("moon", "fromEarth", state) < 0.06, "the Moon shows its night side");
+            const a = nearestPoint(fromEarth, Astronomy.latLonToVec(state.sun.lat, state.sun.lon));
+            fromEarth.view.visible = false;
+            fromEarth.view.destroy();
+            const geometric = Astronomy.bodyState("moon", t);
+            const fixed = render(fixtureProps("moon", newMoon, geometric.earth.lat, geometric.earth.lon,
+                { motion: "fixed", view: "wholeEarth" }), data.size);
+            const b = nearestPoint(fixed, Astronomy.latLonToVec(geometric.sun.lat, geometric.sun.lon));
+            console.log("bodies: the Moon's night side around new Moon " + JSON.stringify({ fromEarth: a.blue, fixed: b.blue }));
+            verify(a.mu0 < -0.9 && b.mu0 < -0.9, "the night side: mu0 " + a.mu0 + ", " + b.mu0);
+            verify(Math.abs(a.blue - b.blue) <= 1, "the Moon is not raised: blue " + a.blue + " vs " + b.blue);
         }
 
         // --- The band flow -------------------------------------------------------------------

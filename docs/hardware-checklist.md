@@ -351,7 +351,10 @@ Configure Appearance…:
 7. **As seen from the Earth:** the Moon in this motion shows its phase as it is in the sky tonight
    (compare with a phase calendar), its near side facing you; the place buttons do not move the camera
    in this motion. The reference `tests/render/reference/body-moon-fromearth-*.png` is the first
-   quarter of 2026-01-26.
+   quarter of 2026-01-26. Venus in this motion near inferior conjunction (for example 2026-10-24) shows a dark
+   disc whose night side is faintly visible, with a thin lit edge towards the Sun, and the info line ends
+   with "almost exactly between the Earth and the Sun – we see its night side (… % lit)"; compare with
+   `tests/render/reference/body-venus-inferior-conjunction-*.png` (2026-10-24 14:00 UTC).
 8. **The band animation on Jupiter,** on both 4K screens, in Whole Globe and Close-up (scenarios 11d
    and 11e of [measurement.md](measurement.md#other-body-scenarios)): the bands drift slowly against
    each other and the Great Red Spot turns, smoothly, without a visible jump when the flow's 24 s cycle

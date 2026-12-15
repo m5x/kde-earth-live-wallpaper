@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
 //
 // The bodies' look (package/contents/ui/bodylook.mjs) against upstream: web/planets.js BODIES,
-// imported from the read-only snapshot as tests/node/astronomy.upstream.test.mjs does, and
-// app/main.swift Planet.places (the first place of each body).
+// imported from the read-only snapshot as tests/node/astronomy.upstream.test.mjs does,
+// app/main.swift Planet.places (the first place of each body), and web/index.html's STORMS and
+// near-inferior-conjunction rule (the lit share seen from the Earth and the night-side boost).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import * as bodylook from "../../package/contents/ui/bodylook.mjs";
-import { BODY_IDS, bodyState, latLonToVec } from "../../package/contents/ui/astronomy.mjs";
+import { BODY_IDS, bodyState, earthSunDistanceAu, latLonToVec } from "../../package/contents/ui/astronomy.mjs";
 
 // planets.js has no imports of its own, so a data: URL loads it as an ECMAScript module.
 const upstreamSource = readFileSync(new URL("../../reference/earth-now/web/planets.js", import.meta.url));
@@ -216,4 +217,95 @@ test("sunPhase: the instant's seconds modulo 100 000 s", () => {
     for (const bad of [NaN, Infinity, -Infinity, undefined, null, "1"])
         assert.equal(bodylook.sunPhase(bad), 0, String(bad));
     assert.ok(bodylook.sunPhase(-1500) >= 0);
+});
+
+// --- Near inferior conjunction (upstream's frame(), web/index.html lines 1993–2003) -------------
+
+// The lit share of the disc from the phase angle of the triangle body–Earth–Sun (law of cosines on
+// bodyState's distances and the Earth–Sun distance), independent of the body frame's lat/lon.
+function litByPhase(body, t) {
+    const s = bodyState(body, t, { lightTime: true });
+    const r = s.sunDistance, d = s.earthDistance, R = earthSunDistanceAu(t);
+    return (1 + (r * r + d * d - R * R) / (2 * r * d)) / 2;
+}
+
+function near(actual, expected, eps, what) {
+    assert.equal(actual.length, expected.length, what);
+    for (let i = 0; i < expected.length; i++)
+        assert.ok(Math.abs(actual[i] - expected[i]) <= eps, what + " [" + i + "] " + actual[i] + " vs " + expected[i]);
+}
+
+test("the near-inferior-conjunction constants are upstream's", () => {
+    const rule = /litFromEarth < ([0-9.]+) && shownBody !== 'moon' \? ([0-9.]+) : 0/.exec(indexSource);
+    assert.ok(rule, "index.html has the ambient boost");
+    assert.equal(bodylook.NIGHT_SIDE_LIT_BELOW, Number(rule[1]));
+    assert.equal(bodylook.NIGHT_SIDE_AMBIENT_BOOST, Number(rule[2]));
+    const note = /dist \+ \(litFromEarth < ([0-9.]+) \?/.exec(indexSource);
+    assert.ok(note, "index.html has the info-line note");
+    assert.equal(bodylook.NIGHT_SIDE_LIT_BELOW, Number(note[1]));
+});
+
+test("Venus at inferior conjunction: its night side raised in fromEarth only", () => {
+    const t = Date.UTC(2026, 9, 24, 14);
+    const state = bodylook.bodyStateForMotion("venus", "fromEarth", t);
+    const lit = bodylook.litFromEarth("venus", "fromEarth", state);
+    assert.ok(lit < 0.01, "lit " + lit);
+    assert.ok(Math.abs(lit - litByPhase("venus", t)) < 1e-6, "lit " + lit + " vs phase " + litByPhase("venus", t));
+    assert.equal(bodylook.seesNightSide(lit), true);
+    const ambient = bodylook.nightAmbient("venus", "fromEarth", state);
+    near(ambient, [0.0126, 0.0126, 0.0127], 1e-12, "venus fromEarth");
+    assert.ok(!Object.isFrozen(ambient) && Array.isArray(ambient));
+    for (const motion of ["fixed", "sun", "orbit"]) {
+        const other = bodylook.bodyStateForMotion("venus", motion, t);
+        assert.equal(bodylook.litFromEarth("venus", motion, other), 1, motion);
+        assert.deepEqual(bodylook.nightAmbient("venus", motion, other), Array.from(bodylook.BODY_LOOK.venus.ambient), motion);
+    }
+});
+
+test("Mercury is raised near inferior conjunction, the Moon around new Moon is not", () => {
+    const tm = Date.UTC(2026, 10, 4, 15);
+    const mercury = bodylook.bodyStateForMotion("mercury", "fromEarth", tm);
+    assert.ok(bodylook.litFromEarth("mercury", "fromEarth", mercury) < 0.06);
+    near(bodylook.nightAmbient("mercury", "fromEarth", mercury),
+        bodylook.BODY_LOOK.mercury.ambient.map((a) => a + 0.012), 1e-12, "mercury");
+    const tn = Date.UTC(2026, 0, 18, 18);
+    const moon = bodylook.bodyStateForMotion("moon", "fromEarth", tn);
+    const lit = bodylook.litFromEarth("moon", "fromEarth", moon);
+    assert.ok(lit < 0.06, "moon lit " + lit);
+    assert.ok(Math.abs(lit - litByPhase("moon", tn)) < 1e-6, "moon lit " + lit + " vs phase " + litByPhase("moon", tn));
+    assert.deepEqual(bodylook.nightAmbient("moon", "fromEarth", moon), Array.from(bodylook.BODY_LOOK.moon.ambient));
+});
+
+test("Mars and the outer planets never show their night side from the Earth", () => {
+    const start = Date.UTC(2025, 0, 1), end = Date.UTC(2027, 0, 1);
+    for (const body of ["mars", "jupiter", "saturn", "uranus", "neptune"]) {
+        let least = 1;
+        for (let t = start; t < end; t += 6 * 3600000) {
+            const state = bodylook.bodyStateForMotion(body, "fromEarth", t);
+            const lit = bodylook.litFromEarth(body, "fromEarth", state);
+            least = Math.min(least, lit);
+            assert.equal(bodylook.seesNightSide(lit), false, body + " " + new Date(t).toISOString());
+            assert.deepEqual(bodylook.nightAmbient(body, "fromEarth", state), Array.from(bodylook.BODY_LOOK[body].ambient));
+        }
+        console.log("bodylook: " + body + " least lit from the Earth in 2025–2026 " + (least * 100).toFixed(1) + " %");
+    }
+});
+
+test("seesNightSide, the Earth and the Sun", () => {
+    assert.equal(bodylook.seesNightSide(0.0599), true);
+    assert.equal(bodylook.seesNightSide(0), true);
+    assert.equal(bodylook.seesNightSide(0.06), false);
+    assert.equal(bodylook.seesNightSide(1), false);
+    for (const bad of [NaN, -Infinity, undefined, null, "0.01"])
+        assert.equal(bodylook.seesNightSide(bad), false, String(bad));
+    const t = Date.UTC(2026, 9, 24, 14);
+    const venus = bodyState("venus", t, { lightTime: true });
+    assert.equal(bodylook.litFromEarth("earth", "fromEarth", null), 1);
+    assert.equal(bodylook.litFromEarth("sun", "fromEarth", null), 1);
+    assert.equal(bodylook.litFromEarth("earth", "fromEarth", venus), 1);
+    assert.equal(bodylook.litFromEarth("sun", "fromEarth", venus), 1);
+    assert.equal(bodylook.litFromEarth("venus", "fromEarth", null), 1);
+    assert.equal(bodylook.nightAmbient("earth", "fromEarth", null), null);
+    assert.equal(bodylook.nightAmbient("sun", "fromEarth", venus), null);
+    near(bodylook.nightAmbient("venus", "fromEarth", null), Array.from(bodylook.BODY_LOOK.venus.ambient), 0, "venus without a state");
 });

@@ -713,7 +713,7 @@ Settings link the library and load it on their main thread at start.
 ## Translations
 
 The package ships in English. Every user-visible text of the settings page and the info line (its
-solar- and lunar-eclipse notices included), and every
+solar- and lunar-eclipse notices and its night-side note near inferior conjunction included), and every
 constellation name and common name of a deep-sky object in the night sky, is a message of the
 translation domain `plasma_wallpaper_io.github.m5x.earthlive`, so a translation is a compiled catalog
 dropped into place, without code changes.
@@ -820,7 +820,11 @@ the date use the German formats (`50,09° N`, `20.03.26 14:05`) and that the lat
 radios, the body's place buttons, "Whole Globe", "Globe position:", "As seen from the Earth", the
 clouds note and the band switch are translated, and the info line for Jupiter and for the Moon (at a
 lunar eclipse) has its name, Sun and distance parts translated with the German number format
-(`4,23 AU`, `401.506 km`). With the Sun shown (in `fixed` and in `orbit`) every visible text is
+(`4,23 AU`, `401.506 km`); the info line for Venus in "As seen from the Earth" at its inferior
+conjunction of 2026-10-24 14:00 UTC ends with
+`⟦  ·  ⟧⟦almost exactly between the Earth and the Sun – we see its night side (0,6 % lit)⟧`, and the
+template holds that note with its context (xgettext wraps it over continuation lines, which the test
+joins). With the Sun shown (in `fixed` and in `orbit`) every visible text is
 translated, the Sun's name, the Place note, the two Motion help texts and the info line's help among
 them, the live-image switch, its interval's label and three choices, its help and the SDO credit
 too, and the info line for the Sun reads `⟦Sun⟧⟦  ·  ⟧14.03.25 06:58⟦  ·  ⟧⟦0,99 AU from the Earth⟧`,

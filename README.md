@@ -64,7 +64,8 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   Mars, Jupiter, Saturn (with its rings), Uranus or Neptune, lit by the Sun as they are now. Each has
   its own famous places, such as Olympus Mons on Mars or the Great Red Spot on Jupiter, or you enter
   coordinates; each remembers the last place you chose. "As seen from the Earth" shows the body
-  exactly as it looks from the Earth right now, with its real phase. For Jupiter and Saturn an
+  exactly as it looks from the Earth right now, with its real phase; when Venus or Mercury passes
+  between the Earth and the Sun its dark side is gently brightened so the planet stays visible. For Jupiter and Saturn an
   optional switch lets the cloud bands flow, with Jupiter's Great Red Spot turning; it is off by
   default and costs nothing while off. Clouds and city lights are the Earth's only.
 - **The Sun as the wallpaper:** a glowing disc, darker towards its edge, with a slowly seething
@@ -88,7 +89,8 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   wallpaper is hidden ([Efficiency](#efficiency)).
 - **An optional info line** at the bottom left: your place, the date and time, where the Sun is
   overhead, and a notice during a solar or lunar eclipse; for the Moon or a planet, its name, the date
-  and time, where the Sun is overhead on it and its distance from the Earth; for the Sun, its name,
+  and time, where the Sun is overhead on it and its distance from the Earth (seen from the Earth while it
+  stands almost exactly between the Earth and the Sun, also a note that we see its night side); for the Sun, its name,
   the date and time and its distance from the Earth.
 - **A settings page** on the desktop and on the lock screen, in English; every text is translatable.
 

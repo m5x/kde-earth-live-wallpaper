@@ -4,22 +4,26 @@
 // fit factor on the zoom, the night-side ambient, the Minnaert exponent, the halo, Saturn's rings,
 // the band flow of Jupiter and Saturn, the named places of each body, and the radius that bounds
 // what shaders/body.frag draws; the Sun's corona extent, its granulation constants and phase
-// (shaders/sun.frag); and the body's state for a camera motion (bodyStateForMotion),
+// (shaders/sun.frag); the body's state for a camera motion (bodyStateForMotion),
 // the one helper the scheduler's camera, the body's Sun, the night sky's exposure and the info
-// line use. Every function is pure: no clock reads, no state.
+// line use; and from that state the share of the disc seen lit from the Earth (litFromEarth) with
+// the night-side ambient raised near inferior conjunction (nightAmbient) and the info line's
+// night-side condition (seesNightSide). Every function is pure: no clock reads, no state.
 //
 // Transcribed from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006): web/planets.js BODIES (lines 206–223),
 // app/main.swift Planet.places (lines 100–124, the first entry of each body is its default place)
-// and web/index.html STORMS (lines 1437–1441, the band flow) and sunMat (lines 1443–1490, the
-// Sun's corona extent and granulation), Copyright (c) 2026 Henning Sobota,
-// MIT License. The full licence text is in the repository's LICENSE file.
+// and web/index.html STORMS (lines 1437–1441, the band flow), sunMat (lines 1443–1490, the
+// Sun's corona extent and granulation) and frame() (lines 1993–2003, the near-inferior-conjunction
+// rule), Copyright (c) 2026 Henning Sobota, MIT License. The full licence text is in the
+// repository's LICENSE file. One deviation in that rule: the state it reads is bodyStateForMotion's
+// (with the light-time in "fromEarth"), where upstream's bodySun has no light-time.
 //
 // The file is an ECMAScript module that Node imports natively and QML imports with
-// `import "bodylook.mjs" as BodyLook`. It imports BODY_IDS and bodyState from ./astronomy.mjs and
-// ATMOSPHERE_RADIUS from ./camera.mjs. No top-level await, no `import.meta`.
+// `import "bodylook.mjs" as BodyLook`. It imports BODY_IDS, bodyState and latLonToVec from
+// ./astronomy.mjs and ATMOSPHERE_RADIUS from ./camera.mjs. No top-level await, no `import.meta`.
 
-import { BODY_IDS, bodyState } from "./astronomy.mjs";
+import { BODY_IDS, bodyState, latLonToVec } from "./astronomy.mjs";
 import { ATMOSPHERE_RADIUS } from "./camera.mjs";
 
 const freeze = Object.freeze;
@@ -182,6 +186,52 @@ export function bodyStateForMotion(body, motion, timeMs) {
     if (!isBody(body))
         throw new RangeError("unknown body " + JSON.stringify(body) + "; expected earth or one of " + BODY_IDS.join(", "));
     return bodyState(body, timeMs, { lightTime: motion === "fromEarth" });
+}
+
+// --- Near inferior conjunction ------------------------------------------------------------------
+// Upstream's frame() (web/index.html lines 1993–2003): "as seen from the Earth", a body between the
+// Earth and the Sun shows almost only its night side; its silhouette is then raised slightly so the
+// screen does not look plain black, and the info line says why (lines 2034–2035).
+
+/** The lit share of the disc seen from the Earth below which the night side is noted and raised (upstream's 0.06). */
+export const NIGHT_SIDE_LIT_BELOW = 0.06;
+
+/** Added to each channel of the night-side ambient below NIGHT_SIDE_LIT_BELOW, except for the Moon (upstream's 0.012). */
+export const NIGHT_SIDE_AMBIENT_BOOST = 0.012;
+
+/**
+ * The share of the body's disc seen lit from the Earth, in [0, 1]: (1 + e·s) / 2 with e and s the
+ * unit directions (astronomy.mjs latLonToVec) of state.earth (the sub-Earth point) and state.sun
+ * (the sub-solar point), state being the body's state for the motion (bodyStateForMotion). 1 unless
+ * motion is "fromEarth", body is one of BODY_IDS and state is an object (so the Earth, the Sun and a
+ * missing state give 1, upstream's default).
+ */
+export function litFromEarth(body, motion, state) {
+    if (motion !== "fromEarth" || !isBody(body) || state === null || typeof state !== "object"
+        || !state.earth || !state.sun)
+        return 1;
+    const e = latLonToVec(state.earth.lat, state.earth.lon);
+    const s = latLonToVec(state.sun.lat, state.sun.lon);
+    return (1 + e.x * s.x + e.y * s.y + e.z * s.z) / 2;
+}
+
+/** True when the lit share lit (litFromEarth) is a finite number below NIGHT_SIDE_LIT_BELOW. */
+export function seesNightSide(lit) {
+    return typeof lit === "number" && Number.isFinite(lit) && lit < NIGHT_SIDE_LIT_BELOW;
+}
+
+/**
+ * The night-side ambient (linear RGB, a new 3-element array) of the body for the motion and its
+ * state (bodyStateForMotion): the look's ambient, plus NIGHT_SIDE_AMBIENT_BOOST on each channel
+ * while seesNightSide(litFromEarth(body, motion, state)) and the body is not the Moon. null when the
+ * body has no look (the Earth, the Sun, unknown ids).
+ */
+export function nightAmbient(body, motion, state) {
+    const l = bodyLook(body);
+    if (l === null)
+        return null;
+    const boost = body !== "moon" && seesNightSide(litFromEarth(body, motion, state)) ? NIGHT_SIDE_AMBIENT_BOOST : 0;
+    return [l.ambient[0] + boost, l.ambient[1] + boost, l.ambient[2] + boost];
 }
 
 /**

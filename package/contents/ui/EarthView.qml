@@ -755,8 +755,9 @@ Item {
         ? SkyBodies.moonEclipseUniforms(root.lunarShadow, SkyBodies.moonToEarthFixed(scheduler.timeMs)) : null
 
     // The body drawn instead of the Earth (shaders/body.frag): upstream's body light with the body's
-    // look, the limb haze and the halo, Saturn's rings with both shadows, and for the Moon the Earth's
-    // shadow during a lunar eclipse, in one pass over the body's bounding box (globeRect). Declared
+    // look (its night side raised "as seen from the Earth" near inferior conjunction, as upstream's
+    // frame() does), the limb haze and the halo, Saturn's rings with both shadows, and for the Moon
+    // the Earth's shadow during a lunar eclipse, in one pass over the body's bounding box (globeRect). Declared
     // after the night sky, so its disc and its rings cover the stars and the Milky Way; the halo adds
     // light; transparent elsewhere. Shown from the first scheduler update that finds the maps of the
     // body drawn loaded; drawn only from the scheduler's updates.
@@ -783,8 +784,13 @@ Item {
         property real planePerPixel: root.frame.planePerPixel
         property vector3d sunDir: root.vector3(root.frame.sunDir)
         property vector2d mapTexSize: Qt.vector2d(Math.max(bodyImage.sourceSize.width, 1), Math.max(bodyImage.sourceSize.height, 1))
-        property vector3d ambient: bodyEffect.look ? Qt.vector3d(bodyEffect.look.ambient[0], bodyEffect.look.ambient[1],
-            bodyEffect.look.ambient[2]) : Qt.vector3d(0, 0, 0)
+        // The night-side ambient (bodylook.mjs nightAmbient): the look's, raised "as seen from the
+        // Earth" while the body stands almost exactly between the Earth and the Sun (less than 6 % of
+        // its disc lit; Venus and Mercury near inferior conjunction, never the Moon), from the state
+        // at the scheduler's instant and motion, so it changes only with the scheduler's updates.
+        readonly property var nightAmbient: BodyLook.nightAmbient(priv.body, scheduler.shownMotion, root.bodyState)
+        property vector3d ambient: bodyEffect.nightAmbient ? Qt.vector3d(bodyEffect.nightAmbient[0], bodyEffect.nightAmbient[1],
+            bodyEffect.nightAmbient[2]) : Qt.vector3d(0, 0, 0)
         property real rough: bodyEffect.look ? bodyEffect.look.rough : 1
         property vector3d haloColor: bodyEffect.look && bodyEffect.look.halo ? Qt.vector3d(bodyEffect.look.halo[0], bodyEffect.look.halo[1],
             bodyEffect.look.halo[2]) : Qt.vector3d(0, 0, 0)

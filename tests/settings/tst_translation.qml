@@ -218,6 +218,13 @@ Item {
             console.log("translation: info line for the Moon \"" + moon.text + "\"");
             verify(/^⟦Moon⟧⟦  ·  ⟧14\.03\.25 06:58⟦  ·  ⟧⟦Sun overhead at ⟦\d+,\d° [NS]⟧, ⟦\d+,\d° [EW]⟧⟧⟦  ·  ⟧⟦\d{3}\.\d{3} km from the Earth⟧⟦  ·  ⟧⟦Lunar eclipse in progress⟧$/
                 .test(moon.text), moon.text);
+            // Venus at inferior conjunction as seen from the Earth: the night-side note after the
+            // distance, with the lit percentage in the German number format.
+            const venus = createTemporaryObject(component, root, { body: "venus", motion: "fromEarth",
+                minuteMs: Date.UTC(2026, 9, 24, 14, 0, 0) });
+            console.log("translation: info line for Venus at inferior conjunction \"" + venus.text + "\"");
+            verify(venus.text.endsWith("⟦  ·  ⟧⟦almost exactly between the Earth and the Sun – we see its night side (0,6 % lit)⟧"),
+                venus.text);
             // The Sun: its name, the date and time and its distance, in the German number format; no
             // sub-solar point and no notice, also at the lunar eclipse's minute.
             const sun = createTemporaryObject(component, root, { placeName: "Prague", body: "sun", motion: "fixed", liveCloudsShown: true,
@@ -233,6 +240,11 @@ Item {
             xhr.send();
             verify(xhr.responseText.indexOf("msgctxt \"@info the Earth's shadow is on the Moon now\"\nmsgid \"Lunar eclipse in progress\"") >= 0,
                 "the template holds the lunar-eclipse notice");
+            // xgettext wraps long strings over continuation lines; joined, they read as one.
+            const template = xhr.responseText.replace(/"\n"/g, "");
+            verify(template.indexOf("msgctxt \"@info the shown body stands almost exactly between the Earth and the Sun, %1 the lit percentage of its disc\"\n"
+                + "msgid \"almost exactly between the Earth and the Sun – we see its night side (%1 % lit)\"") >= 0,
+                "the template holds the night-side note");
         }
     
         // The night sky's names. Like the info line, SkyNames.qml and SkyLabels.qml run here without a

@@ -1073,7 +1073,13 @@ of the motion's state (`bodylook.mjs` `bodyStateForMotion`: with the light-time 
   mu0) · 1.08`, capped at 1.4, with the body's `rough` (0.55 the Moon and Mercury, 0.7 Mars, 0.85
   Venus, Jupiter and Saturn, 0.9 Uranus and Neptune).
 - **Night side:** `ambient · 2.5 · (1 − smoothstep(0, 0.2, mu0))` with the body's ambient (the Moon's
-  bluish 0.0045, 0.006, 0.009, the planets' 0.0006, 0.0006, 0.0007).
+  bluish 0.0045, 0.006, 0.009, the planets' 0.0006, 0.0006, 0.0007). In `fromEarth`, while less than
+  6 % of the disc is lit as seen from the Earth (`bodylook.mjs` `litFromEarth`, `(1 + e · s) / 2` of
+  the state's sub-Earth and sub-solar directions), the ambient of every body but the Moon is raised by
+  0.012 per channel (`nightAmbient`, upstream's `frame()`), so the silhouette stays visible instead of
+  a black screen; in practice Venus and Mercury near inferior conjunction (Mars and the outer planets
+  never drop below 89 %). The value follows the scheduler's instant and motion, so it adds no redraw.
+  The night sky's Moon and the Earth & Moon view's Moon keep their ambient.
 - **Limb haze** of the bodies with a halo (Venus, Mars and the giant planets):
   `haloColor · (1 − mu)³ · haloAmt · 0.6 · smoothstep(−0.1, 0.35, mu0)`.
 - **Halo:** for a ray that passes the disc within 1.025 radii, `haloColor · haloAmt ·
@@ -1175,7 +1181,9 @@ maps: the Moon's night side keeps 15 in blue from its ambient where Mars's is 1;
 outside the lit limb reaches 133 where the Moon's is 0; Saturn's opaque ring over the disc is white,
 the rings' shadow halves the planet's brightness there (52 against 127 at a lit place), the planet's
 shadow takes a ring point from 105 to 17, and the half-transparent strip gives 128 against the opaque
-strip's 255.
+strip's 255. Venus at inferior conjunction as seen from the Earth (2026-10-24 14:00 UTC, 0.6 % lit)
+shows 20 in luminance at the centre of its night side (19.6 from the formula) where the same view in
+`fixed` shows 1; the Moon around new Moon keeps 15 in blue in both motions.
 
 ## The Sun
 
@@ -1896,6 +1904,13 @@ position is computed in the test from `camera.mjs` and the body's Sun (`astronom
   point is closest to 90° while waxing): the scheduler's target camera equals `cameraLatAt` and
   `cameraLonAt` of `bodyStateForMotion`, and with the grey fixture map the point half a radius from
   the disc's centre towards the projected Sun is lit (luminance 116) and the opposite one dark (10.7).
+- **Near inferior conjunction:** in `fromEarth`, `bodyEffect.ambient` is the look's plus 0.012 per
+  channel for Venus at 2026-10-24 14:00 UTC and Mercury at 2026-11-04 15:00 UTC, and the look's for
+  Venus in `fixed` and the Moon at the new Moon of 2026-01-18 18:00 UTC. With the grey fixture map,
+  Venus in `fromEarth` against Venus in `fixed` over its geometric sub-Earth point: at the surface point
+  nearest the camera the raised night side is at least 12 above the plain one (at most 3) and within 3
+  of the shader's night term computed in the test (`#808080` decoded × (ambient + 0.012) · 2.5,
+  encoded); the Moon's blue there differs by at most 1 between the two motions.
 - **The band flow:** Jupiter in Close-up over the Great Red Spot with the shipped map at 12:00:03 and
   12:00:09 UTC on 2026-01-15, the phases 0.125 and 0.375: with the band animation on, 150 (landscape)
   and 1361 (portrait) pixels differ by 3 or more in a channel (the bounds are half of these), and with
@@ -1959,6 +1974,8 @@ The reference cases render the shipped maps, each body over the latitude of its 
 `uranus` and `neptune` (2026-01-15 12:00), `mars` (2026-01-15 06:00), `saturn-rings-open`
 (2032-07-01 00:00, the Sun 26.7° south of the ring plane) and `saturn-ring-plane-crossing`
 (2025-05-15 00:00, the Sun 0.16° south of it). `moon-fromearth` is the Moon in `fromEarth` at its
-January 2026 first quarter (2026-01-26 05:00 UTC), and `jupiter-bands-a` and `jupiter-bands-b` are
+January 2026 first quarter (2026-01-26 05:00 UTC), `venus-inferior-conjunction` is Venus in
+`fromEarth` at its inferior conjunction of 2026-10-24 14:00 UTC (0.6 % lit: a dark disc with its raised
+night side and a thin lit edge), and `jupiter-bands-a` and `jupiter-bands-b` are
 Jupiter in Close-up over the Great Red Spot with the band animation, at 2026-01-15 12:00:03 and
 12:00:09 UTC.

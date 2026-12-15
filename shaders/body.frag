@@ -22,7 +22,8 @@
 // Moon's values of moonMat, lines 1289–1292: rough 0.55 and the night-side ambient; the lunar
 // eclipse's occult() and its shadowR block, lines 589–595; the rings' shadow on the planet, lines
 // 579–586, and the limb haze, lines 599–601; haloMat, lines 607–625; the ring material ringMat,
-// lines 628–650; the band flow albedoAt, lines 554–569), Copyright (c) 2026 Henning Sobota, MIT
+// lines 628–650; the band flow albedoAt, lines 554–569; the night-side ambient raised near inferior
+// conjunction, frame() lines 1993–2003, which sets this shader's ambient uniform), Copyright (c) 2026 Henning Sobota, MIT
 // License; full text in LICENSE. Deviations
 // in the eclipse term: the Earth's radius is enlarged by Danjon's rule, the Sun's radius and
 // direction are those seen from the Moon (shadow.mjs), and the separation uses atan instead of
@@ -57,7 +58,8 @@ layout(std140, binding = 0) uniform buf {
     float planePerPixel; // tangent-plane size of one device pixel
     vec3 sunDir;         // unit direction to the Sun, body frame
     vec2 mapTexSize;     // body map size in texels
-    vec3 ambient;        // upstream's night-side ambient (linear)
+    vec3 ambient;        // the body's night-side ambient (linear): upstream's, raised for the body shown
+                         // instead of the Earth near inferior conjunction (bodylook.mjs nightAmbient)
     float rough;         // upstream's Minnaert exponent
     vec3 earthPos;       // the Earth's centre, body radii, body frame
     float earthRadius;   // the Earth's radius in body radii

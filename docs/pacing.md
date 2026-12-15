@@ -828,6 +828,13 @@ Earth and in the Earth & Moon view with the clock warped across U1 and U4 of 202
 disappears at 08:48 UT (U4 08:47:48), with 3 and 2 updates per simulated minute, the views' rates with
 the minute ticks.
 
+**Night-side note.** With another body in "As seen from the Earth", while less than 6 % of its disc is
+lit as seen from the Earth (`bodylook.mjs` `litFromEarth` of the state at `minuteMs`), the line adds
+"almost exactly between the Earth and the Sun – we see its night side (… % lit)" after the distance.
+It switches on the minute ticks like the eclipse notices and adds no timer and no update. The raised
+night side of Venus and Mercury that goes with it ([renderer.md](renderer.md#other-bodies)) follows
+the scheduler's instant and motion and adds no pacing term either.
+
 ## Pause
 
 `pauseState` in `pacing.mjs` combines the signals below; any one pauses the view and adds its
@@ -1042,7 +1049,8 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
 - `tests/pacing/tst_wallpaperview.qml` ([camera.md](camera.md#tests), [place.md](place.md#tests)):
   the configured view with plain JavaScript objects as configuration, among them the `Body` entry
   (another body over its first place without a flight, `earthMoon` acting as `wholeEarth` with
-  another body, a wrongly cased body acting as the Earth, the info line with the body's items, the
+  another body, a wrongly cased body acting as the Earth, the info line with the body's items (Venus
+  in `fromEarth` at its inferior conjunction of 2026-10-24 14:00 UTC with the night-side note), the
   last place per body across switches, `fromEarth` acting as `fixed` with the Earth,
   `BandAnimation` per body, and `SunLiveImage` and `SunCheckInterval` reaching the view, an invalid
   interval acting as 30 minutes, with the image URL on a closed loopback port).

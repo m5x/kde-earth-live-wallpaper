@@ -7,8 +7,10 @@
 // enabled (the motion applies again in the other views). With another body shown (Body section)
 // the radios and help texts are upstream's for a body, and a fourth motion, "As seen from the Earth"
 // (fromEarth: the camera over the body's sub-Earth point with the light-time), is offered; a stored
-// fromEarth acts as "Stay above your place" while the Earth is shown (config.mjs). See
-// docs/settings.md and docs/camera.md.
+// fromEarth acts as "Stay above your place" while the Earth is shown (config.mjs). With the Sun shown
+// only "Stay above the place" and "Orbit" are offered, with the Sun's help texts; a stored motion that
+// does not apply shows the one in effect, "Stay above the place". See docs/settings.md and
+// docs/camera.md.
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
@@ -33,6 +35,9 @@ Kirigami.FormLayout {
     readonly property bool orbit: section.settings.motion === "orbit"
     // Whether the Earth is the body shown; another body has upstream's texts and "fromEarth".
     readonly property bool earthShown: section.settings.body === Config.DEFAULT_BODY
+    // Whether the Sun is the body shown: only "fixed" and "orbit" (settingslogic.mjs motionsShown).
+    readonly property bool sunShown: Logic.sunShown(section.values)
+    readonly property var motions: Logic.motionsShown(section.values)
     // The Earth & Moon view places its own camera: the motion does not move it.
     readonly property bool earthMoon: section.settings.view === "earthMoon" && section.earthShown
     readonly property bool east: Logic.isEastward(section.settings.orbitSpeed)
@@ -81,6 +86,7 @@ Kirigami.FormLayout {
         font: Kirigami.Theme.smallFont
         text: section.earthShown
             ? tr.i18nc("@info", "The camera stays above your place – watch day turn into night there, live.")
+            : section.sunShown ? tr.i18nc("@info", "The camera stands still in front of the Sun – its surface seethes slowly.")
             : tr.i18nc("@info camera motion over another body", "The camera stays above the chosen place – watch the sun move across its sky.")
     }
 
@@ -100,11 +106,13 @@ Kirigami.FormLayout {
         font: Kirigami.Theme.smallFont
         text: section.earthShown
             ? tr.i18nc("@info", "The camera slowly circles the Earth – day and night stay true to the real time.")
+            : section.sunShown ? tr.i18nc("@info", "The camera slowly circles the Sun.")
             : tr.i18nc("@info camera motion over another body", "The camera slowly circles it – day and night are exactly where they are right now.")
     }
 
     QQC2.RadioButton {
         objectName: "motionSun"
+        visible: section.motions.indexOf("sun") >= 0
         QQC2.ButtonGroup.group: motionGroup
         text: tr.i18nc("@option:radio camera motion", "Follow the Sun")
         checked: section.settings.motion === "sun"
@@ -113,6 +121,7 @@ Kirigami.FormLayout {
 
     QQC2.Label {
         objectName: "motionSunHelp"
+        visible: section.motions.indexOf("sun") >= 0
         Layout.fillWidth: true
         Layout.maximumWidth: section.textWidth
         wrapMode: Text.WordWrap
@@ -124,7 +133,7 @@ Kirigami.FormLayout {
 
     QQC2.RadioButton {
         objectName: "motionFromEarth"
-        visible: !section.earthShown
+        visible: section.motions.indexOf("fromEarth") >= 0
         QQC2.ButtonGroup.group: motionGroup
         text: tr.i18nc("@option:radio camera motion over another body", "As seen from the Earth")
         checked: section.settings.motion === "fromEarth"
@@ -133,7 +142,7 @@ Kirigami.FormLayout {
 
     QQC2.Label {
         objectName: "motionFromEarthHelp"
-        visible: !section.earthShown
+        visible: section.motions.indexOf("fromEarth") >= 0
         Layout.fillWidth: true
         Layout.maximumWidth: section.textWidth
         wrapMode: Text.WordWrap

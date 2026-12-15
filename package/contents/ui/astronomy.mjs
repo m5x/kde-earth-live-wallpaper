@@ -15,7 +15,9 @@
 // - Greenwich mean sidereal time at J2000.0: 18h 41m 50.5s = 280.46° (Astronomical
 //   Almanac).
 // - Planets: E. M. Standish, JPL "Keplerian Elements for Approximate Positions of the
-//   Major Planets", table 1 (valid 1800–2050), heliocentric, J2000 ecliptic.
+//   Major Planets", table 1 (valid 1800–2050), heliocentric, J2000 ecliptic. The Earth's
+//   distance from the Sun (earthSunDistanceAu, the info line with the Sun shown) is the
+//   length of the Earth's heliocentric position from the same elements.
 // - Moon: the main periodic terms of Meeus, Astronomical Algorithms, chapter 47.
 // - Orientation of the Moon and the planets: IAU WGCCRE 2015 rotation elements (pole and
 //   prime meridian) without the small periodic terms.
@@ -431,6 +433,16 @@ export function heliocentricLongitude(name, time) {
     const T = daysSinceJ2000(time) / 36525;
     const p = position(name, T);
     return ((Math.atan2(p[1], p[0]) / DEG) + 360) % 360;
+}
+
+/**
+ * The distance between the Earth and the Sun at the instant, in AU: the length of the Earth's
+ * heliocentric position (Standish elements, upstream's position("earth", T) and time handling).
+ * Throws TypeError for an invalid time.
+ */
+export function earthSunDistanceAu(time) {
+    const p = position("earth", daysSinceJ2000(time) / 36525);
+    return Math.hypot(p[0], p[1], p[2]);
 }
 
 /**

@@ -21,7 +21,7 @@ Files:
 
 | Entry | Type | Default | Valid values |
 |---|---|---|---|
-| `Body` | String | `earth` | `earth`, `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, `uranus`, `neptune`, exactly as written; anything else acts as `earth` ([Views for another body](#views-for-another-body)) |
+| `Body` | String | `earth` | `earth`, `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, `uranus`, `neptune`, `sun`, exactly as written; anything else acts as `earth` ([Views for another body](#views-for-another-body), [Views for the Sun](#views-for-the-sun)) |
 | `View` | String | `wholeEarth` | `wholeEarth`, `closeUp`, `horizon`, `sideView`, `farOut`, `earthMoon`; anything else acts as `wholeEarth` |
 | `SideViewLeft` | Bool | false | with `sideView`, `true` selects `sideViewMirrored` (the globe on the left); no effect on other views |
 | `FineTuned` | Bool | false | `true` uses the seven values below; anything else uses the view's values |
@@ -37,7 +37,7 @@ Files:
 | `PlaceLatitude` | Double | 50.09 | −90 … 90 degrees north |
 | `PlaceLongitude` | Double | 14.40 | any finite number, wrapped into [−180, 180) degrees east |
 | `OrbitSpeed` | Double | 0.4 | −3 … 3 degrees per second; the sign is the direction (positive moves east) |
-| `Motion` | String | `fixed` | `fixed`, `orbit`, `sun`, and with another body `fromEarth` ([As seen from the Earth](#as-seen-from-the-earth)); anything else acts as `fixed`, also `fromEarth` with the Earth |
+| `Motion` | String | `fixed` | `fixed`, `orbit`, `sun`, and with another body `fromEarth` ([As seen from the Earth](#as-seen-from-the-earth)); with the Sun only `fixed` and `orbit`; anything else acts as `fixed`, also `fromEarth` with the Earth and `sun` or `fromEarth` with the Sun |
 | `BodyPlaces` | String | empty | the last place per body other than the Earth, as JSON ([place.md](place.md#places-on-other-bodies)); written by the settings page |
 | `BandAnimation` | Bool | false | `true` lets the cloud bands of Jupiter and Saturn flow ([settings.md](settings.md#band-animation)); no effect with any other body |
 | `Clouds` | String | `live` | `live`, `bundled`, `off` ([clouds.md](clouds.md)) |
@@ -59,7 +59,7 @@ slider covers 0.02 … 3 and this port adds the sign for the direction. The rang
 nightSky, skyLabels, bandAnimation }`; every number in it is finite.
 
 - **Body:** `Body` is the body when it is one of `config.mjs` `CONFIG_BODIES` exactly (case-sensitive:
-  `Earth` and `MARS` are not bodies), and `earth` otherwise, also for `sun`, numbers and `null`.
+  `Earth`, `MARS` and `Sun` are not bodies), and `earth` otherwise, also for numbers and `null`.
 - **View:** `View` outside the six ids (or not a string) is `wholeEarth`. `viewId`, the
   `EarthView.view` it selects, is `sideViewMirrored` for `sideView` with `SideViewLeft === true`,
   `wholeEarth` for `earthMoon` with a body other than the Earth, and `View` otherwise. `view` keeps the
@@ -77,11 +77,13 @@ nightSky, skyLabels, bandAnimation }`; every number in it is finite.
   clamped to [−90, 90], longitude wrapped). Otherwise (not chosen, or a coordinate rejected) no place
   is chosen and the default place applies.
 - **Body place** (`bodyPlace`): `null` for the Earth; for another body its entry of `BodyPlaces`, or
-  its first place ([place.md](place.md#places-on-other-bodies)).
+  its first place ([place.md](place.md#places-on-other-bodies)); for the Sun its single place (0, 0)
+  with id `""`, `BodyPlaces` not read.
 - **Orbit speed** is clamped to [−3, 3]; a rejected value is 0.4. **Motion** outside the body's
-  motions (`pacing.mjs` `motionsFor`: `orbit`, `fixed`, `sun` for the Earth, and `fromEarth` too for
-  another body) is `fixed`. A stored `fromEarth` therefore acts as `fixed` while the Earth is shown and
-  stays stored, so it applies again when a body is shown.
+  motions (`pacing.mjs` `motionsFor`: `orbit`, `fixed`, `sun` for the Earth, `fromEarth` too for
+  another body, and only `orbit` and `fixed` for the Sun) is `fixed`. A stored `fromEarth` therefore
+  acts as `fixed` while the Earth or the Sun is shown, a stored `sun` while the Sun is shown, and each
+  stays stored, so it applies again with a body it applies to.
 - **Band animation** (`bandAnimation`): `BandAnimation === true` for a body with a band flow
   (Jupiter, Saturn: `bodylook.mjs` `flow`), false otherwise.
 - **Frame-rate cap and info line:** `maxFps` is 60 with `MaximumQuality === true` and 30 otherwise;
@@ -256,6 +258,24 @@ rounded up: Moon 1.56°, Mercury 0.01°, Venus 0.01°, Mars 1.57°, Jupiter 0.01
 Jupiter, 49.28° for Saturn, 60.01° for Uranus and 96.60° for Neptune: the light-time turns the giant
 planets by their rotation over the travel time.
 
+## Views for the Sun
+
+With `Body` `sun`, `EarthView.body` shows the Sun instead of the Earth
+([renderer.md](renderer.md#the-sun)); the settings page's Body section selects it
+([settings.md](settings.md#body)).
+
+- **Views:** every built-in view applies, in solar radii, with the fit 1 (upstream's
+  `BODIES.sun.fit`). The stored `earthMoon` acts as Whole Earth.
+- **Place:** the camera stands over the Sun's single place (0, 0), upstream's `Planet.places` for the
+  Sun (`bodylook.mjs` `firstPlace("sun")`). The Sun has no named places and no coordinates;
+  `BodyPlaces` keeps every other body's entry and none for the Sun.
+- **Motions:** `fixed` stands still in front of the Sun (the disc faces the camera from every side,
+  so nothing turns; only the granulation moves), and `orbit` circles it at `OrbitSpeed`. There is no
+  `sun` (no sub-solar point to follow) and no `fromEarth`; a stored one acts as `fixed`, where upstream
+  falls back to `orbit` (`setBody` in `reference/earth-now/app/main.swift`). The redraw interval follows
+  the granulation and the orbit ([pacing.md](pacing.md#the-sun)).
+- **Switching** to or from the Sun is a cut ([When there is no flight](#when-there-is-no-flight)).
+
 ## The Earth & Moon view
 
 The view `earthMoon` shows the Earth and the Moon side by side from far out, both as they are at the
@@ -317,13 +337,15 @@ view re-targets with one update, which is a cut by construction.
   the per-parameter fallback, clamping at both ends of every range, numeric strings, hostile values
   anywhere, the place rules, orbit speed and motion, the settings-page writes, and `safeInputs`
   giving finite shader uniforms and redraw intervals for NaN, ±Infinity, 0, negative and huge inputs;
-  `Body`: the default, the nine values, rejected values (wrong case, `sun`, numbers, `null`),
-  `earthMoon` acting as Whole Earth with another body, and every other field unchanged by it;
-  `fromEarth` per body and with the Earth, `BandAnimation` per body, every `BodyPlaces` state and
+  `Body`: the default, the ten values, rejected values (wrong case such as `Sun` and `SUN`, numbers,
+  `null`), `earthMoon` acting as Whole Earth with another body and the Sun, and every other field
+  unchanged by it; `fromEarth` per body and with the Earth, `sun` and `fromEarth` acting as `fixed` with
+  the Sun, the Sun's place (0, 0), `BandAnimation` per body, every `BodyPlaces` state and
   `bodyPlacesWith`.
 - `tests/node/bodylook.test.mjs`: each body's look against upstream's `planets.js` `BODIES`, the
   places against `main.swift` `Planet.places`, the band flow against `STORMS`, the vortex at the Great
-  Red Spot, `bodyStateForMotion`, the bound radii and fits, and unknown ids.
+  Red Spot, `bodyStateForMotion`, the bound radii and fits, the Sun's fit against upstream, bound
+  radius 3.2, place (0, 0) and `sunPhase`, and unknown ids.
 - `tests/node/fromearth.test.mjs`: the sub-Earth point through the `fromEarth` camera against the JPL
   Horizons fixtures for every body, the geometric state missing them for the giant planets, and the
   `fromEarth` rates.
@@ -338,9 +360,12 @@ view re-targets with one update, which is a cut by construction.
   them flies to finite values), fine-tuning and reset, Side View on the left, hostile values
   assigned to `EarthView` directly, and the `Body` entry (Mars over its first place without a flight,
   `earthMoon` as Whole Earth for the Moon, `Venus` acting as the Earth), the last place per body
-  across switches, `fromEarth` acting as `fixed` with the Earth, and `BandAnimation` per body.
+  across switches, `fromEarth` acting as `fixed` with the Earth, and `BandAnimation` per body; the Sun
+  over (0, 0) in Whole Earth without a flight, a stored `sun` or `fromEarth` acting as `fixed`,
+  `earthMoon` as Whole Earth, and Mars's place surviving a switch to the Sun and back.
 - `tests/pacing/tst_bodies.qml` (headless): a body switch is a cut (no flight, the flight duration
-  unchanged), also with Saturn's fit ([pacing.md](pacing.md#tests)).
+  unchanged), also with Saturn's fit ([pacing.md](pacing.md#tests)); `tests/pacing/tst_sun.qml` the
+  same for switches to and from the Sun.
 - `tests/qml/tst_places.qml`: Qt Quick loads `config.mjs` and `flight.mjs` and gets Node's answers.
 - `tests/node/earthmoon.test.mjs`: the Earth & Moon camera keeps the Earth's atmosphere and the Moon
   in frame (margin > 0 px, the globe rect not clipped) at every hour of a synodic month and every

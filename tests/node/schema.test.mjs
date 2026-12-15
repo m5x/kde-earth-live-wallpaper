@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { VIEWS } from "../../package/contents/ui/camera.mjs";
 import { FALLBACK_PLACE } from "../../package/contents/ui/place.mjs";
 import { DEFAULT_ORBIT_SPEED } from "../../package/contents/ui/pacing.mjs";
+import { CONFIG_BODIES } from "../../package/contents/ui/config.mjs";
 
 const XML = readFileSync(new URL("../../package/contents/config/main.xml", import.meta.url), "utf8");
 
@@ -47,6 +48,10 @@ test("the defaults are those of docs/decisions.md \"Defaults\"", () => {
     assert.equal(BY_NAME.Motion.default, "fixed", "stay above your place");
     assert.equal(BY_NAME.View.default, "wholeEarth", "Whole Earth");
     assert.equal(BY_NAME.Body.default, "earth", "the Earth");
+    // The Body label names every value the wallpaper accepts (config.mjs CONFIG_BODIES).
+    const bodyLabel = /<entry name="Body"[^>]*>\s*<label>([^<]*)<\/label>/.exec(XML)[1];
+    for (const body of CONFIG_BODIES)
+        assert.match(bodyLabel, new RegExp("\\b" + body + "\\b"), body);
     assert.equal(BY_NAME.PlaceChosen.default, "false", "the place is derived from the system");
     assert.equal(BY_NAME.Clouds.default, "live", "live clouds on");
     assert.equal(BY_NAME.MaximumQuality.default, "false", "30 frames per second");

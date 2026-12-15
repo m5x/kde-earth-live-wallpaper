@@ -7,11 +7,11 @@
   <kcfgfile name=""/>
   <group name="General">
     <entry name="Motion" type="String">
-      <label>Camera motion: fixed (stay above the place), orbit, sun, or fromEarth (as seen from the Earth; not for the Earth).</label>
+      <label>Camera motion: fixed (stay above the place), orbit, sun (not for the Sun), or fromEarth (as seen from the Earth; not for the Earth or the Sun).</label>
       <default>fixed</default>
     </entry>
     <entry name="Body" type="String">
-      <label>The body shown: earth, moon, mercury, venus, mars, jupiter, saturn, uranus or neptune (docs/camera.md).</label>
+      <label>The body shown: earth, moon, mercury, venus, mars, jupiter, saturn, uranus, neptune or sun (docs/camera.md).</label>
       <default>earth</default>
     </entry>
     <entry name="BodyPlaces" type="String">

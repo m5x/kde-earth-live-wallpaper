@@ -21,7 +21,7 @@ import { RANGES, CAMERA_KEYS, CAMERA_ENTRIES, CONFIG_BODIES, DEFAULT_BODY, selec
     startFineTuningWrites, settingsFromValues, toFiniteNumber, bodyPlacesWith } from "./config.mjs";
 import { EARTH_MOON_VIEW } from "./camera.mjs";
 import { motionsFor } from "./pacing.mjs";
-import { bodyLook, bodyPlace } from "./bodylook.mjs";
+import { SUN, bodyLook, bodyPlace } from "./bodylook.mjs";
 
 /** The orbit speed slider's magnitude range, degrees per second (upstream's 0.02 … 3). */
 export const SPEED_RANGE = Object.freeze([0.02, 3]);
@@ -52,12 +52,32 @@ export function earthShown(values) {
     return shownBody(values) === DEFAULT_BODY;
 }
 
-/** The motions the shown body offers (pacing.mjs motionsFor: "fromEarth" only for another body). */
+/** Whether the Sun is the body shown. */
+export function sunShown(values) {
+    return shownBody(values) === SUN;
+}
+
+/**
+ * Whether the Place section offers places and coordinates: for every body but the Sun, which looks
+ * the same from every side and has no places (upstream shows no place chips for it); the camera then
+ * stands over its single place (0, 0).
+ */
+export function placesApply(values) {
+    return !sunShown(values);
+}
+
+/**
+ * The motions the shown body offers (pacing.mjs motionsFor: "fromEarth" only for the Moon and the
+ * planets; "fixed" and "orbit" only for the Sun).
+ */
 export function motionsShown(values) {
     return motionsFor(shownBody(values));
 }
 
-/** The motion the wallpaper uses for values ("fromEarth" with the Earth acts as "fixed"). */
+/**
+ * The motion the wallpaper uses for values ("fromEarth" with the Earth, "sun" and "fromEarth" with the
+ * Sun act as "fixed").
+ */
 export function effectiveMotion(values) {
     return settingsFromValues(values).motion;
 }

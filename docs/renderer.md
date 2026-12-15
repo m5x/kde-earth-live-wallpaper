@@ -1165,6 +1165,79 @@ the rings' shadow halves the planet's brightness there (52 against 127 at a lit 
 shadow takes a ring point from 105 to 17, and the half-transparent strip gives 128 against the opaque
 strip's 255.
 
+## The Sun
+
+`EarthView.body` `sun` (configuration entry `Body`, [camera.md](camera.md#views-for-the-sun)) shows
+the Sun instead of the Earth, as upstream's `sunMat` (`reference/earth-now/web/index.html`) does. One
+more `ShaderEffect`, `sunEffect`, draws it with `shaders/sun.frag` in a single pass; `earth.frag` and
+`body.frag` are not involved and their items are hidden. It holds no map.
+
+**Item and frame.** The frame is the Sun's, in solar radii with the centre at the origin; the camera
+parameters are read in it as for another body, so the camera stands over the Sun's single place
+(0, 0) in `fixed` and circles it in `orbit`. `sunEffect` covers `camera.mjs` `globeScreenRect` of the
+corona's bounding sphere, `bodylook.mjs` `boundRadius("sun")` = `SUN_EXTENT` = 3.2 (upstream's quad of
+±3.2 radii); its uniforms are `camera.mjs` `shaderUniforms` for that rect. Per pixel the shader builds
+the view ray and takes its closest approach to the centre (the camera's own position for a ray that
+points away), written in the camera's right and up axes: `vP`, with `r = |vP|`. So the picture faces
+the camera from every side, as upstream's camera-facing quad.
+
+**Composition.** The item is declared after the night sky and next to `bodyEffect`, with
+`blending: true` and premultiplied output, as upstream draws the Sun after the stars
+(`renderOrder 5`) with alpha blending: the disc with alpha 1 hides the stars, and the corona is
+blended over them with upstream's alpha, so the stars show through its faint outer part. The colour
+is encoded to sRGB before the blend, as three.js does. With the Sun the night sky is always "day"
+(upstream's `cd = 1`, `sky.mjs` `SUN_EXPOSURE` through `NightSky.alwaysDay`): only the bright stars,
+no Milky Way (its map is never requested), the constellation figures faded as by day, no Moon and
+planets.
+
+**Shading**, upstream's `sunMat`:
+
+- **Limb darkening** for `r < 1`: `μ = sqrt(1 − r²)`, `limb = 1 − 0.78 (1 − μ) − 0.12 (1 − μ)²`.
+- **The disc** (`discColour`): `mix((0.62, 0.09, 0.004), (1.0, 0.66, 0.24), pow(limb, 0.75))` in
+  linear light, times `0.93 + 0.12 · gran`.
+- **Granulation:** `q = vP / max(μ, 0.15) · 60`, `gran = noise(q + phase · 0.02) · 0.6 +
+  noise(2.1 q − phase · 0.015) · 0.4` with upstream's value noise (`hash` from `sin`). `phase` is
+  `bodylook.mjs` `sunPhase` of the scheduler's instant: its seconds modulo 100 000 s, computed in
+  double precision, so the uniform changes only with an update and stands still while paused. The
+  pattern jumps once when the phase wraps, every 27.8 hours of simulated time.
+- **Corona** for `r ≥ 1`: `ang = atan(vP.y, vP.x)`, `streak = 0.55 + 0.45 · noise(7 ang, 1) ·
+  noise(23 ang, 3)`, `glow = exp(−9 (r − 1)) · 0.45 + exp(−2.2 (r − 1)) · 0.13 · streak`, colour
+  `(1, 0.45, 0.14) · glow`, alpha `clamp(1.4 glow, 0, 1) · (1 − smoothstep(2.4, 3.2, r))`. Over black
+  it is about 59 in luminance just outside the disc, about 5 at 1.3 radii and below one level from
+  2 radii on. Upstream's `atan` wraps at ±180° to the left of the disc; the streak pattern may show a
+  seam there ([hardware-checklist.md](hardware-checklist.md#the-sun)).
+
+**A picture of the disc.** The same item and pass can read the disc from a picture instead: the
+sampler `sunImage` is bound to an `Image` (`sunImageSource`) whose source is `EarthView.sunImage` while
+the Sun's maps are requested, and the uniforms `hasImage`, `imageCenter` and `imageRadius` come from
+`EarthView.sunImageDisc`, latched with each update. With `hasImage` 1 (the picture loaded and a disc
+radius above 0) the disc is `srgbToLinear(textureLod(sunImage, imageCenter + (vP.x, −vP.y) ·
+imageRadius, 0)) · 1.08` (upstream's SDO branch), the corona stays, and the granulation's pacing term
+is off. The wallpaper sets no picture: the source is empty, and Qt binds its 128×128 transparent dummy
+texture to the sampler (qtdeclarative `qsgrhishadereffectnode.cpp` `updateSampledImage`); the
+procedural branch samples no texture.
+
+**Pixels per redraw.** All of the item is blended; per pixel the disc makes two noise calls (eight
+hashes) and the corona two noise calls, one `atan` and two `exp`. The item's size per view
+(`globeScreenRect` with radius 3.2) and the disc's share of it:
+
+| View | 3840×2160: item, disc | 2160×3840: item, disc |
+|---|---|---|
+| Whole Earth | 8,294,400 (100 %), disc 17.5 % | 8,294,400 (100 %), disc 17.5 % |
+| Close-up | 8,294,400 (100 %), disc 58.3 % | 8,294,400 (100 %), disc 58.9 % |
+| Horizon | 8,294,400 (100 %), disc 38.6 % | 8,294,400 (100 %), disc 45.7 % |
+| Side View (either side) | 8,294,400 (100 %), disc 56.2 % | 8,294,400 (100 %), disc 40.3 % |
+| Far Out | 2144×2144 = 4,596,736 (55.4 %), disc 7.2 % | 4,596,736 (55.4 %), disc 7.2 % |
+
+In Whole Earth the camera stands 6.1 solar radii from the centre and the corona's box is larger than
+the screen; in Close-up (1.97), Horizon (1.12) and Side View (3.15) it stands inside the corona. What
+that costs on real hardware is in [measurement.md](measurement.md).
+
+**Measured** by `tests/render/tst_sun.qml` ([Render tests](#render-tests)) in Whole Earth at 320×180:
+the disc's centre is 216 in luminance and a pixel at 0.9 radii 185; over 600 s the granulation changes
+about 90 % of the disc's pixels and none of the corona's; with the night sky on no disc pixel changes
+while 2534 pixels around it gain light.
+
 ## Extension points
 
 Functions in `shaders/earth.frag` that carry an upstream term and return 1 outside it; they read no
@@ -1186,7 +1259,9 @@ sky](#the-moon-and-the-planets), [the Earth & Moon view's Moon](#the-earth--moon
 front, the [lunar eclipse](#lunar-eclipse), the limb haze, the halo and Saturn's rings). The lunar
 eclipse is switched by the uniform `lunarEclipseOn`, the haze and the halo by `haloAmt > 0`, the rings
 by `ringOuter > 0`, none by a compiled variant; `earth.frag` stays the Earth's shader alone.
-`shaders/skypoint.frag` draws a planet as a point. Both are
+`shaders/sun.frag` draws [the Sun](#the-sun): the procedural disc and the picture of the disc are
+switched by the uniform `hasImage`, not by a compiled variant. `shaders/skypoint.frag` draws a planet
+as a point. These are
 fragment shaders with Qt Quick's default vertex stage; `body.frag` samples its map with `textureLod`,
 so its GLSL 100 es variant carries `GL_EXT_shader_texture_lod`, as `earth.frag`'s does
 (`qsb -d build/package/contents/shaders/body.frag.qsb`).
@@ -1207,7 +1282,11 @@ variant.
 `precision highp int` for the whole shader, so the lunar-eclipse term, the ray–sphere and the
 ray–plane intersections all run at full precision; it carries `GL_EXT_shader_texture_lod`
 (`texture2DLodEXT` for the body map and the ring strip), and its GLSL 120 variant
-`GL_ARB_shader_texture_lod`. The compiled file is 11990 bytes. The eclipse term is `highp` in every target of `earth.frag.qsb`: the GLSL 100 es variant declares
+`GL_ARB_shader_texture_lod`. The compiled file is 11990 bytes. `sun.frag.qsb` (5064 bytes) is
+`highp` in the same way: its GLSL 100 es variant declares `precision highp float` and `highp int`, so
+the granulation's phase (up to 1e5 s) and the arguments of the hash's `sin` keep full precision (a
+`mediump` `sin` of such arguments would destroy the hash); it carries `GL_EXT_shader_texture_lod`
+(`texture2DLodEXT` for the picture of the disc), its GLSL 120 variant `GL_ARB_shader_texture_lod`. The eclipse term is `highp` in every target of `earth.frag.qsb`: the GLSL 100 es variant declares
 `precision highp float` (and `highp int`), the GLSL 120 and 150 variants carry no precision
 qualifiers (their floats are full precision), and the SPIR-V has no `RelaxedPrecision` decoration.
 To repeat the check after `tools/build.sh`:
@@ -1373,8 +1452,13 @@ draws no Moon and planets then):
 | Saturn | 4096×2048, 13 levels, and the ring strip 2048×4, 1 level (32768) | 44772012 (44.8 MB) | 46192436 (46.2 MB) | 50386740 (50.4 MB) | 50958088 (51.0 MB) |
 | Mercury, Venus, Uranus, Neptune | 2048×1024, 12 levels | 11184812 (11.2 MB) | 12605236 (12.6 MB) | 16799540 (16.8 MB) | 17370888 (17.4 MB) |
 
-Every body is within the 125 MB budget in every view, by 74 MB at the least, and well below the
-Earth's totals. A switch between the Earth and a body never holds both sets (the two-phase switch of
+With [the Sun](#the-sun) shown the view holds no map: the item's sampler is bound to Qt's 128×128
+transparent dummy texture, one level of RGBA8, 65536 bytes (0.07 MB) per screen; with the night sky
+on before the first dark update 1485960 bytes (1.49 MB), with the constellations too 2057308 bytes
+(2.06 MB). The Sun's sky is never dark, so the Milky Way map is never loaded.
+
+Every body and the Sun are within the 125 MB budget in every view, by 74 MB at the least, and well
+below the Earth's totals. A switch between the Earth and a body never holds both sets (the two-phase switch of
 [Other bodies](#other-bodies)): its peak is the larger set, the Earth's, whose totals are given above
 (at most 154.4 MB in a close view with the 4096×2048 live map, the Milky Way and Moon maps and the
 constellations); the night-sky items stay loaded across the switch and count in both. When the GPU
@@ -1787,6 +1871,34 @@ position is computed in the test from `camera.mjs` and the body's Sun (`astronom
   around the mirror point (20, −47) 7.74; it must be more than twice as large.
 - **Other bodies ignore the switch:** Mars renders identically with the band animation on and off,
   and every reference case below renders with it off.
+
+`tests/render/tst_sun.qml` asserts [the Sun](#the-sun) in the 320×180 and 180×320 frames with
+`motion: "fixed"` over (0, 0), the clock frozen at 2026-03-20 12:00 UTC, the cloud mode `off` and the
+night sky off unless stated; every position is the shader's disc coordinate computed in the test from
+`camera.mjs` (the view ray's closest approach in the camera's right and up axes):
+
+- **Limb and corona:** the disc's centre is brighter than a pixel at 0.9 radii by more than 20 in
+  luminance and warm (red above blue by 100); just outside the disc the corona is above 40 in a
+  channel, at 1.3 radii still above black and fading towards 2 radii.
+- **The phase from the instant:** the same view 600 s later has a different phase (`sunPhase`), at
+  least one disc pixel differs and no corona pixel does.
+- **The disc hides the stars:** the night sky on against off on one view (always "day"): no disc
+  pixel changes, and the Milky Way map's source stays empty.
+- **Every view:** Whole Earth, Close-up, Horizon, Side View and its mirror and Far Out render with
+  the item at `globeScreenRect` of radius 3.2 and the shader not in error; every sampled pixel beyond
+  3.2 radii is black.
+- **Only the Sun's item:** with the Sun (and the cloud mode `bundled`) the Earth's, the clouds', the
+  body's, the ring's, the Earth & Moon view's and the picture's `Image`s have an empty source and
+  `Image.Null`, `earthEffect`, `bodyEffect` and `viewMoon` are hidden, and there is no eclipse
+  geometry; with Mars, `sunEffect` is hidden and the picture's source empty.
+- **The picture of the disc:** with `sunImage` the fixture `sun-disc.png` (64×64, black with a
+  `#20C040` disc of radius 0.4, written by `tools/render-test.sh`) and `sunImageDisc` `{ center:
+  [0.5, 0.5], radius: 0.4 }`, the disc's centre shows the fixture's green times 1.08 in linear light
+  (33, 199, 67) and every corona pixel equals the procedural frame's; with the radius 0 the whole
+  frame equals the procedural one.
+
+Its reference cases render Whole Earth and Close-up and are saved as `sun-<case>-<orientation>.png`:
+`whole-earth` and `close-up`.
 
 The reference cases render the shipped maps, each body over the latitude of its first place
 ([camera.md](camera.md#views-for-another-body)) in Whole Earth with `motion: "sun"`, and are saved as

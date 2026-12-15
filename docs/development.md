@@ -219,6 +219,8 @@ references, and only the PNGs directly in `build/render/` are. The fixture maps 
   in `planets/half/` Saturn's map and the strip white at alpha 128, so the ring's premultiplied upload
   shows; in `planets-checker/` the same files with `jupiter.jpg` a 1024×512 black-and-white
   checkerboard of 8-px squares, so the band flow's vortex shows where it moves the map.
+- a picture of the Sun's disc (`tests/render/tst_sun.qml`): `sun-disc.png`, 64×64, black with a
+  uniform `#20C040` disc of radius 0.4 at the centre.
 
 The Milky Way maps come from `node tests/render/milkyway-fixtures.mjs`, which encodes them with the
 derivation's own BC1 encoder and KTX 1.1 writer (`tools/sky/milkyway.mjs` `encodeBc1`, `ktx1`) in the
@@ -312,6 +314,14 @@ through `bodyMapBase` (and the Earth's fixture maps through `dayMap`, `nightMap`
 [renderer.md](renderer.md#render-tests); its reference cases save
 `build/render/body-<case>-<orientation>.png` with the shipped maps, compared like the others.
 
+`tests/render/tst_sun.qml` asserts the Sun (`body: "sun"`) in the same frames. It computes every
+position as the shader's disc coordinate (the view ray's closest approach to the centre in the camera's
+right and up axes, from `camera.mjs`), toggles `nightSky` on one view for the sky check, and gives a
+view the fixture `build/render/fixtures/sun-disc.png` (64×64, black with a `#20C040` disc of radius 0.4,
+written by `tools/render-test.sh`) through `sunImage` and `sunImageDisc` for the picture of the disc.
+Its scenarios are listed in [renderer.md](renderer.md#render-tests); its reference cases save
+`build/render/sun-<case>-<orientation>.png`, compared like the others.
+
 The script then compares every grab with `tests/render/reference/<case>-<orientation>.png`: the
 sizes must match, and at most 0.5 % of the pixels may differ by more than 2 % in any channel. A
 reference without a grab and a grab without a reference both fail. On failure it leaves a
@@ -380,8 +390,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
 
 - `tests/node/pacing.test.mjs` tests `package/contents/ui/pacing.mjs` in Node,
   `tests/node/pacing.sky.test.mjs` its sky section ([pacing.md](pacing.md#sky-motion)) and
-  `tests/node/pacing.bodies.test.mjs` its bodies section ([pacing.md](pacing.md#other-bodies)) (gate
-  step (f)); `tests/node/bodylook.test.mjs` tests `package/contents/ui/bodylook.mjs` against
+  `tests/node/pacing.bodies.test.mjs` its bodies section ([pacing.md](pacing.md#other-bodies)) and
+  `tests/node/pacing.sun.test.mjs` its Sun section ([pacing.md](pacing.md#the-sun)) (gate step (f)); `tests/node/bodylook.test.mjs` tests `package/contents/ui/bodylook.mjs` against
   upstream's `planets.js` and `main.swift`.
 - `tools/pacing-test.sh` (gate step (h)) generates its fixtures in `build/pacing/fixtures/` (the
   grey day map, the black night map and the flat normal-specular map of the render tests;
@@ -393,7 +403,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tst_earthmoon.qml`, the numbered ones by one case each; `set-0/` to `set-9/`, each with the Earth's
   three fixture maps, a grey cloud map `clouds.png` and in `planets/` a grey map per body and Saturn's
   white ring strip, each set loaded by one case of `tst_bodies.qml` only, except `set-6/`, which the
-  rate, band-term and `fromEarth` cases share), then runs every
+  rate, band-term and `fromEarth` cases share; `tst_sun.qml`, in its own process, loads `set-0/` to
+  `set-2/` once each), then runs every
   `tests/pacing/tst_*.qml` file at the same time, each in its own `qmltestrunner` in the render
   test's environment (xcb on its own `xvfb-run --auto-display` display, the OpenGL RHI, Mesa
   llvmpipe, checked with `glxinfo`), with the scene graph setup logged (`QSG_INFO=1`) and its own
@@ -501,8 +512,14 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tests/pacing/tst_bodies.qml`) and the live-cloud tests set them to fixtures; older harnesses that
   assign the Earth `Image`s' `source` directly keep working for the Earth, but a view whose sources
   were assigned that way no longer clears them on a body switch.
-- `body` (default `"earth"`) shows another body; only the body tests and the body cases of
-  `tst_wallpaperview.qml` and `tst_liveclouds.qml` set it, so no other helper pins it.
+- `body` (default `"earth"`) shows another body or the Sun; only the body tests, the Sun's tests
+  (`tests/render/tst_sun.qml`, `tests/pacing/tst_sun.qml`) and the body and Sun cases of
+  `tst_wallpaperview.qml`, `tst_infoline.qml` and `tst_liveclouds.qml` set it, so no other helper pins
+  it.
+- `sunImage` (default `""`) and `sunImageDisc` (default `{ center: [0.5, 0.5], radius: 0 }`) give the
+  Sun's item a picture of its disc and the disc in it ([renderer.md](renderer.md#the-sun)); only
+  `tests/render/tst_sun.qml` sets them, to the local fixture `sun-disc.png`. The wallpaper leaves them
+  empty.
 - `bandAnimation` (default false) lets the bands of Jupiter and Saturn flow; only the band cases of
   the body tests set it. The flow's phase follows the scheduler's simulated instant, so a pinned
   `clockStart` with `timeScale: 0` pins it.
@@ -541,7 +558,11 @@ tests:
   the test's `cleanupTestCase` checks that every request of the hub went to the loopback server.
   The views take the fixture globe maps through `dayMap`, `nightMap` and `normalSpecularMap`;
   `test_otherBody` shows Mars (the shipped map) and checks that no request is made and no cloud map
-  held, also across a window's check, and that a live Earth view switched to Mars and back resumes.
+  held, also across a window's check, and that a live Earth view switched to Mars and back resumes;
+  `test_sun` does the same for the Sun over three windows' checks, checks that the hub made no request
+  of any URL meanwhile, and walks the Sun view's object tree: every `Image` holds an empty source or a
+  `file:`/`qrc:` URL. The package's only network code is the live-cloud agent (`clouds.mjs`,
+  `CloudLayer.qml`), so no request of any kind is made while the Sun is shown.
   Logs are kept in `build/clouds/` (`clouds.log`, `server.log`, `xvfb.log`).
 
 ## Settings page
@@ -610,17 +631,21 @@ shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable un
    places and manual coordinates (`91`, `abc`, empty and `50,5` rejected); the EUMETSAT notice, the
    Earth Now credit, the sky data credit, the "not affiliated" paragraph of `CREDITS.md` and `clouds.matteason.co.uk` are
    visible in every cloud mode; nothing extends beyond the page at 30 grid units (the desktop dialog's
-   minimum) and at 640 px; for each of the nine bodies at both widths the sections show what applies
+   minimum) and at 640 px; for each of the ten bodies at both widths the sections show what applies
    (no Earth-only item or form label left for another body, the body's places in upstream's order,
    "As seen from the Earth", the disabled clouds with their note, the band switch only for Jupiter
-   and Saturn, "Whole Globe" and "Globe position:", no horizontal overflow); the body radios, a body's
+   and Saturn, "Whole Globe" and "Globe position:", for the Sun only the Place note and "Stay above
+   the place" and "Orbit" with the Sun's help texts, no horizontal overflow); with the Sun a stored
+   "sun" or "fromEarth" motion shows "Stay above the place" and is kept on Apply, selecting the Sun
+   keeps the other bodies' places, Defaults restores the Earth, and Shift+Tab reaches the Sun's radio; the body radios, a body's
    place buttons and the band switch work through both protocols and from the keyboard (Tab, Space),
    selecting a body writes `Body` only, each body keeps its last place across switches, and a
    `WallpaperView` fed with an applied Jupiter configuration shows Jupiter over its sub-Earth point
    with the band animation and only Jupiter's map; and it writes one screenshot per section,
    `build/screenshots/settings-{body,view,place,motion,clouds,display,about}.png`, and the sections
    that change with another body with Jupiter shown,
-   `build/screenshots/settings-{place,motion,clouds,display}-jupiter.png`.
+   `build/screenshots/settings-{place,motion,clouds,display}-jupiter.png`, and with the Sun shown,
+   `build/screenshots/settings-{place,motion,display}-sun.png`.
 2. `tests/settings/tst_translation.qml`, see [Translations](#translations).
 
 Every test calls `failOnWarning` for any message, and the script also fails on any `QWARN` line in a
@@ -718,7 +743,7 @@ domain and a map `bodies` keyed by body id, each value a literal call
 (`tr.i18nc("@label:sky name of the Moon", "Moon")`, `tr.i18nc("@label:sky planet name", "Mercury")`
 and so on for the seven planets), 8 messages. `SkyLabels.qml` shows them with the constellations.
 The bodies the wallpaper can show and the named places on the other bodies are messages of the
-hand-written `package/contents/ui/BodyNames.qml`, built the same way: `bodies` (the nine bodies,
+hand-written `package/contents/ui/BodyNames.qml`, built the same way: `bodies` (the ten bodies,
 `tr.i18nc("@item celestial body", "Jupiter")`) and `places` (the 15 distinct place names of
 `bodylook.mjs` `BODY_PLACES`, `tr.i18nc("@action:button named place on another body", "Olympus Mons")`),
 read through `bodyName(id)` and `placeName(id)` by the Body and Place sections and the info line; no
@@ -744,7 +769,10 @@ the date use the German formats (`50,09° N`, `20.03.26 14:05`) and that the lat
 radios, the body's place buttons, "Whole Globe", "Globe position:", "As seen from the Earth", the
 clouds note and the band switch are translated, and the info line for Jupiter and for the Moon (at a
 lunar eclipse) has its name, Sun and distance parts translated with the German number format
-(`4,23 AU`, `401.506 km`). With the night sky off it checks that the two night-sky switches (the unavailable
+(`4,23 AU`, `401.506 km`). With the Sun shown (in `fixed` and in `orbit`) every visible text is
+translated, the Sun's name, the Place note, the two Motion help texts and the info line's help among
+them, and the info line for the Sun reads `⟦Sun⟧⟦  ·  ⟧14.03.25 06:58⟦  ·  ⟧⟦0,99 AU from the Earth⟧`.
+With the night sky off it checks that the two night-sky switches (the unavailable
 constellations switch included), their explanations, their form labels and the sky data credit are
 translated, and so is the About section's Moon map credit. For the night sky it checks that every
 constellation name and every common name of `SkyNames.qml` and all eight names of `SkyBodyNames.qml`
@@ -1026,6 +1054,8 @@ the JPL Horizons responses in `tests/node/fixtures/horizons/`. A name outside th
   ([decisions.md](decisions.md), "Planets and Moon").
 - `bodyRotationDegPerDay(name)`: the prime meridian's rate in degrees per day, negative for a
   retrograde body; for `earth`, `sun` (0, as upstream) and `BODY_IDS`.
+- `earthSunDistanceAu(time)`: the distance between the Earth and the Sun in AU, the length of the
+  Earth's heliocentric position from the Standish elements (the info line with the Sun shown).
 - `heliocentricLongitude(name, time)`: the heliocentric J2000 ecliptic longitude in [0, 360) of
   `earth` or a body of `BODY_IDS` (the Moon as the Earth plus the Moon).
 - `planetGeocentricJ2000(name, time)`: the geocentric position of a body of `BODY_IDS` in AU,
@@ -1060,6 +1090,11 @@ instants along the central lines of the solar eclipses of 2023-10-14, 2024-04-08
 | Saturn | 10.22′ (6.24′) | 0.74° (0.57°) | 49.28° |
 | Uranus | 1.74′ (0.97′) | 0.43° (0.39°) | 60.01° |
 | Neptune | 0.93′ (0.48′) | 0.47° (0.34°) | 96.60° |
+
+The Earth–Sun distance, `earthSunDistanceAu`, against the Sun table's `delta` at its 47 instants:
+0.000076 AU at most, 0.000028 AU rms (the bound 0.00008 AU, far below the 0.005 AU that the info
+line's two decimals allow). The Standish elements are those of the Earth–Moon barycentre, about
+4700 km from the Earth's centre.
 
 The Moon's position is `skyMatrix(t)ᵀ · moonPositionEarthFixed(t)` against the astrometric ICRF
 position; a planet's direction is `planetGeocentricJ2000` against the astrometric ICRF direction;

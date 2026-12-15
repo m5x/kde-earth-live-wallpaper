@@ -52,7 +52,7 @@ test("bound radius and fit", () => {
 });
 
 test("the Earth and unknown ids", () => {
-    for (const id of ["earth", "Earth", "sun", "", null, undefined, 3, "toString", "__proto__"]) {
+    for (const id of ["earth", "Earth", "Sun", "SUN", "", null, undefined, 3, "toString", "__proto__"]) {
         assert.equal(bodylook.bodyLook(id), null, String(id));
         assert.equal(bodylook.fit(id), 1, String(id));
         assert.throws(() => bodylook.firstPlace(id), RangeError, String(id));
@@ -185,4 +185,35 @@ test("bodyStateForMotion: the light-time only in fromEarth", () => {
     assert.equal(bodylook.bodyStateForMotion("earth", "fixed", t), null);
     for (const id of ["sun", "Earth", "", null, undefined, "toString"])
         assert.throws(() => bodylook.bodyStateForMotion(id, "fixed", t), RangeError, String(id));
+});
+
+test("the Sun: no look, upstream's fit, the corona's bound and the single place", () => {
+    assert.equal(bodylook.bodyLook("sun"), null);
+    assert.equal(bodylook.fit("sun"), upstream.BODIES.sun.fit);
+    assert.equal(bodylook.fit("sun"), 1);
+    assert.equal(bodylook.SUN_EXTENT, 3.2);
+    assert.equal(bodylook.boundRadius("sun"), 3.2);
+    // app/main.swift Planet.places for .sun: the single place "Sun" at (0, 0).
+    assert.deepEqual(bodylook.firstPlace("sun"), { lat: 0, lon: 0 });
+    assert.ok(Object.isFrozen(bodylook.firstPlace("sun")));
+    assert.equal(bodylook.bodyPlace("sun", "sun"), null);
+    assert.equal(bodylook.BODY_PLACES.sun, undefined);
+    assert.ok(Object.isFrozen(bodylook.SUN_GRANULATION));
+    // Upstream's sunMat: noise(q + time * 0.02) with q = vP / max(mu, 0.15) * 60.0.
+    assert.equal(bodylook.SUN_GRANULATION.rate, 0.02);
+    assert.equal(bodylook.SUN_GRANULATION.scale, 60);
+    assert.equal(bodylook.SUN_GRANULATION.phasePeriodS, 100000);
+});
+
+test("sunPhase: the instant's seconds modulo 100 000 s", () => {
+    assert.equal(bodylook.sunPhase(0), 0);
+    assert.equal(bodylook.sunPhase(99999500), 99999.5);
+    assert.equal(bodylook.sunPhase(100000000), 0);
+    const t = Date.UTC(2026, 2, 20, 12, 0, 0);
+    // Independent: whole seconds since the epoch modulo the period, as integers.
+    assert.equal(bodylook.sunPhase(t), (t / 1000) - Math.floor(t / 1000 / 100000) * 100000);
+    assert.equal(bodylook.sunPhase(t + 600000) - bodylook.sunPhase(t), 600);
+    for (const bad of [NaN, Infinity, -Infinity, undefined, null, "1"])
+        assert.equal(bodylook.sunPhase(bad), 0, String(bad));
+    assert.ok(bodylook.sunPhase(-1500) >= 0);
 });

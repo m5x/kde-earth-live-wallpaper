@@ -140,6 +140,16 @@ TestCase {
         checkBodies(expectedPast);
     }
 
+    // The Earth–Sun distance in AU (the info line with the Sun shown) at three instants: the
+    // June solstice above and near the 2026 perihelion and aphelion. Expected values are what the
+    // module returns under Node.
+    function test_earthSunDistance() {
+        const cases = [[1718916660000, 1.0162379376065698], [1767459600000, 0.9833042029179815],
+            [1783339200000, 1.016700809350364]];
+        for (let i = 0; i < cases.length; i++)
+            compareRelative(Astronomy.earthSunDistanceAu(cases[i][0]), cases[i][1], cases[i][1], "earthSunDistanceAu " + cases[i][0]);
+    }
+
     function test_bodyConstants() {
         compare(Astronomy.BODY_IDS.length, 8);
         compare(Astronomy.BODY_IDS.join(","), "moon,mercury,venus,mars,jupiter,saturn,uranus,neptune");

@@ -55,13 +55,15 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `solarEclipse` | true | Test input: the solar eclipse ([renderer.md](renderer.md#solar-eclipse)); while it is on, the shadow is drawn during an eclipse and its motion enters the redraw interval while it is in frame ([below](#solar-eclipse)). Off, the view draws and redraws exactly as without the eclipse. The wallpaper leaves it on. |
 | `lunarEclipse` | true | Test input: the lunar eclipse ([renderer.md](renderer.md#lunar-eclipse)); while it is on, the Moon of the night sky and of the Earth & Moon view shows the Earth's shadow during an eclipse. Off, both Moons are drawn without the eclipse term. The wallpaper leaves it on. |
 | `earthMoon` | — | Read-only: `view` is `earthMoon`, the [Earth & Moon view](#the-earth--moon-view), which places its own camera and paces at its own image speed. |
-| `body` | `"earth"` | The body shown: `earth` or one of `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, `uranus`, `neptune` (any other value acts as `earth`); another body's rotation and sub-solar point drive the motion and the redraw interval ([below](#other-bodies)), and its zoom is multiplied by its fit. A change is a cut ([camera.md](camera.md#when-there-is-no-flight)). |
+| `body` | `"earth"` | The body shown: `earth` or one of `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, `uranus`, `neptune`, `sun` (any other value acts as `earth`); another body's rotation and sub-solar point drive the motion and the redraw interval ([below](#other-bodies)), and its zoom is multiplied by its fit; the Sun's granulation drives its interval ([below](#the-sun)). A change is a cut ([camera.md](camera.md#when-there-is-no-flight)). |
+| `sunImage`, `sunImageDisc` | `""`, radius 0 | Test inputs (the next task's): a picture of the Sun's disc and the disc in it ([renderer.md](renderer.md#the-sun)); while it is drawn the granulation's term is off. The wallpaper leaves them empty. |
 | `effectiveBody`, `shownBody`, `bodySwitchPending` | — | Read-only: the body the input names (unknown → `earth`), the body drawn as of the last scheduler update, and whether a [body switch](renderer.md#other-bodies) is waiting for its frame without a globe. |
 | `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase` | the shipped files, `contents/textures/planets/` | Test inputs: the Earth's three maps and the directory of the body maps (ending in `/`); the wallpaper leaves them at their defaults. |
 | `skyLabels` | false | The constellation figures, names and deep-sky objects, drawn while the night sky is on ([renderer.md](renderer.md#constellations-and-deep-sky-objects)); laid out once per scheduler update, with no update of their own beyond the switch and their line table loading. Off, nothing of them exists. |
 
 `clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override, `solarEclipse`, `lunarEclipse`,
-`skyMoonMap`, `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase` and `debugLogPeriodMs` exist
+`skyMoonMap`, `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase`, `sunImage`, `sunImageDisc` and
+`debugLogPeriodMs` exist
 for tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
 configuration (`contents/config/main.xml`, group `General`) to `WallpaperView.qml`, which sets the
 body (with `Body`), the view, the camera parameters, the place (for another body its place of
@@ -92,7 +94,10 @@ of `redrawIntervalWithSkyMs`), the eclipse section (`ECLIPSE_PACING`, `eclipsePx
 `subsolarLonRateDegPerSec`, `subEarthLonRateDegPerSec`, `fromEarthRates`, `BODY_MOTIONS`,
 `motionsFor`, `cameraLatAt` and the optional `body` and `timeMs` arguments of `motionDegPerSec`,
 `redrawIntervalMs`, `skyDegPerSec`, `skyIntervalMs` and `redrawIntervalWithSkyMs`) and the band
-term (`BAND_THRESHOLD_PX`, `bandPhase`, `bandRadPerSec`, `bandIntervalMs`).
+term (`BAND_THRESHOLD_PX`, `bandPhase`, `bandRadPerSec`, `bandIntervalMs`) and the Sun section
+(`SUN_MOTIONS`, `sunGranulationPxPerSec` and the optional `featurePxPerSec` argument of
+`redrawIntervalMs` and `redrawIntervalWithSkyMs`). The scheduler's `sunGranulation` input, set by
+`EarthView` while the procedural disc is drawn, switches the Sun's granulation term.
 
 ## Clock
 
@@ -132,6 +137,11 @@ at the instant), upstream's `targetLon` with `bodySun`. A fourth mode applies to
   Earth the scheduler's `effectiveMotion` is `fixed`, and the pure functions throw a `RangeError` for
   `fromEarth` with the Earth.
 
+With [the Sun](#the-sun) only `fixed` and `orbit` apply (`SUN_MOTIONS`): `fixed` stands still in front
+of its single place (0, 0), `orbit` circles it at `orbitSpeed`. A stored `sun` or `fromEarth` acts as
+`fixed` (`config.mjs`; the scheduler's `effectiveMotion` resolves a test input the same way), and the
+pure functions throw a `RangeError` for them with the Sun.
+
 ## Redraw interval
 
 `redrawIntervalMs` in `pacing.mjs`:
@@ -163,7 +173,9 @@ fpm = frames per minute. Other views at 3840×2160: Close-up (zoom 2.2, pitch 20
 No default view reaches `maxIntervalMs` at these sizes; a frozen clock (`timeScale` 0) or a still
 orbit (`orbitSpeed` 0) waits exactly `maxIntervalMs`. Another body's `degPerSec`, `fromEarth`
 included, is in [Other bodies](#other-bodies); with the band animation on, Jupiter and Saturn add the
-[band term](#band-term).
+[band term](#band-term); the Sun's granulation enters as a feature's image speed
+([The Sun](#the-sun)): the interval is then `1000 / (max(degPerSec · π/180 · radius,
+featurePxPerSec) · |timeScale|)`, clamped the same way.
 
 ## Sky motion
 
@@ -171,7 +183,9 @@ The sky's pacing model, in the sky section of `pacing.mjs`. A star stands over t
 longitude `RA − GMST` (`package/contents/ui/sky.mjs`, [development.md](development.md#sky-module)),
 so the sky turns about the Earth's axis against the camera. `RedrawScheduler.qml` arms its timer
 with `redrawIntervalMs` (the globe, above) while the night sky is off and with
-`redrawIntervalWithSkyMs` while it is on ([below](#the-schedulers-sky-term)).
+`redrawIntervalWithSkyMs` while it is on ([below](#the-schedulers-sky-term)). With [the Sun](#the-sun)
+shown the sky is never dark (`sky.mjs` `exposureAt(…, "sun")`, upstream's `cd = 1`), so its term never
+enters.
 
 ### Angular speed
 
@@ -620,6 +634,47 @@ making the band term 100 ms): Jupiter and Saturn in Whole Earth and Close-up at 
 2160×3840 counted 19 to 20 frames in 2000 ms against the expected 20; with the term off (Jupiter
 without the switch, Mars, the Moon and Uranus with it) the count follows the body rule.
 
+## The Sun
+
+With the Sun shown ([renderer.md](renderer.md#the-sun)) the still camera has no motion term: its disc
+faces the camera from every side and does not turn (upstream's rotation of the Sun is 0), so `fixed`
+gives `degPerSec` 0, and `orbit` the orbit speed as for every body. The procedural disc's granulation
+moves on its own; its phase follows the scheduler's instant (`bodylook.mjs` `sunPhase`), and its
+motion enters the one-pixel rule with no fixed frame-rate floor and no timer of its own:
+
+- `sunGranulationPxPerSec({ zoom, pitch, pixelWidth, pixelHeight })` = `0.02 / 60 · radius`: the first
+  noise layer shifts 0.02 cells per second (upstream's `time · 0.02`) and the disc's centre holds 60
+  cells per solar radius (`· 60.0`), so the pattern moves 1/3000 of the disc's radius per second there;
+  `radius` is the globe's (zoom × the Sun's fit 1, the pitch factor). This is the fastest feature: the
+  second layer moves 0.015 cells per second at 2.1 times the cell density, 0.36 of the first in solar
+  radii, and towards the limb `q = vP / μ · 60` holds more cells per radius, so the pattern moves
+  slower on screen there.
+- `redrawIntervalMs` takes it as `featurePxPerSec`: the faster of it and the motion's image speed
+  sets the interval, clamped to `[1000 / maxFps, maxIntervalMs]`. A frozen clock waits `maxIntervalMs`.
+- `RedrawScheduler.qml` passes it while its `sunGranulation` input is on, which `EarthView` sets while
+  the procedural disc is drawn; while a picture of the disc is drawn the term is off and a still camera
+  waits `maxIntervalMs`. The sky never enters with the Sun: its exposure is always "day"
+  (`sky.mjs` `exposureAt(…, "sun")` gives `dark` 0); the Moon's day term, the eclipse's term and the
+  band term do not apply. Paused, nothing is drawn, as always.
+
+Frames per minute at real time, the defaults (`maxFps` 30), motion `fixed` (`tests/node/pacing.sun.test.mjs`;
+the same at 3840×2160 and 2160×3840):
+
+| View | 1920×1080 | 2560×1440 | 3840×2160, 2160×3840 |
+|---|---|---|---|
+| Whole Earth | 8960.6 ms, 6.70 fpm | 6720.4 ms, 8.93 fpm | 4480.3 ms, 13.39 fpm |
+| Close-up | 1499.5 ms, 40.01 fpm | 1124.6 ms, 53.35 fpm | 749.8 ms, 80.03 fpm |
+| Horizon | 467.9 ms, 128.24 fpm | 350.9 ms, 170.98 fpm | 233.9 ms, 256.47 fpm |
+| Side View | 4444.4 ms, 13.50 fpm | 3333.3 ms, 18.00 fpm | 2222.2 ms, 27.00 fpm |
+| Far Out | 18518.5 ms, 3.24 fpm | 13888.9 ms, 4.32 fpm | 9259.3 ms, 6.48 fpm |
+
+In `orbit` at the default speed the orbit term is the faster in every view, so the Sun paces as the
+Earth's orbit (Whole Earth: 427.8 ms, 140.24 fpm at 1920×1080; 213.9 ms, 280.48 fpm at 3840×2160).
+
+Measured as the pacing tests measure (`tests/pacing/tst_sun.qml` `test_rate`, the time warp making the
+interval with the granulation's term 100 ms): Whole Earth and Close-up at 3840×2160 and 2160×3840 in
+`fixed`, and Whole Earth in `orbit`, counted 20 frames in 2000 ms against the expected 20.
+
 ## Scheduling
 
 `update()` is the one place that sets the renderer inputs. Unless the view is paused it takes
@@ -730,7 +785,10 @@ Whole Earth view and the defaults:
 | 2160×3840 | 3 (2.922) | 3 (2.930) | 281 (280.48) |
 
 A frozen clock or a still orbit waits `maxIntervalMs` (60 000 ms) without the line and makes 1 update
-per minute with it.
+per minute with it. With [the Sun](#the-sun) in Whole Earth (`fixed`, the granulation) it is 7 at
+1920×1080 (6.70 without the line) and 14 at 3840×2160 and 2160×3840 (13.39); measured headless
+(`tests/pacing/tst_infoline.qml`, 30 simulated seconds per real second, 3840×2160) 14 updates in each
+simulated minute and one text change per minute.
 
 Measured headless (`tests/pacing/tst_infoline.qml`, Whole Earth, `fixed`, the clock at 60 simulated
 seconds per real second, 5 whole simulated minutes counted), updates and swapped frames per simulated
@@ -888,6 +946,20 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   (`test_bandTerm`), zero updates and frames while paused (`test_bandPaused`), a toggle while running
   (`test_bandToggle`) and the `fromEarth` rate (`test_fromEarthRate`), besides the switch, the release
   order and the rates of [Other bodies](#other-bodies).
+- `tests/node/pacing.sun.test.mjs`: the Sun's motions (`fixed` 0, `orbit` the orbit speed), the
+  granulation's image speed and interval per view at four sizes (the report lines are the table of
+  [The Sun](#the-sun)), the orbit term dominating at the default speed and equal to the Earth's orbit
+  interval, no floor (a frozen clock waits `maxIntervalMs`), the term off giving `maxIntervalMs`, the
+  Earth's and the other bodies' results unchanged, the input checks and no clock read; expected values
+  derived in the test from upstream's constants and `camera.mjs` `VIEWS`.
+- `tests/pacing/tst_sun.qml`: the Sun's rate in Whole Earth and Close-up at both 4K orientations in
+  `fixed` and once in `orbit` (the time warp making the interval 100 ms, the count over 2000 ms in the
+  band above), the max-interval band with a frozen clock, the phase (`sunPhase` of the scheduler's
+  instant after each of three updates), zero updates and frames and a still phase while paused and one
+  update and one frame on resume, the switches Earth → Sun → Earth and Saturn → Sun → Mars (cuts; the
+  frame without a globe and exactly one update to the Sun; release before load; only the shown body's
+  maps held; nothing afterwards), a switch while paused, and the night sky with the Sun (never dark,
+  the Milky Way map never requested, the interval the one without the sky).
 
 - `tests/node/pacing.test.mjs`: the one-pixel rule for each motion mode at the four sizes above,
   equal pacing of landscape and portrait frames (also at a non-zero pitch), the 30 and 60 fps caps,

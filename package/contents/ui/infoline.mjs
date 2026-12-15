@@ -27,7 +27,9 @@
  * (sunLatText, sunLonText of the body's sub-solar point), its distance from the Earth
  * (tr.distanceKm or tr.distanceAu with body.distanceText, by body.distanceUnit "km" or "au"), and
  * the lunar-eclipse notice only when body.id is "moon"; the place, the live-clouds note and the
- * solar-eclipse notice are omitted.
+ * solar-eclipse notice are omitted. With the Sun shown (body.id "sun") the line is its name, the
+ * date and time and its distance from the Earth: no sub-solar point and no eclipse notice
+ * (upstream's Sun line, with the real distance instead of upstream's constant 1.00 AU).
  * parts: { placeName, dateTimeText, sunLatText, sunLonText, liveClouds, solarEclipse, lunarEclipse,
  * body: { id, name, distanceText, distanceUnit } or absent for the Earth }.
  * tr: { separator, sunOverhead(latText, lonText), liveClouds, solarEclipse, lunarEclipse,
@@ -41,7 +43,8 @@ export function composeInfoLine(parts, tr) {
     if (body !== null) {
         items.push(String(body.name));
         items.push(String(p.dateTimeText));
-        items.push(tr.sunOverhead(p.sunLatText, p.sunLonText));
+        if (body.id !== "sun")
+            items.push(tr.sunOverhead(p.sunLatText, p.sunLonText));
         items.push(body.distanceUnit === "km" ? tr.distanceKm(body.distanceText) : tr.distanceAu(body.distanceText));
         if (p.lunarEclipse === true && body.id === "moon")
             items.push(tr.lunarEclipse);

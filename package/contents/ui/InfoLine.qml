@@ -13,7 +13,9 @@
 // animation, no clock read; the eclipse notices switch on the minute ticks. With another body shown
 // instead of the Earth (body), it shows the body's name, the date and time, where the Sun is
 // overhead on the body and its distance from the Earth (bodylook.mjs bodyStateForMotion for the
-// shown minute: with the light-time in "fromEarth"), and for the Moon the lunar-eclipse notice.
+// shown minute: with the light-time in "fromEarth"), and for the Moon the lunar-eclipse notice; with
+// the Sun shown, its name, the date and time and its distance from the Earth (astronomy.mjs
+// earthSunDistanceAu for the shown minute).
 // WallpaperView loads it only while the info line is switched on.
 // See docs/settings.md.
 import QtQuick
@@ -33,7 +35,7 @@ Item {
     property real minuteMs: NaN
     // Whether a live cloud map is shown (EarthView liveCloudsShown).
     property bool liveCloudsShown: false
-    // The body shown (EarthView effectiveBody): "earth" or another body.
+    // The body shown (EarthView effectiveBody): "earth", another body or "sun".
     property string body: "earth"
     // The effective motion of the picture (EarthView effectiveMotion): in "fromEarth" another body's
     // state is taken with the light-time.
@@ -55,6 +57,26 @@ Item {
             (t) => tr.i18nc("@info longitude west, %1 degrees", "%1° W", t), formatNumber);
         const sunOverhead = (lat, lon) => tr.i18nc("@info %1 latitude, %2 longitude of the sub-solar point",
             "Sun overhead at %1, %2", lat, lon);
+        const separator = tr.i18nc("@info info line separator", "  ·  ");
+        const distanceAu = (t) => tr.i18nc("@info distance of the shown body, %1 a number", "%1 AU from the Earth", t);
+        const distanceKm = (t) => tr.i18nc("@info distance of the shown body, %1 a number", "%1 km from the Earth", t);
+        if (root.body === "sun") {
+            const sunDistance = InfoLineText.distanceParts(Astronomy.earthSunDistanceAu(root.minuteMs), Astronomy.AU_KM);
+            return InfoLineText.composeInfoLine({
+                body: {
+                    id: "sun",
+                    name: names.bodyName("sun"),
+                    distanceUnit: sunDistance.unit,
+                    distanceText: formatNumber(sunDistance.value, sunDistance.unit === "km" ? 0 : 2)
+                },
+                dateTimeText: loc.toString(new Date(root.minuteMs), Locale.ShortFormat)
+            }, {
+                separator: separator,
+                sunOverhead: sunOverhead,
+                distanceAu: distanceAu,
+                distanceKm: distanceKm
+            });
+        }
         if (root.body !== "earth") {
             const state = BodyLook.bodyStateForMotion(root.body, root.motion, root.minuteMs);
             const distance = InfoLineText.distanceParts(state.earthDistance, Astronomy.AU_KM);
@@ -70,10 +92,10 @@ Item {
                 sunLonText: lonText(state.sun.lon),
                 lunarEclipse: root.body === "moon" && Shadow.lunarEclipseInProgress(root.minuteMs)
             }, {
-                separator: tr.i18nc("@info info line separator", "  ·  "),
+                separator: separator,
                 sunOverhead: sunOverhead,
-                distanceAu: (t) => tr.i18nc("@info distance of the shown body, %1 a number", "%1 AU from the Earth", t),
-                distanceKm: (t) => tr.i18nc("@info distance of the shown body, %1 a number", "%1 km from the Earth", t),
+                distanceAu: distanceAu,
+                distanceKm: distanceKm,
                 lunarEclipse: tr.i18nc("@info the Earth's shadow is on the Moon now", "Lunar eclipse in progress")
             });
         }
@@ -88,7 +110,7 @@ Item {
             solarEclipse: Shadow.solarEclipseInProgress(root.minuteMs),
             lunarEclipse: Shadow.lunarEclipseInProgress(root.minuteMs)
         }, {
-            separator: tr.i18nc("@info info line separator", "  ·  "),
+            separator: separator,
             sunOverhead: sunOverhead,
             liveClouds: tr.i18nc("@info the cloud map shown is the live one", "Live clouds"),
             solarEclipse: tr.i18nc("@info the Moon's shadow is on the Earth now", "Solar eclipse in progress"),

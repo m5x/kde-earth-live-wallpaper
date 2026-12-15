@@ -283,6 +283,30 @@ test("exposureAt equals exposure at the camera position of every view (view inde
 
 // --- Input handling and purity ------------------------------------------------------
 
+test("with the Sun shown the exposure is upstream's day at every camera (cd = 1)", () => {
+    // upstream's updateStars with the Sun shown: cd = 1, so the day values of upstreamExposure.
+    const day = upstreamExposure(cameraAt(1, 2), SUN);
+    for (const ms of [Date.UTC(2026, 2, 20, 0, 0, 0), Date.UTC(2026, 8, 1, 18, 30, 0)]) {
+        for (const [lat, lon] of [[0, 0], [0, 180], [89, 0], [-60, 120]]) {
+            const e = sky.exposureAt(lat, lon, ms, "sun");
+            assert.equal(e.dark, 0, `${lat}, ${lon}`);
+            assert.equal(e.deep, 0, `${lat}, ${lon}`);
+            assert.equal(e.starExposure, sky.DAY_STAR_EXPOSURE, `${lat}, ${lon}`);
+            assert.equal(e.milkyWayStrength, 0, `${lat}, ${lon}`);
+            assertExposureClose(e, day, `${lat}, ${lon}`);
+            // The night side of the Earth at the same instant stays dark for the Earth.
+            assert.equal(e, sky.SUN_EXPOSURE);
+        }
+        const sub = astronomy.subsolarOfDate(ms);
+        assert.equal(sky.exposureAt(-sub.lat, sub.lon + 180, ms).dark, 1);
+    }
+    assert.ok(Object.isFrozen(sky.SUN_EXPOSURE));
+    assert.deepEqual(Object.keys(sky.SUN_EXPOSURE).sort(), Object.keys(sky.exposure(cameraAt(1, 2), SUN)).sort());
+    for (const bad of [new Date(NaN), NaN, "2026-03-20", undefined])
+        assert.throws(() => sky.exposureAt(0, 0, bad, "sun"), TypeError);
+    assert.throws(() => sky.exposureAt(NaN, 0, Date.UTC(2026, 2, 20), "sun"), TypeError);
+});
+
 test("invalid inputs throw the documented errors", () => {
     const ms = Date.UTC(2026, 2, 20);
     const badNumbers = [NaN, Infinity, -Infinity, "10", undefined, null, {}];

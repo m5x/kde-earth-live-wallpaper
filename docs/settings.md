@@ -48,6 +48,7 @@ change the cost:
 | Constellations & deep-sky objects | Off by default. No extra redraws: they are laid out in the redraws the night sky makes anyway, at about 2 ms of processor time each (1.75 and 1.80 ms on average, measured on the development computer in night Horizon at 1920×1080); their graphics memory is listed in [renderer.md](renderer.md#textures) ([below](#constellations-and-deep-sky-objects)). |
 | Maximum quality | Raises the cap from 30 to 60 redraws per second during camera flights and fast motion; a still camera is unaffected ([below](#maximum-quality)). |
 | Body | Only the shown body's maps are held ([renderer.md](renderer.md#textures)). The Moon, Mercury and Venus turn slowly: a still camera redraws once a minute on 3840×2160 in every view but Horizon. The giant planets turn in about 10 to 17 hours, so a still camera redraws more often than over the Earth: Jupiter in Whole Globe 7.1 times a minute and in Close-up 42.2 on 3840×2160, against 2.92 and 17.46 for the Earth ([pacing.md](pacing.md#other-bodies)). |
+| The Sun (Body) | No map, no network: it holds only a 0.07 MB placeholder texture of graphics memory ([renderer.md](renderer.md#textures)). Its slowly seething surface sets the pace with no fixed frame rate: standing still in Whole Earth 6.70 redraws a minute on 1920×1080 and 13.39 on 3840×2160, in Close-up 40.01 and 80.03; every redraw shades the whole screen (Far Out half of it) with two noise lookups per pixel. Orbit redraws as over the Earth (280.48 a minute in Whole Earth on 3840×2160). The night sky adds no redraws: around the Sun it is always day ([pacing.md](pacing.md#the-sun)). |
 | As seen from the Earth (another body) | Costs what staying above the place costs on the giant planets and Mars (Jupiter in Whole Globe 7.1 redraws a minute on 3840×2160), once a minute for the Moon, Mercury and Venus outside Horizon ([pacing.md](pacing.md#other-bodies)). |
 | Band animation (Jupiter, Saturn) | Off by default and then without any cost. On, the wallpaper redraws whenever the bands have moved by one pixel: Jupiter in Whole Globe 61.2 instead of 7.1 times a minute on 3840×2160, in Close-up 365.5 instead of 42.2; Saturn 11.0 instead of 3.3 and 66.0 instead of 19.7, and each redraw reads the map twice per pixel ([pacing.md](pacing.md#band-term), [below](#band-animation)). |
 
@@ -59,10 +60,12 @@ quality) for a few seconds ([camera.md](camera.md#camera-flights)).
 
 | Control | Entry | Default |
 |---|---|---|
-| Body: Mercury, Venus, Earth, Moon, Mars, Jupiter, Saturn, Uranus, Neptune | `Body` | Earth |
+| Body: Sun, Mercury, Venus, Earth, Moon, Mars, Jupiter, Saturn, Uranus, Neptune | `Body` | Earth |
 
-What the wallpaper shows: the Earth, the Moon or one of the seven planets, in Earth Now's order
-without the Sun ([renderer.md](renderer.md#other-bodies), [camera.md](camera.md#views-for-another-body)).
+What the wallpaper shows: the Earth, the Moon, one of the seven planets or the Sun, in Earth Now's
+order with the Moon after the Earth ([renderer.md](renderer.md#other-bodies),
+[renderer.md](renderer.md#the-sun), [camera.md](camera.md#views-for-another-body),
+[camera.md](camera.md#views-for-the-sun)).
 Selecting a body writes only `Body`: the Earth's place, each body's last place, the motion and every
 other setting are kept, so switching back restores them. Only the shown body's maps are loaded; on a
 switch the old maps are released before the new ones load, and the picture changes without a camera
@@ -82,6 +85,13 @@ With another body the other sections change:
 - **Display:** the info line, the night sky, the constellations and maximum quality as for the Earth,
   and for Jupiter and Saturn the band animation ([below](#band-animation)).
 - **About:** unchanged; the credits cover every body.
+
+With the Sun the sections change in the same way, except:
+
+- **Place:** only the note "The Sun looks the same from every side, so it has no places." The camera
+  stands in front of the Sun's single place.
+- **Motion:** only stay above the place and orbit, with the Sun's help texts ([below](#motion)).
+- **Display:** the info line's help names the Sun's items; there is no band animation.
 
 ## View
 
@@ -198,6 +208,15 @@ The light's travel time enters only "As seen from the Earth"; the other motions 
 is at the moment. With the Earth, a stored "As seen from the Earth" acts as **Stay above your place**
 and the radio is hidden; the choice is kept and returns with a body.
 
+**The Sun.** With the Sun only two motions are offered:
+
+- **Stay above the place:** the camera stands still in front of the Sun – its surface seethes slowly.
+- **Orbit:** the camera slowly circles the Sun, with the speed and direction as above.
+
+Follow the Sun and As seen from the Earth are hidden; a stored one acts as **Stay above the place**
+and is kept for the other bodies. Standing still, the slowly seething surface sets the pace
+([costs](#costs-at-a-glance)).
+
 In the Earth & Moon view the section says "The Earth & Moon view places its own camera: the motion
 does not move it." Its controls stay available and apply again in the other views.
 
@@ -246,7 +265,10 @@ in km below 0.02 AU (only the Moon) and otherwise in AU with two decimals, for e
 `Jupiter  ·  15 01 2026 12:00  ·  Sun overhead at 1.4° N, 20.9° W  ·  4.23 AU from the Earth`; for
 the Moon the lunar-eclipse notice too. No place name, no live-clouds note and no solar-eclipse notice.
 In "As seen from the Earth" the sub-solar point and the distance are those of the light reaching the
-Earth now, as the picture shows them.
+Earth now, as the picture shows them. With the Sun the line shows its name, the date and time and its
+distance from the Earth, between 0.98 AU in early January and 1.02 AU in early July, for example
+`Sun  ·  20 03 2026 14:05  ·  1.00 AU from the Earth` (Earth Now shows a constant 1.00 AU); no
+sub-solar point and no eclipse notice.
 
 Cost: the line changes once a minute, on the minute, in the same frame as a redraw of the globe, so
 a still camera redraws at least once a minute and at every minute boundary: by day or with the night
@@ -353,6 +375,6 @@ not read. The About section's credit line names the Moon and planet maps (Solar 
 The page, the info line and the night sky's names are in English (the constellation names in Latin);
 every text is translatable without code changes: the page's texts, the night-sky switches and the sky
 and Moon map credits, the constellation names, the deep-sky objects' common names, the names of
-the Moon and the planets, the bodies' names on the Body section and in the info line, and the named
+the Moon and the planets, the bodies' names (the Sun's too) on the Body section and in the info line, and the named
 places of the other bodies (`BodyNames.qml`); designations such as M57 stay as they are
 ([development.md](development.md#translations)).

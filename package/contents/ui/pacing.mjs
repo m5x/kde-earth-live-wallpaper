@@ -5,7 +5,9 @@
 // the camera (the sky section), how fast the solar eclipse's shadow moves in the frame (the
 // eclipse section), how fast the Earth & Moon view's picture moves (the Earth & Moon section),
 // and when the view is paused. With another body shown instead of the Earth (EarthView.body), the
-// motion and the sky terms use that body's rotation and sub-solar point (the bodies section).
+// motion and the sky terms use that body's rotation and sub-solar point (the bodies section); with
+// the Sun shown, the still camera has no motion term and the granulation's image speed enters the
+// one-pixel rule (the Sun section).
 // Every function is pure: no clock reads, no state. RedrawScheduler.qml is the only
 // caller in the package; it reads the clock, passes the instant in and arms its timer
 // with the globe interval (redrawIntervalMs) or, with the night sky on, with
@@ -33,12 +35,13 @@
 // from ./camera.mjs, GMST_HOURS_PER_DAY (the sky section), moonPositionEarthFixed (the Earth &
 // Moon section) and BODY_IDS, bodyState and bodyRotationDegPerDay (the bodies section) from
 // ./astronomy.mjs, and
-// shadowGeometry and shadowContour from ./shadow.mjs (the eclipse section), and BAND_CYCLE_MS and
-// bodyLook from ./bodylook.mjs (the band term). No top-level await, no `import.meta`.
+// shadowGeometry and shadowContour from ./shadow.mjs (the eclipse section), and BAND_CYCLE_MS,
+// bodyLook and SUN_GRANULATION from ./bodylook.mjs (the band term, the Sun section). No top-level
+// await, no `import.meta`.
 
 import { BODY_IDS, GMST_HOURS_PER_DAY, bodyRotationDegPerDay, bodyState, moonPositionEarthFixed } from "./astronomy.mjs";
 import { cameraBasis, frameGeometry, projectToScreen } from "./camera.mjs";
-import { BAND_CYCLE_MS, bodyLook } from "./bodylook.mjs";
+import { BAND_CYCLE_MS, SUN_GRANULATION, bodyLook } from "./bodylook.mjs";
 import { shadowGeometry, shadowContour } from "./shadow.mjs";
 
 // --- Constants ----------------------------------------------------------------------
@@ -54,6 +57,11 @@ export const MOTIONS = Object.freeze(["orbit", "fixed", "sun"]);
  * the body's sub-Earth point with the light-time; upstream's Motion.fromEarth).
  */
 export const BODY_MOTIONS = Object.freeze(["orbit", "fixed", "sun", "fromEarth"]);
+/**
+ * Motion modes of the Sun (EarthView.body "sun"): stay above the place and orbit. Its camera-facing
+ * disc has no sub-solar point to follow and no side to see "as seen from the Earth".
+ */
+export const SUN_MOTIONS = Object.freeze(["orbit", "fixed"]);
 /** Default upper bound of the frame rate, frames per second (upstream's cfg.fps). */
 export const DEFAULT_MAX_FPS = 30;
 /** Upper bound of the frame rate with the "maximum quality" switch on, frames per second (upstream's fps 60). */
@@ -96,9 +104,12 @@ function checkMotion(motion, body) {
     return motion;
 }
 
-/** The motion modes of the body: MOTIONS for "earth", BODY_MOTIONS for any other body. */
+/**
+ * The motion modes of the body: MOTIONS for "earth", SUN_MOTIONS for "sun", BODY_MOTIONS for any
+ * other body.
+ */
 export function motionsFor(body) {
-    return body === "earth" ? MOTIONS : BODY_MOTIONS;
+    return body === "earth" ? MOTIONS : body === "sun" ? SUN_MOTIONS : BODY_MOTIONS;
 }
 
 /** Wraps an angle into [−180, 180) degrees (upstream's wrap180). */
@@ -125,7 +136,9 @@ export function pixelRadius({ zoom, pitch, pixelWidth, pixelHeight }) {
 /**
  * How fast the picture turns, degrees per second of simulated time: the orbit speed
  * (absolute) for "orbit", the sidereal rotation for "sun" (upstream), and the terminator
- * moving over the surface for "fixed". With another body (body one of astronomy.mjs BODY_IDS;
+ * moving over the surface for "fixed". With the Sun (body "sun", motions SUN_MOTIONS): the orbit
+ * speed for "orbit" and 0 for "fixed" (its camera-facing disc never turns; upstream's rotation of
+ * the Sun is 0), without any bodyState call. With another body (body one of astronomy.mjs BODY_IDS;
  * "earth", the default, is the above): the orbit speed for "orbit", the body's rotation
  * (|bodyRotationDegPerDay| / 86400, upstream) for "sun", for "fixed" the body's terminator
  * over its surface, |subsolarLonRateDegPerSec(body, timeMs)|, and for "fromEarth" the faster of
@@ -139,6 +152,8 @@ export function motionDegPerSec({ motion, speed, body = "earth", timeMs }) {
     checkMotion(motion, body);
     if (motion === "orbit")
         return Math.abs(finite("speed", speed));
+    if (body === "sun")
+        return 0;
     if (!other)
         return motion === "sun" ? SIDEREAL_DEG_PER_SEC : SOLAR_DEG_PER_SEC;
     if (motion === "sun")
@@ -154,14 +169,22 @@ export function motionDegPerSec({ motion, speed, body = "earth", timeMs }) {
  * Real milliseconds until the picture has moved one device pixel, clamped to
  * [1000 / maxFps, maxIntervalMs]. timeScale is simulated seconds per real second
  * (1 = real time, 0 = frozen clock); its sign does not matter. body and timeMs as in
- * motionDegPerSec (timeMs is needed only for another body in "fixed"). Unrounded.
+ * motionDegPerSec (timeMs is needed only for another body in "fixed"). featurePxPerSec is the
+ * image speed of a feature that moves on its own, in device pixels per second of simulated time
+ * (the Sun's granulation, sunGranulationPxPerSec; 0, the default, adds nothing): the faster of it
+ * and the motion's image speed sets the interval, with no floor (a frozen clock waits
+ * maxIntervalMs). Unrounded.
  */
-export function redrawIntervalMs({ motion, speed, zoom, pitch, pixelWidth, pixelHeight, maxFps, maxIntervalMs, timeScale = 1, body = "earth", timeMs }) {
+export function redrawIntervalMs({ motion, speed, zoom, pitch, pixelWidth, pixelHeight, maxFps, maxIntervalMs, timeScale = 1, body = "earth", timeMs, featurePxPerSec = 0 }) {
     positive("maxFps", maxFps);
     positive("maxIntervalMs", maxIntervalMs);
     finite("timeScale", timeScale);
+    finite("featurePxPerSec", featurePxPerSec);
+    if (featurePxPerSec < 0)
+        throw new RangeError("featurePxPerSec must not be negative, got " + featurePxPerSec);
     const radius = pixelRadius({ zoom: zoom, pitch: pitch, pixelWidth: pixelWidth, pixelHeight: pixelHeight });
-    const pxPerRealSec = motionDegPerSec({ motion: motion, speed: speed, body: body, timeMs: timeMs }) * DEG * radius * Math.abs(timeScale);
+    const pxPerRealSec = Math.max(motionDegPerSec({ motion: motion, speed: speed, body: body, timeMs: timeMs }) * DEG * radius,
+        featurePxPerSec) * Math.abs(timeScale);
     const raw = pxPerRealSec > 0 ? 1000 / pxPerRealSec : Infinity;
     return Math.min(maxIntervalMs, Math.max(1000 / maxFps, raw));
 }
@@ -242,8 +265,8 @@ export function cameraLatAt({ motion, placeLat, subEarthLat }) {
 export const SUBSOLAR_RATE_HALF_STEP_MS = 30 * 60000;
 
 function checkBody(body) {
-    if (body !== "earth" && (typeof body !== "string" || BODY_IDS.indexOf(body) < 0))
-        throw new RangeError("unknown body " + JSON.stringify(body) + "; expected earth or one of " + BODY_IDS.join(", "));
+    if (body !== "earth" && body !== "sun" && (typeof body !== "string" || BODY_IDS.indexOf(body) < 0))
+        throw new RangeError("unknown body " + JSON.stringify(body) + "; expected earth, sun or one of " + BODY_IDS.join(", "));
     return body;
 }
 
@@ -347,6 +370,26 @@ export function bandIntervalMs({ body, bandAnimation, zoom, pitch, pixelWidth, p
     const radius = pixelRadius({ zoom: zoom, pitch: pitch, pixelWidth: pixelWidth, pixelHeight: pixelHeight });
     const raw = 1000 * BAND_THRESHOLD_PX / (radPerSec * radius * Math.abs(timeScale));
     return Math.min(maxIntervalMs, Math.max(1000 / maxFps, raw));
+}
+
+// --- The Sun ------------------------------------------------------------------------
+// The Sun shown instead of the Earth (EarthView.body "sun", shaders/sun.frag): its still camera has
+// no motion term ("fixed" turns nothing), and the procedural disc's granulation moves on its own;
+// its phase follows the scheduler's instant (bodylook.mjs sunPhase), and its image speed enters the
+// one-pixel rule through redrawIntervalMs's featurePxPerSec, with no floor. docs/pacing.md "The Sun".
+
+/**
+ * The image speed of the Sun's granulation, device pixels per second of simulated time: the first
+ * noise layer shifts SUN_GRANULATION.rate noise cells per second, and the disc's centre holds
+ * SUN_GRANULATION.scale cells per solar radius, so the pattern moves rate / scale solar radii per
+ * second there, times the disc's radius in pixels (pixelRadius: zoom, the Sun's fit 1, and the
+ * pitch factor). This is the fastest feature: the second layer moves 0.015 cells per second at
+ * 2.1 times the cell density, 0.015 / 2.1 / 0.02 = 0.36 of the first in solar radii, and towards
+ * the limb q = vP / μ · 60 holds more cells per radius, so the pattern moves slower on screen there.
+ */
+export function sunGranulationPxPerSec({ zoom, pitch, pixelWidth, pixelHeight }) {
+    return SUN_GRANULATION.rate / SUN_GRANULATION.scale
+        * pixelRadius({ zoom: zoom, pitch: pitch, pixelWidth: pixelWidth, pixelHeight: pixelHeight });
 }
 
 // --- Sky ----------------------------------------------------------------------------
@@ -529,16 +572,16 @@ export function moonIntervalMs({ moonPxPerSec, maxFps, maxIntervalMs, timeScale 
  * sky.mjs exposure().dark for the camera. With moon ({ nightSky, inFrame, visible, pxPerSec },
  * pxPerSec from skybodies.mjs moonImageSpeed), while moonEntersPacing holds, the shorter of the
  * globe interval and the Moon's term (moonIntervalMs); without moon, or while it does not hold,
- * exactly the interval without it. body and timeMs as in redrawIntervalMs and skyDegPerSec.
- * Unrounded.
+ * exactly the interval without it. body, timeMs and featurePxPerSec (the globe interval's) as in
+ * redrawIntervalMs and skyDegPerSec. Unrounded.
  */
-export function redrawIntervalWithSkyMs({ motion, speed, camera, pixelWidth, pixelHeight, maxFps, maxIntervalMs, timeScale = 1, dark, rule = SKY_PACING, moon, moonRule = MOON_PACING, body = "earth", timeMs }) {
+export function redrawIntervalWithSkyMs({ motion, speed, camera, pixelWidth, pixelHeight, maxFps, maxIntervalMs, timeScale = 1, dark, rule = SKY_PACING, moon, moonRule = MOON_PACING, body = "earth", timeMs, featurePxPerSec = 0 }) {
     const entersPacing = skyEntersPacing(dark, rule);
     checkCamera(camera);
     const globe = redrawIntervalMs({
         motion: motion, speed: speed, zoom: camera.zoom, pitch: camera.pitch,
         pixelWidth: pixelWidth, pixelHeight: pixelHeight, maxFps: maxFps, maxIntervalMs: maxIntervalMs, timeScale: timeScale,
-        body: body, timeMs: timeMs,
+        body: body, timeMs: timeMs, featurePxPerSec: featurePxPerSec,
     });
     if (entersPacing) {
         return Math.min(globe, skyIntervalMs({

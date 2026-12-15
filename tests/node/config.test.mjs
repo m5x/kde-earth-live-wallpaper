@@ -71,14 +71,14 @@ test("the Earth & Moon view: never fine-tuned, the Whole Earth values kept unuse
     assert.equal(back.camera.zoom, 3);
 });
 
-test("Body: the Earth by default, the nine bodies accepted exactly, anything else the Earth", () => {
-    assert.deepEqual(config.CONFIG_BODIES, ["earth", "moon", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"]);
+test("Body: the Earth by default, the ten bodies accepted exactly, anything else the Earth", () => {
+    assert.deepEqual(config.CONFIG_BODIES, ["earth", "moon", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune", "sun"]);
     assert.equal(config.DEFAULT_BODY, "earth");
     for (const values of [{}, undefined, null, 42, "x"])
         assert.equal(config.settingsFromValues(values).body, "earth");
     for (const body of config.CONFIG_BODIES)
         assert.equal(config.settingsFromValues({ Body: body }).body, body);
-    for (const bad of ["Earth", "MARS", " moon", "moon ", "sun", "pluto", "", "toString", "__proto__", 3, 0, true, null, undefined,
+    for (const bad of ["Earth", "MARS", " moon", "moon ", "Sun", "SUN", " sun", "pluto", "", "toString", "__proto__", 3, 1, 0, true, null, undefined,
         NaN, ["moon"], { moon: true }])
         assert.equal(config.settingsFromValues({ Body: bad }).body, "earth", String(bad));
 });
@@ -108,10 +108,12 @@ test("Body leaves every other field as without it", () => {
     for (const body of config.CONFIG_BODIES) {
         const s = config.settingsFromValues(Object.assign({ Body: body }, stored));
         assert.equal(s.body, body);
-        assert.deepEqual(s.bodyPlace, body === "earth" ? null : Object.assign({}, BODY_PLACES[body][0]), body + " first place");
+        assert.deepEqual(s.bodyPlace, body === "earth" ? null : body === "sun" ? { id: "", lat: 0, lon: 0 }
+            : Object.assign({}, BODY_PLACES[body][0]), body + " first place");
         delete s.body;
         delete s.bodyPlace;
-        assert.deepEqual(s, without, body);
+        // The stored Motion "sun" does not apply to the Sun, which shows the fallback, fixed.
+        assert.deepEqual(s, body === "sun" ? Object.assign({}, without, { motion: "fixed" }) : without, body);
     }
 });
 
@@ -339,6 +341,48 @@ test("defaults of the new entries: band animation off, no body place for the Ear
         assert.equal(s.bandAnimation, false, body);
         assert.deepEqual(s.bodyPlace, Object.assign({}, BODY_PLACES[body][0]), body);
     }
+});
+
+test("the Sun: accepted exactly, Whole Earth for the Earth & Moon view, fixed and orbit only", () => {
+    const sun = config.settingsFromValues({ Body: "sun" });
+    assert.equal(sun.body, "sun");
+    assert.equal(sun.viewId, "wholeEarth");
+    assert.equal(sun.motion, "fixed");
+    assert.deepEqual(sun.bodyPlace, { id: "", lat: 0, lon: 0 }, "the Sun's single place (0, 0)");
+    assert.equal(sun.bandAnimation, false);
+    assert.equal(config.settingsFromValues({}).body, "earth", "the default stays the Earth");
+
+    // The Earth & Moon view acts as Whole Earth; the stored view is kept for the settings page.
+    const em = config.settingsFromValues({ Body: "sun", View: "earthMoon", FineTuned: true, Zoom: 3 });
+    assert.equal(em.view, "earthMoon");
+    assert.equal(em.viewId, "wholeEarth");
+    assert.deepEqual(em.camera, cameraOf("wholeEarth"));
+
+    // Motions: fixed and orbit kept; "sun" and "fromEarth" act as fixed (the stored value stays).
+    for (const motion of ["fixed", "orbit"])
+        assert.equal(config.settingsFromValues({ Body: "sun", Motion: motion }).motion, motion);
+    for (const motion of ["sun", "fromEarth", "Orbit", "", null, 3])
+        assert.equal(config.settingsFromValues({ Body: "sun", Motion: motion }).motion, "fixed", String(motion));
+    // A stored "sun" or "fromEarth" returns with a body it applies to.
+    assert.equal(config.settingsFromValues({ Body: "earth", Motion: "sun" }).motion, "sun");
+    assert.equal(config.settingsFromValues({ Body: "mars", Motion: "fromEarth" }).motion, "fromEarth");
+
+    // FineTuned values apply to the Sun as to every body.
+    const tuned = config.settingsFromValues({ Body: "sun", View: "closeUp", FineTuned: true, Zoom: 3, Pitch: 40, ShiftX: 9 });
+    assert.equal(tuned.fineTuned, true);
+    assert.equal(tuned.camera.zoom, 3);
+    assert.equal(tuned.camera.pitch, 40);
+    assert.equal(tuned.camera.shiftX, 1.5);
+    assert.equal(tuned.camera.heading, cameraOf("closeUp").heading);
+
+    // BodyPlaces is not read for the Sun and keeps the other bodies' entries.
+    const places = JSON.stringify({ mars: { id: "olympusMons", lat: 18.65, lon: -133.8 }, sun: { id: "", lat: 40, lon: 40 } });
+    assert.deepEqual(config.settingsFromValues({ Body: "sun", BodyPlaces: places }).bodyPlace, { id: "", lat: 0, lon: 0 });
+    assert.deepEqual(config.settingsFromValues({ Body: "mars", BodyPlaces: places }).bodyPlace, { id: "olympusMons", lat: 18.65, lon: -133.8 });
+    assert.throws(() => config.bodyPlacesWith({ BodyPlaces: places }, "sun", { id: "", lat: 0, lon: 0 }), RangeError);
+    assert.deepEqual(JSON.parse(config.bodyPlacesWith({ BodyPlaces: places }, "moon", { id: "tycho", lat: -43.3, lon: -11.2 })),
+        { moon: { id: "tycho", lat: -43.3, lon: -11.2 }, mars: { id: "olympusMons", lat: 18.65, lon: -133.8 } },
+        "a stored sun entry is dropped");
 });
 
 test("fromEarth: valid for every body but the Earth, where it acts as fixed", () => {

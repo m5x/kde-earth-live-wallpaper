@@ -7,8 +7,8 @@
 // constellations switch can be used only while the night sky is on; turning the night sky off
 // keeps the constellations choice. With Jupiter or Saturn shown (Body section) a band animation
 // switch lets their cloud bands flow (BandAnimation, off by default); it is hidden for every other
-// body and keeps its stored value while hidden. With another body the info line's help names the
-// body's items. See docs/settings.md.
+// body and keeps its stored value while hidden. With another body or the Sun the info line's help
+// names that body's items. See docs/settings.md.
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
@@ -55,6 +55,8 @@ Kirigami.FormLayout {
         text: Logic.earthShown(section.values)
             ? tr.i18nc("@info",
                 "Shows your place, the date and time, where the Sun is overhead and whether the clouds are live, at the bottom left of the wallpaper. It changes once a minute, so a still camera then redraws at least once a minute.")
+            : Logic.sunShown(section.values) ? tr.i18nc("@info info line with the Sun shown",
+                "Shows the Sun, the date and time and its distance from the Earth, at the bottom left of the wallpaper. It changes once a minute, so a still camera then redraws at least once a minute.")
             : tr.i18nc("@info info line with another body than the Earth",
                 "Shows the body, the date and time, where the Sun is overhead on it and its distance from the Earth, at the bottom left of the wallpaper. It changes once a minute, so a still camera then redraws at least once a minute.")
     }

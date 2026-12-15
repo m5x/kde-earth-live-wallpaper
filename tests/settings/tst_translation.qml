@@ -57,7 +57,9 @@ Item {
             return [{ tag: "earth", values: {} },
                 { tag: "jupiter", values: { Body: "jupiter", View: "sideView", Motion: "fromEarth", BandAnimation: true } },
                 { tag: "moon", values: { Body: "moon", View: "sideView", Motion: "sun",
-                    BodyPlaces: '{"moon":{"id":"apollo11","lat":0.67,"lon":23.47}}' } }];
+                    BodyPlaces: '{"moon":{"id":"apollo11","lat":0.67,"lon":23.47}}' } },
+                { tag: "sun fixed", values: { Body: "sun", View: "sideView", Motion: "fixed" } },
+                { tag: "sun orbit", values: { Body: "sun", Motion: "orbit" } }];
         }
 
         // Every visible text of the page, with the Earth and with another body shown (the body radios,
@@ -78,6 +80,7 @@ Item {
             }
             compare(untranslated.join(" | "), "", "every visible text comes from the catalog");
             compare(findChild(host.page, "body_saturn").text, "⟦Saturn⟧");
+            compare(findChild(host.page, "body_sun").text, "⟦Sun⟧");
             const active = findChild(host.page, "activePlace").text;
             if (data.tag === "earth") {
                 verify(active.indexOf("50,09° N") >= 0 && active.indexOf("14,42° E") >= 0,
@@ -85,9 +88,19 @@ Item {
                 compare(findChild(host.page, "viewWholeEarth").text, "⟦Whole Earth⟧");
             } else {
                 compare(findChild(host.page, "viewWholeEarth").text, "⟦Whole Globe⟧");
-                verify(visibleTexts(host.page).some(t => t.text === "⟦Globe position:⟧"), "the Side View row's label");
                 compare(findChild(host.page, "motionFromEarth").text, "⟦As seen from the Earth⟧");
                 compare(findChild(host.page, "cloudsEarthOnly").text, "⟦Clouds are shown on the Earth only.⟧");
+            }
+            if (data.values.View === "sideView" && data.tag !== "earth")
+                verify(visibleTexts(host.page).some(t => t.text === "⟦Globe position:⟧"), "the Side View row's label");
+            if (data.tag.indexOf("sun") === 0) {
+                compare(findChild(host.page, "placeSunNote").text, "⟦The Sun looks the same from every side, so it has no places.⟧");
+                verify(findChild(host.page, "placeSunNote").visible);
+                compare(findChild(host.page, "motionFixedHelp").text,
+                    "⟦The camera stands still in front of the Sun – its surface seethes slowly.⟧");
+                compare(findChild(host.page, "motionOrbitHelp").text, "⟦The camera slowly circles the Sun.⟧");
+                compare(findChild(host.page, "infoLineHelp").text,
+                    "⟦Shows the Sun, the date and time and its distance from the Earth, at the bottom left of the wallpaper. It changes once a minute, so a still camera then redraws at least once a minute.⟧");
             }
             if (data.tag === "jupiter") {
                 compare(findChild(host.page, "bodyPlace_greatRedSpot").text, "⟦Great Red Spot⟧");
@@ -194,6 +207,12 @@ Item {
             console.log("translation: info line for the Moon \"" + moon.text + "\"");
             verify(/^⟦Moon⟧⟦  ·  ⟧14\.03\.25 06:58⟦  ·  ⟧⟦Sun overhead at ⟦\d+,\d° [NS]⟧, ⟦\d+,\d° [EW]⟧⟧⟦  ·  ⟧⟦\d{3}\.\d{3} km from the Earth⟧⟦  ·  ⟧⟦Lunar eclipse in progress⟧$/
                 .test(moon.text), moon.text);
+            // The Sun: its name, the date and time and its distance, in the German number format; no
+            // sub-solar point and no notice, also at the lunar eclipse's minute.
+            const sun = createTemporaryObject(component, root, { placeName: "Prague", body: "sun", motion: "fixed", liveCloudsShown: true,
+                minuteMs: Date.UTC(2025, 2, 14, 6, 58, 0) });
+            console.log("translation: info line for the Sun \"" + sun.text + "\"");
+            compare(sun.text, "⟦Sun⟧⟦  ·  ⟧14.03.25 06:58⟦  ·  ⟧⟦0,99 AU from the Earth⟧");
             // The template the pseudo catalog was built from holds the notice with its context.
             const xhr = new XMLHttpRequest();
             xhr.open("GET", Qt.resolvedUrl("../../build/settings/plasma_wallpaper_io.github.m5x.earthlive.pot"), false);

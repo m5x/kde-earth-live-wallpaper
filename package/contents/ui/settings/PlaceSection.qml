@@ -12,7 +12,8 @@
 // (bodylook.mjs BODY_PLACES, upstream's list) and coordinates, written as the body's entry of
 // BodyPlaces (settingslogic.mjs chooseBodyPlace, useBodyCoordinates); the city search, the quick
 // places and the default place are the Earth's and are hidden, and the Earth's place stays stored.
-// See docs/settings.md and docs/place.md.
+// With the Sun shown, which has no places (settingslogic.mjs placesApply), the section holds only a
+// note; the camera stands over its single place. See docs/settings.md and docs/place.md.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -52,6 +53,8 @@ Kirigami.FormLayout {
     // The body shown; the Earth's place controls apply only to the Earth.
     readonly property string body: root.settings.body
     readonly property bool earthShown: root.body === Config.DEFAULT_BODY
+    // Whether the shown body has places and coordinates (not the Sun).
+    readonly property bool placesApply: Logic.placesApply(root.values)
     // The Earth & Moon view places its own camera: the place does not move it.
     readonly property bool earthMoon: root.settings.view === "earthMoon"
     // The default place { name, country, lat, lon, source } while none is chosen.
@@ -156,7 +159,17 @@ Kirigami.FormLayout {
     }
 
     QQC2.Label {
+        objectName: "placeSunNote"
+        visible: !root.placesApply
+        Layout.fillWidth: true
+        Layout.maximumWidth: root.textWidth
+        wrapMode: Text.WordWrap
+        text: tr.i18nc("@info", "The Sun looks the same from every side, so it has no places.")
+    }
+
+    QQC2.Label {
         objectName: "activePlace"
+        visible: root.placesApply
         Kirigami.FormData.label: tr.i18nc("@label", "Active place:")
         Layout.fillWidth: true
         Layout.maximumWidth: root.textWidth
@@ -281,7 +294,7 @@ Kirigami.FormLayout {
     // The named places of another body, in upstream's order (the first is the default).
     Flow {
         objectName: "bodyPlaces"
-        visible: !root.earthShown
+        visible: !root.earthShown && root.placesApply
         Kirigami.FormData.label: tr.i18nc("@label named places on another body", "Places:")
         Layout.fillWidth: true
         Layout.maximumWidth: root.textWidth
@@ -303,6 +316,7 @@ Kirigami.FormLayout {
     QQC2.TextField {
         id: latitudeField
         objectName: "placeLatitude"
+        visible: root.placesApply
         Kirigami.FormData.label: tr.i18nc("@label:textbox", "Latitude:")
         placeholderText: tr.i18nc("@info:placeholder degrees north, negative for south", "−90 to 90, north positive")
         inputMethodHints: Qt.ImhFormattedNumbersOnly
@@ -311,6 +325,7 @@ Kirigami.FormLayout {
     QQC2.TextField {
         id: longitudeField
         objectName: "placeLongitude"
+        visible: root.placesApply
         Kirigami.FormData.label: tr.i18nc("@label:textbox", "Longitude:")
         placeholderText: tr.i18nc("@info:placeholder degrees east, negative for west", "−180 to 180, east positive")
         inputMethodHints: Qt.ImhFormattedNumbersOnly
@@ -321,7 +336,7 @@ Kirigami.FormLayout {
         Layout.fillWidth: true
         Layout.maximumWidth: root.textWidth
         wrapMode: Text.WordWrap
-        visible: text !== ""
+        visible: root.placesApply && text !== ""
         color: Kirigami.Theme.negativeTextColor
         text: {
             const messages = [];
@@ -335,6 +350,7 @@ Kirigami.FormLayout {
 
     QQC2.Button {
         objectName: "useCoordinates"
+        visible: root.placesApply
         text: tr.i18nc("@action:button", "Use These Coordinates")
         enabled: root.manualCheck.ok
         onClicked: {

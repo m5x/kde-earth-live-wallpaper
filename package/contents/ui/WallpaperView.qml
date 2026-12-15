@@ -9,8 +9,9 @@
 // place is known, so the first frame shows it and no flight follows start-up. The info line
 // (InfoLine.qml) is loaded above it only while it is switched on. With another body shown instead
 // of the Earth (Body), the camera stands over that body's place (config.mjs bodyPlace: its last place
-// in BodyPlaces, else its first place), no default place is resolved, and a change of the body is a
-// cut; the Earth's place stays in its own entries for when the Earth is shown again.
+// in BodyPlaces, else its first place; the Sun's single place (0, 0)), no default place is resolved,
+// and a change of the body is a cut; the Earth's place stays in its own entries for when the Earth is
+// shown again.
 pragma ComponentBehavior: Bound
 
 import QtQuick

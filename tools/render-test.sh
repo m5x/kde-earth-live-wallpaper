@@ -21,7 +21,10 @@
 # shown instead of the Earth against fixture body maps that this script writes into
 # build/render/fixtures/planets/ (and a checkerboard Jupiter map into planets-checker/ for the band
 # flow) and saves one grab per body case and orientation as
-# build/render/body-<case>-<orientation>.png. The script then compares every grab directly in
+# build/render/body-<case>-<orientation>.png; tests/render/tst_sun.qml asserts the Sun (limb
+# darkening, granulation, corona, the picture of the disc read from build/render/fixtures/sun-disc.png,
+# written by this script) and saves one grab per reference case and orientation as
+# build/render/sun-<case>-<orientation>.png. The script then compares every grab directly in
 # build/render/ with tests/render/reference/<case>-<orientation>.png. The X screen is
 # 3840×3840 at 24 bits, large enough for the 4K frames in both orientations. The X server
 # picks its own free display, so runs in several worktrees at the same time do not share or
@@ -116,6 +119,11 @@ cp "$fixture_dir"/planets/*.jpg "$fixture_dir"/planets/saturn-ring.png "$fixture
 magick -size 16x16 xc:white -fill black -draw 'rectangle 0,0 7,7' -draw 'rectangle 8,8 15,15' -write mpr:checker +delete \
     -size 1024x512 tile:mpr:checker -strip -quality 95 "$fixture_dir/planets-checker/jupiter.jpg"
 # The star catalogue of the assembled star table, for tests/render/tst_starfield.qml.
+# A picture of the Sun's disc for EarthView.sunImage (tests/render/tst_sun.qml): 64×64, black, with a
+# uniform #20C040 disc of radius 0.4 (25.6 px) at the centre (pixel centres at i + 0.5 in uv).
+magick -size 64x64 xc:black -fill '#20C040' -draw 'circle 31.5,31.5 31.5,57.1' \
+    -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/sun-disc.png"
+
 node tests/render/stars-fixture.mjs build/package/contents/textures/star-table.png \
     build/package/contents/data/sky-tables.mjs "$fixture_dir/stars.mjs"
 # The constellation figures of the assembled line table, for tests/render/tst_skylabels.qml.

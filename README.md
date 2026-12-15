@@ -67,17 +67,23 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   exactly as it looks from the Earth right now, with its real phase. For Jupiter and Saturn an
   optional switch lets the cloud bands flow, with Jupiter's Great Red Spot turning; it is off by
   default and costs nothing while off. Clouds and city lights are the Earth's only.
+- **The Sun as the wallpaper:** a glowing disc, darker towards its edge, with a slowly seething
+  surface and a soft corona with faint rays, drawn entirely on your computer. It looks the same from
+  every side, so it has no places; the camera stands still in front of it or orbits it. Around it the
+  sky is always day: only the brightest stars show.
 - **Your place:** the camera stands above your place. By default it is derived offline from your
   system's time zone or region; you can search 27 610 cities offline, pick one of eight quick places,
   or enter coordinates.
 - **Motion modes:** stay above your place (default), orbit the Earth (speed and direction
-  adjustable) or follow the Sun; for the Moon and the planets also "As seen from the Earth".
+  adjustable) or follow the Sun; for the Moon and the planets also "As seen from the Earth"; for the
+  Sun only stay above the place and orbit.
 - **Adaptive frame rate with pause:** a new frame only when the picture has moved by one pixel, at
   most 30 frames per second (60 with the "maximum quality" switch), and nothing drawn while the
   wallpaper is hidden ([Efficiency](#efficiency)).
 - **An optional info line** at the bottom left: your place, the date and time, where the Sun is
   overhead, and a notice during a solar or lunar eclipse; for the Moon or a planet, its name, the date
-  and time, where the Sun is overhead on it and its distance from the Earth.
+  and time, where the Sun is overhead on it and its distance from the Earth; for the Sun, its name,
+  the date and time and its distance from the Earth.
 - **A settings page** on the desktop and on the lock screen, in English; every text is translatable.
 
 ## Requirements
@@ -229,15 +235,15 @@ These paths and the lock screen's network block are taken from the Plasma 6.8 so
 **Settings**, in the same page on both: [docs/settings.md](docs/settings.md) describes every
 setting, its default and its cost.
 
-- **Body:** the Earth (default), the Moon or one of the seven planets. The sections below show what
-  applies to the body chosen.
+- **Body:** the Earth (default), the Moon, one of the seven planets or the Sun. The sections below
+  show what applies to the body chosen.
 - **View:** the six views, the side of the globe in Side View, and fine-tuning sliders with
   **Reset to View** (not for Earth & Moon, which places its own camera). For another body Whole Earth
   reads Whole Globe and there is no Earth & Moon view.
 - **Place:** the active place, city search, quick places, coordinates and **Use the Default Place**;
-  for another body its named places and coordinates.
+  for another body its named places and coordinates; for the Sun only a note, as it has no places.
 - **Motion:** stay above your place, orbit (speed and direction) or follow the Sun; for another body
-  also **As seen from the Earth**.
+  also **As seen from the Earth**; for the Sun only stay above the place and orbit.
 - **Clouds:** Live, Built-in or Off, with the notice the live maps require; for another body the
   choice is disabled, as clouds are shown on the Earth only.
 - **Display:** the info line, **Night sky** (the stars, the Milky Way, the Moon and the planets, on
@@ -264,7 +270,9 @@ frame, its motion sets the pace too, so that it glides: 5.67 instead of 2.922 fr
 view draws more often, and camera flights draw at up to 30 frames per second (60 with "maximum
 quality") for a few seconds. The giant planets turn faster than the Earth, so a still camera over
 Jupiter draws 7.1 frames per minute on a 3840×2160 screen in Whole Globe; with the cloud bands flowing
-61.2 ([docs/pacing.md](docs/pacing.md#band-term)). When the wallpaper's window is hidden, the redraw timer stops entirely.
+61.2 ([docs/pacing.md](docs/pacing.md#band-term)). In front of the Sun the slowly seething surface sets
+the pace: 13.39 frames per minute on a 3840×2160 screen in Whole Earth, 6.70 on 1920×1080
+([docs/pacing.md](docs/pacing.md#the-sun)). When the wallpaper's window is hidden, the redraw timer stops entirely.
 When the desktop is covered, locked or the screens are off, no Qt Quick signal says so: a Wayland
 compositor stops the frame callbacks of a surface it does not show, Qt then renders nothing, and the
 timer still wakes at the computed interval (that KWin does this for the desktop is to be confirmed on

@@ -48,6 +48,12 @@ Item {
     // as of the last scheduler update): SkyBodies.qml exists only while it is true, so without it
     // nothing of them is loaded, computed or drawn.
     property bool bodiesOn: true
+    // Whether the sky is always "day" (EarthView: while the Sun is the body drawn, as of the last
+    // scheduler update): the exposure is then sky.mjs SUN_EXPOSURE (upstream's cd = 1) at every
+    // camera, so only the bright stars are drawn, the Milky Way map is never requested and the
+    // constellation figures are faded as by day. False (the default) leaves the exposure to the
+    // camera and the Sun's direction.
+    property bool alwaysDay: false
 
     // --- Derived inputs ---------------------------------------------------------------------
 
@@ -61,9 +67,10 @@ Item {
             rect: { x: 0, y: 0, width: sky.width, height: sky.height }
         }) : null
     readonly property var skyMatrix: isFinite(sky.timeMs) ? Sky.skyMatrix(sky.timeMs) : null
-    // Upstream's exposure for the camera of the frame (sky.mjs exposure()), null before the first
-    // update.
-    readonly property var skyExposure: sky.frame ? Sky.exposure(sky.frame.camPos, sky.sunDirection) : null
+    // Upstream's exposure for the camera of the frame (sky.mjs exposure(), or SUN_EXPOSURE while
+    // alwaysDay), null before the first update.
+    readonly property var skyExposure: !sky.frame ? null : sky.alwaysDay ? Sky.SUN_EXPOSURE
+        : Sky.exposure(sky.frame.camPos, sky.sunDirection)
     readonly property real exposure: sky.skyExposure ? sky.skyExposure.starExposure : Sky.DAY_STAR_EXPOSURE
 
     // --- State ------------------------------------------------------------------------------

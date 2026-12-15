@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The Body section of the settings page: what the wallpaper shows, the Earth (the default), the
-// Moon or one of the seven planets, as radio buttons in Earth Now's order without the Sun (Planet in
-// app/main.swift, https://github.com/Hensobo/earth-now, commit
+// Moon, one of the seven planets or the Sun, as radio buttons in Earth Now's order with the Sun
+// first and the Moon after the Earth (Planet in app/main.swift, https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006; Copyright (c) 2026 Henning Sobota, MIT License).
 // Selecting a body writes only the Body entry (settingslogic.mjs selectBody): the Earth's place,
 // each body's last place (BodyPlaces), the motion and every other entry stay, and the other
@@ -28,8 +28,8 @@ Kirigami.FormLayout {
     // widening the page.
     readonly property real textWidth: Kirigami.Units.gridUnit * 20
 
-    // Upstream's order of the bodies, without the Sun.
-    readonly property var order: ["mercury", "venus", "earth", "moon", "mars", "jupiter", "saturn", "uranus", "neptune"]
+    // Upstream's order of the bodies: the Sun first, the Moon after the Earth.
+    readonly property var order: ["sun", "mercury", "venus", "earth", "moon", "mars", "jupiter", "saturn", "uranus", "neptune"]
     // The body the wallpaper shows (an unknown stored Body shows the Earth).
     readonly property string shown: Logic.shownBody(section.values)
 

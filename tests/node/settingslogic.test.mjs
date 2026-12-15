@@ -182,7 +182,7 @@ test("the display helpers leave their input unchanged", () => {
 
 // --- Body -------------------------------------------------------------------------------------
 
-const BODIES = ["earth", "moon", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"];
+const BODIES = ["earth", "moon", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune", "sun"];
 const EARTH_PLACE = { PlaceChosen: true, PlaceName: "Lima", PlaceLatitude: -12.05, PlaceLongitude: -77.04 };
 
 test("selecting a body writes Body only; unknown or wrongly cased ids write nothing", () => {
@@ -190,7 +190,7 @@ test("selecting a body writes Body only; unknown or wrongly cased ids write noth
         assert.deepEqual(logic.selectBody(id), { Body: id });
         assert.equal(logic.shownBody(logic.applyWrites(EARTH_PLACE, logic.selectBody(id))), id);
     }
-    for (const bad of ["Mars", "sun", "", null, undefined, 3])
+    for (const bad of ["Mars", "Sun", "SUN", "", null, undefined, 3])
         assert.deepEqual(logic.selectBody(bad), {}, String(bad));
     assert.equal(logic.shownBody({ Body: "pluto" }), "earth", "an unknown stored body shows the Earth");
     assert.equal(logic.earthShown({}), true);
@@ -199,10 +199,44 @@ test("selecting a body writes Body only; unknown or wrongly cased ids write noth
 
 test("the motions shown: fromEarth only for another body; a stored fromEarth acts as fixed with the Earth", () => {
     assert.deepEqual(logic.motionsShown({}), ["orbit", "fixed", "sun"]);
-    for (const id of BODIES.slice(1))
+    for (const id of BODIES.slice(1, -1))
         assert.deepEqual(logic.motionsShown({ Body: id }), ["orbit", "fixed", "sun", "fromEarth"], id);
     assert.equal(logic.effectiveMotion({ Motion: "fromEarth" }), "fixed");
     assert.equal(logic.effectiveMotion({ Body: "mars", Motion: "fromEarth" }), "fromEarth");
+});
+
+test("the Sun's sections: fixed and orbit only, no places, clouds and band animation off", () => {
+    const sun = { Body: "sun" };
+    assert.equal(logic.sunShown(sun), true);
+    assert.equal(logic.earthShown(sun), false);
+    assert.deepEqual(logic.motionsShown(sun), ["orbit", "fixed"]);
+    for (const motion of ["sun", "fromEarth"])
+        assert.equal(logic.effectiveMotion({ Body: "sun", Motion: motion }), "fixed", motion);
+    assert.equal(logic.effectiveMotion({ Body: "sun", Motion: "orbit" }), "orbit");
+    assert.equal(logic.placesApply(sun), false);
+    assert.deepEqual(logic.bodyPlaceOf(sun), { id: "", lat: 0, lon: 0 });
+    assert.deepEqual(logic.chooseBodyPlace(sun, "sun", "sun"), {});
+    assert.deepEqual(logic.useBodyCoordinates(sun, "sun", 10, 10), {});
+    assert.equal(logic.cloudsApply(sun), false);
+    assert.equal(logic.bandAnimationAvailable(sun), false);
+    assert.equal(logic.bandAnimationOn({ Body: "sun", BandAnimation: true }), true, "kept while hidden");
+    // The other bodies are unchanged.
+    for (const id of BODIES.slice(0, -1)) {
+        assert.equal(logic.sunShown({ Body: id }), false, id);
+        assert.equal(logic.placesApply({ Body: id }), true, id);
+    }
+    for (const wrong of ["Sun", "SUN"])
+        assert.equal(logic.sunShown({ Body: wrong }), false, wrong);
+    // Selecting the Sun writes Body only, and selecting another body afterwards returns its place.
+    const mars = { Body: "mars", BodyPlaces: '{"mars":{"id":"olympusMons","lat":18.65,"lon":-133.8}}', Motion: "fromEarth" };
+    const shown = logic.applyWrites(mars, logic.selectBody("sun"));
+    assert.deepEqual(logic.selectBody("sun"), { Body: "sun" });
+    assert.equal(shown.BodyPlaces, mars.BodyPlaces);
+    assert.equal(shown.Motion, "fromEarth", "the stored motion stays");
+    assert.equal(logic.effectiveMotion(shown), "fixed");
+    const back = logic.applyWrites(shown, logic.selectBody("mars"));
+    assert.deepEqual(logic.bodyPlaceOf(back), { id: "olympusMons", lat: 18.65, lon: -133.8 });
+    assert.equal(logic.effectiveMotion(back), "fromEarth");
 });
 
 test("choosing a body place writes BodyPlaces only, keeps the other bodies and reads back", () => {

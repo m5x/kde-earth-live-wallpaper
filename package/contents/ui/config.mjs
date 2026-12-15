@@ -20,7 +20,7 @@ import { BODY_IDS } from "./astronomy.mjs";
 import { VIEWS, viewPreset, EARTH_MOON_VIEW } from "./camera.mjs";
 import { wrap180, DEFAULT_ORBIT_SPEED, motionsFor, DEFAULT_MOTION, DEFAULT_SUN_OFFSET, DEFAULT_MAX_FPS,
     MAXIMUM_QUALITY_FPS, DEFAULT_MAX_INTERVAL_MS } from "./pacing.mjs";
-import { BODY_PLACES, bodyLook, bodyPlace } from "./bodylook.mjs";
+import { BODY_PLACES, SUN, bodyLook, bodyPlace, firstPlace } from "./bodylook.mjs";
 
 const freeze = Object.freeze;
 
@@ -35,10 +35,12 @@ export const CONFIG_VIEWS = freeze(["wholeEarth", "closeUp", "horizon", "sideVie
 export const DEFAULT_VIEW = "wholeEarth";
 
 /**
- * The bodies the configuration entry Body may name: the Earth and astronomy.mjs BODY_IDS (the Moon
- * and the planets), drawn by shaders/body.frag instead of the Earth (docs/camera.md).
+ * The bodies the configuration entry Body may name: the Earth, astronomy.mjs BODY_IDS (the Moon
+ * and the planets, drawn by shaders/body.frag instead of the Earth) and the Sun (bodylook.mjs SUN,
+ * drawn by shaders/sun.frag), in this order (docs/camera.md). The settings page lists them in its
+ * own order (settings/BodySection.qml).
  */
-export const CONFIG_BODIES = freeze(["earth"].concat(BODY_IDS));
+export const CONFIG_BODIES = freeze(["earth"].concat(BODY_IDS, [SUN]));
 /** The default body. */
 export const DEFAULT_BODY = "earth";
 
@@ -164,11 +166,14 @@ function parseBodyPlaces(raw) {
  *   body's entry with numbers lat and lon gives { id, lat, lon } with the latitude clamped, the
  *   longitude wrapped and id "" (coordinates) unless it names one of the body's places
  *   (bodylook.mjs BODY_PLACES); anything else (no string, no JSON object, no entry, no numbers)
- *   gives the body's first place with its id. The Earth's place (place) is computed from its own
- *   entries whatever the body.
+ *   gives the body's first place with its id. The Sun has no places: its bodyPlace is its single
+ *   place (0, 0) (bodylook.mjs firstPlace) with id "", and BodyPlaces is not read for it. The
+ *   Earth's place (place) is computed from its own entries whatever the body.
  * - OrbitSpeed clamped to RANGES.orbitSpeed, rejected → DEFAULT_ORBIT_SPEED; Motion outside
- *   the body's motions (pacing.mjs motionsFor: "fromEarth" only for another body) →
- *   DEFAULT_MOTION, so a stored "fromEarth" acts as "fixed" with the Earth and returns with a body.
+ *   the body's motions (pacing.mjs motionsFor: "fromEarth" only for the Moon and the planets,
+ *   "fixed" and "orbit" only for the Sun) → DEFAULT_MOTION, so a stored "fromEarth" acts as "fixed"
+ *   with the Earth and the Sun, a stored "sun" acts as "fixed" with the Sun, and each returns with
+ *   a body it applies to.
  * - maxFps is MAXIMUM_QUALITY_FPS (60) with MaximumQuality === true, otherwise DEFAULT_MAX_FPS
  *   (30); infoLine is InfoLine === true.
  * - nightSky is false only for NightSky === false; any other value (missing included) keeps
@@ -203,7 +208,10 @@ export function settingsFromValues(values) {
         : { chosen: false, name: "", lat: 0, lon: 0 };
 
     let shownBodyPlace = null;
-    if (body !== DEFAULT_BODY) {
+    if (body === SUN) {
+        const sunPlace = firstPlace(SUN);
+        shownBodyPlace = { id: "", lat: sunPlace.lat, lon: sunPlace.lon };
+    } else if (body !== DEFAULT_BODY) {
         const stored = storedBodyPlace(parseBodyPlaces(entry(values, "BodyPlaces")), body);
         const first = BODY_PLACES[body][0];
         shownBodyPlace = stored !== null ? stored : { id: first.id, lat: first.lat, lon: first.lon };

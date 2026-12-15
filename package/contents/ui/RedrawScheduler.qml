@@ -24,7 +24,11 @@
 // body's rotation, sub-solar and sub-Earth rates (pacing.mjs, the bodies section), the dark test
 // uses the body's Sun of the motion's state, the Moon's day term and the eclipse's term do not
 // enter, and a change of the body is a cut. With bandAnimation, for Jupiter and Saturn the band
-// flow's fastest point enters the one-pixel rule (pacing.mjs bandIntervalMs), with no floor. See
+// flow's fastest point enters the one-pixel rule (pacing.mjs bandIntervalMs), with no floor. With
+// the Sun shown (body "sun", motions "fixed" and "orbit" only) the still camera has no motion term,
+// the sky never enters (sky.mjs exposureAt gives the Sun's always-day exposure), and with
+// sunGranulation the granulation's image speed enters the one-pixel rule (pacing.mjs
+// sunGranulationPxPerSec through redrawIntervalMs's featurePxPerSec), with no floor. See
 // docs/pacing.md and docs/camera.md.
 import QtQuick
 import QtQuick.Window
@@ -96,14 +100,20 @@ Item {
     property bool earthMoon: false
 
     // The body shown (config.mjs CONFIG_BODIES): "earth" (the default) or another body, whose
-    // rotation and sub-solar point the motion and the pacing use (effectiveBody: unknown → earth).
-    // A change is a cut with the next update.
+    // rotation and sub-solar point the motion and the pacing use (effectiveBody: unknown → earth),
+    // or "sun", whose still camera turns nothing. A change is a cut with the next update.
     property string body: "earth"
 
     // The band animation of Jupiter and Saturn: while true and the body has a band flow, the flow's
     // fastest point enters the one-pixel rule (pacing.mjs bandIntervalMs). Off by default and then
     // without any effect on the schedule.
     property bool bandAnimation: false
+
+    // The Sun's granulation: while true and the body is the Sun, the granulation's image speed at the
+    // disc's centre (pacing.mjs sunGranulationPxPerSec for the target zoom and pitch) enters the
+    // one-pixel rule. EarthView sets it while the procedural disc is drawn. Without effect for every
+    // other body.
+    property bool sunGranulation: false
 
     // Debug frame counter: off by default and then without any cost.
     property bool debugFrameCounter: false
@@ -128,7 +138,9 @@ Item {
     // --- State (read-only) --------------------------------------------------------------
 
     readonly property string effectiveBody: Config.CONFIG_BODIES.indexOf(root.body) >= 0 ? root.body : Config.DEFAULT_BODY
-    // The motion of the body (pacing.mjs motionsFor): "fromEarth" acts as the default with the Earth.
+    // The motion of the body (pacing.mjs motionsFor): "fromEarth" acts as the default with the Earth,
+    // "sun" and "fromEarth" act as the default with the Sun (config.mjs resolves the motion first; a
+    // test input reaching the scheduler is resolved the same way).
     readonly property string effectiveMotion: Pacing.motionsFor(root.effectiveBody).indexOf(root.motion) >= 0
         ? root.motion : Pacing.DEFAULT_MOTION
     // The effective motion as of the last update (the motion of the instant and camera shown).
@@ -326,9 +338,14 @@ Item {
     // The globe's interval, or the globe's and the sky's or the Moon's (see computeInterval). With
     // another body: its rotation and sub-solar or sub-Earth rate for the instant of the update, the
     // Sun of the motion's state for the dark test (with the light-time in "fromEarth"), and no Moon's
-    // day term (the night sky draws no Moon then).
+    // day term (the night sky draws no Moon then). With the Sun: no motion term in "fixed", the
+    // always-day exposure for the dark test (the sky never enters) and, with sunGranulation, the
+    // granulation's image speed as the feature term.
     function baseInterval(s) {
         priv.moonPxPerSec = 0;
+        const featurePxPerSec = root.effectiveBody === "sun" && root.sunGranulation && root.pixelWidth > 0 && root.pixelHeight > 0
+            ? Pacing.sunGranulationPxPerSec({ zoom: s.zoom, pitch: s.pitch, pixelWidth: root.pixelWidth, pixelHeight: root.pixelHeight })
+            : 0;
         if (root.nightSky && isFinite(priv.timeMs) && priv.targetCamera !== null) {
             const dark = Sky.exposureAt(priv.targetCamera.lat, priv.targetCamera.lon, priv.timeMs, root.effectiveBody,
                 root.effectiveMotion === "fromEarth").dark;
@@ -358,7 +375,8 @@ Item {
                 dark: dark,
                 moon: moon,
                 body: root.effectiveBody,
-                timeMs: priv.timeMs
+                timeMs: priv.timeMs,
+                featurePxPerSec: featurePxPerSec
             });
         }
         return Pacing.redrawIntervalMs({
@@ -372,7 +390,8 @@ Item {
             maxIntervalMs: s.maxIntervalMs,
             timeScale: priv.timeScale,
             body: root.effectiveBody,
-            timeMs: priv.timeMs
+            timeMs: priv.timeMs,
+            featurePxPerSec: featurePxPerSec
         });
     }
 

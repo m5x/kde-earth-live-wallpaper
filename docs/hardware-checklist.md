@@ -1,9 +1,10 @@
-# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies
+# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies, the Sun
 
 The settings page, the info line, the "maximum quality" setting, the translations, the night sky
 (its switches, the star image, the Milky Way map and the constellation labels), the solar eclipse
 (the shadow's look and its notice), the Moon and the planets in the night sky (their look, the
-Moon's day rate and their names), and the Earth & Moon view with the lunar eclipse are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
+Moon's day rate and their names), the Earth & Moon view with the lunar eclipse, the other bodies and
+the Sun are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
 `tools/render-test.sh`; [development.md](development.md)). The development host has no Plasma session
 and renders with Mesa llvmpipe only, so the items below have not been exercised in Plasma's own hosts
 or on a real GPU. Each item lists its steps and the expected result; record the outcome next to it.
@@ -326,7 +327,7 @@ The Body section and the sections per body are tested headless in both hosts' pr
 Check in both hosts, the desktop's "Desktop and Wallpaper" and System Settings → Screen Locking →
 Configure Appearance…:
 
-1. **The Body section** heads the page with the nine bodies (Mercury, Venus, Earth, Moon, Mars,
+1. **The Body section** heads the page with the ten bodies (Sun, Mercury, Venus, Earth, Moon, Mars,
    Jupiter, Saturn, Uranus, Neptune), Earth selected by default; the radios wrap at the dialog's
    minimum width. **Tab** reaches each radio and **Space** selects it, as with the view buttons.
 2. **Each body's sections:** for every body other than the Earth, the Place section shows the body's
@@ -357,3 +358,42 @@ Configure Appearance…:
    wraps; the frame counter logs about 61 fpm in Whole Globe and 365 fpm in Close-up. Switched off,
    the bands stand still and the counter falls to about 7 and 42 fpm. Compare the look with the
    references `body-jupiter-bands-a-*.png` and `body-jupiter-bands-b-*.png`.
+
+## 17. The Sun
+
+`Body` `sun` shows the Sun instead of the Earth ([renderer.md](renderer.md#the-sun),
+[camera.md](camera.md#views-for-the-sun)). Select it in the settings page's Body section or with the
+desktop script of [measurement.md](measurement.md#configure-the-desktop)
+(`d.writeConfig("Body", "sun");`), with the frame counter on. The headless references
+`tests/render/reference/sun-{whole-earth,close-up}-{landscape,portrait}.png` (320×180 and 180×320)
+and the screenshots `build/screenshots/settings-{place,motion,display}-sun.png`
+(`tools/settings-test.sh`) show what to expect.
+
+1. **The look** on both 4K screens (landscape and portrait), in Whole Earth and Close-up: a
+   yellow-white disc deepening to orange at its edge, a fine seething pattern over it, a soft orange
+   glow around it with faint rays, fading to black within about two radii; only a few bright stars
+   around it, no Milky Way, never a star on the disc.
+2. **The granulation moves smoothly** on AMD and on NVIDIA: at the frame counter's rate (about 13 fpm
+   in Whole Earth, 80 in Close-up, scenarios 12a and 12b of
+   [measurement.md](measurement.md#sun-scenarios)) the pattern shifts slightly from frame to frame,
+   with no stripes, blocks, a frozen pattern or noise that changes at random between frames (the
+   hash's `sin` needs full precision, [renderer.md](renderer.md#shader-variants)).
+3. **The corona's seam:** to the left of the disc, where the rays' angle wraps (upstream's `atan`),
+   look for a visible line in the rays; record whether one shows (none is visible in the headless
+   references at 320×180).
+4. **The phase wrap:** the pattern's phase wraps every 100 000 s of the clock (27.8 hours), at the
+   moment the clock's seconds since 1970 pass a multiple of 100 000 (for example 2027-01-01 10:40:00
+   UTC, then 2027-01-02 14:26:40 UTC); watch the Sun across that moment: the pattern changes once,
+   which should pass unnoticed.
+5. **The settings page in both hosts:** the Sun first in the Body section; with the Sun selected the
+   Place section shows only "The Sun looks the same from every side, so it has no places.", Motion
+   only **Stay above the place** and **Orbit** with the Sun's help texts, Clouds disabled with "Clouds
+   are shown on the Earth only.", Display without the band switch and with the info line's help naming
+   the Sun's items; a stored "Follow the Sun" shows **Stay above the place** selected and is kept.
+6. **The lock screen with the Sun** (scenario 12c): the procedural Sun appears, and the info line
+   (when on) reads `Sun  ·  <date and time>  ·  0.98 … 1.02 AU from the Earth`.
+7. **No network traffic with the Sun:** with `Clouds` `live` and the Sun shown across a live-cloud
+   window's check, `ss -tnp | grep plasmashell` shows no connection at all; back on the Earth the live
+   clouds return.
+8. **The switch:** `earth` → `sun` → `earth` during a run: one dark frame at each switch, no camera
+   flight, and the GPU memory falls to the night sky's share with the Sun (no map held).

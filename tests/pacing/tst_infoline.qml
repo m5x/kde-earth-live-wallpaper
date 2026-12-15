@@ -171,6 +171,24 @@ Item {
             verify(label.visible && label.height > 0);
         }
 
+        // The Sun: its name, the date and time and its distance from the Earth (Node: astronomy.mjs
+        // earthSunDistanceAu at 14:05:00 gives 0.99587 AU); no place, no sub-solar point, no notices.
+        function test_sunContentAtFixedInstant() {
+            const r = create(config({ InfoLine: true, Body: "sun" }));
+            setClock(r, instant, 0);
+            const line = findChild(r.wallpaper, "infoLine");
+            verify(line, "the info line is loaded while switched on");
+            compare(r.view.shownBody, "sun");
+            compare(line.text, "Sun  ·  20 03 2026 14:05  ·  1.00 AU from the Earth");
+            const minute = Date.UTC(2026, 2, 20, 14, 5, 0);
+            const standalone = createLine({ placeName: "Prague", placeSource: "chosen", minuteMs: minute, liveCloudsShown: true, body: "sun" });
+            compare(standalone.text, "Sun  ·  20 03 2026 14:05  ·  1.00 AU from the Earth");
+            const perihelion = createLine({ minuteMs: Date.UTC(2026, 0, 3, 17, 0), body: "sun" });
+            compare(perihelion.text, "Sun  ·  3 01 2026 17:00  ·  0.98 AU from the Earth");
+            const german = createLine({ minuteMs: Date.UTC(2026, 6, 6, 12, 0), body: "sun", locale: Qt.locale("de_DE") });
+            compare(german.text, "Sun  ·  06.07.26 12:00  ·  1,02 AU from the Earth");
+        }
+
         function test_liveCloudsPlaceAndLocale() {
             const minute = Date.UTC(2026, 2, 20, 14, 5, 0);
             const live = createLine({ placeName: "Prague", placeSource: "chosen", minuteMs: minute, liveCloudsShown: true });
@@ -188,11 +206,12 @@ Item {
         // --- Timing -----------------------------------------------------------------------
 
         function test_oneChangePerMinute_data() {
-            return [{ tag: "fixed", motion: "fixed" }, { tag: "orbit", motion: "orbit" }];
+            return [{ tag: "fixed", motion: "fixed", body: "earth" }, { tag: "orbit", motion: "orbit", body: "earth" },
+                { tag: "sun fixed", motion: "fixed", body: "sun" }];
         }
 
         function test_oneChangePerMinute(data) {
-            const r = create(config({ InfoLine: true, Motion: data.motion }));
+            const r = create(config({ InfoLine: true, Motion: data.motion, Body: data.body }));
             r.view.pixelWidth = 3840;
             r.view.pixelHeight = 2160;
             waitReady(r);

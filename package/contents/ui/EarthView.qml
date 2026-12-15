@@ -39,6 +39,13 @@
 // maps requested. With another body the clouds, the city lights, the eclipses' terms, the night
 // sky's Moon and planets and the Earth & Moon view are off (a view earthMoon acts as wholeEarth);
 // the stars and the Milky Way stay in the Earth's orientation (docs/renderer.md "Other bodies").
+// The Sun (body "sun") is drawn by a third item, sunEffect (shaders/sun.frag, one ShaderEffect
+// sized to the corona's bounding box of 3.2 solar radii, above the night sky, blended with
+// upstream's alpha): a camera-facing disc with limb darkening and the granulation, whose phase
+// follows the scheduler's instant, and the corona. It holds no map; the same item can read a
+// picture of the disc instead (sunImage, sunImageDisc; empty in the wallpaper). With the Sun the
+// Earth-only parts are off as for another body, the night sky is always "day" (bright stars only,
+// no Milky Way) and the granulation enters the redraw interval (docs/renderer.md "The Sun").
 // JavaScript runs only when an input changes and during a camera flight, never per frame
 // otherwise. See docs/renderer.md and docs/pacing.md.
 pragma ComponentBehavior: Bound
@@ -69,11 +76,12 @@ Item {
     readonly property bool earthMoon: root.view === Camera.EARTH_MOON_VIEW && root.effectiveBody === "earth"
 
     // The body shown (config.mjs CONFIG_BODIES): "earth" (the default), "moon", "mercury", "venus",
-    // "mars", "jupiter", "saturn", "uranus" or "neptune"; any other value acts as "earth". Another
-    // body is drawn by bodyEffect with its own map; the zoom is multiplied by its fit (bodylook.mjs:
-    // Saturn 0.5, so that its rings fit), and "sun" and the pacing use its rotation and sub-solar
-    // point. A change takes effect with the next scheduler update, as a cut in two phases (see the
-    // header).
+    // "mars", "jupiter", "saturn", "uranus", "neptune" or "sun"; any other value acts as "earth".
+    // Another body is drawn by bodyEffect with its own map; the zoom is multiplied by its fit
+    // (bodylook.mjs: Saturn 0.5, so that its rings fit), and "sun" and the pacing use its rotation
+    // and sub-solar point. The Sun is drawn by sunEffect without a map, with the motions "fixed" and
+    // "orbit" only. A change takes effect with the next scheduler update, as a cut in two phases (see
+    // the header).
     property string body: "earth"
     readonly property string effectiveBody: scheduler.effectiveBody
     // The body drawn as of the last scheduler update, and whether its maps are requested (false in
@@ -86,6 +94,13 @@ Item {
     property url nightMap: Qt.resolvedUrl("../textures/night.jpg")
     property url normalSpecularMap: Qt.resolvedUrl("../textures/normal-specular.png")
     property url bodyMapBase: Qt.resolvedUrl("../textures/planets/")
+    // A picture of the Sun's disc for sunEffect (the next task's input; the wallpaper leaves it empty
+    // and tests set it to local fixtures): sunImage is its URL, requested only while the Sun's maps
+    // are, and sunImageDisc the disc in it ({ center: [u, v], radius }, uv). The picture replaces the
+    // procedural disc, in the same item and pass, once it is loaded and the radius is above 0; the
+    // granulation and its pacing term are then off.
+    property url sunImage: ""
+    property var sunImageDisc: ({ center: [0.5, 0.5], radius: 0 })
 
     // Place under the camera, degrees (upstream's default place).
     property real lat: 28
@@ -200,13 +215,16 @@ Item {
 
     // The Earth: true once all three textures are loaded, the clouds have been complete once since
     // the start (latched, so a later cloud mode change never hides the globe). Another body: true
-    // once its map (and Saturn's ring strip) is loaded. False while a body change is pending.
+    // once its map (and Saturn's ring strip) is loaded. The Sun: true unless a picture of its disc
+    // (sunImage) is loading. False while a body change is pending.
     readonly property bool texturesReady: priv.mapsBody === priv.body && (priv.body === "earth"
         ? dayImage.status === Image.Ready && nightImage.status === Image.Ready
             && normalSpecularImage.status === Image.Ready && cloudLayer.readyOnce
+        : priv.body === "sun" ? sunImageSource.status !== Image.Loading
         : bodyImage.status === Image.Ready && (root.bodyLook === null || root.bodyLook.ring === null || ringImage.status === Image.Ready))
-    // True once the textures are loaded and the globe (the Earth or the body) is shown.
-    readonly property bool ready: root.texturesReady && (priv.body === "earth" ? earthEffect.visible : bodyEffect.visible)
+    // True once the textures are loaded and the globe (the Earth, the body or the Sun) is shown.
+    readonly property bool ready: root.texturesReady
+        && (priv.body === "earth" ? earthEffect.visible : priv.body === "sun" ? sunEffect.visible : bodyEffect.visible)
 
     // The look of the body drawn (bodylook.mjs; null for the Earth) and its state at the scheduler's
     // instant for the motion shown (bodylook.mjs bodyStateForMotion: with the light-time in
@@ -215,7 +233,9 @@ Item {
     readonly property var bodyState: root.bodyLook !== null && isFinite(scheduler.timeMs)
         ? BodyLook.bodyStateForMotion(priv.body, scheduler.shownMotion, scheduler.timeMs) : null
 
-    // The unit direction to the Sun in the frame of the body drawn (Earth-fixed for the Earth).
+    // The unit direction to the Sun in the frame of the body drawn (Earth-fixed for the Earth). With the
+    // Sun drawn it is the Earth's sub-solar direction, which nothing of the Sun uses (the night sky
+    // takes the always-day exposure then).
     readonly property var sunDirection: {
         if (!isFinite(scheduler.timeMs))
             return Astronomy.latLonToVec(0, 0);
@@ -235,7 +255,7 @@ Item {
         && (priv.body === "earth" ? priv.nightSkyActive || priv.earthMoonActive : priv.body === "moon")
         && isFinite(scheduler.timeMs) ? Shadow.lunarShadowGeometry(scheduler.timeMs) : null
     // The screen rectangle of the globe item: the atmosphere shell of the Earth, the bounding sphere of
-    // another body (bodylook.mjs boundRadius: Saturn with its rings).
+    // another body (bodylook.mjs boundRadius: Saturn with its rings) or of the Sun's corona (3.2).
     readonly property var globeRect: root.cameraParams
         ? Camera.globeScreenRect(root.cameraParams, root.width, root.height, BodyLook.boundRadius(priv.body))
         : ({ x: 0, y: 0, width: 0, height: 0 })
@@ -281,6 +301,9 @@ Item {
         earthMoon: root.earthMoon
         body: root.body
         bandAnimation: root.bandAnimation
+        // The granulation's term while the procedural disc is drawn (latched with the picture of the
+        // disc in each update, before the interval is computed).
+        sunGranulation: priv.sunImageDiscShown === null
 
         // One frame per update. The night sky, the constellations, the eclipses, the Earth &
         // Moon view's Moon and the body follow the nightSky, skyLabels, solarEclipse, lunarEclipse,
@@ -300,7 +323,11 @@ Item {
                 (nightSkyLoader.item as NightSky).update();
             viewMoon.update();
             priv.bodyShown = priv.body !== "earth" && root.texturesReady;
-            bodyEffect.update();
+            priv.sunImageDiscShown = priv.body === "sun" && priv.mapsBody === "sun" ? root.sunImageDiscUsable() : null;
+            if (priv.body === "sun")
+                sunEffect.update();
+            else
+                bodyEffect.update();
         }
     }
 
@@ -346,6 +373,12 @@ Item {
         // Whether the last scheduler update found the maps of the body drawn loaded: the body item is
         // shown only from an update, so a map reaching Image.Ready draws with that update's frame.
         property bool bodyShown: false
+        // The disc in the picture of the Sun ({ center: [u, v], radius }) as of the last scheduler update
+        // that drew the disc from it (sunImage loaded and sunImageDisc usable); null draws the
+        // procedural disc with the granulation.
+        property var sunImageDiscShown: null
+        // The picture of the Sun's disc has failed to load and this has been logged (once per URL).
+        property bool sunImageErrorLogged: false
     }
 
     Component.onCompleted: {
@@ -379,6 +412,21 @@ Item {
         priv.switchPending = false;
         priv.switchStage = 0;
         priv.mapsBody = priv.body;
+        // The Sun has no map whose Image.Ready would ask for the update that shows it: one update now
+        // (with a picture of its disc set, its Image.Ready asks instead).
+        if (priv.body === "sun" && sunImageSource.status !== Image.Loading)
+            scheduler.boost(0);
+    }
+
+    // The disc of the picture of the Sun to draw ({ center: [u, v], radius }, a copy of sunImageDisc):
+    // only when the picture is loaded and the disc has a finite radius above 0 and a finite centre;
+    // null otherwise.
+    function sunImageDiscUsable(): var {
+        const disc = root.sunImageDisc;
+        if (sunImageSource.status !== Image.Ready || disc === null || typeof disc !== "object" || !disc.center)
+            return null;
+        const u = Number(disc.center[0]), v = Number(disc.center[1]), radius = Number(disc.radius);
+        return isFinite(u) && isFinite(v) && isFinite(radius) && radius > 0 ? { center: [u, v], radius: radius } : null;
     }
 
     // Phase 2's trigger, connected only while a body change is pending. afterAnimating is emitted on
@@ -602,6 +650,8 @@ Item {
             moonSuppressed: priv.earthMoonActive
             // The night sky's Moon and planets only with the Earth.
             bodiesOn: priv.body === "earth"
+            // With the Sun the sky is always "day" (upstream's cd = 1).
+            alwaysDay: priv.body === "sun"
 
             onLoaded: scheduler.boost(0)
             onMilkyWayReady: scheduler.boost(0)
@@ -744,5 +794,65 @@ Item {
         property real flowTime: bodyEffect.flowing && isFinite(scheduler.timeMs) ? Pacing.bandPhase(scheduler.timeMs) : 0
         property vector3d vortex: bodyEffect.look && bodyEffect.look.flow ? Qt.vector3d(bodyEffect.look.flow.vortex[0],
             bodyEffect.look.flow.vortex[1], bodyEffect.look.flow.vortex[2]) : Qt.vector3d(0, 0, 1)
+    }
+
+    // A picture of the Sun's disc (sunImage), requested only while the Sun's maps are
+    // (priv.mapsBody); empty otherwise and in the wallpaper, so sunEffect's sampler is bound to Qt's
+    // empty texture. Reaching Image.Ready asks for one update; a failure logs one warning and the
+    // procedural disc is drawn. No mipmaps: the disc is read with one tap at level 0.
+    Image {
+        id: sunImageSource
+        objectName: "sunImageSource"
+        visible: false
+        source: priv.mapsBody === "sun" ? root.sunImage : ""
+        mipmap: false
+        smooth: true
+        asynchronous: true
+        onSourceChanged: priv.sunImageErrorLogged = false
+        onStatusChanged: {
+            if (sunImageSource.status === Image.Ready) {
+                scheduler.boost(0);
+            } else if (sunImageSource.status === Image.Error && !priv.sunImageErrorLogged) {
+                priv.sunImageErrorLogged = true;
+                console.warn("EarthView: the picture of the Sun failed to load: " + sunImageSource.source);
+                scheduler.boost(0);
+            }
+        }
+    }
+
+    // The Sun drawn instead of the Earth (shaders/sun.frag): upstream's camera-facing disc with limb
+    // darkening and the granulation (its phase from the scheduler's instant, bodylook.mjs sunPhase),
+    // or the picture of the disc, and the corona out to 3.2 solar radii, in one pass over the
+    // corona's bounding box (globeRect). Declared after the night sky, so the disc covers the stars
+    // and the corona is blended over them with upstream's alpha. Shown from the first scheduler update
+    // that finds the Sun's maps requested and no picture loading; drawn only from the scheduler's
+    // updates (its phase and the picture flag change only there).
+    ShaderEffect {
+        id: sunEffect
+        objectName: "sunEffect"
+
+        x: root.globeRect.x
+        y: root.globeRect.y
+        width: root.globeRect.width
+        height: root.globeRect.height
+        visible: priv.bodyShown && priv.body === "sun" && priv.mapsBody === "sun" && root.globeRect.width > 0
+            && root.globeRect.height > 0 && root.texturesReady
+        blending: true
+        fragmentShader: Qt.resolvedUrl("../shaders/sun.frag.qsb")
+
+        property vector3d camPos: root.vector3(root.frame.camPos)
+        property vector3d camForward: root.vector3(root.frame.camForward)
+        property vector3d camRight: root.vector3(root.frame.camRight)
+        property vector3d camUp: root.vector3(root.frame.camUp)
+        property vector4d planeMap: Qt.vector4d(root.frame.planeMap.x, root.frame.planeMap.y, root.frame.planeMap.z, root.frame.planeMap.w)
+        property real planePerPixel: root.frame.planePerPixel
+        // The granulation's phase at the scheduler's instant (seconds modulo 100 000), so it changes
+        // only with an update and stands still while paused.
+        property real phase: BodyLook.sunPhase(scheduler.timeMs)
+        property real hasImage: priv.sunImageDiscShown !== null ? 1 : 0
+        property vector2d imageCenter: priv.sunImageDiscShown !== null
+            ? Qt.vector2d(priv.sunImageDiscShown.center[0], priv.sunImageDiscShown.center[1]) : Qt.vector2d(0.5, 0.5)
+        property real imageRadius: priv.sunImageDiscShown !== null ? priv.sunImageDiscShown.radius : 0
+        property Image sunImage: sunImageSource
     }
 }

@@ -19,6 +19,8 @@
 //   version, the live map shown again; during a backoff, nothing until the retry time;
 // - another body shown instead of the Earth: no request, no cloud map, also across a window's check;
 //   back to the Earth, the requests resume;
+// - the Sun shown: no request in three windows and no cloud map, every image of the view a local
+//   file; a live Earth switched to the Sun makes no request, and back to the Earth the requests resume;
 // - every request of the hub went to the loopback server.
 import QtQuick
 import QtTest
@@ -497,6 +499,73 @@ Item {
             verify(!r.view.liveCloudsShown);
             setTime(r, t0 + 100 * minute);
             expectRequests(q, 2, "Mars later in the same window");
+
+            r.view.body = "earth";
+            tryVerify(() => r.view.shownBody === "earth", 10000, "the Earth is shown again");
+            expectRequests(q, 3, "back to the Earth in the checked window");
+            compare(methods(q), "HEAD,GET,GET", "one GET, no HEAD");
+            tryVerify(() => showsVersion(r, "\"a\"") && r.view.ready, 10000, "the live map is shown again");
+        }
+
+        // Every Image in the object tree under item (children and resources): [{ name, source }].
+        function images(item, out) {
+            const result = out ? out : [];
+            if (!item)
+                return result;
+            if (item.source !== undefined && item.status !== undefined && item.sourceSize !== undefined)
+                result.push({ name: String(item.objectName), source: String(item.source) });
+            const kids = [];
+            if (item.children)
+                for (let i = 0; i < item.children.length; ++i)
+                    kids.push(item.children[i]);
+            if (item.resources)
+                for (let i = 0; i < item.resources.length; ++i)
+                    kids.push(item.resources[i]);
+            for (const kid of kids)
+                images(kid, result);
+            return result;
+        }
+
+        // The Sun shown with live clouds: no request in three windows, no cloud map, out of the hub, and
+        // every image of the view a local file (the package's only network code is the cloud agent).
+        // A live Earth switched to the Sun makes no request; back to the Earth the requests resume.
+        function test_sun() {
+            const p = "sun";
+            control(p, { etag: "\"a\"", body: "big" });
+            const hubBefore = Clouds.sharedHub.requestLog.length;
+            const sun = create(p, t0 + 5 * minute, { body: "sun" });
+            tryVerify(() => sun.view.ready && sun.view.shownBody === "sun", 10000, "the Sun is shown");
+            for (let k = 0; k < 3; ++k) {
+                setTime(sun, t0 + k * windowMs + offset + minute);
+                wait(300);
+            }
+            compare(JSON.stringify(serverLog(p)), "[]", "no request for the Sun");
+            compare(Clouds.sharedHub.requestLog.length, hubBefore, "the hub made no request of any URL");
+            compare(findChild(sun.view, "cloudMapImageA").status, Image.Null);
+            compare(findChild(sun.view, "cloudMapImageB").status, Image.Null);
+            verify(!sun.layer.active, "the Sun's cloud layer is out of the live-cloud hub");
+            compare(sun.layer.mode, "off");
+            const all = images(sun.view);
+            verify(all.length >= 8, all.length + " images in the view");
+            for (const image of all)
+                verify(image.source === "" || /^(file|qrc):/.test(image.source), image.name + " loads " + image.source);
+            const loaded = all.filter(i => i.source !== "").map(i => i.name);
+            console.log("clouds: the Sun's view holds " + all.length + " images, with a source: "
+                + (loaded.length > 0 ? loaded.join(",") : "none"));
+
+            const q = "sunswitch";
+            control(q, { etag: "\"a\"", body: "big" });
+            const r = create(q, t0 + 5 * minute);
+            expectRequests(q, 2, "start-up");
+            compare(methods(q), "HEAD,GET");
+            tryVerify(() => showsVersion(r, "\"a\"") && r.view.ready, 10000, "the live map is shown");
+            r.view.body = "sun";
+            tryVerify(() => r.view.ready && r.view.shownBody === "sun", 10000, "the Sun is shown");
+            compare(findChild(r.view, "cloudMapImageA").status, Image.Null);
+            compare(findChild(r.view, "cloudMapImageB").status, Image.Null);
+            verify(!r.view.liveCloudsShown);
+            setTime(r, t0 + 100 * minute);
+            expectRequests(q, 2, "the Sun later in the same window");
 
             r.view.body = "earth";
             tryVerify(() => r.view.shownBody === "earth", 10000, "the Earth is shown again");

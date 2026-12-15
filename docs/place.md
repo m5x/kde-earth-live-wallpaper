@@ -189,6 +189,10 @@ The settings page shows the shown body's places as buttons and takes coordinates
 there is no city search and no default place for another body ([settings.md](settings.md#place)).
 The place names are translatable (`BodyNames.qml`).
 
+The Sun has no places: it looks the same from every side, and the camera stands over its single
+place (0, 0), upstream's "Sun" (`bodylook.mjs` `firstPlace("sun")`, [camera.md](camera.md#views-for-the-sun)).
+The settings page shows only a note for it, and `BodyPlaces` holds no entry for the Sun.
+
 **`BodyPlaces`** keeps the last place of each body other than the Earth, as a JSON object of body id
 to `{ "id", "lat", "lon" }`, for example
 `{"mars":{"id":"olympusMons","lat":18.65,"lon":-133.8},"saturn":{"id":"ringView","lat":-25,"lon":0}}`.

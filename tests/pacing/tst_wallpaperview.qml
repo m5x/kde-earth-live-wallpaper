@@ -16,7 +16,10 @@
 //   with the body's items instead of the Earth's;
 // - the last place per body (BodyPlaces) across switches, each a cut that never holds an Earth map
 //   and a body map at once, the default place resolved only for the Earth, a stored fromEarth acting
-//   as fixed with the Earth, and BandAnimation reaching the view for Jupiter and Saturn only.
+//   as fixed with the Earth, and BandAnimation reaching the view for Jupiter and Saturn only;
+// - the Sun: over its single place (0, 0) in Whole Earth without a flight, a stored "sun" or
+//   "fromEarth" motion acting as fixed, Earth & Moon acting as Whole Earth, and another body's
+//   remembered place surviving a switch to the Sun and back.
 import QtQuick
 import QtQuick.Window
 import QtTest
@@ -455,6 +458,82 @@ Item {
             for (const h of handlers)
                 h.image.sourceChanged.disconnect(h.onSource);
             compare(both, 0, "an Earth map and a body map held a source at once");
+        }
+
+        // --- The Sun -----------------------------------------------------------------------------
+
+        function waitSunShown(r) {
+            frameSpy.target = r.view.Window.window;
+            tryVerify(() => r.view.ready && r.view.shownBody === "sun", 30000, "the Sun did not become ready");
+            frameSpy.clear();
+            findChild(r.view, "sunEffect").update();
+            frameSpy.wait(10000);
+        }
+
+        // Body sun: the view draws the Sun over its single place (0, 0) in Whole Earth, without a
+        // flight, whatever the Earth's chosen place; no default place is resolved.
+        function test_sunEntry() {
+            const r = create(config({ Body: "sun", PlaceChosen: true, PlaceName: "Oslo", PlaceLatitude: 59.91, PlaceLongitude: 10.75 }));
+            compare(r.view.body, "sun");
+            compare(r.view.effectiveBody, "sun");
+            compare(r.view.view, "wholeEarth");
+            compare(r.view.cameraParams.lat, 0);
+            compare(r.view.cameraParams.lon, 0);
+            compare(r.view.cameraParams.zoom, 0.62, "the Whole Earth zoom");
+            verify(!r.view.flying);
+            verify(!r.defaultLoader.active, "no default place with the Sun");
+            waitSunShown(r);
+            verify(findChild(r.view, "sunEffect").visible);
+            verify(!findChild(r.view, "earthEffect").visible && !findChild(r.view, "bodyEffect").visible);
+            compare(r.view.flightDurationMs, 0, "no flight at start-up");
+            checkFinite(r, "sun");
+        }
+
+        // A stored motion that does not apply to the Sun acts as fixed: the camera stands at (0, 0).
+        function test_sunStoredMotion_data() {
+            return [{ tag: "sun", motion: "sun" }, { tag: "fromEarth", motion: "fromEarth" }];
+        }
+
+        function test_sunStoredMotion(data) {
+            const r = create(config({ Body: "sun", Motion: data.motion }));
+            compare(r.view.motion, "fixed");
+            compare(r.scheduler.effectiveMotion, "fixed");
+            waitSunShown(r);
+            compare(r.view.effectiveMotion, "fixed");
+            compare(r.view.cameraParams.lat, 0);
+            compare(r.view.cameraParams.lon, 0);
+        }
+
+        // With the Sun a stored Earth & Moon view acts as Whole Earth: no Earth & Moon camera, no view's
+        // Moon and no Moon map of that view.
+        function test_sunEarthMoonView() {
+            const r = create(config({ Body: "sun", View: "earthMoon" }));
+            compare(r.view.view, "wholeEarth");
+            verify(!r.view.earthMoon);
+            waitSunShown(r);
+            verify(!r.scheduler.earthMoonActive);
+            compare(r.view.cameraParams.zoom, 0.62, "the Whole Earth zoom");
+            verify(!findChild(r.view, "viewMoon").visible, "no Earth & Moon Moon");
+            compare(String(findChild(r.view, "viewMoonImage").source), "");
+        }
+
+        // Mars over a remembered place → the Sun → Mars: Mars's place returns, each switch a cut.
+        function test_sunKeepsTheBodyPlaces() {
+            const places = '{"mars":{"id":"olympusMons","lat":18.65,"lon":-133.8}}';
+            const r = create(config({ Body: "mars", BodyPlaces: places }));
+            waitBodyShown(r);
+            compare(r.view.cameraParams.lat, 18.65);
+            flyingSpy.target = r.scheduler;
+            flyingSpy.clear();
+            r.wallpaper.configuration = config({ Body: "sun", BodyPlaces: places });
+            tryVerify(() => r.view.ready && r.view.shownBody === "sun" && !r.view.bodySwitchPending, 30000, "the Sun is shown");
+            compare(r.view.cameraParams.lat, 0);
+            compare(r.view.cameraParams.lon, 0);
+            r.wallpaper.configuration = config({ Body: "mars", BodyPlaces: places });
+            tryVerify(() => r.view.ready && r.view.shownBody === "mars" && !r.view.bodySwitchPending, 30000, "Mars is shown");
+            compare(r.view.cameraParams.lat, 18.65);
+            compare(r.view.cameraParams.lon, -133.8);
+            compare(flyingSpy.count, 0, "cuts, no flight");
         }
 
         // A stored fromEarth with the Earth acts as fixed: the camera stands at the place.

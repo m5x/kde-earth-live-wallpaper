@@ -21,7 +21,8 @@ QtObject {
         "jupiter": tr.i18nc("@item celestial body", "Jupiter"),
         "saturn": tr.i18nc("@item celestial body", "Saturn"),
         "uranus": tr.i18nc("@item celestial body", "Uranus"),
-        "neptune": tr.i18nc("@item celestial body", "Neptune")
+        "neptune": tr.i18nc("@item celestial body", "Neptune"),
+        "sun": tr.i18nc("@item celestial body", "Sun")
     })
 
     readonly property var places: ({

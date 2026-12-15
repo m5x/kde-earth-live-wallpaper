@@ -160,8 +160,8 @@ Item {
             return offenders.join("; ");
         }
 
-        // Upstream's order of the bodies on the Body section, without the Sun.
-        readonly property var bodyOrder: ["mercury", "venus", "earth", "moon", "mars", "jupiter", "saturn", "uranus", "neptune"]
+        // Upstream's order of the bodies on the Body section: the Sun first, the Moon after the Earth.
+        readonly property var bodyOrder: ["sun", "mercury", "venus", "earth", "moon", "mars", "jupiter", "saturn", "uranus", "neptune"]
 
         // The ids of the visible body place buttons, in their order on the page.
         function bodyPlaceButtons(host) {
@@ -604,12 +604,16 @@ Item {
         // Each section shows what applies to the body: the Earth's place controls, the Earth & Moon
         // view and the Earth-only help texts only for the Earth (their form labels with them), the
         // body's named places in upstream's order, "As seen from the Earth" and the clouds note for
-        // another body, the band switch for Jupiter and Saturn only; nothing overflows.
+        // another body, the band switch for Jupiter and Saturn only; for the Sun only the Place note,
+        // "Stay above the place" and "Orbit" with its help texts, and no follow-the-Sun; nothing
+        // overflows.
         function test_sectionsPerBody(data) {
             const width = data.units ? data.units * Kirigami.Units.gridUnit : data.px;
             const host = createHost("desktop", { Body: data.body, View: "sideView", Motion: "fromEarth", PlaceChosen: true,
                 PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03 }, width);
             const earth = data.body === "earth";
+            const sun = data.body === "sun";
+            const body = !earth && !sun;
             const bands = data.body === "jupiter" || data.body === "saturn";
             verify(find(host, "body_" + data.body).checked, "the body's radio is checked");
             const texts = visibleTexts(host.page).map(t => t.text);
@@ -628,21 +632,35 @@ Item {
             verify(!find(host, "placeResults").visible && !find(host, "placeNoMatch").visible);
             for (const label of ["Search:", "Quick places:", "Use the Default Place", "Europe"])
                 compare(has(label), earth, label);
-            compare(has("Places:"), !earth, "Places: label");
-            compare(bodyPlaceButtons(host).join(","), earth ? "" : BodyLook.BODY_PLACES[data.body].map(p => p.id).join(","),
+            compare(has("Places:"), body, "Places: label");
+            compare(bodyPlaceButtons(host).join(","), body ? BodyLook.BODY_PLACES[data.body].map(p => p.id).join(",") : "",
                 "the body's places in upstream's order");
-            verify(find(host, "placeLatitude").visible && find(host, "useCoordinates").visible, "coordinates for every body");
-            const active = find(host, "activePlace").text;
-            const firstId = BodyLook.BODY_PLACES[data.body === "earth" ? "moon" : data.body][0].id;
-            verify(active.indexOf(earth ? "Lima · " : find(host, "bodyPlace_" + firstId).text + " · ") === 0, "the active place: " + active);
+            for (const name of ["placeLatitude", "placeLongitude", "useCoordinates", "activePlace"])
+                compare(find(host, name).visible, !sun, name + ": for every body but the Sun");
+            for (const label of ["Latitude:", "Longitude:", "Use These Coordinates", "Active place:"])
+                compare(has(label), !sun, label);
+            verify(!find(host, "coordinatesMessage").visible);
+            compare(find(host, "placeSunNote").visible, sun, "the Sun's Place note");
+            compare(has("The Sun looks the same from every side, so it has no places."), sun);
+            if (!sun) {
+                const active = find(host, "activePlace").text;
+                const firstId = BodyLook.BODY_PLACES[earth ? "moon" : data.body][0].id;
+                verify(active.indexOf(earth ? "Lima · " : find(host, "bodyPlace_" + firstId).text + " · ") === 0, "the active place: " + active);
+            }
 
-            // Motion: a stored fromEarth acts as "Stay above your place" with the Earth.
-            compare(find(host, "motionFromEarth").visible, !earth);
-            compare(find(host, "motionFromEarthHelp").visible, !earth);
-            compare(has("As seen from the Earth"), !earth);
-            verify(find(host, earth ? "motionFixed" : "motionFromEarth").checked, "the effective motion is checked");
+            // Motion: a stored fromEarth acts as "Stay above your place" with the Earth and the Sun.
+            compare(find(host, "motionFromEarth").visible, body);
+            compare(find(host, "motionFromEarthHelp").visible, body);
+            compare(has("As seen from the Earth"), body);
+            compare(find(host, "motionSun").visible, !sun, "Follow the Sun");
+            compare(find(host, "motionSunHelp").visible, !sun);
+            compare(has("Follow the Sun"), !sun);
+            verify(find(host, body ? "motionFromEarth" : "motionFixed").checked, "the effective motion is checked");
             compare(find(host, "motionFixed").text, earth ? "Stay above your place" : "Stay above the place");
+            verify(find(host, "motionOrbit").visible);
             compare(has("The camera stays above your place – watch day turn into night there, live."), earth);
+            compare(has("The camera stands still in front of the Sun – its surface seethes slowly."), sun);
+            compare(has("The camera slowly circles the Sun."), sun);
             verify(!find(host, "orbitSpeedSlider").enabled, "the speed only in orbit");
 
             // Clouds.
@@ -659,6 +677,7 @@ Item {
             compare(has("Bands:"), bands, "the band switch's form label");
             verify(find(host, "infoLineSwitch").visible && find(host, "nightSkySwitch").visible && find(host, "maximumQualitySwitch").visible);
             compare(find(host, "infoLineHelp").text.indexOf("its distance from the Earth") >= 0, !earth);
+            compare(find(host, "infoLineHelp").text.indexOf("where the Sun is overhead") >= 0, !sun);
 
             // About: the credit lines for every body.
             for (const name of ["earthNowCredit", "imageryCredit", "skyCredit", "citiesCredit", "moonCredit", "notAffiliated", "licence"])
@@ -667,6 +686,80 @@ Item {
             compare(host.page.width, width);
             compare(overflow(host.page), "", "nothing extends beyond the page at " + width + " px");
             console.log("settings: " + data.body + " at " + width + " px: page " + host.page.height.toFixed(0) + " px high");
+        }
+
+        function test_sunStoredMotion_data() {
+            return [{ tag: "desktop sun", protocol: "desktop", motion: "sun" }, { tag: "kcm sun", protocol: "kcm", motion: "sun" },
+                { tag: "desktop fromEarth", protocol: "desktop", motion: "fromEarth" }];
+        }
+
+        // With the Sun a stored motion that does not apply shows the motion in effect, and a change of
+        // another entry keeps the stored motion; choosing a motion writes it.
+        function test_sunStoredMotion(data) {
+            const host = createHost(data.protocol, { Body: "sun", Motion: data.motion });
+            verify(find(host, "motionFixed").checked, "the fallback, fixed, is shown");
+            verify(!find(host, "motionSun").visible && !find(host, "motionFromEarth").visible);
+            click(host, "viewCloseUp");
+            if (data.protocol === "desktop") {
+                verify(host.unsavedChanges);
+                host.saveConfig();
+            }
+            compare(host.values().Motion, data.motion, "the stored motion is kept");
+            verify(host.mapWrites.indexOf("Motion") < 0, "the page wrote nothing to Motion");
+            click(host, "motionOrbit");
+            compare(cfg(host, "Motion"), "orbit");
+            verify(find(host, "orbitSpeedSlider").enabled);
+        }
+
+        // Selecting the Sun writes Body only: the place, the motion and every other body's place stay.
+        function test_selectSun_data() {
+            return [{ tag: "desktop" }, { tag: "kcm" }];
+        }
+
+        function test_selectSun(data) {
+            const places = '{"mars":{"id":"olympusMons","lat":18.65,"lon":-133.8}}';
+            const host = createHost(data.tag, { Body: "mars", BodyPlaces: places, Motion: "fromEarth" });
+            click(host, "body_sun");
+            compare(cfg(host, "Body"), "sun");
+            if (data.tag === "desktop") {
+                compare(host.map.value("Body"), "mars", "written only on Apply");
+                host.saveConfig();
+            }
+            compare(host.map.value("Body"), "sun");
+            compare(host.values().BodyPlaces, places);
+            compare(host.values().Motion, "fromEarth");
+            verify(find(host, "placeSunNote").visible);
+            click(host, "body_mars");
+            compare(bodyPlaceButtons(host).join(","), BodyLook.BODY_PLACES.mars.map(p => p.id).join(","));
+            verify(find(host, "activePlace").text.indexOf(find(host, "bodyPlace_olympusMons").text + " · ") === 0);
+            verify(find(host, "motionFromEarth").checked);
+        }
+
+        // Defaults in the lock-screen host restore the Earth from the Sun.
+        function test_sunDefaults() {
+            const host = createHost("kcm", { Body: "sun", Motion: "orbit" });
+            verify(find(host, "body_sun").checked);
+            host.defaults(11);
+            compare(cfg(host, "Body"), "earth");
+            compare(cfg(host, "Motion"), "fixed");
+            verify(find(host, "body_earth").checked);
+            verify(!find(host, "placeSunNote").visible);
+            verify(find(host, "placeSearch").visible);
+        }
+
+        // The keyboard reaches the Sun's radio (screen locker protocol: the write lands at once).
+        function test_keyboardSun() {
+            const host = createHost("kcm");
+            const earth = find(host, "body_earth");
+            earth.forceActiveFocus();
+            verify(earth.activeFocus);
+            const sunRadio = find(host, "body_sun");
+            for (let i = 0; i < 6 && !sunRadio.activeFocus; ++i)
+                keyClick(Qt.Key_Backtab);
+            verify(sunRadio.activeFocus, "Shift+Tab reaches the Sun radio");
+            keyClick(Qt.Key_Space);
+            compare(cfg(host, "Body"), "sun");
+            compare(host.map.value("Body"), "sun");
         }
 
         // With another body a stored Earth & Moon view shows as Whole Globe, which the wallpaper shows.
@@ -963,6 +1056,14 @@ Item {
                     { objectName: "cloudsSection", file: "clouds" }, { objectName: "displaySection", file: "display" }]) {
                 const item = findChild(jupiter.page, s.objectName);
                 grabImage(item).save(localPath("../../build/screenshots/settings-" + s.file + "-jupiter.png"));
+            }
+            // The sections that change with the Sun.
+            jupiter.visible = false;
+            const sunHost = createHost("desktop", { Body: "sun", Motion: "fixed" });
+            for (const s of [{ objectName: "placeSection", file: "place" }, { objectName: "motionSection", file: "motion" },
+                    { objectName: "displaySection", file: "display" }]) {
+                const item = findChild(sunHost.page, s.objectName);
+                grabImage(item).save(localPath("../../build/screenshots/settings-" + s.file + "-sun.png"));
             }
         }
     }

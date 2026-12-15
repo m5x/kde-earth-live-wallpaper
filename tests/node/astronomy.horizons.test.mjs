@@ -13,10 +13,12 @@
 // - each body's sub-Earth longitude with the light-time, bodyState(name, t,
 //   { lightTime: true }).earth.lon, against the observer sub-longitude (ObsSub-LON,
 //   converted to east-positive where the body's frame is west-positive), in degrees;
+// - the Earth–Sun distance, earthSunDistanceAu, against the Sun table's delta, in AU;
 // - the radii of BODY_RADII_KM against the "Target radii" of the fixture headers.
 //
 // Bounds: each is the measured maximum rounded up at the precision of its table (0.1 km
-// for the Moon, 0.01′ for directions, 0.01° for longitudes). Fixtures and code are
+// for the Moon, 0.01′ for directions, 0.01° for longitudes, 0.00001 AU for the Earth–Sun
+// distance, which must stay below 0.005 AU so that the info line's two decimals are right). Fixtures and code are
 // deterministic, so a bound fails only when the model or the fixtures change; after a
 // fixture refresh the bounds are reset from this test's report (docs/development.md
 // "Astronomy module").
@@ -34,6 +36,7 @@ const MOON_BOUND_KM = 123.3;
 const DIRECTION_BOUND_ARCMIN = {
     mercury: 0.65, venus: 0.54, mars: 2.17, jupiter: 7.24, saturn: 10.22, uranus: 1.74, neptune: 0.93,
 };
+const EARTH_SUN_BOUND_AU = 0.00008;
 const SUB_EARTH_BOUND_DEG = {
     moon: 0.10, mercury: 0.03, venus: 0.02, mars: 1.35, jupiter: 0.83, saturn: 0.75, uranus: 0.43, neptune: 0.47,
 };
@@ -118,6 +121,19 @@ test("the sub-Earth longitudes with the light-time agree with Horizons", () => {
         assert.ok(s.max <= SUB_EARTH_BOUND_DEG[name], `${name}: ${s.max}° > ${SUB_EARTH_BOUND_DEG[name]}°`);
     }
     console.log("sub-Earth longitudes with the light-time vs Horizons, max: " + report.join("; "));
+});
+
+test("the Earth–Sun distance agrees with Horizons", () => {
+    const { rows } = readHorizons("sun");
+    assert.equal(rows.length, 47);
+    const au = rows.map((row) => astronomy.earthSunDistanceAu(row.ms) - row.delta);
+    const s = stats(au);
+    console.log(`Earth–Sun distance vs Horizons (${rows.length} instants): max ${s.max.toFixed(6)} AU, rms ${s.rms.toFixed(6)} AU`);
+    assert.ok(s.max <= EARTH_SUN_BOUND_AU, `Earth–Sun distance: ${s.max} AU > ${EARTH_SUN_BOUND_AU} AU`);
+    assert.ok(EARTH_SUN_BOUND_AU < 0.005);
+    assert.throws(() => astronomy.earthSunDistanceAu(NaN), TypeError);
+    assert.throws(() => astronomy.earthSunDistanceAu(new Date(NaN)), TypeError);
+    assert.throws(() => astronomy.earthSunDistanceAu("2026-01-03"), TypeError);
 });
 
 test("BODY_RADII_KM are the equatorial radii of the Horizons headers", () => {

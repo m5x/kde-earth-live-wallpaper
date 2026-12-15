@@ -172,10 +172,13 @@ test("input checks", () => {
     assert.throws(() => pacing.subsolarLonRateDegPerSec("mars", undefined), TypeError);
     for (const bad of ["earth", "Earth", "sun", "", null, 3])
         assert.throws(() => pacing.subsolarLonRateDegPerSec(bad, t), RangeError, String(bad));
-    for (const bad of ["Mars", "sun", "", null, 3]) {
+    for (const bad of ["Mars", "Sun", "", null, 3]) {
         assert.throws(() => pacing.motionDegPerSec({ motion: "sun", speed: 0, body: bad }), RangeError, String(bad));
         assert.throws(() => pacing.skyDegPerSec({ motion: "fixed", speed: 0, body: bad }), RangeError, String(bad));
     }
+    // The Sun is a body of its own (pacing.sun.test.mjs); "sun" is not one of its motions.
+    assert.throws(() => pacing.motionDegPerSec({ motion: "sun", speed: 0, body: "sun" }), RangeError);
+    assert.throws(() => pacing.skyDegPerSec({ motion: "sun", speed: 0, body: "sun" }), RangeError);
     // "fixed" with another body needs the instant.
     assert.throws(() => pacing.motionDegPerSec({ motion: "fixed", speed: 0, body: "mars" }), TypeError);
     assert.throws(() => pacing.redrawIntervalMs({ motion: "fixed", speed: 0, zoom: 1, pitch: 0, pixelWidth: 100, pixelHeight: 100,

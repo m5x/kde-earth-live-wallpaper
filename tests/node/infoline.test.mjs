@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { composeInfoLine, distanceParts, formatCoordinate, KM_BELOW_AU } from "../../package/contents/ui/infoline.mjs";
-import { AU_KM, BODY_IDS, bodyState } from "../../package/contents/ui/astronomy.mjs";
+import { AU_KM, BODY_IDS, bodyState, earthSunDistanceAu } from "../../package/contents/ui/astronomy.mjs";
 import { bodyStateForMotion } from "../../package/contents/ui/bodylook.mjs";
 import { lunarEclipseInProgress } from "../../package/contents/ui/shadow.mjs";
 
@@ -169,6 +169,46 @@ test("the info line's contents per body, in fixed and in fromEarth (light-time o
             assert.equal(km, body === "moon", body + ": km only for the Moon");
         }
     }
+});
+
+// The Earth–Sun distance, independently of astronomy.mjs: the Astronomical Almanac's low-precision
+// formula R = 1.00014 − 0.01671 cos g − 0.00014 cos 2g (AU), g = 357.529° + 0.98560028° · d.
+function almanacSunDistanceAu(timeMs) {
+    const d = timeMs / 86400000 + 2440587.5 - 2451545.0;
+    const g = (357.529 + 0.98560028 * d) * Math.PI / 180;
+    return 1.00014 - 0.01671 * Math.cos(g) - 0.00014 * Math.cos(2 * g);
+}
+
+// The chain InfoLine.qml uses for the Sun: earthSunDistanceAu → distanceParts → composeInfoLine.
+function sunLineThroughTheChain(timeMs, tr) {
+    const distance = distanceParts(earthSunDistanceAu(timeMs), AU_KM);
+    return composeInfoLine({
+        body: { id: "sun", name: "Sun", distanceUnit: distance.unit, distanceText: C_GROUPED(distance.value, 2) },
+        dateTimeText: "DATE TIME",
+        sunLatText: "LAT",
+        sunLonText: "LON",
+        placeName: "Prague",
+        liveClouds: true,
+        solarEclipse: true,
+        lunarEclipse: true,
+    }, tr || EN);
+}
+
+test("the Sun: its name, the date and time and its distance from the Earth, nothing else", () => {
+    // Near the 2026 perihelion (3 January) and aphelion (6 July).
+    const perihelion = Date.UTC(2026, 0, 3, 17, 0), aphelion = Date.UTC(2026, 6, 6, 12, 0);
+    assert.equal(almanacSunDistanceAu(perihelion).toFixed(2), "0.98");
+    assert.equal(almanacSunDistanceAu(aphelion).toFixed(2), "1.02");
+    assert.equal(sunLineThroughTheChain(perihelion), "Sun  ·  DATE TIME  ·  0.98 AU from the Earth");
+    assert.equal(sunLineThroughTheChain(aphelion), "Sun  ·  DATE TIME  ·  1.02 AU from the Earth");
+    for (const t of [perihelion, aphelion])
+        assert.ok(Math.abs(earthSunDistanceAu(t) - almanacSunDistanceAu(t)) < 0.0005, new Date(t).toISOString());
+    // Every text comes from the translator; the place, the sub-solar point, the live-clouds note and
+    // both eclipse notices are omitted whatever the parts say.
+    const marked = sunLineThroughTheChain(perihelion, MARKED);
+    assert.equal(marked, "Sun | DATE TIME | [au 0.98]");
+    for (const absent of ["Prague", "LAT", "LON", "[sun", "[live]", "[eclipse]", "[lunar]"])
+        assert.ok(!marked.includes(absent), absent);
 });
 
 test("the Moon at a lunar-eclipse instant has the notice and Mars at that instant does not", () => {

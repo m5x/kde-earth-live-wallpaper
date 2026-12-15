@@ -218,6 +218,19 @@ export function exposure(cameraPosition, sunDirection) {
 }
 
 /**
+ * The exposure with the Sun shown (EarthView.body "sun"): upstream's cd = 1 at every camera, so
+ * dark 0, deep 0, the day star exposure DAY_STAR_EXPOSURE and no Milky Way (updateStars with the
+ * Sun shown). The same shape as exposure()'s result. Frozen.
+ */
+export const SUN_EXPOSURE = Object.freeze({
+    cd: 1,
+    dark: 0,
+    deep: 0,
+    starExposure: DAY_STAR_EXPOSURE,
+    milkyWayStrength: 0,
+});
+
+/**
  * exposure() for a camera above (lat, lon) at the instant, with the Sun at the sub-solar
  * point. The latitude is clamped to ±LAT_CLAMP as camera.mjs cameraBasis does; the result
  * depends on the place under the camera only, not on the view. With body, another body shown
@@ -225,12 +238,18 @@ export function exposure(cameraPosition, sunDirection) {
  * at its sub-solar point (astronomy.mjs bodyState); "earth", the default, is the above. With
  * lightTime true (the motion "As seen from the Earth", bodylook.mjs bodyStateForMotion), the body's
  * Sun is that of its light-time state (bodyState with { lightTime: true }); the Earth ignores it.
+ * With body "sun" (the Sun shown) the result is SUN_EXPOSURE at every camera and instant (no
+ * bodyState call); the time is still checked.
  */
 export function exposureAt(lat, lon, time, body = "earth", lightTime = false) {
     finite("lat", lat);
     finite("lon", lon);
     if (typeof lightTime !== "boolean")
         throw new TypeError("sky: lightTime must be a boolean, got " + lightTime);
+    if (body === "sun") {
+        daysSinceJ2000(time);
+        return SUN_EXPOSURE;
+    }
     const camera = latLonToVec(Math.max(-LAT_CLAMP, Math.min(LAT_CLAMP, lat)), lon);
     const sun = body === "earth" ? subsolarOfDate(time) : bodyState(body, time, { lightTime: lightTime }).sun;
     return exposure(camera, latLonToVec(sun.lat, sun.lon));

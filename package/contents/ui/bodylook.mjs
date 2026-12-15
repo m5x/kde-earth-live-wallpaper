@@ -3,14 +3,16 @@
 // The look of the bodies that can be shown instead of the Earth (EarthView.body): the map, the
 // fit factor on the zoom, the night-side ambient, the Minnaert exponent, the halo, Saturn's rings,
 // the band flow of Jupiter and Saturn, the named places of each body, and the radius that bounds
-// what shaders/body.frag draws; and the body's state for a camera motion (bodyStateForMotion),
+// what shaders/body.frag draws; the Sun's corona extent, its granulation constants and phase
+// (shaders/sun.frag); and the body's state for a camera motion (bodyStateForMotion),
 // the one helper the scheduler's camera, the body's Sun, the night sky's exposure and the info
 // line use. Every function is pure: no clock reads, no state.
 //
 // Transcribed from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006): web/planets.js BODIES (lines 206–223),
 // app/main.swift Planet.places (lines 100–124, the first entry of each body is its default place)
-// and web/index.html STORMS (lines 1437–1441, the band flow), Copyright (c) 2026 Henning Sobota,
+// and web/index.html STORMS (lines 1437–1441, the band flow) and sunMat (lines 1443–1490, the
+// Sun's corona extent and granulation), Copyright (c) 2026 Henning Sobota,
 // MIT License. The full licence text is in the repository's LICENSE file.
 //
 // The file is an ECMAScript module that Node imports natively and QML imports with
@@ -70,6 +72,37 @@ export const BODY_LOOK = freeze({
     neptune: look("neptune.jpg", 1, PLANET_AMBIENT, 0.9, [0.45, 0.62, 1.0], 0.6, null)
 });
 
+// --- The Sun ----------------------------------------------------------------------------------
+// The Sun is drawn by shaders/sun.frag, not by shaders/body.frag: it has no look (bodyLook("sun") is
+// null), no map and no named places (upstream's Planet.places for the Sun is the single "Sun" at
+// (0, 0), firstPlace("sun")).
+
+/** The body id of the Sun (config.mjs CONFIG_BODIES; not one of astronomy.mjs BODY_IDS). */
+export const SUN = "sun";
+
+/** The corona's extent, solar radii: upstream's SUN_EXTENT, the half size of its camera-facing quad. */
+export const SUN_EXTENT = 3.2;
+
+/**
+ * The procedural Sun's granulation (shaders/sun.frag): rate is upstream's time * 0.02 (the first
+ * noise layer's shift per second of its phase, in noise cells), scale its * 60.0 (noise cells per
+ * solar radius at the disc's centre), and phasePeriodS the wrap of the phase in seconds (the
+ * prototype's), which keeps the float uniform below 1e5 s.
+ */
+export const SUN_GRANULATION = freeze({ rate: 0.02, scale: 60, phasePeriodS: 100000 });
+
+/**
+ * The granulation's phase at the instant timeMs (ms since the Unix epoch, simulated time), seconds
+ * in [0, SUN_GRANULATION.phasePeriodS): the instant's seconds modulo the period, computed in double
+ * precision; 0 for a non-finite timeMs.
+ */
+export function sunPhase(timeMs) {
+    if (typeof timeMs !== "number" || !Number.isFinite(timeMs))
+        return 0;
+    const period = SUN_GRANULATION.phasePeriodS;
+    return (((timeMs / 1000) % period) + period) % period;
+}
+
 function place(id, lat, lon) {
     return freeze({ id: id, lat: lat, lon: lon });
 }
@@ -110,10 +143,18 @@ export function bodyLook(id) {
     return isBody(id) ? BODY_LOOK[id] : null;
 }
 
-/** The first place of the body id ({ lat, lon }); RangeError for an id outside BODY_IDS. */
+// The Sun's single place, upstream's "Sun" at (0, 0).
+const SUN_PLACE = freeze({ lat: 0, lon: 0 });
+
+/**
+ * The first place of the body id ({ lat, lon }): of BODY_PLACES for an id of BODY_IDS, (0, 0) for
+ * the Sun; RangeError for any other id (the Earth's place is its own entries, config.mjs).
+ */
 export function firstPlace(id) {
+    if (id === SUN)
+        return SUN_PLACE;
     if (!isBody(id))
-        throw new RangeError("unknown body " + JSON.stringify(id) + "; expected one of " + BODY_IDS.join(", "));
+        throw new RangeError("unknown body " + JSON.stringify(id) + "; expected sun or one of " + BODY_IDS.join(", "));
     return FIRST_PLACE[id];
 }
 
@@ -146,15 +187,20 @@ export function bodyStateForMotion(body, motion, timeMs) {
 /**
  * The radius, in body radii, of the sphere that holds everything drawn for the body id: the
  * atmosphere shell of the Earth (camera.mjs ATMOSPHERE_RADIUS, which also holds the halo shell of
- * radius 1.025), and for a body with rings their outer edge plus 0.01. The Earth and unknown ids
- * give ATMOSPHERE_RADIUS.
+ * radius 1.025), for a body with rings their outer edge plus 0.01, and for the Sun its corona
+ * (SUN_EXTENT). The Earth and unknown ids give ATMOSPHERE_RADIUS.
  */
 export function boundRadius(id) {
+    if (id === SUN)
+        return SUN_EXTENT;
     const l = bodyLook(id);
     return l !== null && l.ring !== null ? l.ring.outer + 0.01 : ATMOSPHERE_RADIUS;
 }
 
-/** The factor on the zoom for the body id: 1 for the Earth and unknown ids, else the look's fit. */
+/**
+ * The factor on the zoom for the body id: 1 for the Earth, the Sun (upstream's BODIES.sun.fit) and
+ * unknown ids, else the look's fit.
+ */
 export function fit(id) {
     const l = bodyLook(id);
     return l !== null ? l.fit : 1;

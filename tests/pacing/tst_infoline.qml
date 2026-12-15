@@ -222,12 +222,58 @@ Item {
             r.view.pixelWidth = 3840;
             r.view.pixelHeight = 2160;
             waitReady(r);
-            // One simulated minute lasts 2 s.
+            const window = r.view.Window.window;
+            // The window starts from a clock frozen at its start once every frame requested so far
+            // has been swapped: on a loaded host the first frame drawing the decoded maps can hold
+            // the render thread for longer than the 667 ms to the first boundary, and any update
+            // meanwhile blocks the GUI thread in its next sync behind that frame, so the boundary's
+            // timer cannot fire.
+            setClock(r, boundary - 20000, 0);
+            frameSpy.clear();
+            const drainStart = Date.now();
+            drainFrames(window);
+            const drainedFrames = frameSpy.count;
+            const drainedMs = Date.now() - drainStart;
+            // Every update and every swapped frame from starting the clock, for the diagnostic line.
+            const updates = [];
+            const onUpdate = () => updates.push({ t: r.scheduler.timeMs, real: Date.now(), armed: r.scheduler.timerIntervalMs });
+            const swaps = [];
+            const onSwap = () => swaps.push(Date.now());
+            r.scheduler.frameRequested.connect(onUpdate);
+            window.frameSwapped.connect(onSwap);
+            // One simulated minute lasts 2 s; the clock continues from the frozen instant.
             const scale = 30;
-            setClock(r, boundary - 20000, scale);
+            const updatesBefore = r.scheduler.updateCount;
+            const setReal = Date.now();
+            r.view.timeScale = scale;
+            tryVerify(() => r.scheduler.updateCount > updatesBefore, 5000, "no update when the clock started");
             const line = findChild(r.wallpaper, "infoLine");
             const minutes = 5;
             const rec = record(r, line, boundary + (minutes - 1) * 60000 + 30000, 20000);
+            r.scheduler.frameRequested.disconnect(onUpdate);
+            window.frameSwapped.disconnect(onSwap);
+            // Per boundary: [the change's lateness (real ms), real ms after starting the clock of
+            // the boundary's update and of the update before it, the timer interval armed before
+            // the boundary's update (ms), real ms between the two updates].
+            const perBoundary = [];
+            let firstBoundaryReal = Infinity;
+            for (let k = 0; k < minutes && k < rec.changes.length; ++k) {
+                const b = boundary + k * 60000;
+                const i = updates.findIndex((u) => u.t === rec.changes[k].timeMs);
+                if (i < 0) {
+                    perBoundary.push("[" + ((rec.changes[k].timeMs - b) / scale).toFixed(1) + ",?]");
+                    continue;
+                }
+                if (k === 0)
+                    firstBoundaryReal = updates[i].real;
+                const prev = i > 0 ? updates[i - 1] : null;
+                perBoundary.push("[" + ((rec.changes[k].timeMs - b) / scale).toFixed(1) + "," + (updates[i].real - setReal) + ","
+                    + (prev ? prev.real - setReal : "-") + "," + updates[i].armed + "," + (prev ? updates[i].real - prev.real : "-") + "]");
+            }
+            console.log("infoline-change-diag: " + data.tag + " drained " + drainedFrames + " frames in " + drainedMs
+                + " real ms; first frame swapped +" + (swaps.length > 0 ? swaps[0] - setReal : "-")
+                + " real ms after starting the clock, " + swaps.filter((s) => s < firstBoundaryReal).length
+                + " frames swapped before the first boundary; boundaries: " + perBoundary.join(" "));
             const intervalSim = r.scheduler.intervalMs * scale;
             const expected = Pacing.framesPerMinuteWithMinuteTicks(intervalSim);
             const counts = perMinute(rec.updates, boundary, minutes - 1);

@@ -441,7 +441,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   the GUI thread cannot run would empty whole minutes: it starts recording only once the first frame
   after the view became ready (the decoded maps drawn for the first time, which on a loaded host can
   hold the render thread, and the GUI thread's next sync, for seconds) and the frame at the new clock
-  have been swapped (`drainFrames`), and counts from the next minute boundary ([pacing.md](pacing.md#tests));
+  have been swapped (`drainFrames`), and counts from the next minute boundary; its one-change-per-minute
+  test likewise starts its clock, frozen until then, only after `drainFrames` ([pacing.md](pacing.md#tests));
   `tests/pacing/tst_maxquality.qml` tests the "maximum quality" setting and, the same way, starts
   its still camera's zero-frame window only after `drainFrames` ([pacing.md](pacing.md#tests)).
 - `tests/pacing/tst_skypacing.qml` tests the scheduler's sky term with the night sky on: the

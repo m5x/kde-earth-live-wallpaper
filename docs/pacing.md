@@ -1082,7 +1082,17 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   - **On the minute:** a still camera at 3840×2160 with one simulated minute per 2 s: over five
     boundaries the text changes exactly once each, at most 150 ms (real) after the boundary, and the
     updates per simulated minute equal `framesPerMinuteWithMinuteTicks` (3); in `orbit` the text still
-    changes once per boundary while the orbit sets the rate.
+    changes once per boundary while the orbit sets the rate; the Sun as the body changes the same
+    way. The five boundaries are recorded from a clock frozen 20 simulated seconds before the first
+    one, set running only once every frame requested so far has been swapped (`drainFrames`): on a
+    loaded host the first frame drawing the decoded maps can hold the render thread for longer than
+    the 667 ms to the first boundary, and any update meanwhile keeps the GUI thread blocked in its
+    next sync behind it, so the boundary's timer cannot fire. Its `infoline-change-diag` log line
+    gives, per row, the frames swapped while draining and how long the drain took, when the first
+    frame after starting the clock was swapped and how many frames were swapped before the first
+    boundary, and per boundary the change's lateness (real ms), the
+    real ms since starting the clock of the boundary's update and of the update before it, the timer
+    interval armed before the boundary's update and the real ms between the two updates.
   - **Zero cost off:** no `InfoLine` object, `minuteMs` NaN, every timer arming the regular interval
     and the update count of the rate without the line.
   - **Zero cost paused:** no timer, no frame, no update and no text change over 3 simulated minutes;

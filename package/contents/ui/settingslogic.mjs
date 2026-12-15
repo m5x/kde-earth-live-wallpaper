@@ -17,9 +17,11 @@
 // The file is an ECMAScript module that Node imports natively and QML imports with
 // `import "settingslogic.mjs" as Logic`. No top-level await, no `import.meta`.
 
-import { RANGES, CAMERA_KEYS, CAMERA_ENTRIES, selectViewWrites, resetToViewWrites, startFineTuningWrites,
-    settingsFromValues, toFiniteNumber } from "./config.mjs";
+import { RANGES, CAMERA_KEYS, CAMERA_ENTRIES, CONFIG_BODIES, DEFAULT_BODY, selectViewWrites, resetToViewWrites,
+    startFineTuningWrites, settingsFromValues, toFiniteNumber, bodyPlacesWith } from "./config.mjs";
 import { EARTH_MOON_VIEW } from "./camera.mjs";
+import { motionsFor } from "./pacing.mjs";
+import { bodyLook, bodyPlace } from "./bodylook.mjs";
 
 /** The orbit speed slider's magnitude range, degrees per second (upstream's 0.02 … 3). */
 export const SPEED_RANGE = Object.freeze([0.02, 3]);
@@ -27,6 +29,86 @@ export const SPEED_RANGE = Object.freeze([0.02, 3]);
 /** The entries after applying writes to values (neither is changed). */
 export function applyWrites(values, writes) {
     return Object.assign({}, values, writes);
+}
+
+// --- Body -------------------------------------------------------------------------------------
+
+/**
+ * Selecting the body id: { Body: id } for an id of config.mjs CONFIG_BODIES, nothing otherwise.
+ * Only Body is written: the Earth's place, the motion, BodyPlaces and every other entry stay, so
+ * each body keeps its own last place and a stored motion returns with the body it applies to.
+ */
+export function selectBody(id) {
+    return typeof id === "string" && CONFIG_BODIES.indexOf(id) >= 0 ? { Body: id } : {};
+}
+
+/** The body the wallpaper shows for values (config.mjs: an unknown Body shows the Earth). */
+export function shownBody(values) {
+    return settingsFromValues(values).body;
+}
+
+/** Whether the Earth is the body shown. */
+export function earthShown(values) {
+    return shownBody(values) === DEFAULT_BODY;
+}
+
+/** The motions the shown body offers (pacing.mjs motionsFor: "fromEarth" only for another body). */
+export function motionsShown(values) {
+    return motionsFor(shownBody(values));
+}
+
+/** The motion the wallpaper uses for values ("fromEarth" with the Earth acts as "fixed"). */
+export function effectiveMotion(values) {
+    return settingsFromValues(values).motion;
+}
+
+/**
+ * The place the camera stands over on the shown body other than the Earth ({ id, lat, lon }; id ""
+ * for coordinates), as the wallpaper reads it from BodyPlaces; null while the Earth is shown.
+ */
+export function bodyPlaceOf(values) {
+    return settingsFromValues(values).bodyPlace;
+}
+
+/**
+ * Choosing the named place placeId (bodylook.mjs BODY_PLACES) of body: BodyPlaces with that place
+ * as the body's entry and the other bodies' entries kept. Nothing for an unknown body or place.
+ */
+export function chooseBodyPlace(values, body, placeId) {
+    const place = bodyPlace(body, placeId);
+    if (place === null)
+        return {};
+    return { BodyPlaces: bodyPlacesWith(values, body, place) };
+}
+
+/**
+ * Using manual coordinates on body (not the Earth): BodyPlaces with { id: "", lat, lon } as the
+ * body's entry; nothing when the coordinates are not valid (validateCoordinates) or the body is
+ * not one of the other bodies.
+ */
+export function useBodyCoordinates(values, body, lat, lon) {
+    if (!validateCoordinates(lat, lon).ok || bodyLook(body) === null)
+        return {};
+    return { BodyPlaces: bodyPlacesWith(values, body, { id: "", lat: lat, lon: lon }) };
+}
+
+/** Whether the band animation switch applies: the shown body has a band flow (Jupiter, Saturn). */
+export function bandAnimationAvailable(values) {
+    const look = bodyLook(shownBody(values));
+    return look !== null && look.flow !== null && look.flow !== undefined;
+}
+
+/**
+ * Whether the band animation switch shows on: the stored choice (BandAnimation === true), kept while
+ * the switch is hidden for a body without bands.
+ */
+export function bandAnimationOn(values) {
+    return values !== null && typeof values === "object" && values.BandAnimation === true;
+}
+
+/** Whether the Clouds section's choice applies: clouds are drawn on the Earth only. */
+export function cloudsApply(values) {
+    return earthShown(values);
 }
 
 // --- View and fine-tuning --------------------------------------------------------------------
@@ -44,14 +126,20 @@ export function selectView(values, viewId, left) {
  * value: clamped to RANGES. Not yet fine-tuned: the current view's seven values first (so the
  * other parameters keep them), the moved parameter, and FineTuned true. Already fine-tuned: only
  * the moved parameter. An unknown parameter or a non-finite value writes nothing, and so does
- * any move in the Earth & Moon view, which places its own camera.
+ * any move in the Earth & Moon view while the Earth is shown, since that view places its own
+ * camera. With another body shown a stored Earth & Moon view acts as Whole Earth (config.mjs), so
+ * a move there fine-tunes Whole Earth: View wholeEarth is written with the first values.
  */
 export function fineTune(values, param, value) {
     const number = toFiniteNumber(value);
-    if (CAMERA_KEYS.indexOf(param) < 0 || number === null || settingsFromValues(values).view === EARTH_MOON_VIEW)
+    const settings = settingsFromValues(values);
+    if (CAMERA_KEYS.indexOf(param) < 0 || number === null
+        || (settings.view === EARTH_MOON_VIEW && settings.body === DEFAULT_BODY))
         return {};
     const clamped = Math.min(RANGES[param][1], Math.max(RANGES[param][0], number));
-    const writes = settingsFromValues(values).fineTuned ? {} : startFineTuningWrites(values);
+    const writes = settings.fineTuned ? {} : startFineTuningWrites(values);
+    if (settings.view === EARTH_MOON_VIEW)
+        writes.View = settings.viewId;
     writes[CAMERA_ENTRIES[param]] = clamped;
     return writes;
 }

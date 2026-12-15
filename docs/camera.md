@@ -37,7 +37,9 @@ Files:
 | `PlaceLatitude` | Double | 50.09 | −90 … 90 degrees north |
 | `PlaceLongitude` | Double | 14.40 | any finite number, wrapped into [−180, 180) degrees east |
 | `OrbitSpeed` | Double | 0.4 | −3 … 3 degrees per second; the sign is the direction (positive moves east) |
-| `Motion` | String | `fixed` | `fixed`, `orbit`, `sun`; anything else acts as `fixed` |
+| `Motion` | String | `fixed` | `fixed`, `orbit`, `sun`, and with another body `fromEarth` ([As seen from the Earth](#as-seen-from-the-earth)); anything else acts as `fixed`, also `fromEarth` with the Earth |
+| `BodyPlaces` | String | empty | the last place per body other than the Earth, as JSON ([place.md](place.md#places-on-other-bodies)); written by the settings page |
+| `BandAnimation` | Bool | false | `true` lets the cloud bands of Jupiter and Saturn flow ([settings.md](settings.md#band-animation)); no effect with any other body |
 | `Clouds` | String | `live` | `live`, `bundled`, `off` ([clouds.md](clouds.md)) |
 | `MaximumQuality` | Bool | false | `true` sets the frame-rate cap to 60 instead of 30 ([settings.md](settings.md#maximum-quality)) |
 | `InfoLine` | Bool | false | `true` shows the info line ([settings.md](settings.md#info-line)) |
@@ -53,8 +55,8 @@ slider covers 0.02 … 3 and this port adds the sign for the direction. The rang
 ## View and fine-tuning
 
 `config.mjs` `settingsFromValues(values)` turns the raw entries into
-`{ body, view, viewId, camera, fineTuned, place, orbitSpeed, motion, maxFps, infoLine, nightSky,
-skyLabels }`; every number in it is finite.
+`{ body, bodyPlace, view, viewId, camera, fineTuned, place, orbitSpeed, motion, maxFps, infoLine,
+nightSky, skyLabels, bandAnimation }`; every number in it is finite.
 
 - **Body:** `Body` is the body when it is one of `config.mjs` `CONFIG_BODIES` exactly (case-sensitive:
   `Earth` and `MARS` are not bodies), and `earth` otherwise, also for `sun`, numbers and `null`.
@@ -74,8 +76,14 @@ skyLabels }`; every number in it is finite.
 - **Place:** `PlaceChosen === true` with both coordinates accepted gives the chosen place (latitude
   clamped to [−90, 90], longitude wrapped). Otherwise (not chosen, or a coordinate rejected) no place
   is chosen and the default place applies.
-- **Orbit speed** is clamped to [−3, 3]; a rejected value is 0.4. **Motion** outside the three modes
-  is `fixed`.
+- **Body place** (`bodyPlace`): `null` for the Earth; for another body its entry of `BodyPlaces`, or
+  its first place ([place.md](place.md#places-on-other-bodies)).
+- **Orbit speed** is clamped to [−3, 3]; a rejected value is 0.4. **Motion** outside the body's
+  motions (`pacing.mjs` `motionsFor`: `orbit`, `fixed`, `sun` for the Earth, and `fromEarth` too for
+  another body) is `fixed`. A stored `fromEarth` therefore acts as `fixed` while the Earth is shown and
+  stays stored, so it applies again when a body is shown.
+- **Band animation** (`bandAnimation`): `BandAnimation === true` for a body with a band flow
+  (Jupiter, Saturn: `bodylook.mjs` `flow`), false otherwise.
 - **Frame-rate cap and info line:** `maxFps` is 60 with `MaximumQuality === true` and 30 otherwise;
   `infoLine` is `InfoLine === true`.
 
@@ -95,6 +103,13 @@ each as an entry map, and the page applies them through `settingslogic.mjs` ([se
 - **Start fine-tuning** (`startFineTuningWrites(values)`): from a non-tuned state, writes the current
   view's seven values into `Zoom` … `ShiftY`, then `FineTuned = true`, so untouched parameters keep
   the view's values and the camera does not move. From a tuned state it writes only `FineTuned = true`.
+  With another body and a stored `earthMoon`, which acts as Whole Earth there, the first move also
+  writes `View = wholeEarth` (`settingslogic.mjs` `fineTune`).
+- **Select a body** (`settingslogic.mjs` `selectBody(id)`): writes `Body` only. The Earth's place,
+  `BodyPlaces`, the motion and every other entry stay.
+- **Choose a body's place or coordinates** (`chooseBodyPlace`, `useBodyCoordinates`): writes
+  `BodyPlaces` only, with the shown body's entry replaced and the other bodies' valid entries kept
+  (`config.mjs` `bodyPlacesWith`).
 
 ## Validation
 
@@ -188,7 +203,7 @@ no frame follows: zero frames in the 2000 ms after settling.
   requested in the same event-loop turn; inside it the camera entries, the place and the motion make
   no flight and no redraw, and a size change re-fits the view's camera with one redraw.
 - **A change of the body:** a cut with the next update, also when Saturn's fit changes the zoom and
-  the camera moves to the new body's first place: the place, zoom and motion changes of the same
+  the camera moves to the new body's place: the place, zoom and motion changes of the same
   event-loop turn start no flight, and a flight in progress ends. The orbit starts again from the
   place. While paused, the resume update makes the cut. The maps follow in two phases with one frame
   without a globe between them ([renderer.md](renderer.md#other-bodies)).
@@ -196,33 +211,50 @@ no frame follows: zero frames in the 2000 ms after settling.
 ## Views for another body
 
 With `Body` naming the Moon or a planet, `EarthView.body` shows that body instead of the Earth
-([renderer.md](renderer.md#other-bodies)); the settings page has no control for it yet
-([settings.md](settings.md#entries-without-a-control-of-their-own)).
+([renderer.md](renderer.md#other-bodies)); the settings page's Body section selects it
+([settings.md](settings.md#body)).
 
 - **Views:** every built-in view applies to the body, in its radii, with the zoom multiplied by the
   body's fit (`bodylook.mjs` `fit`, upstream's `BODIES[...].fit` and `bodyFit()`): 0.5 for Saturn, so
   that its rings fit, and 1 for every other body. A fine-tuned zoom is multiplied too. The stored
   `earthMoon` acts as Whole Earth, since the Earth & Moon view shows the Earth.
-- **Place:** the camera stands over the body's first place in upstream's `Planet.places`
-  (`reference/earth-now/app/main.swift`), `bodylook.mjs` `FIRST_PLACE` (planetocentric, east-positive):
-
-  | Body | Place | Latitude, longitude |
-  |---|---|---|
-  | Moon | Near Side | 0, 0 |
-  | Mercury | Equator | 0, 0 |
-  | Venus | Equator | 0, 0 |
-  | Mars | Valles Marineris | −13.9, −59.2 |
-  | Jupiter | Great Red Spot | −20, −47 |
-  | Saturn | Ring View | −25, 0 |
-  | Uranus | North Pole | 75, 0 |
-  | Neptune | Equator | 0, 0 |
-
-  The Earth's place entries (`PlaceChosen` …) stay stored and apply again with the Earth; the default
-  place is derived as for the Earth.
-- **Motions:** `fixed` stays above that place, `orbit` circles the body at `OrbitSpeed`, and `sun`
-  keeps the camera 55° west of the body's sub-solar point (`astronomy.mjs` `bodyState`); the redraw
-  interval follows the body's rotation and sub-solar rate ([pacing.md](pacing.md#other-bodies)).
+- **Place:** the camera stands over the body's place: its entry of `BodyPlaces`, else its first place
+  in upstream's `Planet.places` ([place.md](place.md#places-on-other-bodies)). The Earth's place
+  entries (`PlaceChosen` …) stay stored and apply again with the Earth; no default place is derived
+  while another body is shown.
+- **Motions:** `fixed` stays above that place, `orbit` circles the body at `OrbitSpeed`, `sun`
+  keeps the camera 55° west of the body's sub-solar point (`astronomy.mjs` `bodyState`), and
+  `fromEarth` shows the body as seen from the Earth ([below](#as-seen-from-the-earth)); the redraw
+  interval follows the body's rotation, sub-solar and sub-Earth rates ([pacing.md](pacing.md#other-bodies)).
+  The light-time enters only `fromEarth`; the other motions show the body's state at the instant
+  ([decisions.md](decisions.md#planets-and-moon)).
 - **Switching** the body is a cut ([When there is no flight](#when-there-is-no-flight)).
+
+### As seen from the Earth
+
+`Motion` `fromEarth`, offered for every body but the Earth, shows the body as it looks from the Earth
+now, with its real phase (upstream's motion `earth`, `targetLon`/`targetLat` in
+`reference/earth-now/web/index.html`). The camera stands over the body's sub-Earth point:
+
+- the state is `bodylook.mjs` `bodyStateForMotion(body, "fromEarth", t)`, which is
+  `astronomy.mjs` `bodyState(body, t, { lightTime: true })`: the body as its light now reaching the
+  Earth left it. The same helper gives the scheduler's camera, the body's Sun in the shader, the night
+  sky's exposure and the info line, so all four agree;
+- longitude `pacing.mjs` `cameraLonAt({ motion: "fromEarth", subEarthLon })`, the sub-Earth longitude
+  wrapped; latitude `cameraLatAt({ motion: "fromEarth", subEarthLat })`, the sub-Earth latitude (every
+  other motion keeps the place's latitude);
+- the place's coordinates do not move the camera in this motion; they apply again in `fixed`, `orbit`
+  and `sun`;
+- a change into or out of `fromEarth` flies like any motion change, except in the turn of a body
+  change, which is a cut.
+
+Through the camera, the sub-Earth point agrees with the JPL Horizons fixtures of
+`tests/node/fixtures/horizons/` (`tests/node/fromearth.test.mjs`) within the bounds of
+`astronomy.horizons.test.mjs` in longitude and within these latitude bounds, the measured maxima
+rounded up: Moon 1.56°, Mercury 0.01°, Venus 0.01°, Mars 1.57°, Jupiter 0.01°, Saturn 0.08°, Uranus
+0.03°, Neptune 0.51°. The geometric state (`fixed`) misses the Horizons longitude by 30.08° for
+Jupiter, 49.28° for Saturn, 60.01° for Uranus and 96.60° for Neptune: the light-time turns the giant
+planets by their rotation over the travel time.
 
 ## The Earth & Moon view
 
@@ -286,9 +318,15 @@ view re-targets with one update, which is a cut by construction.
   anywhere, the place rules, orbit speed and motion, the settings-page writes, and `safeInputs`
   giving finite shader uniforms and redraw intervals for NaN, ±Infinity, 0, negative and huge inputs;
   `Body`: the default, the nine values, rejected values (wrong case, `sun`, numbers, `null`),
-  `earthMoon` acting as Whole Earth with another body, and every other field unchanged by it.
-- `tests/node/bodylook.test.mjs`: each body's look against upstream's `planets.js` `BODIES`, the first
-  places against `main.swift` `Planet.places`, the bound radii and fits, and unknown ids.
+  `earthMoon` acting as Whole Earth with another body, and every other field unchanged by it;
+  `fromEarth` per body and with the Earth, `BandAnimation` per body, every `BodyPlaces` state and
+  `bodyPlacesWith`.
+- `tests/node/bodylook.test.mjs`: each body's look against upstream's `planets.js` `BODIES`, the
+  places against `main.swift` `Planet.places`, the band flow against `STORMS`, the vortex at the Great
+  Red Spot, `bodyStateForMotion`, the bound radii and fits, and unknown ids.
+- `tests/node/fromearth.test.mjs`: the sub-Earth point through the `fromEarth` camera against the JPL
+  Horizons fixtures for every body, the geometric state missing them for the giant planets, and the
+  `fromEarth` rates.
 - `tests/node/flight.test.mjs`: the closed form against upstream's per-frame iteration, settling at
   `settleSeconds`, the shortest way in longitude, the two durations, retargeting continuity and a
   moving target.
@@ -299,7 +337,8 @@ view re-targets with one update, which is a cut by construction.
   values (finite `cameraParams` and shader inputs, the view keeps rendering and updating, switching to
   them flies to finite values), fine-tuning and reset, Side View on the left, hostile values
   assigned to `EarthView` directly, and the `Body` entry (Mars over its first place without a flight,
-  `earthMoon` as Whole Earth for the Moon, `Venus` acting as the Earth).
+  `earthMoon` as Whole Earth for the Moon, `Venus` acting as the Earth), the last place per body
+  across switches, `fromEarth` acting as `fixed` with the Earth, and `BandAnimation` per body.
 - `tests/pacing/tst_bodies.qml` (headless): a body switch is a cut (no flight, the flight duration
   unchanged), also with Saturn's fit ([pacing.md](pacing.md#tests)).
 - `tests/qml/tst_places.qml`: Qt Quick loads `config.mjs` and `flight.mjs` and gets Node's answers.

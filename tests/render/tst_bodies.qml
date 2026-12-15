@@ -12,7 +12,16 @@
 //   (none for the Moon), Saturn's ring drawn over the planet, the rings' shadow on the planet, the
 //   planet's shadow on the rings, the half-transparent ring at half the opaque ring's value (the
 //   ring map arrives premultiplied), the disc and the opaque rings hiding the night sky, and only the
-//   shown body's maps held (no Earth map with a body, no body map with the Earth).
+//   shown body's maps held (no Earth map with a body, no body map with the Earth);
+// - the motion "As seen from the Earth" (fromEarth): a reference of the Moon at its first quarter of
+//   January 2026, the camera over the sub-Earth point with the light-time (bodylook.mjs
+//   bodyStateForMotion), and with the grey fixture map the half phase (lit towards the Sun, dark
+//   away from it);
+// - the band flow (shaders/body.frag, bandAnimation): references of Jupiter in Close-up over the
+//   Great Red Spot at two instants a quarter cycle apart that differ in the flow, the same two
+//   instants equal with the band animation off, the vortex at the Great Red Spot and not at its
+//   mirror point north of the equator (a checkerboard fixture map in fixtures/planets-checker/),
+//   and Mars unchanged by the switch.
 // Every view has cloud mode "off" (or "bundled" where a cloud map must be released) and the night sky
 // off unless a case turns it on.
 import QtQuick
@@ -21,6 +30,7 @@ import "../../build/package/contents/ui/camera.mjs" as Camera
 import "../../build/package/contents/ui/astronomy.mjs" as Astronomy
 import "../../build/package/contents/ui/bodylook.mjs" as BodyLook
 import "../../build/package/contents/ui/sky.mjs" as Sky
+import "../../build/package/contents/ui/pacing.mjs" as Pacing
 
 // TestCase itself is invisible, so the views under test are parented to this visible root,
 // which is large enough for both orientations.
@@ -244,9 +254,10 @@ Item {
 
         function test_reference(data) {
             const r = render({ body: data.body, time: data.time, motion: "sun", lat: BodyLook.firstPlace(data.body).lat,
-                view: "wholeEarth" }, data.size);
+                view: "wholeEarth", bandAnimation: false }, data.size);
             compare(r.view.shownBody, data.body);
             verify(findChild(r.view, "bodyEffect").visible);
+            compare(findChild(r.view, "bodyEffect").flowAmt, 0, "with the band animation off the bands stand still");
             r.image.save(localPath("../../build/render/body-" + data.tag + ".png"));
         }
 
@@ -493,6 +504,184 @@ Item {
         }
 
         // --- Only the shown body's maps --------------------------------------------------
+
+        // --- As seen from the Earth ------------------------------------------------------------
+
+        // The January 2026 first quarter: the hour of that month where the angle between the Moon's
+        // Sun and its sub-Earth point (with the light-time) is closest to 90° while it decreases.
+        readonly property string firstQuarter: "2026-01-26T05:00:00Z"
+
+        function checkFromEarthCamera(r, body) {
+            const scheduler = findChild(r.view, "redrawScheduler");
+            compare(scheduler.effectiveMotion, "fromEarth");
+            const state = BodyLook.bodyStateForMotion(body, "fromEarth", scheduler.timeMs);
+            compare(scheduler.timeMs, new Date(firstQuarter).getTime());
+            compare(scheduler.targetCamera.lat, Pacing.cameraLatAt({ motion: "fromEarth", placeLat: 0, subEarthLat: state.earth.lat }));
+            compare(scheduler.targetCamera.lon, Pacing.cameraLonAt({ motion: "fromEarth", placeLon: 0, timeMs: scheduler.timeMs,
+                orbitOriginMs: 0, orbitBaseLon: 0, speed: 0, subsolarLon: 0, sunOffset: 0, subEarthLon: state.earth.lon }));
+            return state;
+        }
+
+        function test_fromEarthReference_data() {
+            return orientations.map(o => ({ tag: o.name, size: o }));
+        }
+
+        // The reference: the Moon as seen from the Earth at its first quarter, the shipped map.
+        function test_fromEarthReference(data) {
+            const state = bodyStateAtFirstQuarter();
+            verify(Math.abs(phaseAngle(state) - 90) < 0.5, "a half phase: " + phaseAngle(state));
+            const r = render({ body: "moon", time: firstQuarter, motion: "fromEarth", lat: 40, lon: 100, view: "wholeEarth" }, data.size);
+            compare(r.view.shownBody, "moon");
+            checkFromEarthCamera(r, "moon");
+            r.image.save(localPath("../../build/render/body-moon-fromearth-" + data.tag + ".png"));
+        }
+
+        function bodyStateAtFirstQuarter() {
+            return BodyLook.bodyStateForMotion("moon", "fromEarth", new Date(firstQuarter).getTime());
+        }
+
+        function phaseAngle(state) {
+            return Math.acos(dot(Astronomy.latLonToVec(state.sun.lat, state.sun.lon),
+                Astronomy.latLonToVec(state.earth.lat, state.earth.lon))) * 180 / Math.PI;
+        }
+
+        function test_fromEarthHalfPhase_data() {
+            return orientations.map(o => ({ tag: o.name, size: o }));
+        }
+
+        // With the grey fixture map: half a radius from the disc's centre towards the Sun's projected
+        // direction is lit, the opposite point dark.
+        function test_fromEarthHalfPhase(data) {
+            const r = render(fixtureProps("moon", firstQuarter, 40, 100, { motion: "fromEarth", view: "wholeEarth" }), data.size);
+            const state = checkFromEarthCamera(r, "moon");
+            const sun = Astronomy.latLonToVec(state.sun.lat, state.sun.lon);
+            const n = norm(Camera.cameraBasis(r.params).position);
+            const u = norm(sub(sun, scale(n, dot(sun, n))));
+            const towards = add(scale(n, Math.cos(Math.PI / 6)), scale(u, 0.5));
+            const away = sub(scale(n, Math.cos(Math.PI / 6)), scale(u, 0.5));
+            const lit = project(r, towards), dark = project(r, away);
+            verify(inside(r, lit, 2) && inside(r, dark, 2), "both points in frame");
+            const values = { lit: luminance(r.image, Math.floor(lit.x), Math.floor(lit.y)),
+                dark: luminance(r.image, Math.floor(dark.x), Math.floor(dark.y)) };
+            console.log("bodies: the Moon as seen from the Earth at its first quarter " + JSON.stringify(values));
+            verify(values.lit > 60, "lit towards the Sun: " + values.lit);
+            verify(values.dark < 25, "dark away from it: " + values.dark);
+        }
+
+        // --- The band flow -------------------------------------------------------------------
+
+        // Phase 0.125 of the 24 s cycle (bodylook.mjs BAND_CYCLE_MS; 12:00:00 UTC is a cycle's start)
+        // and a quarter cycle later, phase 0.375: the cross-faded taps (shaders/body.frag albedoAt)
+        // weigh the map shifted by +0.125 and by −0.125 of the flow most. At phases 0 and 0.5 the
+        // weighted tap is unshifted, so a pair starting at a cycle's start differs only in the blur.
+        readonly property string bandsA: "2026-01-15T12:00:03Z"
+        readonly property string bandsB: "2026-01-15T12:00:09Z"
+
+        // Per-pixel comparison of two grabs of the same size: { maxDiff, count (pixels with a channel
+        // difference of at least threshold), mean (mean absolute channel difference) } over the pixels
+        // within radius of centre (all pixels without a centre).
+        function compareImages(a, b, threshold, centre, radius) {
+            let maxDiff = 0, count = 0, sum = 0, n = 0;
+            for (let y = 0; y < a.height; ++y) {
+                for (let x = 0; x < a.width; ++x) {
+                    if (centre && Math.hypot(x + 0.5 - centre.x, y + 0.5 - centre.y) > radius)
+                        continue;
+                    const d = Math.max(Math.abs(a.red(x, y) - b.red(x, y)), Math.abs(a.green(x, y) - b.green(x, y)),
+                        Math.abs(a.blue(x, y) - b.blue(x, y)));
+                    maxDiff = Math.max(maxDiff, d);
+                    if (d >= threshold)
+                        ++count;
+                    sum += (Math.abs(a.red(x, y) - b.red(x, y)) + Math.abs(a.green(x, y) - b.green(x, y))
+                        + Math.abs(a.blue(x, y) - b.blue(x, y))) / 3;
+                    ++n;
+                }
+            }
+            return { maxDiff: maxDiff, count: count, mean: n > 0 ? sum / n : 0, pixels: n };
+        }
+
+        function bandProps(time, bandAnimation) {
+            return { body: "jupiter", time: time, motion: "fixed", view: "closeUp", lat: -20, lon: -47, bandAnimation: bandAnimation };
+        }
+
+        function test_bandReferences_data() {
+            return orientations.map(o => ({ tag: o.name, size: o }));
+        }
+
+        // Jupiter in Close-up over the Great Red Spot with the band animation, a quarter cycle apart:
+        // the two references differ in the flow; with the animation off the same instants are equal
+        // but for the terminator's 0.06° in 6 s.
+        function test_bandReferences(data) {
+            const a = render(bandProps(bandsA, true), data.size);
+            const effect = findChild(a.view, "bodyEffect");
+            compare(effect.flowAmt, BodyLook.BODY_LOOK.jupiter.flow.amount);
+            compare(effect.flowTime, Pacing.bandPhase(new Date(bandsA).getTime()));
+            a.image.save(localPath("../../build/render/body-jupiter-bands-a-" + data.tag + ".png"));
+            const b = render(bandProps(bandsB, true), data.size);
+            compare(findChild(b.view, "bodyEffect").flowTime, Pacing.bandPhase(new Date(bandsB).getTime()));
+            b.image.save(localPath("../../build/render/body-jupiter-bands-b-" + data.tag + ".png"));
+            const on = compareImages(a.image, b.image, bandsThreshold);
+            const offA = render(bandProps(bandsA, false), data.size), offB = render(bandProps(bandsB, false), data.size);
+            compare(findChild(offA.view, "bodyEffect").flowAmt, 0);
+            const off = compareImages(offA.image, offB.image, bandsThreshold);
+            console.log("bodies: bands a/b " + data.tag + ": on " + JSON.stringify(on) + ", off " + JSON.stringify(off));
+            verify(on.count >= bandsMinDiffering[data.tag], "the flow moves the bands: " + on.count + " pixels differ by "
+                + bandsThreshold + " or more");
+            verify(off.maxDiff <= 2, "the bands stand still with the animation off: " + off.maxDiff);
+        }
+
+        // A channel difference the flow makes and the still bands do not (at most 1 between the two
+        // instants with the animation off): over a quarter cycle the bands move by a quarter of their
+        // flow, about 2 px in Close-up at these sizes, on a smooth map.
+        readonly property int bandsThreshold: 3
+        // Half the pixels measured to differ by bandsThreshold or more between the two band references.
+        readonly property var bandsMinDiffering: ({ landscape: 75, portrait: 680 })
+
+        function test_vortexAtTheGreatRedSpot_data() {
+            return orientations.map(o => ({ tag: o.name, size: o }));
+        }
+
+        // The checkerboard map, Whole Earth zoomed so that the vortex's radius (0.035 of the map's
+        // height, 6.3° of arc) spans at least 8 px, the camera at (0, −47) and the Sun overhead near
+        // longitude −47, so that the Great Red Spot (−20, −47) and its mirror point (20, −47) are both
+        // on the lit disc: between two instants a quarter cycle apart the vortex region changes more
+        // than twice as much as the mirror point's.
+        function test_vortexAtTheGreatRedSpot(data) {
+            const t = "2026-01-15T12:43:00Z", t2 = "2026-01-15T12:43:06Z";
+            const vortexRad = BodyLook.BODY_LOOK.jupiter.flow.vortex[2] * Math.PI;
+            let zoom = 0.62;
+            while (Pacing.pixelRadius({ zoom: zoom * BodyLook.fit("jupiter"), pitch: 0, pixelWidth: data.size.width,
+                pixelHeight: data.size.height }) * vortexRad < 8)
+                zoom += 0.05;
+            const props = (time) => ({ body: "jupiter", time: time, motion: "fixed", view: "wholeEarth", zoom: zoom, lat: 0, lon: -47,
+                bandAnimation: true, bodyMapBase: fixture("planets-checker/") });
+            const a = render(props(t), data.size), b = render(props(t2), data.size);
+            const sun = sunOf("jupiter", new Date(t).getTime());
+            const spot = Astronomy.latLonToVec(-20, -47), mirror = Astronomy.latLonToVec(20, -47);
+            verify(dot(spot, sun.dir) > 0.5 && dot(mirror, sun.dir) > 0.5, "both points are lit");
+            const ps = project(a, spot), pm = project(a, mirror);
+            verify(inside(a, ps, 2) && inside(a, pm, 2), "both points in frame");
+            const radius = Pacing.pixelRadius({ zoom: a.params.zoom, pitch: a.params.pitch, pixelWidth: data.size.width,
+                pixelHeight: data.size.height }) * vortexRad;
+            verify(radius >= 8, "the vortex spans " + radius + " px");
+            const atSpot = compareImages(a.image, b.image, 8, ps, radius);
+            const atMirror = compareImages(a.image, b.image, 8, pm, radius);
+            console.log("bodies: vortex " + data.tag + ": zoom " + zoom.toFixed(2) + ", radius " + radius.toFixed(1) + " px, at the spot "
+                + JSON.stringify(atSpot) + ", at the mirror point " + JSON.stringify(atMirror));
+            verify(atSpot.mean > 2 * atMirror.mean, "the vortex turns at the Great Red Spot: " + atSpot.mean + " vs " + atMirror.mean);
+        }
+
+        function test_bandsOnlyForJupiterAndSaturn_data() {
+            return orientations.map(o => ({ tag: o.name, size: o }));
+        }
+
+        // Mars ignores the switch: the same picture with the band animation on and off.
+        function test_bandsOnlyForJupiterAndSaturn(data) {
+            const props = (on) => ({ body: "mars", time: bandsA, motion: "fixed", view: "wholeEarth", lat: -13.9, lon: -59.2, bandAnimation: on });
+            const on = render(props(true), data.size);
+            compare(findChild(on.view, "bodyEffect").flowAmt, 0, "no flow on Mars");
+            const off = render(props(false), data.size);
+            compare(compareImages(on.image, off.image, 1).maxDiff, 0, "Mars is unchanged by the switch");
+        }
 
         function test_noEarthMapsWithABody() {
             const size = orientations[0];

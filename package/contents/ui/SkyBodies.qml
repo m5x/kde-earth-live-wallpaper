@@ -261,5 +261,9 @@ Item {
         property real ringInner: 0
         property real ringOuter: 0
         property Image ringMap: moonImage
+        // No band flow (shaders/body.frag reads the map with one tap).
+        property real flowAmt: 0
+        property real flowTime: 0
+        property vector3d vortex: Qt.vector3d(0, 0, 1)
     }
 }

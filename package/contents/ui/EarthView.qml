@@ -101,8 +101,16 @@ Item {
 
     // Motion (pacing.mjs): "fixed" stays above the place, "orbit" circles at orbitSpeed
     // degrees per second (positive = east), "sun" keeps the camera sunOffset degrees east
-    // of the sub-solar point. The camera latitude is the place's in every mode.
+    // of the sub-solar point; with another body, "fromEarth" (as seen from the Earth) stands over
+    // its sub-Earth point with the light-time, and acts as "fixed" with the Earth. The camera
+    // latitude is the place's in every mode but "fromEarth".
     property string motion: Pacing.DEFAULT_MOTION
+    // The effective motion as of the last scheduler update (fromEarth with the Earth gives fixed).
+    readonly property string effectiveMotion: scheduler.shownMotion
+    // The band animation of Jupiter and Saturn (shaders/body.frag's band flow, its phase from the
+    // scheduler's instant; pacing.mjs bandIntervalMs paces it by the one-pixel rule). Off by default;
+    // without effect for every other body. Takes effect with the next scheduler update.
+    property bool bandAnimation: false
     property real orbitSpeed: Pacing.DEFAULT_ORBIT_SPEED
     property real sunOffset: Pacing.DEFAULT_SUN_OFFSET
     // Frame-rate limits: at most maxFps redraws per second, at least one per maxIntervalMs.
@@ -201,10 +209,11 @@ Item {
     readonly property bool ready: root.texturesReady && (priv.body === "earth" ? earthEffect.visible : bodyEffect.visible)
 
     // The look of the body drawn (bodylook.mjs; null for the Earth) and its state at the scheduler's
-    // instant (astronomy.mjs bodyState; null for the Earth).
+    // instant for the motion shown (bodylook.mjs bodyStateForMotion: with the light-time in
+    // "fromEarth"; null for the Earth).
     readonly property var bodyLook: BodyLook.bodyLook(priv.body)
     readonly property var bodyState: root.bodyLook !== null && isFinite(scheduler.timeMs)
-        ? Astronomy.bodyState(priv.body, scheduler.timeMs) : null
+        ? BodyLook.bodyStateForMotion(priv.body, scheduler.shownMotion, scheduler.timeMs) : null
 
     // The unit direction to the Sun in the frame of the body drawn (Earth-fixed for the Earth).
     readonly property var sunDirection: {
@@ -271,6 +280,7 @@ Item {
         solarEclipse: root.solarEclipse
         earthMoon: root.earthMoon
         body: root.body
+        bandAnimation: root.bandAnimation
 
         // One frame per update. The night sky, the constellations, the eclipses, the Earth &
         // Moon view's Moon and the body follow the nightSky, skyLabels, solarEclipse, lunarEclipse,
@@ -283,6 +293,7 @@ Item {
             priv.nightSkyActive = root.nightSky;
             priv.skyLabelsActive = root.skyLabels;
             priv.earthMoonActive = scheduler.earthMoonActive;
+            priv.bandAnimationActive = root.bandAnimation;
             root.updateViewMoon();
             earthEffect.update();
             if (nightSkyLoader.item)
@@ -303,6 +314,8 @@ Item {
         property bool skyLabelsActive: false
         // The solarEclipse input as of the last scheduler update: whether the shadow is computed.
         property bool solarEclipseActive: false
+        // The bandAnimation input as of the last scheduler update: the band flow's uniforms follow it.
+        property bool bandAnimationActive: false
         // The lunarEclipse input as of the last scheduler update: whether the Earth's shadow at the
         // Moon is computed.
         property bool lunarEclipseActive: false
@@ -664,6 +677,10 @@ Item {
         property real ringInner: 0
         property real ringOuter: 0
         property Image ringMap: viewMoonImage
+        // No band flow (shaders/body.frag reads the map with one tap).
+        property real flowAmt: 0
+        property real flowTime: 0
+        property vector3d vortex: Qt.vector3d(0, 0, 1)
     }
 
     // The Moon's lunar-eclipse uniforms when the Moon is the body drawn (skybodies.mjs
@@ -719,5 +736,13 @@ Item {
         property Image bodyMap: bodyImage
         // The ring strip for Saturn; the body map otherwise (no rings), so that the sampler has a texture.
         property Image ringMap: bodyEffect.rings ? ringImage : bodyImage
+        // The band flow of Jupiter and Saturn (bodylook.mjs flow) while the band animation is on as of
+        // the last scheduler update: its amount and its phase at the scheduler's instant
+        // (pacing.mjs bandPhase). Off, every flow uniform stays constant and the map is read once.
+        readonly property bool flowing: priv.bandAnimationActive && bodyEffect.look !== null && bodyEffect.look.flow !== null
+        property real flowAmt: bodyEffect.flowing ? bodyEffect.look.flow.amount : 0
+        property real flowTime: bodyEffect.flowing && isFinite(scheduler.timeMs) ? Pacing.bandPhase(scheduler.timeMs) : 0
+        property vector3d vortex: bodyEffect.look && bodyEffect.look.flow ? Qt.vector3d(bodyEffect.look.flow.vortex[0],
+            bodyEffect.look.flow.vortex[1], bodyEffect.look.flow.vortex[2]) : Qt.vector3d(0, 0, 1)
     }
 }

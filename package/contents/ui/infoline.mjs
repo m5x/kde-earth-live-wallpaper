@@ -22,20 +22,28 @@
  * the solar-eclipse notice (upstream's order), or while a lunar eclipse is in progress (the umbra
  * on the Moon) the lunar-eclipse notice at the same place (the two never coincide), joined with
  * tr.separator.
- * With another body shown instead of the Earth (earthShown === false), only what is right for it:
- * the date and time, and the lunar-eclipse notice when shownBody is "moon"; the place, where the
- * Sun is overhead on the Earth, the live-clouds note and the solar-eclipse notice are omitted.
+ * With another body shown instead of the Earth (parts.body an object), upstream's body line
+ * without the place: the body's name, the date and time, where the Sun is overhead on the body
+ * (sunLatText, sunLonText of the body's sub-solar point), its distance from the Earth
+ * (tr.distanceKm or tr.distanceAu with body.distanceText, by body.distanceUnit "km" or "au"), and
+ * the lunar-eclipse notice only when body.id is "moon"; the place, the live-clouds note and the
+ * solar-eclipse notice are omitted.
  * parts: { placeName, dateTimeText, sunLatText, sunLonText, liveClouds, solarEclipse, lunarEclipse,
- * earthShown (default true), shownBody }.
- * tr: { separator, sunOverhead(latText, lonText), liveClouds, solarEclipse, lunarEclipse } with the
- * translated texts.
+ * body: { id, name, distanceText, distanceUnit } or absent for the Earth }.
+ * tr: { separator, sunOverhead(latText, lonText), liveClouds, solarEclipse, lunarEclipse,
+ * distanceAu(text), distanceKm(text) } with the translated texts (the distance texts are needed
+ * only with a body).
  */
 export function composeInfoLine(parts, tr) {
     const p = parts || {};
     const items = [];
-    if (p.earthShown === false) {
+    const body = p.body !== null && typeof p.body === "object" ? p.body : null;
+    if (body !== null) {
+        items.push(String(body.name));
         items.push(String(p.dateTimeText));
-        if (p.lunarEclipse === true && p.shownBody === "moon")
+        items.push(tr.sunOverhead(p.sunLatText, p.sunLonText));
+        items.push(body.distanceUnit === "km" ? tr.distanceKm(body.distanceText) : tr.distanceAu(body.distanceText));
+        if (p.lunarEclipse === true && body.id === "moon")
             items.push(tr.lunarEclipse);
         return items.join(tr.separator);
     }
@@ -50,6 +58,23 @@ export function composeInfoLine(parts, tr) {
     if (p.lunarEclipse === true)
         items.push(tr.lunarEclipse);
     return items.join(tr.separator);
+}
+
+/** Distances below this many AU are given in km, larger ones in AU (upstream's hud.textContent). */
+export const KM_BELOW_AU = 0.02;
+
+/**
+ * A distance of au astronomical units as the info line shows it (upstream's threshold): below
+ * KM_BELOW_AU { unit: "km", value } with value the whole kilometres (au · kmPerAu rounded), otherwise
+ * { unit: "au", value: au } (InfoLine.qml formats it with 2 decimals). TypeError for a non-finite or
+ * negative au or a non-positive kmPerAu.
+ */
+export function distanceParts(au, kmPerAu) {
+    if (typeof au !== "number" || !isFinite(au) || au < 0)
+        throw new TypeError("infoline: distance must be a finite number >= 0, got " + au);
+    if (typeof kmPerAu !== "number" || !isFinite(kmPerAu) || kmPerAu <= 0)
+        throw new TypeError("infoline: kmPerAu must be a finite number > 0, got " + kmPerAu);
+    return au < KM_BELOW_AU ? { unit: "km", value: Math.round(au * kmPerAu) } : { unit: "au", value: au };
 }
 
 /**

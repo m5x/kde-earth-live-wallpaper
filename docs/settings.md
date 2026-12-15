@@ -9,7 +9,10 @@ in two places:
   type **Earth Live**; changes are kept when you press **Apply**, and **Defaults** restores the
   defaults below.
 
-Desktop and lock screen keep separate settings. The page itself makes no network request.
+Desktop and lock screen keep separate settings. The page itself makes no network request. Its
+sections, from top to bottom: [Body](#body), [View](#view), [Place](#place), [Motion](#motion),
+[Clouds](#clouds), [Display](#display) and [About](#about); each shows what applies to the body
+selected in the first.
 
 Files: `package/contents/ui/config.qml` (the page), `package/contents/ui/settings/*.qml` (one file
 per section), `package/contents/ui/settingslogic.mjs` (what each control writes),
@@ -44,10 +47,41 @@ change the cost:
 | Night sky | On by default. While the view is dark, the turning stars make the default view redraw 9.30 instead of 1.46 times a minute on 1920×1080 and 18.60 instead of 2.92 on 3840×2160; over a day at Prague Castle that averages 4.92 and 9.83. An orbit in Whole Earth redraws about 30 times per second (1799.62 per minute on 3840×2160, just under the cap of 1800) while the camera is over the dark side, so a full orbit on 3840×2160 averages 972.53 instead of 280.48 per minute. Follow the Sun and Horizon are unchanged. In deep night the Milky Way adds one more pass over the visible sky to each redraw; the graphics memory of the stars and the Milky Way is listed in [renderer.md](renderer.md#textures). By day, while the Moon is in view, its motion sets the pace instead: the default view redraws 13.69 to 20.15 instead of 2.92 times a minute on 3840×2160 (15.79 at 2026-01-06 14:20 UTC over 0° N 0° E), for 2.2 to 4.6 % of the time in January 2026 at 0° N 0° E and Sydney, which adds 0.30 and 0.57 redraws a minute on average; Horizon is unchanged and an orbit by day redraws 1564.27 instead of 280.48 times a minute while the Moon is in view. The Moon's map adds 2.80 MB of graphics memory once the Moon has been in view. Switched off, the wallpaper redraws as without it ([below](#night-sky)). |
 | Constellations & deep-sky objects | Off by default. No extra redraws: they are laid out in the redraws the night sky makes anyway, at about 2 ms of processor time each (1.75 and 1.80 ms on average, measured on the development computer in night Horizon at 1920×1080); their graphics memory is listed in [renderer.md](renderer.md#textures) ([below](#constellations-and-deep-sky-objects)). |
 | Maximum quality | Raises the cap from 30 to 60 redraws per second during camera flights and fast motion; a still camera is unaffected ([below](#maximum-quality)). |
+| Body | Only the shown body's maps are held ([renderer.md](renderer.md#textures)). The Moon, Mercury and Venus turn slowly: a still camera redraws once a minute on 3840×2160 in every view but Horizon. The giant planets turn in about 10 to 17 hours, so a still camera redraws more often than over the Earth: Jupiter in Whole Globe 7.1 times a minute and in Close-up 42.2 on 3840×2160, against 2.92 and 17.46 for the Earth ([pacing.md](pacing.md#other-bodies)). |
+| As seen from the Earth (another body) | Costs what staying above the place costs on the giant planets and Mars (Jupiter in Whole Globe 7.1 redraws a minute on 3840×2160), once a minute for the Moon, Mercury and Venus outside Horizon ([pacing.md](pacing.md#other-bodies)). |
+| Band animation (Jupiter, Saturn) | Off by default and then without any cost. On, the wallpaper redraws whenever the bands have moved by one pixel: Jupiter in Whole Globe 61.2 instead of 7.1 times a minute on 3840×2160, in Close-up 365.5 instead of 42.2; Saturn 11.0 instead of 3.3 and 66.0 instead of 19.7, and each redraw reads the map twice per pixel ([pacing.md](pacing.md#band-term), [below](#band-animation)). |
 
 Changing a view, a fine-tuning value, the place or the motion makes the camera fly to the new
 position; during the flight the wallpaper redraws at up to 30 frames per second (60 with maximum
 quality) for a few seconds ([camera.md](camera.md#camera-flights)).
+
+## Body
+
+| Control | Entry | Default |
+|---|---|---|
+| Body: Mercury, Venus, Earth, Moon, Mars, Jupiter, Saturn, Uranus, Neptune | `Body` | Earth |
+
+What the wallpaper shows: the Earth, the Moon or one of the seven planets, in Earth Now's order
+without the Sun ([renderer.md](renderer.md#other-bodies), [camera.md](camera.md#views-for-another-body)).
+Selecting a body writes only `Body`: the Earth's place, each body's last place, the motion and every
+other setting are kept, so switching back restores them. Only the shown body's maps are loaded; on a
+switch the old maps are released before the new ones load, and the picture changes without a camera
+flight. The radio buttons wrap onto a second row on a narrow page; **Tab** moves between them and
+**Space** selects one, as with the view buttons.
+
+With another body the other sections change:
+
+- **View:** the built-in views apply to the body; Whole Earth reads **Whole Globe** and the Side View's
+  row **Globe position:**. The Earth & Moon view is hidden (a stored Earth & Moon view shows as Whole
+  Globe, which the wallpaper then shows).
+- **Place:** the body's named places and coordinates; no city search, quick places or default place
+  ([below](#place)).
+- **Motion:** stay above the place, orbit, follow the Sun and **As seen from the Earth**
+  ([below](#motion)).
+- **Clouds:** disabled, with the note "Clouds are shown on the Earth only." ([below](#clouds)).
+- **Display:** the info line, the night sky, the constellations and maximum quality as for the Earth,
+  and for Jupiter and Saturn the band animation ([below](#band-animation)).
+- **About:** unchanged; the credits cover every body.
 
 ## View
 
@@ -71,6 +105,13 @@ not apply to it: the sliders and **Reset to View** are disabled (they show the W
 and the note above them reads "The Earth & Moon view places its own camera; fine-tuning does not
 apply to it." Stored fine-tuning values are kept and apply again when another view is selected.
 Switching into or out of the view is a cut, without a camera flight.
+
+With another body (the [Body](#body) section) the views apply to that body, with the zoom halved for
+Saturn so that its rings fit ([camera.md](camera.md#views-for-another-body)). **Whole Earth** reads
+**Whole Globe** and **Earth position:** reads **Globe position:**; the Earth & Moon view is not
+offered, and a stored Earth & Moon view shows as Whole Globe. The sliders and **Reset to View** work
+as for the Earth; a slider moved while a stored Earth & Moon view shows as Whole Globe fine-tunes
+Whole Globe.
 
 ## Place
 
@@ -100,6 +141,21 @@ In the Earth & Moon view the section says "The Earth & Moon view places its own 
 does not move it." Its controls stay available: the place still names the info line's place and
 moves the camera again in the other views.
 
+**Another body.** With the Moon or a planet selected in the [Body](#body) section the section offers
+that body's places instead of the Earth's:
+
+| Control | Entry | Default |
+|---|---|---|
+| Active place | — | the body's place in use, with its name and coordinates |
+| Places: the body's named places (for Mars: Valles Marineris, Olympus Mons, Jezero Crater, Gale Crater, North Pole) | `BodyPlaces` | the body's first place |
+| Latitude, Longitude, Use These Coordinates | `BodyPlaces` | — |
+
+The places are Earth Now's, listed per body in [place.md](place.md#places-on-other-bodies); the first
+of each body is its default. The coordinates are validated as for the Earth and are planetocentric
+(east positive). The city search, the quick places and **Use the Default Place** are the Earth's and
+are hidden; the Earth's place stays stored and is shown again with the Earth. Each body keeps its last
+place: choosing Olympus Mons on Mars, switching to the Earth and back shows Olympus Mons again.
+
 The city list (`package/contents/data/cities.mjs`, 961 593 bytes) is imported only by the Place
 section, so it is loaded only when the page opens, never by the wallpaper. The search index is built
 on the first query and released with the page. The parsed module itself stays in the engine of the
@@ -124,6 +180,24 @@ only in `QQmlEngine::trimComponentCache()` or `clearComponentCache()`, or with t
 - **Follow the Sun:** the line between day and night stays in view while the Earth turns beneath it
   in real time. Costs about the same as staying above your place.
 
+**Another body.** With the Moon or a planet the radios read as Earth Now's for a body, and a fourth
+motion is offered (`Motion` `fromEarth`):
+
+- **Stay above the place:** the camera stays above the chosen place – watch the sun move across its
+  sky.
+- **Orbit:** the camera slowly circles it – day and night are exactly where they are right now.
+- **Follow the Sun:** the line between day and night stays in view while it turns beneath it in real
+  time.
+- **As seen from the Earth:** shows it exactly as it looks from the Earth right now – with its real
+  phase. The camera stands over the point of the body facing the Earth, with the time its light takes
+  to reach the Earth taken into account ([camera.md](camera.md#as-seen-from-the-earth)); the place
+  does not move the camera in this motion. It costs what staying above the place costs on the giant
+  planets and Mars ([costs](#costs-at-a-glance)).
+
+The light's travel time enters only "As seen from the Earth"; the other motions show the body as it
+is at the moment. With the Earth, a stored "As seen from the Earth" acts as **Stay above your place**
+and the radio is hidden; the choice is kept and returns with a body.
+
 In the Earth & Moon view the section says "The Earth & Moon view places its own camera: the motion
 does not move it." Its controls stay available and apply again in the other views.
 
@@ -141,7 +215,9 @@ does not move it." Its controls stay available and apply again in the other view
 - **Off:** no clouds.
 
 The section always shows the notice the live maps require, **Contains modified EUMETSAT data**, with
-their source credit, whichever mode is selected. The lock screen blocks network access for the
+their source credit, whichever mode is selected. Clouds are drawn on the Earth only: with another
+body (the [Body](#body) section) the three radios are disabled and keep showing the stored choice,
+the note "Clouds are shown on the Earth only." appears, and the notice and the credit stay. The lock screen blocks network access for the
 wallpaper (kscreenlocker's greeter refuses every network request), so there the live mode shows the
 built-in clouds.
 
@@ -163,6 +239,14 @@ the globe; the lunar notice from the umbra's first contact with the Moon to its 
 lunar eclipse of 2025-03-14 from 05:10 to 08:48 UT; NASA gives 05:09:33 and 08:47:48), in every view,
 also when the Moon is not in view. Both appear and disappear on the minute. Dates and numbers follow your
 system's formats. On a narrow screen the line wraps upwards instead of being cut off.
+
+With another body (the [Body](#body) section) the line shows what applies to it, as in Earth Now: the
+body's name, the date and time, where the Sun is overhead on the body and its distance from the Earth,
+in km below 0.02 AU (only the Moon) and otherwise in AU with two decimals, for example
+`Jupiter  ·  15 01 2026 12:00  ·  Sun overhead at 1.4° N, 20.9° W  ·  4.23 AU from the Earth`; for
+the Moon the lunar-eclipse notice too. No place name, no live-clouds note and no solar-eclipse notice.
+In "As seen from the Earth" the sub-solar point and the distance are those of the light reaching the
+Earth now, as the picture shows them.
 
 Cost: the line changes once a minute, on the minute, in the same frame as a redraw of the globe, so
 a still camera redraws at least once a minute and at every minute boundary: by day or with the night
@@ -219,6 +303,23 @@ faster than 30 one-pixel steps per second (a fast orbit, or an orbit in a close 
 at the default speed on a 3840×2160 screen draws 3600 instead of 1800 frames per minute). Uses more
 power while that motion lasts. A still camera and slow motion are not affected.
 
+### Band animation
+
+| Control | Entry | Default |
+|---|---|---|
+| Bands: Let the cloud bands flow (Jupiter and Saturn only) | `BandAnimation` | off |
+
+The cloud bands of Jupiter and Saturn flow slowly against each other and Jupiter's Great Red Spot
+turns, as in Earth Now ([renderer.md](renderer.md#the-band-flow)). The switch is shown only while
+Jupiter or Saturn is selected in the [Body](#body) section; for every other body it is hidden and has
+no effect, and it keeps its value while hidden.
+
+Cost: the wallpaper redraws whenever the bands have moved by one pixel, with no fixed frame rate:
+Jupiter in Whole Globe 61.2 instead of 7.1 times a minute on 3840×2160, in Close-up 365.5 instead of
+42.2; Saturn 11.0 instead of 3.3 and 66.0 instead of 19.7 ([pacing.md](pacing.md#band-term)). Each
+redraw reads Jupiter's or Saturn's map twice per pixel instead of once. Off, it costs nothing: the
+bands stand still and the redraws are those of the body alone. Paused or covered, nothing is drawn.
+
 ## About
 
 The credits (Earth Now by Henning Sobota, NASA imagery, three.js textures, the night sky's data: the
@@ -239,10 +340,9 @@ The frame counter writes one line per minute to the journal for measuring the co
 - `PlaceChosen` is written by the search, the quick places and the coordinates (on) and by **Use the
   Default Place** (off); `PlaceName`, `PlaceLatitude` and `PlaceLongitude` are written together with
   it.
-- `Body` (the body shown, `earth` by default; [camera.md](camera.md#views-for-another-body)) has no
-  control: the page keeps its value in `cfg_Body` and never writes it, so **Apply** leaves the stored
-  body as it is. It is set in the configuration file or with Plasma's desktop scripting, as in
-  [measurement.md](measurement.md#configure-the-desktop) (`d.writeConfig("Body", "saturn")`).
+- `BodyPlaces` (the last place of each body other than the Earth, as JSON;
+  [place.md](place.md#places-on-other-bodies)) is written by the body's place buttons and its
+  coordinates while another body is shown, never by selecting a body.
 
 Every entry of `main.xml` has a property on the page, and the page offers nothing the wallpaper does
 not read. The About section's credit line names the Moon and planet maps (Solar System Scope, CC BY
@@ -252,6 +352,7 @@ not read. The About section's credit line names the Moon and planet maps (Solar 
 
 The page, the info line and the night sky's names are in English (the constellation names in Latin);
 every text is translatable without code changes: the page's texts, the night-sky switches and the sky
-and Moon map credits, the constellation names, the deep-sky objects' common names and the names of
-the Moon and the planets; designations such as M57 stay as they are
+and Moon map credits, the constellation names, the deep-sky objects' common names, the names of
+the Moon and the planets, the bodies' names on the Body section and in the info line, and the named
+places of the other bodies (`BodyNames.qml`); designations such as M57 stay as they are
 ([development.md](development.md#translations)).

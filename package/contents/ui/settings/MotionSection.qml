@@ -4,7 +4,11 @@
 // texts (Motion.help(for:) in app/main.swift). The speed slider is logarithmic over 0.02 … 3
 // degrees per second and labelled in minutes per orbit, as upstream's. In the Earth & Moon view,
 // which places its own camera, a note says that the motion does not move it; the controls stay
-// enabled (the motion applies again in the other views). See docs/settings.md.
+// enabled (the motion applies again in the other views). With another body shown (Body section)
+// the radios and help texts are upstream's for a body, and a fourth motion, "As seen from the Earth"
+// (fromEarth: the camera over the body's sub-Earth point with the light-time), is offered; a stored
+// fromEarth acts as "Stay above your place" while the Earth is shown (config.mjs). See
+// docs/settings.md and docs/camera.md.
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
@@ -27,8 +31,10 @@ Kirigami.FormLayout {
 
     readonly property var settings: Config.settingsFromValues(section.values)
     readonly property bool orbit: section.settings.motion === "orbit"
+    // Whether the Earth is the body shown; another body has upstream's texts and "fromEarth".
+    readonly property bool earthShown: section.settings.body === Config.DEFAULT_BODY
     // The Earth & Moon view places its own camera: the motion does not move it.
-    readonly property bool earthMoon: section.settings.view === "earthMoon"
+    readonly property bool earthMoon: section.settings.view === "earthMoon" && section.earthShown
     readonly property bool east: Logic.isEastward(section.settings.orbitSpeed)
     // The speed's magnitude for a change of direction (at least the slider's lowest speed, so that
     // a still orbit starts moving in the chosen direction).
@@ -61,17 +67,21 @@ Kirigami.FormLayout {
         objectName: "motionFixed"
         Kirigami.FormData.label: tr.i18nc("@label:chooser", "Camera:")
         QQC2.ButtonGroup.group: motionGroup
-        text: tr.i18nc("@option:radio camera motion", "Stay above your place")
+        text: section.earthShown ? tr.i18nc("@option:radio camera motion", "Stay above your place")
+            : tr.i18nc("@option:radio camera motion over another body", "Stay above the place")
         checked: section.settings.motion === "fixed"
         onToggled: if (checked) section.writeRequested({ Motion: "fixed" })
     }
 
     QQC2.Label {
+        objectName: "motionFixedHelp"
         Layout.fillWidth: true
         Layout.maximumWidth: section.textWidth
         wrapMode: Text.WordWrap
         font: Kirigami.Theme.smallFont
-        text: tr.i18nc("@info", "The camera stays above your place – watch day turn into night there, live.")
+        text: section.earthShown
+            ? tr.i18nc("@info", "The camera stays above your place – watch day turn into night there, live.")
+            : tr.i18nc("@info camera motion over another body", "The camera stays above the chosen place – watch the sun move across its sky.")
     }
 
     QQC2.RadioButton {
@@ -83,11 +93,14 @@ Kirigami.FormLayout {
     }
 
     QQC2.Label {
+        objectName: "motionOrbitHelp"
         Layout.fillWidth: true
         Layout.maximumWidth: section.textWidth
         wrapMode: Text.WordWrap
         font: Kirigami.Theme.smallFont
-        text: tr.i18nc("@info", "The camera slowly circles the Earth – day and night stay true to the real time.")
+        text: section.earthShown
+            ? tr.i18nc("@info", "The camera slowly circles the Earth – day and night stay true to the real time.")
+            : tr.i18nc("@info camera motion over another body", "The camera slowly circles it – day and night are exactly where they are right now.")
     }
 
     QQC2.RadioButton {
@@ -99,11 +112,33 @@ Kirigami.FormLayout {
     }
 
     QQC2.Label {
+        objectName: "motionSunHelp"
         Layout.fillWidth: true
         Layout.maximumWidth: section.textWidth
         wrapMode: Text.WordWrap
         font: Kirigami.Theme.smallFont
-        text: tr.i18nc("@info", "The line between day and night stays in view while the Earth turns beneath it in real time.")
+        text: section.earthShown
+            ? tr.i18nc("@info", "The line between day and night stays in view while the Earth turns beneath it in real time.")
+            : tr.i18nc("@info camera motion over another body", "The line between day and night stays in view while it turns beneath it in real time.")
+    }
+
+    QQC2.RadioButton {
+        objectName: "motionFromEarth"
+        visible: !section.earthShown
+        QQC2.ButtonGroup.group: motionGroup
+        text: tr.i18nc("@option:radio camera motion over another body", "As seen from the Earth")
+        checked: section.settings.motion === "fromEarth"
+        onToggled: if (checked) section.writeRequested({ Motion: "fromEarth" })
+    }
+
+    QQC2.Label {
+        objectName: "motionFromEarthHelp"
+        visible: !section.earthShown
+        Layout.fillWidth: true
+        Layout.maximumWidth: section.textWidth
+        wrapMode: Text.WordWrap
+        font: Kirigami.Theme.smallFont
+        text: tr.i18nc("@info camera motion over another body", "Shows it exactly as it looks from the Earth right now – with its real phase.")
     }
 
     RowLayout {

@@ -19,7 +19,8 @@
 # (geometry, the Moon over the stars, lunar eclipses) and saves its assertion grabs in
 # build/render/earth-moon-4k/, also not compared; tests/render/tst_bodies.qml asserts the bodies
 # shown instead of the Earth against fixture body maps that this script writes into
-# build/render/fixtures/planets/ and saves one grab per body case and orientation as
+# build/render/fixtures/planets/ (and a checkerboard Jupiter map into planets-checker/ for the band
+# flow) and saves one grab per body case and orientation as
 # build/render/body-<case>-<orientation>.png. The script then compares every grab directly in
 # build/render/ with tests/render/reference/<case>-<orientation>.png. The X screen is
 # 3840×3840 at 24 bits, large enough for the 4K frames in both orientations. The X server
@@ -108,6 +109,12 @@ cp "$fixture_dir/planets/saturn.jpg" "$fixture_dir/planets/half/saturn.jpg"
 magick -size 64x4 xc:'rgba(255,255,255,1)' -strip -define png:exclude-chunks=date,time "PNG32:$fixture_dir/planets/saturn-ring.png"
 magick -size 64x4 xc:'rgba(255,255,255,0.50196)' -strip -define png:exclude-chunks=date,time \
     "PNG32:$fixture_dir/planets/half/saturn-ring.png"
+# A checkerboard Jupiter map (1024×512, 8-px squares) for the band flow's assertions; the other
+# files are planets/'s, so that bodyMapBase can point at the directory.
+mkdir -p "$fixture_dir/planets-checker"
+cp "$fixture_dir"/planets/*.jpg "$fixture_dir"/planets/saturn-ring.png "$fixture_dir/planets-checker/"
+magick -size 16x16 xc:white -fill black -draw 'rectangle 0,0 7,7' -draw 'rectangle 8,8 15,15' -write mpr:checker +delete \
+    -size 1024x512 tile:mpr:checker -strip -quality 95 "$fixture_dir/planets-checker/jupiter.jpg"
 # The star catalogue of the assembled star table, for tests/render/tst_starfield.qml.
 node tests/render/stars-fixture.mjs build/package/contents/textures/star-table.png \
     build/package/contents/data/sky-tables.mjs "$fixture_dir/stars.mjs"

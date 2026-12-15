@@ -13,7 +13,10 @@
 //   the clouds off, so no request is made);
 // - the Body entry: another body over its first place without a flight, Earth & Moon acting as
 //   Whole Earth with another body, a wrongly cased body acting as the Earth, and the info line
-//   without the Earth's items.
+//   with the body's items instead of the Earth's;
+// - the last place per body (BodyPlaces) across switches, each a cut that never holds an Earth map
+//   and a body map at once, the default place resolved only for the Earth, a stored fromEarth acting
+//   as fixed with the Earth, and BandAnimation reaching the view for Jupiter and Saturn only.
 import QtQuick
 import QtQuick.Window
 import QtTest
@@ -376,17 +379,105 @@ Item {
             compare(String(findChild(r.view, "bodyMapImage").source), "");
         }
 
-        // The info line with another body: the date and time, none of the Earth's items.
-        function test_bodyInfoLine() {
-            const r = create(config({ Body: "jupiter", InfoLine: true, PlaceChosen: true, PlaceName: "Oslo", PlaceLatitude: 59.91,
+        // The info line with another body at a pinned clock: the body's name, the date and time, where
+        // the Sun is overhead on it and its distance; not the place. The Moon at a lunar-eclipse
+        // instant ends with the notice.
+        function test_bodyInfoLine_data() {
+            return [
+                { tag: "jupiter", body: "jupiter", clock: Date.UTC(2026, 0, 15, 12, 0), name: "Jupiter",
+                    last: "AU from the Earth" },
+                { tag: "moon-lunar-eclipse", body: "moon", clock: Date.UTC(2026, 2, 3, 11, 33), name: "Moon",
+                    last: "Lunar eclipse in progress" }
+            ];
+        }
+
+        function test_bodyInfoLine(data) {
+            const r = create(config({ Body: data.body, InfoLine: true, PlaceChosen: true, PlaceName: "Oslo", PlaceLatitude: 59.91,
                 PlaceLongitude: 10.75 }));
+            r.view.clockStart = data.clock;
             waitBodyShown(r);
             const line = findChild(r.wallpaper, "infoLine");
             verify(line, "the info line is loaded");
+            tryVerify(() => r.view.minuteMs === data.clock, 5000, "the pinned minute is shown");
             tryVerify(() => line.text !== "", 5000, "the info line has a text");
-            compare(line.text, Qt.locale().toString(new Date(r.view.minuteMs), Locale.ShortFormat), "the date and time only");
-            verify(line.text.indexOf("Sun overhead") < 0);
+            verify(line.text.indexOf(data.name + "  ·  " + Qt.locale().toString(new Date(data.clock), Locale.ShortFormat)) === 0,
+                "starts with the body's name and the date: " + line.text);
+            verify(line.text.indexOf("  ·  Sun overhead at ") > 0, line.text);
+            verify(line.text.endsWith(data.last), line.text);
             verify(line.text.indexOf("Oslo") < 0);
+        }
+
+        // The last place per body across switches (each a cut, never an Earth map and a body map held
+        // at once), the Earth's own place kept in its entries, and the default place resolved only
+        // while the Earth is shown without a chosen place.
+        function test_lastPlacePerBody() {
+            const lima = { PlaceChosen: true, PlaceName: "Lima", PlaceLatitude: -12.05, PlaceLongitude: -77.04 };
+            const places = '{"mars":{"id":"olympusMons","lat":18.65,"lon":-133.8}}';
+            const r = create(config(lima));
+            waitShown(r);
+            flyingSpy.target = r.scheduler;
+            flyingSpy.clear();
+            // Every map image's source changes: no event with an Earth map and a body map both held.
+            const earthNames = ["dayMapImage", "nightMapImage", "normalSpecularImage", "cloudMapImageA", "cloudMapImageB"];
+            const bodyNames = ["bodyMapImage", "ringMapImage"];
+            const holds = name => String(findChild(r.view, name).source) !== "";
+            let both = 0;
+            const handlers = [];
+            for (const name of earthNames.concat(bodyNames)) {
+                const image = findChild(r.view, name);
+                const onSource = () => {
+                    if (earthNames.some(holds) && bodyNames.some(holds))
+                        both += 1;
+                };
+                image.sourceChanged.connect(onSource);
+                handlers.push({ image: image, onSource: onSource });
+            }
+            const steps = [
+                { entries: Object.assign({ Body: "mars", BodyPlaces: places }, lima), body: "mars", lat: 18.65, lon: -133.8 },
+                { entries: Object.assign({ Body: "earth", BodyPlaces: places }, lima), body: "earth", lat: -12.05, lon: -77.04 },
+                { entries: Object.assign({ Body: "mars", BodyPlaces: places }, lima), body: "mars", lat: 18.65, lon: -133.8 },
+                { entries: { Body: "saturn", BodyPlaces: places, PlaceChosen: false }, body: "saturn", lat: -25, lon: 0 },
+                { entries: { Body: "earth", BodyPlaces: places, PlaceChosen: false }, body: "earth", lat: null, lon: null }
+            ];
+            for (const step of steps) {
+                r.wallpaper.configuration = config(step.entries);
+                compare(r.defaultLoader.active, step.lat === null, step.body + ": the default place loader");
+                tryVerify(() => r.view.ready && r.view.shownBody === step.body && !r.view.bodySwitchPending, 30000, step.body + " is shown");
+                const lat = step.lat === null ? r.wallpaper.defaultPlace.lat : step.lat;
+                const lon = step.lat === null ? r.wallpaper.defaultPlace.lon : step.lon;
+                compare(r.view.lat, lat, step.body + ": the place's latitude");
+                compare(r.view.lon, lon, step.body + ": the place's longitude");
+                tryVerify(() => r.view.cameraParams.lat === lat, 5000, step.body + ": the camera's latitude " + r.view.cameraParams.lat);
+                compare(r.view.cameraParams.lon, lon, step.body + ": the camera's longitude");
+                compare(flyingSpy.count, 0, step.body + ": a cut, no flight");
+                verify(!r.view.flying);
+            }
+            for (const h of handlers)
+                h.image.sourceChanged.disconnect(h.onSource);
+            compare(both, 0, "an Earth map and a body map held a source at once");
+        }
+
+        // A stored fromEarth with the Earth acts as fixed: the camera stands at the place.
+        function test_fromEarthWithTheEarth() {
+            const r = create(config({ Motion: "fromEarth", PlaceChosen: true, PlaceLatitude: 59.91, PlaceLongitude: 10.75 }));
+            compare(r.view.motion, "fixed");
+            compare(r.scheduler.effectiveMotion, "fixed");
+            waitShown(r);
+            compare(r.view.cameraParams.lat, 59.91);
+            compare(r.view.cameraParams.lon, 10.75);
+        }
+
+        // BandAnimation reaches the view for Jupiter and Saturn only.
+        function test_bandAnimationEntry_data() {
+            return [{ tag: "mars", body: "mars", expected: false }, { tag: "jupiter", body: "jupiter", expected: true },
+                { tag: "saturn", body: "saturn", expected: true }, { tag: "earth", body: "earth", expected: false }];
+        }
+
+        function test_bandAnimationEntry(data) {
+            const r = create(config({ Body: data.body, BandAnimation: true }));
+            compare(r.view.bandAnimation, data.expected);
+            const off = create(config({ Body: data.body, BandAnimation: false }));
+            compare(off.view.bandAnimation, false);
         }
 
         // No view of this test made a live-cloud request.

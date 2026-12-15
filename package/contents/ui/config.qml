@@ -7,7 +7,9 @@
 // button) back into the cfg_ properties. So every control shows a cfg_ value and changes it only
 // on user input; the write rules are in settingslogic.mjs. The page makes no network request,
 // has no timer and no scroll view of its own (both hosts scroll), and imports no Plasma module
-// (the screen locker's settings host provides none). See docs/settings.md.
+// (the screen locker's settings host provides none). The sections, top to bottom: Body (what the
+// wallpaper shows), View, Place, Motion, Clouds, Display and About; each section shows what applies
+// to the body shown. See docs/settings.md.
 import QtQuick
 import QtQuick.Layouts
 import "settings" as Settings
@@ -20,15 +22,17 @@ ColumnLayout {
     property var wallpaperConfiguration
     // The form layouts of the sections, for the desktop dialog's label alignment
     // (Kirigami.FormLayout twinFormLayouts).
-    readonly property var formLayout: [viewSection, placeSection, motionSection, cloudsSection, displaySection,
-        aboutSection]
+    readonly property var formLayout: [bodySection, viewSection, placeSection, motionSection, cloudsSection,
+        displaySection, aboutSection]
     signal configurationChanged()
 
     // One property per configuration entry, with the defaults of main.xml.
     property string cfg_Motion: "fixed"
-    // The body shown (docs/settings.md "Entries without a control of their own"): no control on
-    // this page reads or writes it, so Apply keeps the stored value.
+    // The body shown (the Body section).
     property string cfg_Body: "earth"
+    // The last place per body other than the Earth, as JSON (docs/place.md): written by the Place
+    // section's body places and coordinates while another body is shown, no control of its own.
+    property string cfg_BodyPlaces: ""
     property string cfg_View: "wholeEarth"
     property bool cfg_SideViewLeft: false
     property bool cfg_FineTuned: false
@@ -49,12 +53,14 @@ ColumnLayout {
     property bool cfg_InfoLine: false
     property bool cfg_NightSky: true
     property bool cfg_SkyLabels: false
+    property bool cfg_BandAnimation: false
     property bool cfg_DebugFrameCounter: false
 
     // The current values under their entry names, as the sections and settingslogic.mjs read them.
     readonly property var values: ({
             Motion: page.cfg_Motion,
             Body: page.cfg_Body,
+            BodyPlaces: page.cfg_BodyPlaces,
             View: page.cfg_View,
             SideViewLeft: page.cfg_SideViewLeft,
             FineTuned: page.cfg_FineTuned,
@@ -75,6 +81,7 @@ ColumnLayout {
             InfoLine: page.cfg_InfoLine,
             NightSky: page.cfg_NightSky,
             SkyLabels: page.cfg_SkyLabels,
+            BandAnimation: page.cfg_BandAnimation,
             DebugFrameCounter: page.cfg_DebugFrameCounter
         })
 
@@ -89,12 +96,19 @@ ColumnLayout {
 
     spacing: 0
 
+    Settings.BodySection {
+        id: bodySection
+        Layout.fillWidth: true
+        values: page.values
+        onWriteRequested: (writes) => page.write(writes)
+    }
+
     Settings.ViewSection {
         id: viewSection
         Layout.fillWidth: true
         values: page.values
         // Labels aligned across the sections, as the desktop dialog aligns its own form with them.
-        twinFormLayouts: [placeSection, motionSection, cloudsSection, displaySection, aboutSection]
+        twinFormLayouts: [bodySection, placeSection, motionSection, cloudsSection, displaySection, aboutSection]
         onWriteRequested: (writes) => page.write(writes)
     }
 

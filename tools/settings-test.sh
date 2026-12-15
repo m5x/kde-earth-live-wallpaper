@@ -4,8 +4,9 @@
 # plugin on an Xvfb display, the OpenGL RHI and Mesa llvmpipe. Two passes:
 #
 # 1. tst_settingspage.qml under the gate's C locale: the page through both hosts' cfg_ protocols
-#    (tests/settings/SettingsHost.qml), each control, Defaults, place search, shipped copy, layout
-#    and the screenshots of each section (copied to build/screenshots/).
+#    (tests/settings/SettingsHost.qml), each control, Defaults, place search, shipped copy, layout,
+#    the sections per body and the screenshots of each section, and of the sections that change with
+#    another body with Jupiter shown (saved in build/screenshots/).
 # 2. tst_translation.qml under a German locale (LANG=de_DE.UTF-8, LANGUAGE=de) with a pseudo
 #    catalog: tools/extract-messages.sh writes the template, every message is translated to
 #    "⟦<message>⟧" and the catalog is installed as
@@ -67,7 +68,7 @@ run_pass() {
     local name=$1 file=$2
     shift 2
     local log="$out_dir/$name.log" xvfb_log="$out_dir/$name-xvfb.log" status=0
-    env "$@" xvfb-run --auto-display --server-args="-screen 0 1280x3000x24" \
+    env "$@" xvfb-run --auto-display --server-args="-screen 0 1280x3500x24" \
         --error-file=>(cat >"$xvfb_log") bash -c '
         if [ "$DISPLAY" = ":" ]; then
             echo "settings-test: xvfb-run did not report a display number" >&2
@@ -110,7 +111,7 @@ run_pass translation tests/settings/tst_translation.qml \
     LANG=de_DE.UTF-8 LANGUAGE=de LOCALE_ARCHIVE="$EARTHLIVE_TEST_LOCALE_ARCHIVE" \
     XDG_DATA_DIRS="$PWD/$out_dir/share:${XDG_DATA_DIRS:-/usr/share}"
 
-for section in view place motion clouds display about; do
+for section in body view place motion clouds display about place-jupiter motion-jupiter clouds-jupiter display-jupiter; do
     [ -s "build/screenshots/settings-$section.png" ] || fail "no screenshot of the $section section"
 done
 echo "settings-test: screenshots in build/screenshots/"

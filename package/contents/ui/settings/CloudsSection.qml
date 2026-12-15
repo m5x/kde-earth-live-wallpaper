@@ -2,13 +2,16 @@
 // The Clouds section of the settings page: live, built-in or no clouds. The notice the live cloud
 // maps require, "Contains modified EUMETSAT data", their source credit and what live clouds
 // contact are always shown, whichever mode is selected (CREDITS.md, docs/clouds.md). The link
-// opens the browser only when clicked; the page itself makes no request. See docs/settings.md.
+// opens the browser only when clicked; the page itself makes no request. With another body shown
+// (Body section) the radios are disabled, keep showing the stored choice, and a note says that
+// clouds are shown on the Earth only. See docs/settings.md.
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.ki18n
 import "../clouds.mjs" as Clouds
+import "../settingslogic.mjs" as Logic
 
 Kirigami.FormLayout {
     id: section
@@ -23,6 +26,8 @@ Kirigami.FormLayout {
     readonly property real textWidth: Kirigami.Units.gridUnit * 20
 
     readonly property string mode: Clouds.effectiveCloudMode(section.values.Clouds)
+    // Clouds are drawn on the Earth only (settingslogic.mjs cloudsApply).
+    readonly property bool apply: Logic.cloudsApply(section.values)
 
     KI18nContext {
         id: tr
@@ -43,6 +48,7 @@ Kirigami.FormLayout {
         Kirigami.FormData.label: tr.i18nc("@label:chooser", "Clouds:")
         QQC2.ButtonGroup.group: cloudsGroup
         text: tr.i18nc("@option:radio clouds", "Live: today's clouds, updated a few times a day")
+        enabled: section.apply
         checked: section.mode === "live"
         onToggled: if (checked) section.writeRequested({ Clouds: "live" })
     }
@@ -51,6 +57,7 @@ Kirigami.FormLayout {
         objectName: "cloudsBundled"
         QQC2.ButtonGroup.group: cloudsGroup
         text: tr.i18nc("@option:radio clouds", "Built-in: a fixed cloud map, no network")
+        enabled: section.apply
         checked: section.mode === "bundled"
         onToggled: if (checked) section.writeRequested({ Clouds: "bundled" })
     }
@@ -59,8 +66,18 @@ Kirigami.FormLayout {
         objectName: "cloudsOff"
         QQC2.ButtonGroup.group: cloudsGroup
         text: tr.i18nc("@option:radio clouds", "Off")
+        enabled: section.apply
         checked: section.mode === "off"
         onToggled: if (checked) section.writeRequested({ Clouds: "off" })
+    }
+
+    QQC2.Label {
+        objectName: "cloudsEarthOnly"
+        visible: !section.apply
+        Layout.fillWidth: true
+        Layout.maximumWidth: section.textWidth
+        wrapMode: Text.WordWrap
+        text: tr.i18nc("@info", "Clouds are shown on the Earth only.")
     }
 
     QQC2.Label {

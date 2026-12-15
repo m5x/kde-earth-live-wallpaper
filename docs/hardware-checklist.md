@@ -1,4 +1,4 @@
-# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view
+# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies
 
 The settings page, the info line, the "maximum quality" setting, the translations, the night sky
 (its switches, the star image, the Milky Way map and the constellation labels), the solar eclipse
@@ -286,9 +286,10 @@ of 2025-03-14) show what to expect.
 ## 15. Other bodies
 
 `Body` shows the Moon or a planet instead of the Earth ([renderer.md](renderer.md#other-bodies),
-[camera.md](camera.md#views-for-another-body)); it has no control on the settings page yet, so set it
-with the desktop script of [measurement.md](measurement.md#configure-the-desktop)
-(`d.writeConfig("Body", "saturn");`), with the frame counter on. The headless references
+[camera.md](camera.md#views-for-another-body)). Select it in the settings page's Body section
+([16](#16-other-bodies-on-the-settings-page-and-the-wallpaper)) or with the desktop script of
+[measurement.md](measurement.md#configure-the-desktop) (`d.writeConfig("Body", "saturn");`), with the
+frame counter on. The headless references
 `tests/render/reference/body-<case>-<orientation>.png` (320×180 and 180×320) show what to expect.
 
 1. **Each body's look,** on both 4K screens (landscape and portrait), in Whole Earth with `Motion`
@@ -316,3 +317,43 @@ with the desktop script of [measurement.md](measurement.md#configure-the-desktop
    plasmashell` shows no connection to the cloud server; back on the Earth the live clouds return.
 6. **Both orientations:** every check above on the landscape and the portrait screen: the body
    centred as the Earth is, Saturn's rings wholly in frame in Whole Earth on both.
+
+## 16. Other bodies on the settings page and the wallpaper
+
+The Body section and the sections per body are tested headless in both hosts' protocols
+(`tests/settings/tst_settingspage.qml`); the screenshots `build/screenshots/settings-body.png` and
+`settings-{place,motion,clouds,display}-jupiter.png` (`tools/settings-test.sh`) show what to expect.
+Check in both hosts, the desktop's "Desktop and Wallpaper" and System Settings → Screen Locking →
+Configure Appearance…:
+
+1. **The Body section** heads the page with the nine bodies (Mercury, Venus, Earth, Moon, Mars,
+   Jupiter, Saturn, Uranus, Neptune), Earth selected by default; the radios wrap at the dialog's
+   minimum width. **Tab** reaches each radio and **Space** selects it, as with the view buttons.
+2. **Each body's sections:** for every body other than the Earth, the Place section shows the body's
+   named places as buttons (Mars: Valles Marineris, Olympus Mons, Jezero Crater, Gale Crater, North
+   Pole) and the coordinate fields, and no city search, quick places or **Use the Default Place**
+   (nor their labels); View reads **Whole Globe** and offers no Earth & Moon; Motion offers **As seen
+   from the Earth** with its help text; Clouds' radios are disabled with "Clouds are shown on the
+   Earth only."; **Bands: Let the cloud bands flow** shows for Jupiter and Saturn only. Back on the
+   Earth everything is as before.
+3. **Apply versus immediate writes:** on the desktop a body, a place or the band switch changes only
+   with **Apply**/**OK** (the dialog marks unsaved changes); on the lock screen each change is written
+   at once. In both, selecting a body changes nothing but the body.
+4. **Defaults** (lock screen): the Earth selected again, the band switch off, and the body places
+   forgotten (each body back at its first place).
+5. **The last place per body:** choose Olympus Mons on Mars, select the Earth (your place is still
+   there), select Mars again: Olympus Mons; Saturn shows Ring View, its first place.
+6. **The info line** with a planet and with the Moon: the body's name, the date and time, "Sun
+   overhead at …" for the body and "… AU from the Earth" (the Moon: "… km from the Earth"); during a
+   lunar eclipse the Moon's line ends with "Lunar eclipse in progress". The headless line for Jupiter
+   at 2026-01-15 12:00 UTC is `Jupiter  ·  15 01 2026 12:00  ·  Sun overhead at 1.4° N, 20.9° W  ·  4.23 AU from the Earth`.
+7. **As seen from the Earth:** the Moon in this motion shows its phase as it is in the sky tonight
+   (compare with a phase calendar), its near side facing you; the place buttons do not move the camera
+   in this motion. The reference `tests/render/reference/body-moon-fromearth-*.png` is the first
+   quarter of 2026-01-26.
+8. **The band animation on Jupiter,** on both 4K screens, in Whole Globe and Close-up (scenarios 11d
+   and 11e of [measurement.md](measurement.md#other-body-scenarios)): the bands drift slowly against
+   each other and the Great Red Spot turns, smoothly, without a visible jump when the flow's 24 s cycle
+   wraps; the frame counter logs about 61 fpm in Whole Globe and 365 fpm in Close-up. Switched off,
+   the bands stand still and the counter falls to about 7 and 42 fpm. Compare the look with the
+   references `body-jupiter-bands-a-*.png` and `body-jupiter-bands-b-*.png`.

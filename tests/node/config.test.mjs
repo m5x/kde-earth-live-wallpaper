@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 import * as config from "../../package/contents/ui/config.mjs";
 import { VIEWS, shaderUniforms, globeScreenRect, EARTH_MOON_VIEW } from "../../package/contents/ui/camera.mjs";
 import { redrawIntervalMs, cameraLonAt, DEFAULT_ORBIT_SPEED, DEFAULT_MAX_FPS, MAXIMUM_QUALITY_FPS } from "../../package/contents/ui/pacing.mjs";
+import { BODY_IDS } from "../../package/contents/ui/astronomy.mjs";
+import { BODY_PLACES } from "../../package/contents/ui/bodylook.mjs";
 
 const KEYS = config.CAMERA_KEYS;
 const ENTRIES = config.CAMERA_ENTRIES;
@@ -99,12 +101,16 @@ test("Body leaves every other field as without it", () => {
         MaximumQuality: true, InfoLine: true, NightSky: false, SkyLabels: true };
     const without = config.settingsFromValues(stored);
     assert.equal(without.body, "earth");
+    assert.equal(without.bodyPlace, null);
     assert.equal(without.fineTuned, true);
     delete without.body;
+    delete without.bodyPlace;
     for (const body of config.CONFIG_BODIES) {
         const s = config.settingsFromValues(Object.assign({ Body: body }, stored));
         assert.equal(s.body, body);
+        assert.deepEqual(s.bodyPlace, body === "earth" ? null : Object.assign({}, BODY_PLACES[body][0]), body + " first place");
         delete s.body;
+        delete s.bodyPlace;
         assert.deepEqual(s, without, body);
     }
 });
@@ -318,4 +324,99 @@ test("safeInputs leaves values inside its limits unchanged", () => {
     assert.equal(config.safeInputs({ fov: 0 }).fov, 1);
     assert.equal(config.safeInputs({ fov: 180 }).fov, 179);
     assert.equal(config.safeInputs({ zoom: 0 }).zoom, 0.01);
+});
+
+// --- Other bodies: the motion "As seen from the Earth", the band animation, the place per body ----
+
+test("defaults of the new entries: band animation off, no body place for the Earth, the first place for a body", () => {
+    for (const values of [{}, undefined, null]) {
+        const s = config.settingsFromValues(values);
+        assert.equal(s.bandAnimation, false);
+        assert.equal(s.bodyPlace, null);
+    }
+    for (const body of BODY_IDS) {
+        const s = config.settingsFromValues({ Body: body });
+        assert.equal(s.bandAnimation, false, body);
+        assert.deepEqual(s.bodyPlace, Object.assign({}, BODY_PLACES[body][0]), body);
+    }
+});
+
+test("fromEarth: valid for every body but the Earth, where it acts as fixed", () => {
+    for (const body of BODY_IDS)
+        assert.equal(config.settingsFromValues({ Body: body, Motion: "fromEarth" }).motion, "fromEarth", body);
+    for (const values of [{ Motion: "fromEarth" }, { Body: "earth", Motion: "fromEarth" }, { Body: "sun", Motion: "fromEarth" }])
+        assert.equal(config.settingsFromValues(values).motion, "fixed", JSON.stringify(values));
+    for (const bad of ["FromEarth", "earth", "fromearth", "", null, 3])
+        assert.equal(config.settingsFromValues({ Body: "mars", Motion: bad }).motion, "fixed", String(bad));
+    for (const motion of ["orbit", "fixed", "sun"])
+        assert.equal(config.settingsFromValues({ Body: "mars", Motion: motion }).motion, motion);
+});
+
+test("BandAnimation: on only with Jupiter and Saturn", () => {
+    for (const body of config.CONFIG_BODIES) {
+        const on = body === "jupiter" || body === "saturn";
+        assert.equal(config.settingsFromValues({ Body: body, BandAnimation: true }).bandAnimation, on, body);
+        assert.equal(config.settingsFromValues({ Body: body, BandAnimation: false }).bandAnimation, false, body);
+        for (const bad of ["true", 1, null, undefined, {}])
+            assert.equal(config.settingsFromValues({ Body: body, BandAnimation: bad }).bandAnimation, false, body + " " + String(bad));
+    }
+});
+
+test("BodyPlaces: every stored state", () => {
+    const first = (body) => Object.assign({}, BODY_PLACES[body][0]);
+    const mars = (raw) => config.settingsFromValues({ Body: "mars", BodyPlaces: raw }).bodyPlace;
+    // Not a JSON object, or no usable entry for Mars: the first place.
+    for (const raw of ["", "{", "[]", "[{\"mars\":{}}]", "null", "3", "\"mars\"", "{}", "{\"jupiter\":{\"id\":\"equator\",\"lat\":0,\"lon\":0}}",
+        "{\"mars\":null}", "{\"mars\":[18,3]}", "{\"mars\":{\"id\":\"olympusMons\"}}",
+        "{\"mars\":{\"id\":\"olympusMons\",\"lat\":\"18\",\"lon\":3}}",
+        "{\"mars\":{\"id\":\"olympusMons\",\"lat\":1e999,\"lon\":3}}", undefined, null, 42, {}])
+        assert.deepEqual(mars(raw), first("mars"), String(raw));
+    // A named place.
+    assert.deepEqual(mars("{\"mars\":{\"id\":\"olympusMons\",\"lat\":18.65,\"lon\":-133.8}}"), { id: "olympusMons", lat: 18.65, lon: -133.8 });
+    // Out of range: the latitude clamped, the longitude wrapped (180 → −180).
+    assert.deepEqual(mars("{\"mars\":{\"id\":\"\",\"lat\":95,\"lon\":180}}"), { id: "", lat: 90, lon: -180 });
+    assert.deepEqual(mars("{\"mars\":{\"id\":\"\",\"lat\":-100,\"lon\":-190}}"), { id: "", lat: -90, lon: 170 });
+    // An unknown id (or another body's) keeps the coordinates as coordinates.
+    assert.deepEqual(mars("{\"mars\":{\"id\":\"greatRedSpot\",\"lat\":5,\"lon\":6}}"), { id: "", lat: 5, lon: 6 });
+    assert.deepEqual(mars("{\"mars\":{\"lat\":5,\"lon\":6}}"), { id: "", lat: 5, lon: 6 });
+    // Several bodies, each its own; an unknown body key ignored.
+    const several = "{\"mars\":{\"id\":\"galeCrater\",\"lat\":-5.4,\"lon\":137.8},\"saturn\":{\"id\":\"northPole\",\"lat\":78,\"lon\":0},\"pluto\":{\"id\":\"x\",\"lat\":1,\"lon\":1}}";
+    assert.deepEqual(mars(several), { id: "galeCrater", lat: -5.4, lon: 137.8 });
+    assert.deepEqual(config.settingsFromValues({ Body: "saturn", BodyPlaces: several }).bodyPlace, { id: "northPole", lat: 78, lon: 0 });
+    assert.deepEqual(config.settingsFromValues({ Body: "moon", BodyPlaces: several }).bodyPlace, first("moon"), "the shown body's entry missing");
+    assert.equal(config.settingsFromValues({ Body: "earth", BodyPlaces: several }).bodyPlace, null);
+});
+
+test("the Earth's place is unaffected by BodyPlaces and the body", () => {
+    const earth = { PlaceChosen: true, PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03 };
+    const raw = "{\"mars\":{\"id\":\"olympusMons\",\"lat\":18.65,\"lon\":-133.8}}";
+    const expected = config.settingsFromValues(earth).place;
+    for (const body of config.CONFIG_BODIES)
+        assert.deepEqual(config.settingsFromValues(Object.assign({ Body: body, BodyPlaces: raw }, earth)).place, expected, body);
+    assert.deepEqual(config.settingsFromValues({ Body: "mars", BodyPlaces: raw }).place, { chosen: false, name: "", lat: 0, lon: 0 });
+});
+
+test("bodyPlacesWith round-trips and keeps the other bodies' valid entries", () => {
+    let values = {};
+    values.BodyPlaces = config.bodyPlacesWith(values, "mars", { id: "olympusMons", lat: 18.65, lon: -133.8 });
+    assert.equal(values.BodyPlaces, "{\"mars\":{\"id\":\"olympusMons\",\"lat\":18.65,\"lon\":-133.8}}");
+    values.BodyPlaces = config.bodyPlacesWith(values, "moon", { id: "", lat: 10, lon: 200 });
+    assert.equal(values.BodyPlaces,
+        "{\"moon\":{\"id\":\"\",\"lat\":10,\"lon\":-160},\"mars\":{\"id\":\"olympusMons\",\"lat\":18.65,\"lon\":-133.8}}",
+        "BODY_IDS order, longitude wrapped");
+    assert.deepEqual(config.settingsFromValues(Object.assign({ Body: "mars" }, values)).bodyPlace, { id: "olympusMons", lat: 18.65, lon: -133.8 });
+    assert.deepEqual(config.settingsFromValues(Object.assign({ Body: "moon" }, values)).bodyPlace, { id: "", lat: 10, lon: -160 });
+    // Replacing Mars keeps the Moon; an id of another body is stored as coordinates.
+    values.BodyPlaces = config.bodyPlacesWith(values, "mars", { id: "greatRedSpot", lat: 1, lon: 2 });
+    assert.deepEqual(config.settingsFromValues(Object.assign({ Body: "mars" }, values)).bodyPlace, { id: "", lat: 1, lon: 2 });
+    assert.deepEqual(config.settingsFromValues(Object.assign({ Body: "moon" }, values)).bodyPlace, { id: "", lat: 10, lon: -160 });
+    // Invalid and unknown stored entries are dropped.
+    const dropped = config.bodyPlacesWith({ BodyPlaces: "{\"pluto\":{\"lat\":1,\"lon\":1},\"venus\":{\"lat\":\"x\",\"lon\":1},\"uranus\":{\"id\":\"equator\",\"lat\":0,\"lon\":0}}" },
+        "jupiter", { id: "greatRedSpot", lat: -20, lon: -47 });
+    assert.equal(dropped, "{\"jupiter\":{\"id\":\"greatRedSpot\",\"lat\":-20,\"lon\":-47},\"uranus\":{\"id\":\"equator\",\"lat\":0,\"lon\":0}}");
+    for (const raw of ["", "{", "[]", null, undefined])
+        assert.equal(config.bodyPlacesWith({ BodyPlaces: raw }, "venus", { id: "equator", lat: 0, lon: 0 }), "{\"venus\":{\"id\":\"equator\",\"lat\":0,\"lon\":0}}");
+    assert.throws(() => config.bodyPlacesWith({}, "earth", { id: "", lat: 0, lon: 0 }), RangeError);
+    assert.throws(() => config.bodyPlacesWith({}, "mars", { id: "", lat: NaN, lon: 0 }), TypeError);
+    assert.throws(() => config.bodyPlacesWith({}, "mars", null), TypeError);
 });

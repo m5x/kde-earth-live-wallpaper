@@ -1064,7 +1064,8 @@ under it where they pass behind) with the ring map's opacity, and the halo added
 disc and the opaque parts of the rings hide the stars and the Milky Way behind them, the gaps of the
 rings let them through, and the halo adds light. The stars and the Milky Way keep the Earth's
 orientation, as upstream draws them for another body: `NightSky` reads the same camera parameters as
-Earth-fixed. Their exposure (`sky.mjs` `exposure`) is taken with the body's camera and Sun.
+Earth-fixed. Their exposure (`sky.mjs` `exposure`) is taken with the body's camera and Sun, the Sun
+of the motion's state (`bodylook.mjs` `bodyStateForMotion`: with the light-time in `fromEarth`).
 
 **Shading**, upstream's `planetMat`, `haloMat` and ring material:
 
@@ -1091,7 +1092,34 @@ Earth-fixed. Their exposure (`sky.mjs` `exposure`) is taken with the body's came
   ([Lunar eclipse](#lunar-eclipse)): the uniforms come from `skybodies.mjs` `moonEclipseUniforms` in
   the Moon's frame, with no Earth in front of it.
 
-There is no band flow (upstream's `STORMS`).
+### The band flow
+
+With the band animation on (`EarthView.bandAnimation`, configuration entry `BandAnimation`,
+[settings.md](settings.md#band-animation)), the cloud bands of Jupiter and Saturn flow against each
+other and Jupiter's Great Red Spot turns: upstream's `albedoAt` (`reference/earth-now/web/index.html`)
+with its `STORMS` amounts and vortices, in `body.frag`'s `albedoAt`:
+
+- the band term along u: `(sin(13·lat) · 0.65 + sin(6·lat + 1.3) · 0.35) · 0.0035`;
+- the vortex: `d = (uv − vortex.xy) · (2, 1)`, `w = exp(−|d|² / vortex.z²)`, the swirl
+  `(−d.y, d.x · 0.5) · w · 0.35` added; the whole flow times `flowAmt` (Jupiter 1, Saturn 0.6, whose
+  vortex of radius 0.001 at the pole changes nothing visible);
+- two phases half a cycle apart, `p0 = fract(flowTime)` and `p1 = fract(flowTime + 0.5)`, each tap
+  shifted by `flow · (p − 0.5)` and the two cross-faded with `|p0 − 0.5| · 2`, so the map never
+  stretches beyond half a cycle's flow and the weighted tap is unshifted at the phases 0 and 0.5.
+
+The package's map convention has v = 0 at the north pole, where upstream's three.js sphere has v = 1.
+So the latitude is `(0.5 − v) · π`, the swirl's v component changes sign, and the vortex is stored in
+`bodylook.mjs` as `v = 1 − upstream's v`: Jupiter's centre (0.369, 0.611) lies at 20° S, upstream's
+place "Great Red Spot" (−20, −47) (`tests/node/bodylook.test.mjs` computes `sphereUv` of that place;
+`tests/render/tst_bodies.qml` finds the vortex's motion there and not at 20° N). `flowTime` is
+`pacing.mjs` `bandPhase` of the scheduler's instant, latched per update with the other uniforms;
+the scheduler paces it by the one-pixel rule ([pacing.md](pacing.md#band-term)).
+
+The flow applies to the planet's map only, not to the ring strip. With the animation on, a pixel
+reads the map twice instead of once, both taps at the single tap's analytic level of detail. Off
+(`flowAmt` 0, the default, and always for the other bodies and the night sky's and the Earth & Moon
+view's Moon), `albedoAt` returns the single tap exactly as before and no flow uniform changes between
+frames.
 
 **Earth-only parts.** With another body there are no clouds (the cloud layer's mode is `off`: no
 cloud map, out of the live-cloud hub), no night map and so no city lights, no solar-eclipse geometry,
@@ -1126,7 +1154,8 @@ both orientations except Close-up):
 A ringless body covers the Earth's rect (the same radius). Saturn's zoom is halved, so its rect is
 larger than the Earth's only by the rings' extent; in Close-up at 3840×2160 the camera stands inside
 its bounding sphere and the rect is the whole frame. Per pixel the body shader makes one map tap (and
-for Saturn up to two ring taps); what that costs on real hardware is in
+for Saturn up to two ring taps; Jupiter and Saturn two map taps with the [band flow](#the-band-flow)
+on); what that costs on real hardware is in
 [measurement.md](measurement.md).
 
 **Measured** by `tests/render/tst_bodies.qml` ([Render tests](#render-tests)) with the grey fixture
@@ -1178,7 +1207,7 @@ variant.
 `precision highp int` for the whole shader, so the lunar-eclipse term, the ray–sphere and the
 ray–plane intersections all run at full precision; it carries `GL_EXT_shader_texture_lod`
 (`texture2DLodEXT` for the body map and the ring strip), and its GLSL 120 variant
-`GL_ARB_shader_texture_lod`. The compiled file is 10783 bytes. The eclipse term is `highp` in every target of `earth.frag.qsb`: the GLSL 100 es variant declares
+`GL_ARB_shader_texture_lod`. The compiled file is 11990 bytes. The eclipse term is `highp` in every target of `earth.frag.qsb`: the GLSL 100 es variant declares
 `precision highp float` (and `highp int`), the GLSL 120 and 150 variants carry no precision
 qualifiers (their floats are full precision), and the SPIR-V has no `RelaxedPrecision` decoration.
 To repeat the check after `tools/build.sh`:
@@ -1741,10 +1770,30 @@ position is computed in the test from `camera.mjs` and the body's Sun (`astronom
   normal-specular and both cloud `Image`s have an empty source and `Image.Null`, and the ring strip
   only for Saturn; with the Earth, `bodyMapImage` and `ringMapImage` are empty and `bodyEffect` is
   hidden.
+- **As seen from the Earth:** the Moon in `fromEarth` at the January 2026 first quarter
+  (2026-01-26 05:00 UTC, the hour of that month whose angle between the light-time Sun and sub-Earth
+  point is closest to 90° while waxing): the scheduler's target camera equals `cameraLatAt` and
+  `cameraLonAt` of `bodyStateForMotion`, and with the grey fixture map the point half a radius from
+  the disc's centre towards the projected Sun is lit (luminance 116) and the opposite one dark (10.7).
+- **The band flow:** Jupiter in Close-up over the Great Red Spot with the shipped map at 12:00:03 and
+  12:00:09 UTC on 2026-01-15, the phases 0.125 and 0.375: with the band animation on, 150 (landscape)
+  and 1361 (portrait) pixels differ by 3 or more in a channel (the bounds are half of these), and with
+  it off the two instants differ by at most 1 anywhere. Over the bands the flow moves the map by about
+  2 px in a quarter cycle at these sizes, so the threshold sits just above the still bands' difference.
+- **The vortex is at the Great Red Spot:** with a checkerboard map (`fixtures/planets-checker/`,
+  1024×512 in 8-px squares), Whole Earth zoomed to 0.82 so that the vortex's radius spans 8.1 px, the
+  camera at (0, −47) and the Sun overhead near longitude −47 (12:43 UTC), the mean channel difference
+  between two instants a quarter cycle apart within the vortex's radius around (−20, −47) is 16.96,
+  around the mirror point (20, −47) 7.74; it must be more than twice as large.
+- **Other bodies ignore the switch:** Mars renders identically with the band animation on and off,
+  and every reference case below renders with it off.
 
 The reference cases render the shipped maps, each body over the latitude of its first place
 ([camera.md](camera.md#views-for-another-body)) in Whole Earth with `motion: "sun"`, and are saved as
 `body-<case>-<orientation>.png`: `moon` (2026-01-28 20:00 UTC), `mercury`, `venus`, `jupiter`,
 `uranus` and `neptune` (2026-01-15 12:00), `mars` (2026-01-15 06:00), `saturn-rings-open`
 (2032-07-01 00:00, the Sun 26.7° south of the ring plane) and `saturn-ring-plane-crossing`
-(2025-05-15 00:00, the Sun 0.16° south of it).
+(2025-05-15 00:00, the Sun 0.16° south of it). `moon-fromearth` is the Moon in `fromEarth` at its
+January 2026 first quarter (2026-01-26 05:00 UTC), and `jupiter-bands-a` and `jupiter-bands-b` are
+Jupiter in Close-up over the Great Red Spot with the band animation, at 2026-01-15 12:00:03 and
+12:00:09 UTC.

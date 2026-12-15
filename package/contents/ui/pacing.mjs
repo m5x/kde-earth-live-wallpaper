@@ -33,11 +33,12 @@
 // from ./camera.mjs, GMST_HOURS_PER_DAY (the sky section), moonPositionEarthFixed (the Earth &
 // Moon section) and BODY_IDS, bodyState and bodyRotationDegPerDay (the bodies section) from
 // ./astronomy.mjs, and
-// shadowGeometry and shadowContour from ./shadow.mjs (the eclipse section). No top-level
-// await, no `import.meta`.
+// shadowGeometry and shadowContour from ./shadow.mjs (the eclipse section), and BAND_CYCLE_MS and
+// bodyLook from ./bodylook.mjs (the band term). No top-level await, no `import.meta`.
 
 import { BODY_IDS, GMST_HOURS_PER_DAY, bodyRotationDegPerDay, bodyState, moonPositionEarthFixed } from "./astronomy.mjs";
 import { cameraBasis, frameGeometry, projectToScreen } from "./camera.mjs";
+import { BAND_CYCLE_MS, bodyLook } from "./bodylook.mjs";
 import { shadowGeometry, shadowContour } from "./shadow.mjs";
 
 // --- Constants ----------------------------------------------------------------------
@@ -46,8 +47,13 @@ const DEG = Math.PI / 180;
 
 /** Default motion mode: stay above the place. */
 export const DEFAULT_MOTION = "fixed";
-/** Motion modes. */
+/** Motion modes of the Earth. */
 export const MOTIONS = Object.freeze(["orbit", "fixed", "sun"]);
+/**
+ * Motion modes of another body: the Earth's and "fromEarth" (as seen from the Earth: the camera over
+ * the body's sub-Earth point with the light-time; upstream's Motion.fromEarth).
+ */
+export const BODY_MOTIONS = Object.freeze(["orbit", "fixed", "sun", "fromEarth"]);
 /** Default upper bound of the frame rate, frames per second (upstream's cfg.fps). */
 export const DEFAULT_MAX_FPS = 30;
 /** Upper bound of the frame rate with the "maximum quality" switch on, frames per second (upstream's fps 60). */
@@ -80,10 +86,19 @@ function positive(name, value) {
     return value;
 }
 
-function checkMotion(motion) {
-    if (MOTIONS.indexOf(motion) < 0)
-        throw new RangeError("unknown motion " + JSON.stringify(motion) + "; expected one of " + MOTIONS.join(", "));
+// The motion, checked against the motions of body (motionsFor), or of any body when body is
+// undefined (cameraLonAt, cameraLatAt: no body argument).
+function checkMotion(motion, body) {
+    const motions = body === undefined ? BODY_MOTIONS : motionsFor(body);
+    if (motions.indexOf(motion) < 0)
+        throw new RangeError("unknown motion " + JSON.stringify(motion) + (body === undefined ? "" : " for " + body)
+            + "; expected one of " + motions.join(", "));
     return motion;
+}
+
+/** The motion modes of the body: MOTIONS for "earth", BODY_MOTIONS for any other body. */
+export function motionsFor(body) {
+    return body === "earth" ? MOTIONS : BODY_MOTIONS;
 }
 
 /** Wraps an angle into [−180, 180) degrees (upstream's wrap180). */
@@ -112,18 +127,26 @@ export function pixelRadius({ zoom, pitch, pixelWidth, pixelHeight }) {
  * (absolute) for "orbit", the sidereal rotation for "sun" (upstream), and the terminator
  * moving over the surface for "fixed". With another body (body one of astronomy.mjs BODY_IDS;
  * "earth", the default, is the above): the orbit speed for "orbit", the body's rotation
- * (|bodyRotationDegPerDay| / 86400, upstream) for "sun", and for "fixed" the body's terminator
- * over its surface, |subsolarLonRateDegPerSec(body, timeMs)|, for which timeMs is required.
+ * (|bodyRotationDegPerDay| / 86400, upstream) for "sun", for "fixed" the body's terminator
+ * over its surface, |subsolarLonRateDegPerSec(body, timeMs)|, and for "fromEarth" the faster of
+ * the surface passing under the camera, |subEarthLonRateDegPerSec(body, timeMs)|, and the
+ * terminator moving against the camera, |d(sun.lon − earth.lon)/dt| of the light-time state
+ * (fromEarthRates); timeMs is required for "fixed" and "fromEarth". "fromEarth" with the Earth is a
+ * RangeError.
  */
 export function motionDegPerSec({ motion, speed, body = "earth", timeMs }) {
-    checkMotion(motion);
     const other = checkBody(body) !== "earth";
+    checkMotion(motion, body);
     if (motion === "orbit")
         return Math.abs(finite("speed", speed));
     if (!other)
         return motion === "sun" ? SIDEREAL_DEG_PER_SEC : SOLAR_DEG_PER_SEC;
     if (motion === "sun")
         return Math.abs(bodyRotationDegPerDay(body)) / 86400;
+    if (motion === "fromEarth") {
+        const rates = fromEarthRates(body, timeMs);
+        return Math.max(Math.abs(rates.subEarth), Math.abs(rates.terminator));
+    }
     return Math.abs(subsolarLonRateDegPerSec(body, timeMs));
 }
 
@@ -180,17 +203,30 @@ export function framesPerMinuteWithMinuteTicks(intervalMs) {
  * - "orbit": orbitBaseLon + speed · (timeMs − orbitOriginMs) / 1000, a function of the
  *   instant only; positive speed moves the camera east;
  * - "fixed": the place, placeLon;
- * - "sun": subsolarLon + sunOffset.
- * The camera latitude is the place's latitude in every mode (upstream's targetLat).
+ * - "sun": subsolarLon + sunOffset;
+ * - "fromEarth" (another body only): the body's sub-Earth longitude with the light-time,
+ *   subEarthLon (bodylook.mjs bodyStateForMotion(...).earth.lon; upstream's targetLon).
+ * The camera latitude is cameraLatAt's.
  */
-export function cameraLonAt({ motion, placeLon, timeMs, orbitOriginMs, orbitBaseLon, speed, subsolarLon, sunOffset }) {
+export function cameraLonAt({ motion, placeLon, timeMs, orbitOriginMs, orbitBaseLon, speed, subsolarLon, sunOffset, subEarthLon }) {
     checkMotion(motion);
     if (motion === "orbit")
         return wrap180(finite("orbitBaseLon", orbitBaseLon)
             + finite("speed", speed) * (finite("timeMs", timeMs) - finite("orbitOriginMs", orbitOriginMs)) / 1000);
     if (motion === "sun")
         return wrap180(finite("subsolarLon", subsolarLon) + finite("sunOffset", sunOffset));
+    if (motion === "fromEarth")
+        return wrap180(finite("subEarthLon", subEarthLon));
     return wrap180(finite("placeLon", placeLon));
+}
+
+/**
+ * Camera latitude (degrees): the body's sub-Earth latitude with the light-time, subEarthLat, in
+ * "fromEarth", and the place's latitude, placeLat, in every other mode (upstream's targetLat).
+ */
+export function cameraLatAt({ motion, placeLat, subEarthLat }) {
+    checkMotion(motion);
+    return motion === "fromEarth" ? finite("subEarthLat", subEarthLat) : finite("placeLat", placeLat);
 }
 
 // --- Bodies -------------------------------------------------------------------------
@@ -219,12 +255,98 @@ function checkBody(body) {
  * outside BODY_IDS.
  */
 export function subsolarLonRateDegPerSec(body, timeMs) {
-    if (typeof body !== "string" || BODY_IDS.indexOf(body) < 0)
-        throw new RangeError("unknown body " + JSON.stringify(body) + "; expected one of " + BODY_IDS.join(", "));
+    checkOtherBody(body);
     finite("timeMs", timeMs);
     const before = bodyState(body, timeMs - SUBSOLAR_RATE_HALF_STEP_MS).sun.lon;
     const after = bodyState(body, timeMs + SUBSOLAR_RATE_HALF_STEP_MS).sun.lon;
     return wrap180(after - before) / (2 * SUBSOLAR_RATE_HALF_STEP_MS / 1000);
+}
+
+function checkOtherBody(body) {
+    if (typeof body !== "string" || BODY_IDS.indexOf(body) < 0)
+        throw new RangeError("unknown body " + JSON.stringify(body) + "; expected one of " + BODY_IDS.join(", "));
+    return body;
+}
+
+/**
+ * The signed rates of the motion "fromEarth" at the instant timeMs, degrees per second of
+ * simulated time, from the light-time states (astronomy.mjs bodyState with { lightTime: true }) at
+ * timeMs ± SUBSOLAR_RATE_HALF_STEP_MS: subEarth, the rate of the sub-Earth longitude (the camera's
+ * longitude), and terminator, the rate of the sub-solar longitude against it, d(sun.lon −
+ * earth.lon)/dt. TypeError for a non-finite timeMs, RangeError for a body outside BODY_IDS.
+ */
+export function fromEarthRates(body, timeMs) {
+    checkOtherBody(body);
+    finite("timeMs", timeMs);
+    const before = bodyState(body, timeMs - SUBSOLAR_RATE_HALF_STEP_MS, { lightTime: true });
+    const after = bodyState(body, timeMs + SUBSOLAR_RATE_HALF_STEP_MS, { lightTime: true });
+    const seconds = 2 * SUBSOLAR_RATE_HALF_STEP_MS / 1000;
+    return {
+        subEarth: wrap180(after.earth.lon - before.earth.lon) / seconds,
+        terminator: wrap180((after.sun.lon - after.earth.lon) - (before.sun.lon - before.earth.lon)) / seconds,
+    };
+}
+
+/**
+ * The signed rate of the body's sub-Earth longitude with the light-time (bodyState(...,
+ * { lightTime: true }).earth.lon, east-positive), degrees per second of simulated time, at the
+ * instant timeMs: the central difference over ±SUBSOLAR_RATE_HALF_STEP_MS (fromEarthRates).
+ */
+export function subEarthLonRateDegPerSec(body, timeMs) {
+    return fromEarthRates(body, timeMs).subEarth;
+}
+
+// --- Band term ----------------------------------------------------------------------
+// The flow of Jupiter's and Saturn's cloud bands (EarthView.bandAnimation, shaders/body.frag): its
+// phase follows the scheduler's instant, so it is a function of the simulated time like every
+// other motion, and its fastest displacement enters the one-pixel rule. docs/pacing.md "Band term".
+
+/**
+ * The band term's threshold, device pixels: the fastest point of the flow may move one pixel
+ * between two redraws, with no frame-rate floor (docs/decisions.md "Planets and Moon": the band
+ * animation enters the one-pixel rule; there is no fixed frame-rate floor).
+ */
+export const BAND_THRESHOLD_PX = 1;
+
+/**
+ * The band flow's phase at the instant timeMs (ms since the Unix epoch, simulated time): in
+ * [0, 1), one cycle per bodylook.mjs BAND_CYCLE_MS. The remainder is taken first, so the phase
+ * keeps full precision at epoch-scale instants. TypeError for a non-finite timeMs.
+ */
+export function bandPhase(timeMs) {
+    finite("timeMs", timeMs);
+    return (((timeMs % BAND_CYCLE_MS) + BAND_CYCLE_MS) % BAND_CYCLE_MS) / BAND_CYCLE_MS;
+}
+
+/**
+ * The fastest displacement of the body's band flow, radians of arc per second of simulated time
+ * (bodylook.mjs flow.maxRadPerCycle over one BAND_CYCLE_MS); 0 for a body without a flow (the Earth
+ * included).
+ */
+export function bandRadPerSec(body) {
+    const look = bodyLook(checkBody(body));
+    return look !== null && look.flow !== null ? look.flow.maxRadPerCycle * 1000 / BAND_CYCLE_MS : 0;
+}
+
+/**
+ * The band term of the redraw interval, real milliseconds: Infinity unless bandAnimation is true
+ * and the body has a band flow (Jupiter and Saturn), or with timeScale 0; otherwise the time until
+ * the flow's fastest point has moved BAND_THRESHOLD_PX device pixels on a globe of pixelRadius
+ * (zoom: the effective zoom, the body's fit included), clamped to [1000 / maxFps, maxIntervalMs].
+ * timeScale as in redrawIntervalMs. Unrounded.
+ */
+export function bandIntervalMs({ body, bandAnimation, zoom, pitch, pixelWidth, pixelHeight, maxFps, maxIntervalMs, timeScale = 1 }) {
+    checkBody(body);
+    checkBool("bandAnimation", bandAnimation);
+    positive("maxFps", maxFps);
+    positive("maxIntervalMs", maxIntervalMs);
+    finite("timeScale", timeScale);
+    const radPerSec = bandRadPerSec(body);
+    if (!bandAnimation || !(radPerSec > 0) || timeScale === 0)
+        return Infinity;
+    const radius = pixelRadius({ zoom: zoom, pitch: pitch, pixelWidth: pixelWidth, pixelHeight: pixelHeight });
+    const raw = 1000 * BAND_THRESHOLD_PX / (radPerSec * radius * Math.abs(timeScale));
+    return Math.min(maxIntervalMs, Math.max(1000 / maxFps, raw));
 }
 
 // --- Sky ----------------------------------------------------------------------------
@@ -282,16 +404,19 @@ export function skyEntersPacing(dark, rule = SKY_PACING) {
  * stars' Earth-fixed longitude decreases), and the bound on the Sun's motion in right
  * ascension for "sun" (the camera follows the Sun). With another body (body as in
  * motionDegPerSec) the stars keep the Earth's orientation while the camera follows the body's
- * sub-solar longitude in "sun": |GMST rate + subsolarLonRateDegPerSec(body, timeMs)| there, for
- * which timeMs is required; "fixed" and "orbit" are as for the Earth.
+ * sub-solar longitude in "sun": |GMST rate + subsolarLonRateDegPerSec(body, timeMs)| there, and
+ * its sub-Earth longitude in "fromEarth": |GMST rate + subEarthLonRateDegPerSec(body, timeMs)|; for
+ * both timeMs is required; "fixed" and "orbit" are as for the Earth.
  */
 export function skyDegPerSec({ motion, speed, body = "earth", timeMs }) {
-    checkMotion(motion);
     const other = checkBody(body) !== "earth";
+    checkMotion(motion, body);
     if (motion === "orbit")
         return Math.abs(finite("speed", speed) + GMST_DEG_PER_SEC);
     if (motion === "sun")
         return other ? Math.abs(GMST_DEG_PER_SEC + subsolarLonRateDegPerSec(body, timeMs)) : SUN_RA_MAX_DEG_PER_SEC;
+    if (motion === "fromEarth")
+        return Math.abs(GMST_DEG_PER_SEC + subEarthLonRateDegPerSec(body, timeMs));
     return GMST_DEG_PER_SEC;
 }
 

@@ -64,9 +64,10 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 `skyMoonMap`, `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase` and `debugLogPeriodMs` exist
 for tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
 configuration (`contents/config/main.xml`, group `General`) to `WallpaperView.qml`, which sets the
-body (with `Body`), the view, the camera parameters, the place (another body's first place), `motion`, `orbitSpeed`, `cloudMode`, `maxFps` (60 with
-`MaximumQuality`, otherwise 30), `minuteTicks` (with `InfoLine`), `nightSky` (with `NightSky`),
-`skyLabels` (with `SkyLabels`) and `debugFrameCounter` from it
+body (with `Body`), the view, the camera parameters, the place (for another body its place of
+`BodyPlaces`, else its first place), `motion`, `bandAnimation` (with `BandAnimation`), `orbitSpeed`,
+`cloudMode`, `maxFps` (60 with `MaximumQuality`, otherwise 30), `minuteTicks` (with `InfoLine`),
+`nightSky` (with `NightSky`), `skyLabels` (with `SkyLabels`) and `debugFrameCounter` from it
 ([camera.md](camera.md#configuration-entries)); the settings page writes these entries
 ([settings.md](settings.md)).
 
@@ -87,9 +88,11 @@ scheduler's `earthMoon` input as of the last update) and `effectiveBody` (its `b
 Moon's day term (`MOON_PACING`, `moonEntersPacing`, `moonIntervalMs` and the optional `moon` argument
 of `redrawIntervalWithSkyMs`), the eclipse section (`ECLIPSE_PACING`, `eclipsePxPerSec`,
 `eclipseIntervalMs`), the Earth & Moon section (`EARTH_MOON_PACING`, `skyPxPerSecBetween`,
-`earthMoonPxPerSec`, `earthMoonIntervalMs`) and the bodies section (`SUBSOLAR_RATE_HALF_STEP_MS`,
-`subsolarLonRateDegPerSec` and the optional `body` and `timeMs` arguments of `motionDegPerSec`,
-`redrawIntervalMs`, `skyDegPerSec`, `skyIntervalMs` and `redrawIntervalWithSkyMs`).
+`earthMoonPxPerSec`, `earthMoonIntervalMs`), the bodies section (`SUBSOLAR_RATE_HALF_STEP_MS`,
+`subsolarLonRateDegPerSec`, `subEarthLonRateDegPerSec`, `fromEarthRates`, `BODY_MOTIONS`,
+`motionsFor`, `cameraLatAt` and the optional `body` and `timeMs` arguments of `motionDegPerSec`,
+`redrawIntervalMs`, `skyDegPerSec`, `skyIntervalMs` and `redrawIntervalWithSkyMs`) and the band
+term (`BAND_THRESHOLD_PX`, `bandPhase`, `bandRadPerSec`, `bandIntervalMs`).
 
 ## Clock
 
@@ -102,9 +105,9 @@ the package that reads the clock; the cloud layer takes its time from `now()`.
 
 ## Motion modes
 
-`cameraLonAt` in `pacing.mjs`; the camera latitude is the place's latitude in every mode
-(upstream's `targetLat`), and the view parameters (zoom, pitch, heading, tilt, fov, shift) are the
-user's.
+`cameraLonAt` in `pacing.mjs`; the camera latitude (`cameraLatAt`) is the place's latitude in every
+mode but `fromEarth` (upstream's `targetLat`), and the view parameters (zoom, pitch, heading, tilt,
+fov, shift) are the user's.
 
 - **`fixed`** (default): `lon = wrap180(placeLon)`. The camera stays above the place; the picture
   changes only because the Earth turns under the sunlight.
@@ -118,8 +121,16 @@ user's.
   day side and the terminator are both in view.
 
 With [another body](#other-bodies) the same rules hold on that body: `fixed` stays above its place
-(the body's first place), `orbit` circles it at `orbitSpeed`, and `sun` follows the body's sub-solar
-longitude (`astronomy.mjs` `bodyState(body, t).sun.lon`), upstream's `targetLon` with `bodySun`.
+([place.md](place.md#places-on-other-bodies)), `orbit` circles it at `orbitSpeed`, and `sun` follows
+the body's sub-solar longitude (`bodylook.mjs` `bodyStateForMotion(body, "sun", t).sun.lon`, the state
+at the instant), upstream's `targetLon` with `bodySun`. A fourth mode applies to another body only
+(`pacing.mjs` `motionsFor`; `BODY_MOTIONS`):
+
+- **`fromEarth`** (as seen from the Earth): `lon = wrap180(subEarthLon)`, `lat = subEarthLat`, the
+  body's sub-Earth point with the light-time (`bodyStateForMotion(body, "fromEarth", t).earth`,
+  upstream's `cfg.motion === 'earth'`); [camera.md](camera.md#as-seen-from-the-earth). With the
+  Earth the scheduler's `effectiveMotion` is `fixed`, and the pure functions throw a `RangeError` for
+  `fromEarth` with the Earth.
 
 ## Redraw interval
 
@@ -150,8 +161,9 @@ fpm = frames per minute. Other views at 3840×2160: Close-up (zoom 2.2, pitch 20
 3436.6 ms / 3427.3 ms (orbit / fixed / sun); Horizon (zoom 4.2, pitch 66) reaches the 30 fps cap in
 `orbit` and takes 1072.3 ms in `fixed`; Far Out (zoom 0.3) 442.1 ms / 42 441.3 ms / 42 325.4 ms.
 No default view reaches `maxIntervalMs` at these sizes; a frozen clock (`timeScale` 0) or a still
-orbit (`orbitSpeed` 0) waits exactly `maxIntervalMs`. Another body's `degPerSec` is in
-[Other bodies](#other-bodies).
+orbit (`orbitSpeed` 0) waits exactly `maxIntervalMs`. Another body's `degPerSec`, `fromEarth`
+included, is in [Other bodies](#other-bodies); with the band animation on, Jupiter and Saturn add the
+[band term](#band-term).
 
 ## Sky motion
 
@@ -180,8 +192,10 @@ With [another body](#other-bodies) the stars keep the Earth's orientation (their
 longitude decreases at the GMST rate) while the camera stands on the body: `fixed` and `orbit` are as
 above, and in `sun`, where the camera follows the body's sub-solar longitude, the speed is
 `|GMST_DEG_PER_SEC + subsolarLonRateDegPerSec(body, t)|`, for Jupiter 0.005897 °/s (509.5 °/day) at
-2026-01-15 12:00 UTC. The dark test that gates the term (`sky.mjs` `exposureAt(lat, lon, t, body)`)
-uses the body's Sun.
+2026-01-15 12:00 UTC. In `fromEarth`, where the camera follows the sub-Earth longitude, it is
+`|GMST_DEG_PER_SEC + subEarthLonRateDegPerSec(body, t)|`, for Jupiter 0.005899 °/s (509.7 °/day) at
+that instant. The dark test that gates the term (`sky.mjs` `exposureAt(lat, lon, t, body, lightTime)`)
+uses the body's Sun of the motion's state, with the light-time in `fromEarth`.
 
 ### Image speed
 
@@ -519,6 +533,43 @@ For the fast rotators `fixed` and `sun` nearly coincide; the slow ones (the Moon
 wait the maximum interval except in Horizon. Jupiter in Horizon is the fastest still camera, 2.3
 frames per second against the Earth's 0.9 in the same view.
 
+**`fromEarth`.** The camera follows the sub-Earth point, so the surface passes under it at the
+sub-Earth longitude rate and the terminator moves against it at the rate of `sun.lon − earth.lon`.
+`fromEarthRates(body, t)` gives both from the light-time states at `t ± 30 min`
+(`subEarthLonRateDegPerSec` is the first), and `degPerSec` is the larger magnitude. Upstream paces
+this motion by the rotation; sampled over an hour, the sub-Earth rate is within 2 % of the rotation for
+Mars to Neptune. At 2026-01-15 12:00 UTC (degrees per day; `tests/node/fromearth.test.mjs`):
+
+| Body | Sub-Earth rate | Terminator against the camera | `degPerSec` · 86400 |
+|---|---|---|---|
+| Moon | −1.204 | −10.978 | 10.978 |
+| Mercury | −4.510 | 1.265 | 4.510 |
+| Venus | 2.739 | 0.324 | 2.739 |
+| Mars | −350.163 | −0.161 | 350.163 |
+| Jupiter | −870.660 | 0.216 | 870.660 |
+| Saturn | −810.657 | −0.039 | 810.657 |
+| Uranus | 501.103 | 0.029 | 501.103 |
+| Neptune | −541.070 | −0.014 | 541.070 |
+
+For the Moon the terminator's motion binds: its near side faces the Earth, so the sub-Earth point
+barely moves. Frames per minute at 3840×2160 and real time, the defaults, at that instant (the same at
+2160×3840):
+
+| Body | Whole Earth | Close-up | Horizon | Side View | Far Out |
+|---|---|---|---|---|---|
+| Moon | 1.0 | 1.0 | 1.7 | 1.0 | 1.0 |
+| Mercury, Venus | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| Mars | 2.8 | 17.0 | 54.4 | 5.7 | 1.4 |
+| Jupiter | 7.1 | 42.2 | 135.3 | 14.2 | 3.4 |
+| Saturn (zoom × 0.5) | 3.3 | 19.7 | 63.0 | 6.6 | 1.6 |
+| Uranus | 4.1 | 24.3 | 77.9 | 8.2 | 2.0 |
+| Neptune | 4.4 | 26.2 | 84.1 | 8.9 | 2.1 |
+
+1.0 is the maximum interval of 60 s. For the fast rotators `fromEarth` costs what `fixed` costs.
+Measured as the pacing tests measure (`tests/pacing/tst_bodies.qml` `test_fromEarthRate`, the time
+warp making the interval 100 ms, Whole Earth at 3840×2160): Jupiter and the Moon 19 frames in 2000 ms
+against the expected 20.
+
 Measured as the pacing tests measure (`tests/pacing/tst_bodies.qml`, the time warp making the
 interval 100 ms): Jupiter in `sun` at 3840×2160 and 2160×3840 and Mars in `fixed` at 3840×2160,
 20 frames in 2000 ms against the expected 20.
@@ -530,6 +581,44 @@ nothing afterwards with a frozen clock. Each update renders one frame; when a ne
 first drawn Qt Quick's texture provider asks for one frame more, so a switch to another body drew 3
 frames and back to the Earth 2. While paused a change of the body costs nothing; the resume update
 makes the switch.
+
+## Band term
+
+With the band animation on (`BandAnimation`, [settings.md](settings.md#band-animation)), the cloud
+bands of Jupiter and Saturn flow ([renderer.md](renderer.md#the-band-flow)), and their motion enters
+the one-pixel rule ([decisions.md](decisions.md#planets-and-moon), "Band animation"): no fixed
+frame-rate floor and no timer of its own.
+
+- `bandPhase(t)` = `((t mod 24000) + 24000) mod 24000 / 24000`, the flow's phase in [0, 1) at the
+  scheduler's instant (one cycle, `bodylook.mjs` `BAND_CYCLE_MS`, is 24 s of simulated time:
+  upstream's `flowTime = sec / 24`). The modulo comes first, so the phase keeps full precision at
+  epoch-scale times. The phase follows the simulated clock, so `timeScale` speeds it up and a frozen
+  clock stops it.
+- `bandRadPerSec(body)` = `flow.maxRadPerCycle · 1000 / BAND_CYCLE_MS`: the fastest displacement of
+  the flow anywhere on the map (vortex included), radians of arc per simulated second.
+  `maxRadPerCycle` (`bodylook.mjs`) is the maximum of `hypot(fx · 2π, fy · π)` of the shader's flow
+  vector with the amount applied, rounded up at 4 significant digits from a dense scan: Jupiter
+  0.03654, Saturn 0.0132, so 0.0015225 and 0.00055 rad/s.
+- `bandIntervalMs({ body, bandAnimation, zoom, pitch, pixelWidth, pixelHeight, maxFps, maxIntervalMs,
+  timeScale })` = `1000 · BAND_THRESHOLD_PX / (bandRadPerSec · radius · |timeScale|)` with the globe's
+  `radius` (zoom × the body's fit), clamped to `[1000 / maxFps, maxIntervalMs]`; `Infinity` unless
+  `bandAnimation` is true and the body has a flow, and for a frozen clock. `BAND_THRESHOLD_PX` is 1.
+- `RedrawScheduler.qml` arms its timer with the shorter of its interval and the band term. Off, the
+  term is absent: the interval is the body rule's exactly, no flow uniform changes between frames, and
+  the shader reads the map once per pixel. Paused, nothing is drawn, as always.
+
+Frames per minute at real time, the defaults (`maxFps` 30), motion `fixed`, at 2026-01-15 12:00 UTC
+(`tests/node/bands.test.mjs`; the same at 3840×2160 and 2160×3840):
+
+| Body | Whole Globe, on (off) | Close-up, on (off) | Far Out, on (off) |
+|---|---|---|---|
+| Jupiter | 61.2 (7.1) | 365.5 (42.2) | 29.6 (3.4) |
+| Saturn (zoom × 0.5) | 11.0 (3.3) | 66.0 (19.7) | 5.3 (1.6) |
+
+Measured as the pacing tests measure (`tests/pacing/tst_bodies.qml` `test_bandTerm`, the time warp
+making the band term 100 ms): Jupiter and Saturn in Whole Earth and Close-up at 3840×2160 and
+2160×3840 counted 19 to 20 frames in 2000 ms against the expected 20; with the term off (Jupiter
+without the switch, Mars, the Moon and Uranus with it) the count follows the body rule.
 
 ## Scheduling
 
@@ -789,6 +878,17 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
 
 ## Tests
 
+- `tests/node/fromearth.test.mjs`: the `fromEarth` camera against the Horizons fixtures, its rates
+  against independent ±1 min differences and the rotation (no aliasing), the max rule, the sky's
+  term in `fromEarth`, and the Earth's functions unchanged. `tests/node/bands.test.mjs`: `bandPhase`
+  at fixed instants, `bandIntervalMs` against an independent computation from `maxRadPerCycle` per
+  body, view and orientation, `Infinity` without the term, the clamps, no clock read, and the
+  exposure with the light-time.
+- `tests/pacing/tst_bodies.qml`: the band term for Jupiter and Saturn and its absence otherwise
+  (`test_bandTerm`), zero updates and frames while paused (`test_bandPaused`), a toggle while running
+  (`test_bandToggle`) and the `fromEarth` rate (`test_fromEarthRate`), besides the switch, the release
+  order and the rates of [Other bodies](#other-bodies).
+
 - `tests/node/pacing.test.mjs`: the one-pixel rule for each motion mode at the four sizes above,
   equal pacing of landscape and portrait frames (also at a non-zero pitch), the 30 and 60 fps caps,
   the maximum interval, the pitch factor and zoom clamp, time warp, the wall-clock motion modes,
@@ -858,7 +958,9 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
 - `tests/pacing/tst_wallpaperview.qml` ([camera.md](camera.md#tests), [place.md](place.md#tests)):
   the configured view with plain JavaScript objects as configuration, among them the `Body` entry
   (another body over its first place without a flight, `earthMoon` acting as `wholeEarth` with
-  another body, a wrongly cased body acting as the Earth, the info line without the Earth's items).
+  another body, a wrongly cased body acting as the Earth, the info line with the body's items, the
+  last place per body across switches, `fromEarth` acting as `fixed` with the Earth, and
+  `BandAnimation` per body).
 - `tests/node/pacing.bodies.test.mjs`: the [bodies section](#other-bodies). The sub-solar rate of
   every body at 2026-01-15 12:00, 2032-07-01 00:00 and 2025-05-15 00:00 UTC against an independent
   ±1 min difference of `bodyState` (within 0.5 %), within 1 % of the rotation for Mars and the giant

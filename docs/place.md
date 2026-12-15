@@ -1,7 +1,8 @@
 # Your place
 
 The place under the camera: chosen by the user, or derived offline from the system. Also the
-bundled city list, its search and the quick places, which the settings page uses. No network and no
+bundled city list, its search and the quick places, which the settings page uses, and the named
+places on the other bodies. No network and no
 location service are involved ([decisions.md](decisions.md#your-place)).
 
 Files:
@@ -166,6 +167,47 @@ most 0.75 ms. The tests' budget is one 60 Hz frame (16 ms) per query in both eng
 `place.mjs` `QUICK_PLACES`, listed in [decisions.md](decisions.md#your-place): stable ids, English
 names (the settings page translates them) and coordinates.
 
+## Places on other bodies
+
+While the Moon or a planet is shown ([camera.md](camera.md#views-for-another-body)), the camera
+stands over a place on that body. Each body has upstream's named places (`Planet.places` in
+`reference/earth-now/app/main.swift`), in `bodylook.mjs` `BODY_PLACES`; the first is the body's
+default. Coordinates are planetocentric, latitude north-positive and longitude east-positive:
+
+| Body | Places (latitude, longitude) |
+|---|---|
+| Moon | Near Side (0, 0), Apollo 11 (0.67, 23.47), Tycho (−43.3, −11.2), Mare Imbrium (32.8, −15.6), Far Side (0, 180), South Pole (−85, 0) |
+| Mercury | Equator (0, 0), Caloris Basin (30.5, −170.2), North Pole (80, 0) |
+| Venus | Equator (0, 0), North Pole (75, 0), South Pole (−75, 0) |
+| Mars | Valles Marineris (−13.9, −59.2), Olympus Mons (18.65, −133.8), Jezero Crater (18.4, 77.5), Gale Crater (−5.4, 137.8), North Pole (85, 0) |
+| Jupiter | Great Red Spot (−20, −47), Equator (0, 0), North Pole (75, 0) |
+| Saturn | Ring View (−25, 0), Equator (0, 0), North Pole (78, 0) |
+| Uranus | North Pole (75, 0), Equator (0, 0) |
+| Neptune | Equator (0, 0), South Pole (−75, 0) |
+
+The settings page shows the shown body's places as buttons and takes coordinates as for the Earth;
+there is no city search and no default place for another body ([settings.md](settings.md#place)).
+The place names are translatable (`BodyNames.qml`).
+
+**`BodyPlaces`** keeps the last place of each body other than the Earth, as a JSON object of body id
+to `{ "id", "lat", "lon" }`, for example
+`{"mars":{"id":"olympusMons","lat":18.65,"lon":-133.8},"saturn":{"id":"ringView","lat":-25,"lon":0}}`.
+`id` is a place id of `BODY_PLACES` or `""` for coordinates. The settings page writes it
+(`config.mjs` `bodyPlacesWith`: the other bodies' valid entries kept, in `BODY_IDS` order); it has no
+control of its own. `config.mjs` `settingsFromValues` reads the shown body's entry:
+
+- the entry must be a string holding a JSON object, and the body's value an object with numbers
+  `lat` and `lon` (finite JSON numbers; strings are rejected); the latitude is
+  clamped to [−90, 90] and the longitude wrapped into [−180, 180), so the Moon's Far Side (0, 180) is
+  stored and read as (0, −180), the same place;
+- an `id` that does not name one of the body's places becomes `""`, the coordinates kept;
+- anything else (an empty string, invalid JSON, an array, `null`, a missing body entry, coordinates
+  that are not numbers) gives the body's first place.
+
+The Earth's place stays in its own entries (`PlaceChosen`, `PlaceName`, `PlaceLatitude`,
+`PlaceLongitude`): showing another body and coming back to the Earth keeps it, and switching bodies
+writes nothing but `Body`. While another body is shown, `WallpaperView` resolves no default place.
+
 ## Rebuilding the data
 
 ```sh
@@ -190,4 +232,9 @@ download.
 - `tests/qml/tst_places.qml`: Qt Quick loads the modules and both data files, gets Node's answers and
   meets the per-query budget in V4.
 - `tests/pacing/tst_wallpaperview.qml`: chosen place without the default-place `Loader`; the default
-  place as the first camera, without a flight.
+  place as the first camera, without a flight; the last place per body across body switches, and the
+  default place resolved only while the Earth is shown without a chosen place.
+- `tests/node/bodylook.test.mjs`: `BODY_PLACES` against upstream's `Planet.places` (count, order,
+  coordinates, names); `tests/node/config.test.mjs`: every `BodyPlaces` state and `bodyPlacesWith`.
+- `tests/settings/tst_settingspage.qml`: the body's place buttons in upstream's order, the last place
+  per body across switches on the page, body coordinates.

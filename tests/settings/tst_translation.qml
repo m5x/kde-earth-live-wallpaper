@@ -5,7 +5,8 @@
 // one run that every visible text of the settings page and of the info line goes through the
 // domain, that the template extraction finds the qualified tr.i18nc(...) calls, and that numbers,
 // dates and coordinates follow the system locale; and that every constellation name and common
-// name of the night sky (SkyNames.qml) goes through the domain while designations do not. Any
+// name of the night sky (SkyNames.qml) goes through the domain while designations do not; with
+// another body shown, the page's body texts and the info line's body items too. Any
 // warning fails a test.
 import QtQuick
 import QtTest
@@ -15,7 +16,7 @@ Item {
     id: root
 
     width: 640
-    height: 2900
+    height: 3400
 
     TestCase {
         id: testCase
@@ -52,8 +53,19 @@ Item {
             compare(Qt.locale().name, "de_DE");
         }
 
-        function test_everyPageTextIsTranslated() {
-            const host = createHost({ PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09, PlaceLongitude: 14.42 });
+        function test_everyPageTextIsTranslated_data() {
+            return [{ tag: "earth", values: {} },
+                { tag: "jupiter", values: { Body: "jupiter", View: "sideView", Motion: "fromEarth", BandAnimation: true } },
+                { tag: "moon", values: { Body: "moon", View: "sideView", Motion: "sun",
+                    BodyPlaces: '{"moon":{"id":"apollo11","lat":0.67,"lon":23.47}}' } }];
+        }
+
+        // Every visible text of the page, with the Earth and with another body shown (the body radios,
+        // the body's place buttons, "Whole Globe", "Globe position:", the Motion texts for a body, the
+        // clouds note and the band switch with its help).
+        function test_everyPageTextIsTranslated(data) {
+            const host = createHost(Object.assign({ PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09, PlaceLongitude: 14.42 },
+                data.values));
             const texts = visibleTexts(host.page);
             verify(texts.length > 50, texts.length + " visible texts");
             const untranslated = [];
@@ -65,9 +77,28 @@ Item {
                     untranslated.push(t.text);
             }
             compare(untranslated.join(" | "), "", "every visible text comes from the catalog");
+            compare(findChild(host.page, "body_saturn").text, "⟦Saturn⟧");
             const active = findChild(host.page, "activePlace").text;
-            verify(active.indexOf("50,09° N") >= 0 && active.indexOf("14,42° E") >= 0,
-                "coordinates in the German number format: " + active);
+            if (data.tag === "earth") {
+                verify(active.indexOf("50,09° N") >= 0 && active.indexOf("14,42° E") >= 0,
+                    "coordinates in the German number format: " + active);
+                compare(findChild(host.page, "viewWholeEarth").text, "⟦Whole Earth⟧");
+            } else {
+                compare(findChild(host.page, "viewWholeEarth").text, "⟦Whole Globe⟧");
+                verify(visibleTexts(host.page).some(t => t.text === "⟦Globe position:⟧"), "the Side View row's label");
+                compare(findChild(host.page, "motionFromEarth").text, "⟦As seen from the Earth⟧");
+                compare(findChild(host.page, "cloudsEarthOnly").text, "⟦Clouds are shown on the Earth only.⟧");
+            }
+            if (data.tag === "jupiter") {
+                compare(findChild(host.page, "bodyPlace_greatRedSpot").text, "⟦Great Red Spot⟧");
+                compare(findChild(host.page, "bandAnimationSwitch").text, "⟦Let the cloud bands flow⟧");
+                verify(findChild(host.page, "bandAnimationHelp").visible);
+                verify(active.indexOf("⟦Great Red Spot⟧") >= 0 && active.indexOf("20,00° S") >= 0, active);
+            }
+            if (data.tag === "moon") {
+                compare(findChild(host.page, "bodyPlace_apollo11").text, "⟦Apollo 11⟧");
+                verify(active.indexOf("⟦Apollo 11⟧") >= 0 && active.indexOf("0,67° N") >= 0, active);
+            }
             const notice = findChild(host.page, "eumetsatNotice").text;
             compare(notice, "⟦Contains modified EUMETSAT data⟧");
         }
@@ -151,6 +182,18 @@ Item {
                 minuteMs: Date.UTC(2025, 2, 14, 4, 9, 0) });
             verify(beforeLunar.text.indexOf("Lunar eclipse") < 0, beforeLunar.text);
             verify(beforeLunar.text.endsWith("⟧⟧"), beforeLunar.text);
+            // Another body: its name, where the Sun is overhead on it and its distance, in the
+            // German number format; for the Moon in km with grouping, and the lunar-eclipse notice.
+            const jupiter = createTemporaryObject(component, root, { placeName: "Prague", body: "jupiter", motion: "fixed",
+                minuteMs: Date.UTC(2026, 0, 15, 12, 0, 0) });
+            console.log("translation: info line for Jupiter \"" + jupiter.text + "\"");
+            verify(/^⟦Jupiter⟧⟦  ·  ⟧15\.01\.26 12:00⟦  ·  ⟧⟦Sun overhead at ⟦\d+,\d° [NS]⟧, ⟦\d+,\d° [EW]⟧⟧⟦  ·  ⟧⟦\d+,\d\d AU from the Earth⟧$/
+                .test(jupiter.text), jupiter.text);
+            const moon = createTemporaryObject(component, root, { body: "moon", motion: "fromEarth",
+                minuteMs: Date.UTC(2025, 2, 14, 6, 58, 0) });
+            console.log("translation: info line for the Moon \"" + moon.text + "\"");
+            verify(/^⟦Moon⟧⟦  ·  ⟧14\.03\.25 06:58⟦  ·  ⟧⟦Sun overhead at ⟦\d+,\d° [NS]⟧, ⟦\d+,\d° [EW]⟧⟧⟦  ·  ⟧⟦\d{3}\.\d{3} km from the Earth⟧⟦  ·  ⟧⟦Lunar eclipse in progress⟧$/
+                .test(moon.text), moon.text);
             // The template the pseudo catalog was built from holds the notice with its context.
             const xhr = new XMLHttpRequest();
             xhr.open("GET", Qt.resolvedUrl("../../build/settings/plasma_wallpaper_io.github.m5x.earthlive.pot"), false);

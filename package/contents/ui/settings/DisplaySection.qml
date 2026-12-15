@@ -5,7 +5,10 @@
 // quality" switch (60 frames per second during camera motion instead of 30), each with what it
 // costs. The night sky is on by default, the others are off (docs/decisions.md "Defaults"). The
 // constellations switch can be used only while the night sky is on; turning the night sky off
-// keeps the constellations choice. See docs/settings.md.
+// keeps the constellations choice. With Jupiter or Saturn shown (Body section) a band animation
+// switch lets their cloud bands flow (BandAnimation, off by default); it is hidden for every other
+// body and keeps its stored value while hidden. With another body the info line's help names the
+// body's items. See docs/settings.md.
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
@@ -44,12 +47,16 @@ Kirigami.FormLayout {
     }
 
     QQC2.Label {
+        objectName: "infoLineHelp"
         Layout.fillWidth: true
         Layout.maximumWidth: section.textWidth
         wrapMode: Text.WordWrap
         font: Kirigami.Theme.smallFont
-        text: tr.i18nc("@info",
-            "Shows your place, the date and time, where the Sun is overhead and whether the clouds are live, at the bottom left of the wallpaper. It changes once a minute, so a still camera then redraws at least once a minute.")
+        text: Logic.earthShown(section.values)
+            ? tr.i18nc("@info",
+                "Shows your place, the date and time, where the Sun is overhead and whether the clouds are live, at the bottom left of the wallpaper. It changes once a minute, so a still camera then redraws at least once a minute.")
+            : tr.i18nc("@info info line with another body than the Earth",
+                "Shows the body, the date and time, where the Sun is overhead on it and its distance from the Earth, at the bottom left of the wallpaper. It changes once a minute, so a still camera then redraws at least once a minute.")
     }
 
     QQC2.Switch {
@@ -108,5 +115,25 @@ Kirigami.FormLayout {
         font: Kirigami.Theme.smallFont
         text: tr.i18nc("@info",
             "Up to 60 frames per second instead of 30 while the camera flies or orbits fast; uses more power. A still camera is not affected.")
+    }
+
+    QQC2.Switch {
+        objectName: "bandAnimationSwitch"
+        visible: Logic.bandAnimationAvailable(section.values)
+        Kirigami.FormData.label: tr.i18nc("@label the cloud bands of Jupiter and Saturn", "Bands:")
+        text: tr.i18nc("@option:check", "Let the cloud bands flow")
+        checked: Logic.bandAnimationOn(section.values)
+        onToggled: section.writeRequested({ BandAnimation: checked })
+    }
+
+    QQC2.Label {
+        objectName: "bandAnimationHelp"
+        visible: Logic.bandAnimationAvailable(section.values)
+        Layout.fillWidth: true
+        Layout.maximumWidth: section.textWidth
+        wrapMode: Text.WordWrap
+        font: Kirigami.Theme.smallFont
+        text: tr.i18nc("@info",
+            "The cloud bands flow slowly and Jupiter's Great Red Spot turns. The wallpaper then redraws whenever the bands have moved by one pixel, which uses more power.")
     }
 }

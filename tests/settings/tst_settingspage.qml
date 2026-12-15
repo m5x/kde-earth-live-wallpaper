@@ -10,6 +10,10 @@
 //   the night sky and the constellations included;
 // - the Earth & Moon view: fine-tuning disabled with its note, the Place and Motion notes, nothing
 //   written by a slide attempt, the radio's text with its ampersand;
+// - the Body section and the sections per body: what each section shows for each body at both
+//   widths (no leftover Earth-only item or form label), the band switch for Jupiter and Saturn
+//   only, keyboard use, the last place per body across switches, and the wallpaper showing the
+//   body, its place, "As seen from the Earth" and the band animation the page wrote;
 // - the screen locker's Defaults restores the documented defaults in the page and its controls;
 // - place search through the UI, quick places and validated manual coordinates;
 // - shipped copy: the EUMETSAT notice, the Earth Now credit, the sky data credit, the "not
@@ -24,13 +28,15 @@ import "../../build/package/contents/ui/camera.mjs" as Camera
 import "../../build/package/contents/ui/citysearch.mjs" as CitySearch
 import "../../build/package/contents/ui/clouds.mjs" as Clouds
 import "../../build/package/contents/ui/settingslogic.mjs" as Logic
+import "../../build/package/contents/ui/bodylook.mjs" as BodyLook
+import "../../build/package/contents/ui/pacing.mjs" as Pacing
 import "../../build/package/contents/data/cities.mjs" as Cities
 
 Item {
     id: root
 
     width: 640
-    height: 2900
+    height: 3400
 
     TestCase {
         id: testCase
@@ -40,6 +46,7 @@ Item {
 
         // The section objectNames, in page order, with their screenshot names.
         readonly property var sections: [
+            { objectName: "bodySection", file: "body" },
             { objectName: "viewSection", file: "view" },
             { objectName: "placeSection", file: "place" },
             { objectName: "motionSection", file: "motion" },
@@ -75,6 +82,8 @@ Item {
 
         function click(host, name) {
             const item = find(host, name);
+            // A Flow (the body radios, the place buttons) places its children on its polish.
+            tryVerify(() => !isPolishScheduled(item.parent), 2000, name + "'s parent is laid out");
             verify(item.visible && item.enabled, name + " is visible and enabled");
             mouseClick(item);
             return item;
@@ -135,6 +144,39 @@ Item {
             fail("city " + name + " not in the list");
         }
 
+        // The visible items that extend beyond the page's right edge, as a text ("" for none).
+        function overflow(page) {
+            const offenders = [];
+            const walk = item => {
+                if (!item.visible)
+                    return;
+                const right = item.mapToItem(page, item.width, 0).x;
+                if (item.width > 0 && right > page.width + 1)
+                    offenders.push((item.objectName || item.toString()) + " ends at " + right.toFixed(0));
+                for (let i = 0; i < item.children.length; ++i)
+                    walk(item.children[i]);
+            };
+            walk(page);
+            return offenders.join("; ");
+        }
+
+        // Upstream's order of the bodies on the Body section, without the Sun.
+        readonly property var bodyOrder: ["mercury", "venus", "earth", "moon", "mars", "jupiter", "saturn", "uranus", "neptune"]
+
+        // The ids of the visible body place buttons, in their order on the page.
+        function bodyPlaceButtons(host) {
+            const flow = find(host, "bodyPlaces");
+            const ids = [];
+            if (!flow.visible)
+                return ids;
+            for (let i = 0; i < flow.children.length; ++i) {
+                const child = flow.children[i];
+                if (child.visible && String(child.objectName).indexOf("bodyPlace_") === 0)
+                    ids.push(child.objectName.slice("bodyPlace_".length));
+            }
+            return ids;
+        }
+
         function localPath(relative) {
             return decodeURIComponent(Qt.resolvedUrl(relative).toString().replace(/^file:\/\//, ""));
         }
@@ -159,7 +201,7 @@ Item {
             for (const e of host.entries)
                 compare(cfg(host, e.name), e.defaultValue, e.name + " starts at its default");
             verify(page.implicitHeight > 0);
-            compare(page.formLayout.length, 6);
+            compare(page.formLayout.length, 7);
             for (const s of sections)
                 verify(findChild(page, s.objectName).visible, s.objectName);
             verify(!host.unsavedChanges);
@@ -203,8 +245,16 @@ Item {
                 { tag: "sky labels off", initial: { SkyLabels: true }, click: "skyLabelsSwitch", expect: { SkyLabels: false } },
                 { tag: "frame counter", click: "frameCounterSwitch", expect: { DebugFrameCounter: true } },
                 { tag: "default place", initial: { PlaceChosen: true, PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03 },
-                    click: "useDefaultPlace", expect: { PlaceChosen: false } }
-            ];
+                    click: "useDefaultPlace", expect: { PlaceChosen: false } },
+                { tag: "motion from earth", initial: { Body: "mars" }, click: "motionFromEarth", expect: { Motion: "fromEarth" }, only: true },
+                { tag: "body place olympus mons", initial: { Body: "mars" }, click: "bodyPlace_olympusMons",
+                    expect: { BodyPlaces: '{"mars":{"id":"olympusMons","lat":18.65,"lon":-133.8}}' }, only: true },
+                { tag: "bands jupiter", initial: { Body: "jupiter" }, click: "bandAnimationSwitch", expect: { BandAnimation: true }, only: true },
+                { tag: "bands saturn", initial: { Body: "saturn", BandAnimation: true }, click: "bandAnimationSwitch",
+                    expect: { BandAnimation: false }, only: true }
+            ].concat(bodyOrder.map(id => ({
+                tag: "body " + id, initial: id === "earth" ? { Body: "mars" } : {}, click: "body_" + id, expect: { Body: id }, only: true
+            })));
         }
 
         function test_control_data() {
@@ -218,6 +268,7 @@ Item {
 
         function test_control(data) {
             const host = createHost(data.protocol, data.initial);
+            const before = host.values();
             let expect = data.expect;
             if (data.slider) {
                 const slider = slide(host, data.slider, data.fraction);
@@ -249,6 +300,16 @@ Item {
                     compare(host.map.value(key), cfg(host, key), key + " applied");
             } else {
                 verify(host.configurationChangedCount > 0);
+            }
+            // Nothing but the expected entries is written.
+            if (data.only) {
+                const after = host.values();
+                for (const key in after) {
+                    if (!(key in expect))
+                        compare(after[key], before[key], key + " unchanged");
+                }
+                if (data.protocol === "kcm")
+                    compare(host.mapWrites.join(","), Object.keys(expect).join(","), "the entries written");
             }
         }
 
@@ -464,8 +525,7 @@ Item {
             return [{ tag: "desktop" }, { tag: "kcm" }];
         }
 
-        // Body has no control on the page: a change of another entry and Apply keep the stored body,
-        // and the page never writes it.
+        // A change of another entry and Apply keep the stored body: only the Body section writes it.
         function test_bodyKeptOnApply(data) {
             const host = createHost(data.tag, { Body: "saturn" });
             compare(cfg(host, "Body"), "saturn");
@@ -484,7 +544,8 @@ Item {
         // --- Defaults ----------------------------------------------------------------------------
 
         function test_defaults() {
-            const host = createHost("kcm", { View: "horizon", Motion: "sun", Clouds: "off", InfoLine: true, PlaceChosen: true,
+            const host = createHost("kcm", { Body: "jupiter", BandAnimation: true,
+                BodyPlaces: '{"jupiter":{"id":"equator","lat":0,"lon":0}}', View: "horizon", Motion: "sun", Clouds: "off", InfoLine: true, PlaceChosen: true,
                 PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03, NightSky: false, SkyLabels: true });
             slide(host, "pitchSlider", 0.3);
             click(host, "maximumQualitySwitch");
@@ -520,6 +581,219 @@ Item {
             verify(find(host, "skyLabelsSwitch").enabled);
             verify(!find(host, "resetToView").enabled);
             verify(!find(host, "useDefaultPlace").visible);
+            compare(cfg(host, "Body"), "earth");
+            compare(cfg(host, "BandAnimation"), false);
+            compare(cfg(host, "BodyPlaces"), "");
+            verify(find(host, "body_earth").checked);
+            compare(bodyPlaceButtons(host).length, 0, "no body place button");
+            verify(!find(host, "bandAnimationSwitch").visible);
+            verify(find(host, "placeSearch").visible);
+        }
+
+        // --- Body ----------------------------------------------------------------------------
+
+        function test_sectionsPerBody_data() {
+            const rows = [];
+            for (const width of [{ tag: "30 grid units", units: 30 }, { tag: "640 px", px: 640 }]) {
+                for (const id of bodyOrder)
+                    rows.push({ tag: id + ", " + width.tag, body: id, units: width.units, px: width.px });
+            }
+            return rows;
+        }
+
+        // Each section shows what applies to the body: the Earth's place controls, the Earth & Moon
+        // view and the Earth-only help texts only for the Earth (their form labels with them), the
+        // body's named places in upstream's order, "As seen from the Earth" and the clouds note for
+        // another body, the band switch for Jupiter and Saturn only; nothing overflows.
+        function test_sectionsPerBody(data) {
+            const width = data.units ? data.units * Kirigami.Units.gridUnit : data.px;
+            const host = createHost("desktop", { Body: data.body, View: "sideView", Motion: "fromEarth", PlaceChosen: true,
+                PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03 }, width);
+            const earth = data.body === "earth";
+            const bands = data.body === "jupiter" || data.body === "saturn";
+            verify(find(host, "body_" + data.body).checked, "the body's radio is checked");
+            const texts = visibleTexts(host.page).map(t => t.text);
+            const has = text => texts.indexOf(text) >= 0;
+
+            // View.
+            compare(find(host, "viewWholeEarth").text, earth ? "Whole Earth" : "Whole Globe");
+            compare(has("Earth position:"), earth, "Earth position: label");
+            compare(has("Globe position:"), !earth, "Globe position: label");
+            compare(find(host, "viewEarthMoon").visible, earth, "the Earth & Moon radio");
+            compare(has("Earth & Moon"), earth);
+
+            // Place.
+            for (const name of ["useDefaultPlace", "placeSearch", "quickPlaces"])
+                compare(find(host, name).visible, earth, name);
+            verify(!find(host, "placeResults").visible && !find(host, "placeNoMatch").visible);
+            for (const label of ["Search:", "Quick places:", "Use the Default Place", "Europe"])
+                compare(has(label), earth, label);
+            compare(has("Places:"), !earth, "Places: label");
+            compare(bodyPlaceButtons(host).join(","), earth ? "" : BodyLook.BODY_PLACES[data.body].map(p => p.id).join(","),
+                "the body's places in upstream's order");
+            verify(find(host, "placeLatitude").visible && find(host, "useCoordinates").visible, "coordinates for every body");
+            const active = find(host, "activePlace").text;
+            const firstId = BodyLook.BODY_PLACES[data.body === "earth" ? "moon" : data.body][0].id;
+            verify(active.indexOf(earth ? "Lima · " : find(host, "bodyPlace_" + firstId).text + " · ") === 0, "the active place: " + active);
+
+            // Motion: a stored fromEarth acts as "Stay above your place" with the Earth.
+            compare(find(host, "motionFromEarth").visible, !earth);
+            compare(find(host, "motionFromEarthHelp").visible, !earth);
+            compare(has("As seen from the Earth"), !earth);
+            verify(find(host, earth ? "motionFixed" : "motionFromEarth").checked, "the effective motion is checked");
+            compare(find(host, "motionFixed").text, earth ? "Stay above your place" : "Stay above the place");
+            compare(has("The camera stays above your place – watch day turn into night there, live."), earth);
+            verify(!find(host, "orbitSpeedSlider").enabled, "the speed only in orbit");
+
+            // Clouds.
+            for (const name of ["cloudsLive", "cloudsBundled", "cloudsOff"])
+                compare(find(host, name).enabled, earth, name);
+            verify(find(host, "cloudsLive").checked, "the stored choice stays shown");
+            compare(find(host, "cloudsEarthOnly").visible, !earth);
+            compare(has("Clouds are shown on the Earth only."), !earth);
+            verify(find(host, "eumetsatNotice").visible, "the notice stays");
+
+            // Display.
+            compare(find(host, "bandAnimationSwitch").visible, bands, "the band switch");
+            compare(find(host, "bandAnimationHelp").visible, bands, "the band help");
+            compare(has("Bands:"), bands, "the band switch's form label");
+            verify(find(host, "infoLineSwitch").visible && find(host, "nightSkySwitch").visible && find(host, "maximumQualitySwitch").visible);
+            compare(find(host, "infoLineHelp").text.indexOf("its distance from the Earth") >= 0, !earth);
+
+            // About: the credit lines for every body.
+            for (const name of ["earthNowCredit", "imageryCredit", "skyCredit", "citiesCredit", "moonCredit", "notAffiliated", "licence"])
+                verify(find(host, name).visible, name);
+
+            compare(host.page.width, width);
+            compare(overflow(host.page), "", "nothing extends beyond the page at " + width + " px");
+            console.log("settings: " + data.body + " at " + width + " px: page " + host.page.height.toFixed(0) + " px high");
+        }
+
+        // With another body a stored Earth & Moon view shows as Whole Globe, which the wallpaper shows.
+        function test_bodyWithEarthMoonView() {
+            const host = createHost("desktop", { Body: "venus", View: "earthMoon" });
+            verify(find(host, "viewWholeEarth").checked);
+            verify(!find(host, "viewEarthMoon").visible);
+            verify(!find(host, "placeOwnCameraNote").visible && !find(host, "motionOwnCameraNote").visible);
+            verify(find(host, "zoomSlider").enabled, "fine-tuning applies to Whole Globe");
+            slide(host, "pitchSlider", 0.6);
+            compare(cfg(host, "View"), "wholeEarth");
+            compare(cfg(host, "FineTuned"), true);
+        }
+
+        // The keyboard reaches the body radios, the body's place buttons and the band switch (screen
+        // locker protocol: each write lands at once).
+        function test_keyboard() {
+            const host = createHost("kcm");
+            const earth = find(host, "body_earth");
+            earth.forceActiveFocus();
+            verify(earth.activeFocus);
+            const jupiter = find(host, "body_jupiter");
+            for (let i = 0; i < 12 && !jupiter.activeFocus; ++i)
+                keyClick(Qt.Key_Tab);
+            verify(jupiter.activeFocus, "Tab reaches the Jupiter radio");
+            keyClick(Qt.Key_Space);
+            compare(cfg(host, "Body"), "jupiter");
+            compare(host.map.value("Body"), "jupiter");
+            waitForRendering(host.page);
+            const spot = find(host, "bodyPlace_greatRedSpot");
+            for (let i = 0; i < 80 && !spot.activeFocus; ++i)
+                keyClick(Qt.Key_Tab);
+            verify(spot.activeFocus, "Tab reaches the Great Red Spot");
+            keyClick(Qt.Key_Space);
+            compare(host.map.value("BodyPlaces"), '{"jupiter":{"id":"greatRedSpot","lat":-20,"lon":-47}}');
+            const bands = find(host, "bandAnimationSwitch");
+            bands.forceActiveFocus();
+            keyClick(Qt.Key_Space);
+            compare(host.map.value("BandAnimation"), true);
+            keyClick(Qt.Key_Space);
+            compare(host.map.value("BandAnimation"), false);
+        }
+
+        function test_lastPlacePerBody_data() {
+            return [{ tag: "desktop" }, { tag: "kcm" }];
+        }
+
+        // Each body keeps its last place, and the Earth its own, across switches on the page.
+        function test_lastPlacePerBody(data) {
+            const host = createHost(data.tag, { Body: "mars", PlaceChosen: true, PlaceName: "Lima", PlaceLatitude: -12.04,
+                PlaceLongitude: -77.03 });
+            const olympus = '{"mars":{"id":"olympusMons","lat":18.65,"lon":-133.8}}';
+            click(host, "bodyPlace_olympusMons");
+            compare(cfg(host, "BodyPlaces"), olympus);
+            compare(find(host, "activePlace").text, "Olympus Mons · 18.65° N, 133.80° W");
+            click(host, "body_earth");
+            compare(cfg(host, "Body"), "earth");
+            verify(find(host, "activePlace").text.indexOf("Lima · ") === 0, "the Earth's chosen place");
+            verify(find(host, "quick_europe").visible && find(host, "placeSearch").visible);
+            compare(cfg(host, "BodyPlaces"), olympus, "BodyPlaces unchanged");
+            click(host, "body_mars");
+            compare(find(host, "activePlace").text, "Olympus Mons · 18.65° N, 133.80° W");
+            click(host, "body_saturn");
+            compare(find(host, "activePlace").text, "Ring View · 25.00° S, 0.00° E");
+            if (data.tag === "desktop")
+                host.saveConfig();
+            const values = host.values();
+            compare(values.Body, "saturn");
+            compare(values.BodyPlaces, olympus);
+            compare(values.PlaceChosen, true);
+            compare(values.PlaceName, "Lima");
+            compare(values.PlaceLatitude, -12.04);
+            compare(values.PlaceLongitude, -77.03);
+        }
+
+        // Body coordinates are validated as the Earth's and written as the body's entry.
+        function test_bodyCoordinates() {
+            const host = createHost("kcm", { Body: "moon" });
+            mouseClick(find(host, "placeLatitude"));
+            typeText("12.5");
+            mouseClick(find(host, "placeLongitude"));
+            typeText("-170");
+            click(host, "useCoordinates");
+            compare(host.map.value("BodyPlaces"), '{"moon":{"id":"","lat":12.5,"lon":-170}}');
+            compare(find(host, "activePlace").text, "12.50° N, 170.00° W");
+            compare(find(host, "placeLatitude").text, "");
+            compare(host.map.value("PlaceChosen"), false, "the Earth's place is not written");
+        }
+
+        // The wallpaper shows what the page wrote for a body: Jupiter over the Great Red Spot's
+        // sub-Earth point as seen from the Earth, with the band animation, and only its own map.
+        function test_runtimeHonoursTheBody() {
+            const host = createHost("desktop", { Clouds: "off" });
+            click(host, "body_jupiter");
+            click(host, "bodyPlace_greatRedSpot");
+            click(host, "motionFromEarth");
+            click(host, "bandAnimationSwitch");
+            host.saveConfig();
+            verify(!host.unsavedChanges);
+            const values = host.values();
+            compare(values.Body, "jupiter");
+
+            const holder = Qt.createQmlObject("import QtQuick; Item { visible: false; width: 192; height: 108 }", root, "holder");
+            const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
+            compare(component.status, Component.Ready, component.errorString());
+            const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values });
+            const view = findChild(wallpaper, "earthView");
+            verify(view);
+            holder.visible = true;
+            tryVerify(() => !view.paused, 2000);
+            compare(view.body, "jupiter");
+            compare(view.motion, "fromEarth");
+            verify(view.bandAnimation);
+            compare(view.lat, -20);
+            compare(view.lon, -47);
+            const scheduler = findChild(view, "redrawScheduler");
+            tryVerify(() => view.ready && view.shownBody === "jupiter", 30000, "Jupiter is shown");
+            compare(scheduler.effectiveMotion, "fromEarth");
+            const state = BodyLook.bodyStateForMotion("jupiter", "fromEarth", scheduler.timeMs);
+            verify(Math.abs(scheduler.targetCamera.lat - state.earth.lat) < 1e-9, "the sub-Earth latitude");
+            verify(Math.abs(Pacing.wrap180(scheduler.targetCamera.lon - state.earth.lon)) < 1e-9, "the sub-Earth longitude");
+            for (const name of ["dayMapImage", "nightMapImage", "normalSpecularImage"])
+                compare(String(findChild(view, name).source), "", name + " holds no source");
+            verify(String(findChild(view, "bodyMapImage").source).endsWith("jupiter.jpg"), "the Jupiter map");
+            wait(300);
+            holder.visible = false;
+            holder.destroy();
         }
 
         // --- Place ---------------------------------------------------------------------------
@@ -655,19 +929,8 @@ Item {
             const host = createHost("desktop", { View: "sideView", Motion: "orbit" }, width);
             const page = host.page;
             compare(page.width, width);
-            const offenders = [];
-            const walk = item => {
-                if (!item.visible)
-                    return;
-                const right = item.mapToItem(page, item.width, 0).x;
-                if (item.width > 0 && right > page.width + 1)
-                    offenders.push((item.objectName || item.toString()) + " ends at " + right.toFixed(0));
-                for (let i = 0; i < item.children.length; ++i)
-                    walk(item.children[i]);
-            };
-            walk(page);
             console.log("settings: page " + width + " px wide, " + page.height.toFixed(0) + " px high");
-            compare(offenders.join("; "), "", "nothing extends beyond the page at " + width + " px");
+            compare(overflow(page), "", "nothing extends beyond the page at " + width + " px");
         }
 
         // --- Screenshots ----------------------------------------------------------------------
@@ -690,6 +953,16 @@ Item {
                 }
                 verify(differs, s.objectName + " screenshot is not uniform");
                 image.save(localPath("../../build/screenshots/settings-" + s.file + ".png"));
+            }
+            // The sections that change with another body, with Jupiter shown (the first page hidden, as
+            // a grab shows everything drawn in its area).
+            host.visible = false;
+            const jupiter = createHost("desktop", { Body: "jupiter", BandAnimation: true, Motion: "fromEarth",
+                BodyPlaces: '{"jupiter":{"id":"greatRedSpot","lat":-20,"lon":-47}}' });
+            for (const s of [{ objectName: "placeSection", file: "place" }, { objectName: "motionSection", file: "motion" },
+                    { objectName: "cloudsSection", file: "clouds" }, { objectName: "displaySection", file: "display" }]) {
+                const item = findChild(jupiter.page, s.objectName);
+                grabImage(item).save(localPath("../../build/screenshots/settings-" + s.file + "-jupiter.png"));
             }
         }
     }

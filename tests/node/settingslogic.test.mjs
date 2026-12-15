@@ -179,3 +179,82 @@ test("the display helpers leave their input unchanged", () => {
         assert.deepEqual(values, before, fn.name);
     }
 });
+
+// --- Body -------------------------------------------------------------------------------------
+
+const BODIES = ["earth", "moon", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"];
+const EARTH_PLACE = { PlaceChosen: true, PlaceName: "Lima", PlaceLatitude: -12.05, PlaceLongitude: -77.04 };
+
+test("selecting a body writes Body only; unknown or wrongly cased ids write nothing", () => {
+    for (const id of BODIES) {
+        assert.deepEqual(logic.selectBody(id), { Body: id });
+        assert.equal(logic.shownBody(logic.applyWrites(EARTH_PLACE, logic.selectBody(id))), id);
+    }
+    for (const bad of ["Mars", "sun", "", null, undefined, 3])
+        assert.deepEqual(logic.selectBody(bad), {}, String(bad));
+    assert.equal(logic.shownBody({ Body: "pluto" }), "earth", "an unknown stored body shows the Earth");
+    assert.equal(logic.earthShown({}), true);
+    assert.equal(logic.earthShown({ Body: "moon" }), false);
+});
+
+test("the motions shown: fromEarth only for another body; a stored fromEarth acts as fixed with the Earth", () => {
+    assert.deepEqual(logic.motionsShown({}), ["orbit", "fixed", "sun"]);
+    for (const id of BODIES.slice(1))
+        assert.deepEqual(logic.motionsShown({ Body: id }), ["orbit", "fixed", "sun", "fromEarth"], id);
+    assert.equal(logic.effectiveMotion({ Motion: "fromEarth" }), "fixed");
+    assert.equal(logic.effectiveMotion({ Body: "mars", Motion: "fromEarth" }), "fromEarth");
+});
+
+test("choosing a body place writes BodyPlaces only, keeps the other bodies and reads back", () => {
+    const values = Object.assign({ Body: "mars" }, EARTH_PLACE);
+    const w = logic.chooseBodyPlace(values, "mars", "olympusMons");
+    assert.deepEqual(Object.keys(w), ["BodyPlaces"]);
+    assert.equal(w.BodyPlaces, '{"mars":{"id":"olympusMons","lat":18.65,"lon":-133.8}}');
+    const after = logic.applyWrites(values, w);
+    assert.deepEqual(logic.bodyPlaceOf(after), { id: "olympusMons", lat: 18.65, lon: -133.8 });
+    const saturn = logic.applyWrites(after, logic.chooseBodyPlace(after, "saturn", "northPole"));
+    assert.equal(saturn.BodyPlaces,
+        '{"mars":{"id":"olympusMons","lat":18.65,"lon":-133.8},"saturn":{"id":"northPole","lat":78,"lon":0}}');
+    assert.deepEqual(logic.bodyPlaceOf(Object.assign({}, saturn, { Body: "saturn" })), { id: "northPole", lat: 78, lon: 0 });
+    assert.deepEqual(settingsFromValues(saturn).place, settingsFromValues(EARTH_PLACE).place, "the Earth's place stays");
+    for (const [body, id] of [["mars", "greatRedSpot"], ["earth", "equator"], ["pluto", "equator"], ["mars", ""]])
+        assert.deepEqual(logic.chooseBodyPlace(values, body, id), {}, body + " " + id);
+    assert.equal(logic.bodyPlaceOf(EARTH_PLACE), null, "no body place while the Earth is shown");
+});
+
+test("body coordinates: valid ones write BodyPlaces with id \"\", invalid ones and the Earth nothing", () => {
+    const w = logic.useBodyCoordinates({ Body: "moon" }, "moon", 12.5, -170);
+    assert.equal(w.BodyPlaces, '{"moon":{"id":"","lat":12.5,"lon":-170}}');
+    assert.deepEqual(logic.bodyPlaceOf(Object.assign({ Body: "moon" }, w)), { id: "", lat: 12.5, lon: -170 });
+    assert.equal(logic.useBodyCoordinates({}, "moon", 0, 180).BodyPlaces, '{"moon":{"id":"","lat":0,"lon":-180}}');
+    for (const [lat, lon] of [[91, 0], [0, 181], [NaN, 0], [0, Infinity]])
+        assert.deepEqual(logic.useBodyCoordinates({}, "moon", lat, lon), {}, lat + " " + lon);
+    assert.deepEqual(logic.useBodyCoordinates({}, "earth", 1, 1), {});
+});
+
+test("band animation switch: available for Jupiter and Saturn only; shows the stored choice", () => {
+    for (const id of BODIES)
+        assert.equal(logic.bandAnimationAvailable({ Body: id }), id === "jupiter" || id === "saturn", id);
+    assert.equal(logic.bandAnimationOn({}), false);
+    assert.equal(logic.bandAnimationOn({ BandAnimation: true, Body: "mars" }), true, "kept while hidden");
+    assert.equal(logic.bandAnimationOn({ BandAnimation: "true" }), false);
+    assert.equal(logic.bandAnimationOn(null), false);
+});
+
+test("clouds apply to the Earth only", () => {
+    for (const id of BODIES)
+        assert.equal(logic.cloudsApply({ Body: id }), id === "earth", id);
+    assert.equal(logic.cloudsApply({ Body: "Venus" }), true, "a wrongly cased body shows the Earth");
+});
+
+test("with another body a stored Earth & Moon view fine-tunes Whole Earth", () => {
+    const values = { Body: "mars", View: "earthMoon", FineTuned: true, Zoom: 2 };
+    const w = logic.fineTune(values, "pitch", 10);
+    assert.deepEqual(w, Object.assign({ View: "wholeEarth", FineTuned: true }, {
+        Zoom: VIEWS.wholeEarth.zoom, Pitch: 10, Heading: VIEWS.wholeEarth.heading, Tilt: VIEWS.wholeEarth.tilt,
+        Fov: VIEWS.wholeEarth.fov, ShiftX: VIEWS.wholeEarth.shiftX, ShiftY: VIEWS.wholeEarth.shiftY }));
+    const after = settingsFromValues(logic.applyWrites(values, w));
+    assert.equal(after.viewId, "wholeEarth");
+    assert.equal(after.fineTuned, true);
+    assert.equal(after.camera.pitch, 10);
+});

@@ -12,7 +12,9 @@
 // (haloAmt > 0) and Saturn's rings (ringOuter > 0): the view ray against the ring plane, the rings'
 // shadow on the planet and the planet's shadow on the rings. The output is premultiplied: the disc
 // and the rings drawn over what lies below with their coverage, the halo added. With haloAmt and
-// ringOuter 0 (the Moons) nothing of the halo and the rings runs. See docs/renderer.md "The Moon and
+// ringOuter 0 (the Moons) nothing of the halo and the rings runs. With flowAmt > 0 (Jupiter and
+// Saturn with the band animation on) the map is read through upstream's band flow with two taps,
+// otherwise with one. See docs/renderer.md "The Moon and
 // the planets", "Lunar eclipses" and "Other bodies".
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
@@ -20,7 +22,8 @@
 // Moon's values of moonMat, lines 1289–1292: rough 0.55 and the night-side ambient; the lunar
 // eclipse's occult() and its shadowR block, lines 589–595; the rings' shadow on the planet, lines
 // 579–586, and the limb haze, lines 599–601; haloMat, lines 607–625; the ring material ringMat,
-// lines 628–650), Copyright (c) 2026 Henning Sobota, MIT License; full text in LICENSE. Deviations
+// lines 628–650; the band flow albedoAt, lines 554–569), Copyright (c) 2026 Henning Sobota, MIT
+// License; full text in LICENSE. Deviations
 // in the eclipse term: the Earth's radius is enlarged by Danjon's rule, the Sun's radius and
 // direction are those seen from the Moon (shadow.mjs), and the separation uses atan instead of
 // acos. Deviations in the halo and the rings: upstream draws them as separate meshes (a back-faced
@@ -67,6 +70,9 @@ layout(std140, binding = 0) uniform buf {
     float haloAmt;       // upstream's haloAmt; 0 = no haze and no halo
     float ringInner;     // the rings' inner radius, body radii
     float ringOuter;     // the rings' outer radius, body radii; 0 = no rings
+    float flowAmt;       // the band flow's amount (bodylook.mjs flow.amount); 0 = the bands stand still
+    float flowTime;      // the band flow's phase in [0, 1) (pacing.mjs bandPhase)
+    vec3 vortex;         // the vortex: centre u, v (the package's map convention) and radius, map units
 };
 
 layout(binding = 1) uniform sampler2D bodyMap;   // sRGB colour, equirectangular
@@ -100,6 +106,31 @@ vec3 linearToSrgb(vec3 c)
 vec2 sphereUv(vec3 N)
 {
     return vec2(atan(-N.z, N.x) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(N.y, -1.0, 1.0)) / PI);
+}
+
+// One tap of the body map at uv with the level of detail lod, linear colour.
+vec3 mapAt(vec2 uv, float lod)
+{
+    return srgbToLinear(textureLod(bodyMap, vec2(fract(uv.x), clamp(uv.y, 0.0, 1.0)), lod).rgb);
+}
+
+// Upstream's albedoAt: the cloud bands of the gas giants flow against each other along u and the
+// vortex turns; two phases half a cycle apart are cross-faded so that the map never stretches
+// beyond half a cycle's flow. In the package's map convention v = 0 is the north pole (upstream's
+// three.js sphere has v = 1 there), so the latitude is (0.5 − v)·π and the swirl's v component
+// changes sign. With flowAmt 0 it is the single tap.
+vec3 albedoAt(vec2 uv, float lod)
+{
+    if (flowAmt <= 0.0)
+        return mapAt(uv, lod);
+    float lat = (0.5 - uv.y) * PI;
+    vec2 flow = vec2((sin(lat * 13.0) * 0.65 + sin(lat * 6.0 + 1.3) * 0.35) * 0.0035, 0.0);
+    vec2 d = (uv - vortex.xy) * vec2(2.0, 1.0);
+    float w = exp(-dot(d, d) / (vortex.z * vortex.z));
+    flow += vec2(-d.y, d.x * 0.5) * w * 0.35;
+    flow *= flowAmt;
+    float p0 = fract(flowTime), p1 = fract(flowTime + 0.5);
+    return mix(mapAt(uv + flow * (p0 - 0.5), lod), mapAt(uv + flow * (p1 - 0.5), lod), abs(p0 - 0.5) * 2.0);
 }
 
 // --- The Earth's shadow on the Moon ---------------------------------------------------
@@ -162,12 +193,11 @@ vec4 shadeBody(vec3 d, float tca, float m, float pixelAngle, float coverage, out
     vec3 P = m < 1.0 ? camPos + (tca - sqrt(1.0 - m * m)) * d : normalize(camPos + tca * d);
     tBody = dot(P - camPos, d);
 
-    // One tap with the level of detail of the pixel's footprint on the map: texels per
-    // radian of the map times the footprint (distance × pixel angle / obliquity).
+    // The level of detail of the pixel's footprint on the map: texels per radian of the map times
+    // the footprint (distance × pixel angle / obliquity). One tap, two with the band flow on.
     float texelsPerRad = mapTexSize.x / (2.0 * PI);
     float lod = max(log2(pixelAngle * tBody / max(dot(-d, P), 0.05) * texelsPerRad), 0.0);
-    vec2 uv = sphereUv(P);
-    vec3 albedo = srgbToLinear(textureLod(bodyMap, vec2(fract(uv.x), clamp(uv.y, 0.0, 1.0)), lod).rgb);
+    vec3 albedo = albedoAt(sphereUv(P), lod);
 
     // Upstream's body light: Minnaert with rough, and the ambient on the night side.
     vec3 V = normalize(camPos - P);

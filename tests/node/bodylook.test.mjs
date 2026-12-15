@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import * as bodylook from "../../package/contents/ui/bodylook.mjs";
-import { BODY_IDS } from "../../package/contents/ui/astronomy.mjs";
+import { BODY_IDS, bodyState, latLonToVec } from "../../package/contents/ui/astronomy.mjs";
 
 // planets.js has no imports of its own, so a data: URL loads it as an ECMAScript module.
 const upstreamSource = readFileSync(new URL("../../reference/earth-now/web/planets.js", import.meta.url));
@@ -64,4 +64,125 @@ test("the tables are frozen", () => {
     assert.ok(Object.isFrozen(bodylook.BODY_LOOK.saturn.ring));
     assert.ok(Object.isFrozen(bodylook.BODY_LOOK.venus.halo));
     assert.ok(Object.isFrozen(bodylook.FIRST_PLACE.mars));
+});
+
+// --- Places, band flow and the body state of a motion ---------------------------------------
+
+// app/main.swift as text: each `case .<body>: return [...]` list of Planet.places.
+const swiftSource = readFileSync(new URL("../../reference/earth-now/app/main.swift", import.meta.url), "utf8");
+
+function upstreamPlaces(body) {
+    const m = new RegExp("case \\." + body + ": return \\[([\\s\\S]*?)\\]\\n").exec(swiftSource.slice(swiftSource.indexOf("var places: [Place]")));
+    assert.ok(m, "main.swift lists the places of " + body);
+    const out = [];
+    const re = /\.init\(name: L\("([^"]+)"\), lat: (-?[\d.]+), lon: (-?[\d.]+)\)/g;
+    let p;
+    while ((p = re.exec(m[1])) !== null)
+        out.push({ name: p[1], lat: Number(p[2]), lon: Number(p[3]) });
+    return out;
+}
+
+// The English names of the place ids (upstream's names, translated in BodyNames.qml).
+const PLACE_NAMES = {
+    nearSide: "Near Side", apollo11: "Apollo 11", tycho: "Tycho", mareImbrium: "Mare Imbrium", farSide: "Far Side",
+    southPole: "South Pole", equator: "Equator", calorisBasin: "Caloris Basin", northPole: "North Pole",
+    vallesMarineris: "Valles Marineris", olympusMons: "Olympus Mons", jezeroCrater: "Jezero Crater",
+    galeCrater: "Gale Crater", greatRedSpot: "Great Red Spot", ringView: "Ring View",
+};
+
+test("the places of every body are upstream's, in its order", () => {
+    assert.deepEqual(Object.keys(bodylook.BODY_PLACES).sort(), BODY_IDS.slice().sort());
+    for (const body of BODY_IDS) {
+        const theirs = upstreamPlaces(body);
+        const mine = bodylook.BODY_PLACES[body];
+        assert.equal(mine.length, theirs.length, body + " place count");
+        for (let i = 0; i < mine.length; i++) {
+            assert.equal(PLACE_NAMES[mine[i].id], theirs[i].name, body + " place " + i + " name");
+            assert.equal(mine[i].lat, theirs[i].lat, body + " " + mine[i].id + " lat");
+            assert.equal(mine[i].lon, theirs[i].lon, body + " " + mine[i].id + " lon");
+            assert.equal(bodylook.bodyPlace(body, mine[i].id), mine[i]);
+        }
+        assert.deepEqual(bodylook.firstPlace(body), { lat: mine[0].lat, lon: mine[0].lon }, body + " first place");
+        assert.ok(Object.isFrozen(mine) && Object.isFrozen(mine[0]));
+    }
+    assert.equal(bodylook.bodyPlace("mars", "greatRedSpot"), null);
+    assert.equal(bodylook.bodyPlace("earth", "equator"), null);
+    assert.equal(bodylook.bodyPlace("mars", "toString"), null);
+    assert.equal(bodylook.bodyPlace("mars", 3), null);
+});
+
+// web/index.html STORMS.
+const indexSource = readFileSync(new URL("../../reference/earth-now/web/index.html", import.meta.url), "utf8");
+const storms = (() => {
+    const m = /const STORMS = (\{[\s\S]*?\n\});/.exec(indexSource);
+    assert.ok(m, "index.html has STORMS");
+    return Function("return " + m[1])();
+})();
+
+test("the band flow is upstream's STORMS, the vortex in the package's map convention", () => {
+    for (const body of BODY_IDS) {
+        const flow = bodylook.bodyLook(body).flow;
+        if (!storms[body]) {
+            assert.equal(flow, null, body + " has no flow");
+            continue;
+        }
+        assert.equal(flow.amount, storms[body].amount, body + " amount");
+        assert.equal(flow.vortex[0], storms[body].vortex[0], body + " vortex u");
+        assert.equal(flow.vortex[1], 1 - storms[body].vortex[1], body + " vortex v = 1 − upstream v");
+        assert.equal(flow.vortex[2], storms[body].vortex[2], body + " vortex radius");
+        assert.ok(Object.isFrozen(flow) && Object.isFrozen(flow.vortex));
+    }
+    assert.deepEqual(Object.keys(storms).sort(), ["jupiter", "saturn"]);
+    assert.equal(bodylook.BAND_CYCLE_MS, 24000);
+});
+
+// shaders/body.frag sphereUv: u = atan(−N.z, N.x) / 2π + 0.5, v = 0.5 − asin(N.y) / π.
+function sphereUv(n) {
+    return [Math.atan2(-n.z, n.x) / (2 * Math.PI) + 0.5, 0.5 - Math.asin(Math.max(-1, Math.min(1, n.y))) / Math.PI];
+}
+
+test("Jupiter's vortex sits on the Great Red Spot", () => {
+    const vortex = bodylook.bodyLook("jupiter").flow.vortex;
+    const spot = sphereUv(latLonToVec(-20, -47));
+    const mirrored = sphereUv(latLonToVec(20, -47));
+    assert.ok(Math.hypot(spot[0] - vortex[0], spot[1] - vortex[1]) < 0.01, "spot uv " + spot);
+    assert.ok(Math.hypot(mirrored[0] - vortex[0], mirrored[1] - vortex[1]) > 0.1, "mirrored uv " + mirrored);
+});
+
+// The flow vector of shaders/body.frag (package convention) at uv, with the amount applied.
+function flowRadAt(u, v, flow) {
+    const lat = (0.5 - v) * Math.PI;
+    let fx = (Math.sin(lat * 13) * 0.65 + Math.sin(lat * 6 + 1.3) * 0.35) * 0.0035, fy = 0;
+    const dx = (u - flow.vortex[0]) * 2, dy = v - flow.vortex[1];
+    const w = Math.exp(-(dx * dx + dy * dy) / (flow.vortex[2] * flow.vortex[2]));
+    fx += -dy * w * 0.35;
+    fy += dx * 0.5 * w * 0.35;
+    return flow.amount * Math.hypot(fx * 2 * Math.PI, fy * Math.PI);
+}
+
+test("maxRadPerCycle bounds the flow's fastest displacement", () => {
+    for (const body of ["jupiter", "saturn"]) {
+        const flow = bodylook.bodyLook(body).flow;
+        let m = 0;
+        for (let i = 0; i <= 4000; i++) {
+            for (let j = 0; j <= 2000; j++)
+                m = Math.max(m, flowRadAt(i / 4000, j / 2000, flow));
+        }
+        // Rounded up at 4 significant digits: at most 0.1 % above the maximum.
+        assert.ok(m <= flow.maxRadPerCycle && flow.maxRadPerCycle <= 1.001 * m, body + ": max " + m + ", constant " + flow.maxRadPerCycle);
+        console.log("bodylook: " + body + " band flow max " + m.toPrecision(7) + " rad per cycle, constant " + flow.maxRadPerCycle);
+    }
+});
+
+test("bodyStateForMotion: the light-time only in fromEarth", () => {
+    const t = Date.UTC(2026, 0, 15, 12);
+    for (const body of BODY_IDS) {
+        assert.deepEqual(bodylook.bodyStateForMotion(body, "fromEarth", t), bodyState(body, t, { lightTime: true }), body);
+        for (const motion of ["fixed", "orbit", "sun"])
+            assert.deepEqual(bodylook.bodyStateForMotion(body, motion, t), bodyState(body, t), body + " " + motion);
+    }
+    assert.equal(bodylook.bodyStateForMotion("earth", "fromEarth", t), null);
+    assert.equal(bodylook.bodyStateForMotion("earth", "fixed", t), null);
+    for (const id of ["sun", "Earth", "", null, undefined, "toString"])
+        assert.throws(() => bodylook.bodyStateForMotion(id, "fixed", t), RangeError, String(id));
 });

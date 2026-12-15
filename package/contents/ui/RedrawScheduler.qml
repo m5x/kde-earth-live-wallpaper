@@ -19,10 +19,13 @@
 // parameters and the motion do not move it, a change of them posts no update, entering and leaving
 // the view is a cut (no flight), and the interval is the view's own (pacing.mjs
 // earthMoonIntervalMs, with the eclipse's term). With another body shown instead of the Earth
-// (body), "sun" follows the body's sub-solar point (astronomy.mjs bodyState), the one-pixel rule
-// uses the body's rotation and sub-solar rate (pacing.mjs, the bodies section), the dark test uses
-// the body's Sun, the Moon's day term and the eclipse's term do not enter, and a change of the body
-// is a cut. See docs/pacing.md and docs/camera.md.
+// (body), "sun" follows the body's sub-solar point and "fromEarth" (as seen from the Earth) its
+// sub-Earth point with the light-time (bodylook.mjs bodyStateForMotion), the one-pixel rule uses the
+// body's rotation, sub-solar and sub-Earth rates (pacing.mjs, the bodies section), the dark test
+// uses the body's Sun of the motion's state, the Moon's day term and the eclipse's term do not
+// enter, and a change of the body is a cut. With bandAnimation, for Jupiter and Saturn the band
+// flow's fastest point enters the one-pixel rule (pacing.mjs bandIntervalMs), with no floor. See
+// docs/pacing.md and docs/camera.md.
 import QtQuick
 import QtQuick.Window
 import "pacing.mjs" as Pacing
@@ -32,6 +35,7 @@ import "skybodies.mjs" as SkyBodies
 import "config.mjs" as Config
 import "flight.mjs" as Flight
 import "earthmoon.mjs" as EarthMoon
+import "bodylook.mjs" as BodyLook
 
 Item {
     id: root
@@ -96,6 +100,11 @@ Item {
     // A change is a cut with the next update.
     property string body: "earth"
 
+    // The band animation of Jupiter and Saturn: while true and the body has a band flow, the flow's
+    // fastest point enters the one-pixel rule (pacing.mjs bandIntervalMs). Off by default and then
+    // without any effect on the schedule.
+    property bool bandAnimation: false
+
     // Debug frame counter: off by default and then without any cost.
     property bool debugFrameCounter: false
     property int debugLogPeriodMs: 60000
@@ -118,8 +127,12 @@ Item {
 
     // --- State (read-only) --------------------------------------------------------------
 
-    readonly property string effectiveMotion: Pacing.MOTIONS.indexOf(root.motion) >= 0 ? root.motion : Pacing.DEFAULT_MOTION
     readonly property string effectiveBody: Config.CONFIG_BODIES.indexOf(root.body) >= 0 ? root.body : Config.DEFAULT_BODY
+    // The motion of the body (pacing.mjs motionsFor): "fromEarth" acts as the default with the Earth.
+    readonly property string effectiveMotion: Pacing.motionsFor(root.effectiveBody).indexOf(root.motion) >= 0
+        ? root.motion : Pacing.DEFAULT_MOTION
+    // The effective motion as of the last update (the motion of the instant and camera shown).
+    readonly property string shownMotion: priv.shownMotion
     readonly property bool otherBody: root.effectiveBody !== Config.DEFAULT_BODY
     readonly property var pauseInfo: Pacing.pauseState({
             itemVisible: root.visible,
@@ -200,8 +213,18 @@ Item {
 
     // --- Updates --------------------------------------------------------------------------
 
-    function cameraLon(timeMs, safe) {
+    // The body's state the motion shows at timeMs (bodylook.mjs bodyStateForMotion: with the
+    // light-time in "fromEarth"), only where the camera needs it ("sun" and "fromEarth" with another
+    // body); null otherwise.
+    function motionState(timeMs) {
+        if (!root.otherBody || (root.effectiveMotion !== "sun" && root.effectiveMotion !== "fromEarth"))
+            return null;
+        return BodyLook.bodyStateForMotion(root.effectiveBody, root.effectiveMotion, timeMs);
+    }
+
+    function cameraLon(timeMs, safe, state) {
         const s = safe ? safe : root.inputs();
+        const st = state !== undefined ? state : root.motionState(timeMs);
         return Pacing.cameraLonAt({
             motion: root.effectiveMotion,
             placeLon: s.placeLon,
@@ -209,21 +232,26 @@ Item {
             orbitOriginMs: priv.orbitOriginMs,
             orbitBaseLon: priv.orbitBaseLon,
             speed: priv.orbitSpeed,
-            subsolarLon: root.effectiveMotion !== "sun" ? 0
-                : root.otherBody ? Astronomy.bodyState(root.effectiveBody, timeMs).sun.lon : Astronomy.subsolarOfDate(timeMs).lon,
-            sunOffset: s.sunOffset
+            subsolarLon: root.effectiveMotion !== "sun" ? 0 : st !== null ? st.sun.lon : Astronomy.subsolarOfDate(timeMs).lon,
+            sunOffset: s.sunOffset,
+            subEarthLon: st !== null ? st.earth.lon : 0
         });
     }
 
-    // The target camera at the instant timeMs: the place's latitude, the motion's
-    // longitude and the view parameters, all made safe; in the Earth & Moon view its own camera
-    // for the instant and the view's size (earthmoon.mjs).
+    // The target camera at the instant timeMs: the motion's latitude (the place's, or the sub-Earth
+    // point's in "fromEarth") and longitude and the view parameters, all made safe; in the Earth &
+    // Moon view its own camera for the instant and the view's size (earthmoon.mjs).
     function targetAt(timeMs, safe) {
         if (root.earthMoon)
             return EarthMoon.earthMoonParams(timeMs, root.pixelWidth, root.pixelHeight);
+        const state = root.motionState(timeMs);
         return {
-            lat: safe.placeLat,
-            lon: root.cameraLon(timeMs, safe),
+            lat: Pacing.cameraLatAt({
+                motion: root.effectiveMotion,
+                placeLat: safe.placeLat,
+                subEarthLat: state !== null ? state.earth.lat : 0
+            }),
+            lon: root.cameraLon(timeMs, safe, state),
             zoom: safe.zoom,
             pitch: safe.pitch,
             heading: safe.heading,
@@ -244,12 +272,23 @@ Item {
     // and the target camera ECLIPSE_PACING.stepMs later.
     // In the Earth & Moon view the base is the view's own interval (earthMoonInterval) instead of
     // the globe's, the sky's and the Moon's terms. With another body the eclipse's term does not
-    // enter.
+    // enter, and with the band animation on the shorter of the base and the band term
+    // (pacing.mjs bandIntervalMs; Infinity for a body without a band flow).
     function computeInterval(safe) {
         const s = safe ? safe : root.inputs();
         if (!(root.pixelWidth > 0 && root.pixelHeight > 0 && isFinite(root.pixelWidth) && isFinite(root.pixelHeight)))
             return s.maxIntervalMs;
-        const base = root.earthMoon ? root.earthMoonInterval(s) : root.baseInterval(s);
+        const base = Math.min(root.earthMoon ? root.earthMoonInterval(s) : root.baseInterval(s), Pacing.bandIntervalMs({
+            body: root.effectiveBody,
+            bandAnimation: root.bandAnimation,
+            zoom: s.zoom,
+            pitch: s.pitch,
+            pixelWidth: root.pixelWidth,
+            pixelHeight: root.pixelHeight,
+            maxFps: s.maxFps,
+            maxIntervalMs: s.maxIntervalMs,
+            timeScale: priv.timeScale
+        }));
         if (!root.solarEclipse || root.otherBody || !isFinite(priv.timeMs) || priv.targetCamera === null)
             return base;
         return Math.min(base, Pacing.eclipseIntervalMs({
@@ -285,12 +324,14 @@ Item {
     }
 
     // The globe's interval, or the globe's and the sky's or the Moon's (see computeInterval). With
-    // another body: its rotation and sub-solar rate for the instant of the update, its Sun for the
-    // dark test, and no Moon's day term (the night sky draws no Moon then).
+    // another body: its rotation and sub-solar or sub-Earth rate for the instant of the update, the
+    // Sun of the motion's state for the dark test (with the light-time in "fromEarth"), and no Moon's
+    // day term (the night sky draws no Moon then).
     function baseInterval(s) {
         priv.moonPxPerSec = 0;
         if (root.nightSky && isFinite(priv.timeMs) && priv.targetCamera !== null) {
-            const dark = Sky.exposureAt(priv.targetCamera.lat, priv.targetCamera.lon, priv.timeMs, root.effectiveBody).dark;
+            const dark = Sky.exposureAt(priv.targetCamera.lat, priv.targetCamera.lon, priv.timeMs, root.effectiveBody,
+                root.effectiveMotion === "fromEarth").dark;
             let moon = null;
             if (!root.otherBody && !Pacing.skyEntersPacing(dark)) {
                 const speed = SkyBodies.moonImageSpeed({
@@ -358,6 +399,7 @@ Item {
             root.beginFlight(target, realNow);
         }
         priv.timeMs = t;
+        priv.shownMotion = root.effectiveMotion;
         if (root.minuteTicks)
             priv.minuteMs = Pacing.minuteFloor(t);
         priv.targetCamera = target;
@@ -562,6 +604,7 @@ Item {
     onShiftYChanged: root.requestFlight()
     onSunOffsetChanged: root.requestFlight()
     onNightSkyChanged: root.boost(0)
+    onBandAnimationChanged: root.boost(0)
     onSolarEclipseChanged: root.boost(0)
     onMaxFpsChanged: root.boost(0)
     onMaxIntervalMsChanged: root.boost(0)
@@ -597,6 +640,7 @@ Item {
 
         property bool started: false
         property real timeMs: NaN
+        property string shownMotion: Pacing.DEFAULT_MOTION
         property real minuteMs: NaN
         // The minute boundary (clock ms) the single-shot timer is armed for; NaN when it is
         // armed with the regular interval.

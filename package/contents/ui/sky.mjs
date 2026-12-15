@@ -222,12 +222,16 @@ export function exposure(cameraPosition, sunDirection) {
  * point. The latitude is clamped to ±LAT_CLAMP as camera.mjs cameraBasis does; the result
  * depends on the place under the camera only, not on the view. With body, another body shown
  * instead of the Earth (one of astronomy.mjs BODY_IDS), (lat, lon) is on that body and the Sun is
- * at its sub-solar point (astronomy.mjs bodyState); "earth", the default, is the above.
+ * at its sub-solar point (astronomy.mjs bodyState); "earth", the default, is the above. With
+ * lightTime true (the motion "As seen from the Earth", bodylook.mjs bodyStateForMotion), the body's
+ * Sun is that of its light-time state (bodyState with { lightTime: true }); the Earth ignores it.
  */
-export function exposureAt(lat, lon, time, body = "earth") {
+export function exposureAt(lat, lon, time, body = "earth", lightTime = false) {
     finite("lat", lat);
     finite("lon", lon);
+    if (typeof lightTime !== "boolean")
+        throw new TypeError("sky: lightTime must be a boolean, got " + lightTime);
     const camera = latLonToVec(Math.max(-LAT_CLAMP, Math.min(LAT_CLAMP, lat)), lon);
-    const sun = body === "earth" ? subsolarOfDate(time) : bodyState(body, time).sun;
+    const sun = body === "earth" ? subsolarOfDate(time) : bodyState(body, time, { lightTime: lightTime }).sun;
     return exposure(camera, latLonToVec(sun.lat, sun.lon));
 }

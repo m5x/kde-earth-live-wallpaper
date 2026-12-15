@@ -30,11 +30,11 @@ const BY_NAME = Object.fromEntries(ENTRIES.map((e) => [e.name, e]));
 
 test("the schema lists exactly these entries, each with a type, a default and a label", () => {
     assert.deepEqual(ENTRIES.map((e) => e.name + ":" + e.type), [
-        "Motion:String", "Body:String", "View:String", "SideViewLeft:Bool", "FineTuned:Bool",
+        "Motion:String", "Body:String", "BodyPlaces:String", "View:String", "SideViewLeft:Bool", "FineTuned:Bool",
         "Zoom:Double", "Pitch:Double", "Heading:Double", "Tilt:Double", "Fov:Double", "ShiftX:Double", "ShiftY:Double",
         "PlaceChosen:Bool", "PlaceName:String", "PlaceLatitude:Double", "PlaceLongitude:Double",
         "OrbitSpeed:Double", "Clouds:String", "MaximumQuality:Bool", "InfoLine:Bool", "NightSky:Bool", "SkyLabels:Bool",
-        "DebugFrameCounter:Bool",
+        "BandAnimation:Bool", "DebugFrameCounter:Bool",
     ]);
     for (const e of ENTRIES) {
         assert.notEqual(e.default, undefined, e.name + " has a default");
@@ -53,6 +53,8 @@ test("the defaults are those of docs/decisions.md \"Defaults\"", () => {
     assert.equal(BY_NAME.InfoLine.default, "false", "info line off");
     assert.equal(BY_NAME.NightSky.default, "true", "night sky on");
     assert.equal(BY_NAME.SkyLabels.default, "false", "constellations off");
+    assert.equal(BY_NAME.BandAnimation.default, "false", "band animation off");
+    assert.equal(BY_NAME.BodyPlaces.default, "", "no body place stored");
     assert.equal(BY_NAME.DebugFrameCounter.default, "false");
     assert.equal(BY_NAME.SideViewLeft.default, "false");
     assert.equal(BY_NAME.FineTuned.default, "false");

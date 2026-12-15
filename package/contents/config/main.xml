@@ -7,12 +7,16 @@
   <kcfgfile name=""/>
   <group name="General">
     <entry name="Motion" type="String">
-      <label>Camera motion: fixed (stay above the place), orbit or sun.</label>
+      <label>Camera motion: fixed (stay above the place), orbit, sun, or fromEarth (as seen from the Earth; not for the Earth).</label>
       <default>fixed</default>
     </entry>
     <entry name="Body" type="String">
       <label>The body shown: earth, moon, mercury, venus, mars, jupiter, saturn, uranus or neptune (docs/camera.md).</label>
       <default>earth</default>
+    </entry>
+    <entry name="BodyPlaces" type="String">
+      <label>The last place per body other than the Earth, as JSON (docs/place.md); written by the settings page.</label>
+      <default></default>
     </entry>
     <entry name="View" type="String">
       <label>Built-in view: wholeEarth, closeUp, horizon, sideView, farOut or earthMoon (docs/camera.md).</label>
@@ -92,6 +96,10 @@
     </entry>
     <entry name="SkyLabels" type="Bool">
       <label>Show the constellation figures with their names, mark nebulae, star clusters and galaxies, and name the Moon and the planets (needs the night sky; docs/renderer.md).</label>
+      <default>false</default>
+    </entry>
+    <entry name="BandAnimation" type="Bool">
+      <label>Let the cloud bands of Jupiter and Saturn flow (docs/settings.md).</label>
       <default>false</default>
     </entry>
     <entry name="DebugFrameCounter" type="Bool">

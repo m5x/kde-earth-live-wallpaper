@@ -4,7 +4,10 @@
 // horizontal and vertical framing) with a reset to the selected view. The sliders show the camera
 // the wallpaper uses (config.mjs settingsFromValues); moving one fine-tunes the view
 // (settingslogic.mjs fineTune: the first move copies the view's values). The Earth & Moon view
-// places its own camera: there the sliders and the reset are disabled and the note says why.
+// places its own camera: there the sliders and the reset are disabled and the note says why. With
+// another body shown (Body section) the built-in views apply to it: Whole Earth reads "Whole Globe",
+// the Side View's row "Globe position:", the Earth & Moon view is hidden, and a stored Earth & Moon
+// view shows as Whole Globe, which the wallpaper shows then (config.mjs viewId).
 // Ranges, the logarithmic zoom slider and the labels follow Earth Now's viewSection and
 // cameraSection (app/main.swift). See docs/settings.md.
 import QtQuick
@@ -31,8 +34,11 @@ Kirigami.FormLayout {
 
     readonly property var settings: Config.settingsFromValues(section.values)
     readonly property var camera: section.settings.camera
-    // The Earth & Moon view places its own camera: fine-tuning does not apply to it.
-    readonly property bool earthMoon: section.settings.view === "earthMoon"
+    // Whether the Earth is the body shown; another body shows the built-in views of a globe.
+    readonly property bool earthShown: section.settings.body === Config.DEFAULT_BODY
+    // The Earth & Moon view places its own camera: fine-tuning does not apply to it. With another
+    // body a stored Earth & Moon view acts as Whole Earth.
+    readonly property bool earthMoon: section.settings.view === "earthMoon" && section.earthShown
 
     function number(value, decimals) {
         return Number(value).toLocaleString(Qt.locale(), 'f', decimals);
@@ -60,8 +66,9 @@ Kirigami.FormLayout {
         objectName: "viewWholeEarth"
         Kirigami.FormData.label: tr.i18nc("@label:chooser", "View:")
         QQC2.ButtonGroup.group: viewGroup
-        text: tr.i18nc("@option:radio built-in view", "Whole Earth")
-        checked: section.settings.view === "wholeEarth"
+        text: section.earthShown ? tr.i18nc("@option:radio built-in view", "Whole Earth")
+            : tr.i18nc("@option:radio built-in view of another body than the Earth", "Whole Globe")
+        checked: section.settings.viewId === "wholeEarth"
         onToggled: if (checked) section.writeRequested(Logic.selectView(section.values, "wholeEarth"))
     }
 
@@ -99,6 +106,7 @@ Kirigami.FormLayout {
 
     QQC2.RadioButton {
         objectName: "viewEarthMoon"
+        visible: section.earthShown
         QQC2.ButtonGroup.group: viewGroup
         // The "&" is shown as is: KDE's desktop style (Kirigami MnemonicData) takes "&" only before
         // a letter or "&" as a mnemonic marker, so "&&" would show two ampersands.
@@ -108,7 +116,10 @@ Kirigami.FormLayout {
     }
 
     RowLayout {
-        Kirigami.FormData.label: tr.i18nc("@label:chooser where the globe is in the Side View", "Earth position:")
+        objectName: "sidePositionRow"
+        Kirigami.FormData.label: section.earthShown
+            ? tr.i18nc("@label:chooser where the globe is in the Side View", "Earth position:")
+            : tr.i18nc("@label:chooser where another body's globe is in the Side View", "Globe position:")
         visible: section.settings.view === "sideView"
 
         QQC2.ButtonGroup {

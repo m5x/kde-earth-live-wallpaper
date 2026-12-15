@@ -12,7 +12,13 @@
 // - nothing while paused: a body change draws and loads nothing until the resume;
 // - the rate of a rotating body in "sun" (Jupiter, in both 4K orientations) and of Mars in "fixed"
 //   follows the one-pixel rule with the body's rotation and sub-solar rate; the Earth's is as before;
-// - the Earth-only parts off: no night-sky Moon and planets, no eclipse term.
+// - the Earth-only parts off: no night-sky Moon and planets, no eclipse term;
+// - the band term (bandAnimation): for Jupiter and Saturn in Whole Earth and Close-up, both 4K
+//   orientations, the interval is the shorter of the band term and the body rule (pacing.mjs
+//   bandIntervalMs, no floor); off for Jupiter without the switch and for Mars, the Moon and Uranus
+//   with it; nothing while paused; a toggle while running changes the interval at the next update
+//   and off leaves every flow uniform at rest;
+// - the rate of "As seen from the Earth" (fromEarth) for Jupiter and the Moon follows its rule.
 // The clock stands still unless a case runs it; the night sky, the clouds and the eclipse are off
 // unless a case turns them on.
 import QtQuick
@@ -363,6 +369,160 @@ Item {
             const expectedCount = period / targetInterval;
             console.log("bodies: rate " + data.tag + ": " + count + " frames in " + period + " ms, expected " + expectedCount
                 + " (time scale " + timeScale.toFixed(1) + ")");
+            verify(inBand(count, expectedCount), data.tag + ": " + count + " frames, expected " + expectedCount);
+        }
+
+        // --- The band term -------------------------------------------------------------------
+
+        // The band rule at timeScale for a body, view and size (pacing.mjs bandIntervalMs).
+        function bandRule(body, viewId, w, h, timeScale, on) {
+            const v = Camera.VIEWS[viewId];
+            return Pacing.bandIntervalMs({ body: body, bandAnimation: on, zoom: v.zoom * BodyLook.fit(body), pitch: v.pitch,
+                pixelWidth: w, pixelHeight: h, maxFps: Pacing.DEFAULT_MAX_FPS, maxIntervalMs: Pacing.DEFAULT_MAX_INTERVAL_MS,
+                timeScale: timeScale });
+        }
+
+        // The body rule (pacing.mjs redrawIntervalMs) at timeScale for a body and motion at timeMs.
+        function bodyRule(body, motion, viewId, w, h, timeScale, timeMs, maxIntervalMs) {
+            const v = Camera.VIEWS[viewId];
+            return Pacing.redrawIntervalMs({ motion: motion, speed: Pacing.DEFAULT_ORBIT_SPEED, zoom: v.zoom * BodyLook.fit(body),
+                pitch: v.pitch, pixelWidth: w, pixelHeight: h, maxFps: Pacing.DEFAULT_MAX_FPS,
+                maxIntervalMs: maxIntervalMs === undefined ? Pacing.DEFAULT_MAX_INTERVAL_MS : maxIntervalMs, timeScale: timeScale,
+                body: body, timeMs: timeMs });
+        }
+
+        function test_bandTerm_data() {
+            const rows = [];
+            for (const body of ["jupiter", "saturn"]) {
+                for (const viewId of ["wholeEarth", "closeUp"]) {
+                    for (const size of [[3840, 2160], [2160, 3840]])
+                        rows.push({ tag: body + "-" + viewId + "-" + size[0] + "x" + size[1], body: body, view: viewId, w: size[0],
+                            h: size[1], bands: true, scaleBody: body });
+                }
+            }
+            // The term off, at Jupiter's Whole Earth time scale.
+            rows.push({ tag: "jupiter-off", body: "jupiter", view: "wholeEarth", w: 3840, h: 2160, bands: false, scaleBody: "jupiter" });
+            for (const body of ["mars", "moon", "uranus"])
+                rows.push({ tag: body + "-on", body: body, view: "wholeEarth", w: 3840, h: 2160, bands: true, scaleBody: "jupiter" });
+            return rows;
+        }
+
+        // The time warp makes the band term about 100 ms (scaleBody's, in that view); the interval is
+        // the shorter of the band term and the body rule, and the frame count over 2 s follows it.
+        function test_bandTerm(data) {
+            const timeScale = bandRule(data.scaleBody, data.view, data.w, data.h, 1, true) / targetInterval;
+            const r = create(Object.assign({ body: data.body, motion: "fixed", view: data.view, bandAnimation: data.bands,
+                timeScale: timeScale, pixelWidth: data.w, pixelHeight: data.h }, mapSet(6)));
+            waitReady(r, data.body);
+            drainFrames(r.window);
+            const t = r.scheduler.timeMs;
+            const band = bandRule(data.body, data.view, data.w, data.h, timeScale, data.bands);
+            const body = bodyRule(data.body, "fixed", data.view, data.w, data.h, timeScale, t);
+            const expected = Math.min(band, body);
+            const termOn = data.bands && (data.body === "jupiter" || data.body === "saturn");
+            compare(isFinite(band), termOn, "the band term applies");
+            if (termOn)
+                verify(Math.abs(band - targetInterval) < 1e-6 * targetInterval, "the band term is 100 ms: " + band);
+            verify(Math.abs(r.scheduler.intervalMs - expected) < 1e-6 * expected, "interval " + r.scheduler.intervalMs + ", rule " + expected);
+            compare(findChild(r.view, "bodyEffect").flowAmt, termOn ? BodyLook.BODY_LOOK[data.body].flow.amount : 0);
+            frameSpy.target = r.window;
+            frameSpy.clear();
+            wait(period);
+            const count = frameSpy.count;
+            const expectedCount = period / expected;
+            console.log("bodies: band term " + data.tag + ": " + count + " frames in " + period + " ms, expected "
+                + expectedCount.toFixed(1) + " (interval " + expected.toFixed(1) + " ms, band " + band.toFixed(1) + " ms, body "
+                + body.toFixed(1) + " ms, time scale " + timeScale.toFixed(2) + ")");
+            verify(inBand(count, expectedCount), data.tag + ": " + count + " frames, expected " + expectedCount);
+        }
+
+        // Jupiter with the band term at 100 ms: paused, no update and no frame; resumed, frames at the
+        // band rate again.
+        function test_bandPaused() {
+            const timeScale = bandRule("jupiter", "closeUp", 3840, 2160, 1, true) / targetInterval;
+            const r = create(Object.assign({ body: "jupiter", view: "closeUp", bandAnimation: true, timeScale: timeScale,
+                pixelWidth: 3840, pixelHeight: 2160 }, mapSet(6)));
+            frameWatch.target = r.window;
+            waitReady(r, "jupiter");
+            drainFrames(r.window);
+            r.view.pauseRequested = true;
+            verify(r.view.paused);
+            // The pause's boost(0) is a Qt.callLater: let it run before the window.
+            wait(300);
+            drainFrames(r.window);
+            const updates = r.scheduler.updateCount;
+            framesSeen = 0;
+            wait(1000);
+            compare(r.scheduler.updateCount, updates, "no update while paused");
+            compare(framesSeen, 0, "no frame while paused");
+            r.view.pauseRequested = false;
+            tryVerify(() => r.scheduler.updateCount > updates, 2000, "the resume updates");
+            drainFrames(r.window);
+            framesSeen = 0;
+            wait(period);
+            const expectedCount = period / targetInterval;
+            console.log("bodies: bands after the resume: " + framesSeen + " frames in " + period + " ms, expected " + expectedCount);
+            verify(inBand(framesSeen, expectedCount), framesSeen + " frames, expected " + expectedCount);
+            frameWatch.target = null;
+        }
+
+        // A toggle while running changes the interval at the next update: off is exactly the body
+        // rule, with every flow uniform at rest from frame to frame; on is the band term again.
+        function test_bandToggle() {
+            const timeScale = bandRule("jupiter", "closeUp", 3840, 2160, 1, true) / targetInterval;
+            const r = create(Object.assign({ body: "jupiter", view: "closeUp", bandAnimation: true, timeScale: timeScale,
+                pixelWidth: 3840, pixelHeight: 2160 }, mapSet(6)));
+            waitReady(r, "jupiter");
+            drainFrames(r.window);
+            verify(Math.abs(r.scheduler.intervalMs - targetInterval) < 1e-6 * targetInterval, "on: " + r.scheduler.intervalMs);
+            const effect = findChild(r.view, "bodyEffect");
+            let updates = r.scheduler.updateCount;
+            r.view.bandAnimation = false;
+            tryVerify(() => r.scheduler.updateCount > updates, 2000, "the toggle updates");
+            const off = bodyRule("jupiter", "fixed", "closeUp", 3840, 2160, timeScale, r.scheduler.timeMs);
+            verify(Math.abs(r.scheduler.intervalMs - off) < 1e-6 * off, "off: " + r.scheduler.intervalMs + ", body rule " + off);
+            compare(effect.flowAmt, 0);
+            const flow = [effect.flowAmt, effect.flowTime, effect.vortex.x, effect.vortex.y, effect.vortex.z].join(",");
+            updates = r.scheduler.updateCount;
+            r.view.boost(0);
+            tryVerify(() => r.scheduler.updateCount > updates, 2000);
+            r.view.boost(0);
+            tryVerify(() => r.scheduler.updateCount > updates + 1, 2000);
+            compare([effect.flowAmt, effect.flowTime, effect.vortex.x, effect.vortex.y, effect.vortex.z].join(","), flow,
+                "no flow uniform changes between frames while off");
+            updates = r.scheduler.updateCount;
+            r.view.bandAnimation = true;
+            tryVerify(() => r.scheduler.updateCount > updates, 2000);
+            verify(Math.abs(r.scheduler.intervalMs - bandRule("jupiter", "closeUp", 3840, 2160, timeScale, true)) < 1e-6 * targetInterval,
+                "on again: " + r.scheduler.intervalMs);
+            compare(effect.flowAmt, BodyLook.BODY_LOOK.jupiter.flow.amount);
+        }
+
+        // --- As seen from the Earth ------------------------------------------------------------
+
+        function test_fromEarthRate_data() {
+            return [{ tag: "jupiter", body: "jupiter" }, { tag: "moon", body: "moon" }];
+        }
+
+        // The time warp makes the fromEarth rule about 100 ms (computed without the interval's upper
+        // bound); the frame count over 2 s lies in the band.
+        function test_fromEarthRate(data) {
+            const timeScale = bodyRule(data.body, "fromEarth", "wholeEarth", 3840, 2160, 1, t0, 1e12) / targetInterval;
+            compare(Math.round(bodyRule(data.body, "fromEarth", "wholeEarth", 3840, 2160, timeScale, t0)), targetInterval);
+            const r = create(Object.assign({ body: data.body, motion: "fromEarth", timeScale: timeScale, pixelWidth: 3840,
+                pixelHeight: 2160 }, mapSet(6)));
+            waitReady(r, data.body);
+            drainFrames(r.window);
+            compare(r.scheduler.effectiveMotion, "fromEarth");
+            const expected = bodyRule(data.body, "fromEarth", "wholeEarth", 3840, 2160, timeScale, r.scheduler.timeMs);
+            verify(Math.abs(r.scheduler.intervalMs - expected) < 1e-6 * expected, "interval " + r.scheduler.intervalMs + ", rule " + expected);
+            frameSpy.target = r.window;
+            frameSpy.clear();
+            wait(period);
+            const count = frameSpy.count;
+            const expectedCount = period / expected;
+            console.log("bodies: fromEarth rate " + data.tag + ": " + count + " frames in " + period + " ms, expected "
+                + expectedCount.toFixed(1) + " (time scale " + timeScale.toFixed(1) + ")");
             verify(inBand(count, expectedCount), data.tag + ": " + count + " frames, expected " + expectedCount);
         }
 

@@ -217,7 +217,8 @@ references, and only the PNGs directly in `build/render/` are. The fixture maps 
 - the body maps (`tests/render/tst_bodies.qml`), in `planets/`: a uniform mid-grey `<body>.jpg` for
   each of the eight bodies and Saturn's ring strip `saturn-ring.png` opaque white (PNG32, alpha 255);
   in `planets/half/` Saturn's map and the strip white at alpha 128, so the ring's premultiplied upload
-  shows.
+  shows; in `planets-checker/` the same files with `jupiter.jpg` a 1024×512 black-and-white
+  checkerboard of 8-px squares, so the band flow's vortex shows where it moves the map.
 
 The Milky Way maps come from `node tests/render/milkyway-fixtures.mjs`, which encodes them with the
 derivation's own BC1 encoder and KTX 1.1 writer (`tools/sky/milkyway.mjs` `encodeBc1`, `ktx1`) in the
@@ -304,7 +305,7 @@ compared like the others.
 
 `tests/render/tst_bodies.qml` asserts the bodies shown instead of the Earth in the 320×320 window of
 `tst_earthview.qml` (320×180 and 180×320 frames). It imports `camera.mjs`, `astronomy.mjs`,
-`bodylook.mjs` and `sky.mjs` from the assembled package, gives the views the body fixture maps
+`bodylook.mjs`, `sky.mjs` and `pacing.mjs` from the assembled package, gives the views the body fixture maps
 through `bodyMapBase` (and the Earth's fixture maps through `dayMap`, `nightMap` and
 `normalSpecularMap`), computes every position from the camera and the body's Sun, and toggles
 `nightSky` on one view for the sky check. Its scenarios are listed in
@@ -391,7 +392,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   only; `moon-view-rate.jpg` and `moon-view-0.jpg` to `moon-view-11.jpg`, copies loaded by
   `tst_earthmoon.qml`, the numbered ones by one case each; `set-0/` to `set-9/`, each with the Earth's
   three fixture maps, a grey cloud map `clouds.png` and in `planets/` a grey map per body and Saturn's
-  white ring strip, each set loaded by one case of `tst_bodies.qml` only), then runs every
+  white ring strip, each set loaded by one case of `tst_bodies.qml` only, except `set-6/`, which the
+  rate, band-term and `fromEarth` cases share), then runs every
   `tests/pacing/tst_*.qml` file at the same time, each in its own `qmltestrunner` in the render
   test's environment (xcb on its own `xvfb-run --auto-display` display, the OpenGL RHI, Mesa
   llvmpipe, checked with `glxinfo`), with the scene graph setup logged (`QSG_INFO=1`) and its own
@@ -501,6 +503,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   were assigned that way no longer clears them on a body switch.
 - `body` (default `"earth"`) shows another body; only the body tests and the body cases of
   `tst_wallpaperview.qml` and `tst_liveclouds.qml` set it, so no other helper pins it.
+- `bandAnimation` (default false) lets the bands of Jupiter and Saturn flow; only the band cases of
+  the body tests set it. The flow's phase follows the scheduler's simulated instant, so a pinned
+  `clockStart` with `timeScale: 0` pins it.
 - `cloudMode` is set to `off` in the render and pacing tests (the bundled clouds where a render case
   or the info-line screenshots select them); `bundledCloudMap`, `liveCloudsBaseUrl`, `liveCloudCheckOffsetMs` and
   `liveCloudRequestTimeoutMs` are the live-cloud tests' inputs (below).
@@ -546,7 +551,7 @@ for users in [settings.md](settings.md). Its structure:
 
 - `config.qml` is a `ColumnLayout` with one typed `cfg_<Entry>` property per entry of
   `contents/config/main.xml` (`string`, `bool` or `real`, with the schema's default), the properties
-  the hosts set (`configDialog`, `wallpaperConfiguration`), `formLayout` (the six sections' form
+  the hosts set (`configDialog`, `wallpaperConfiguration`), `formLayout` (the seven sections' form
   layouts, which the desktop dialog aligns its own form with) and the signal `configurationChanged`.
   It hands the current values to the sections as one object and applies the entries they ask to write.
 - Each section is a `Kirigami.FormLayout` with QtQuick Controls; it reads the values, and writes only
@@ -554,7 +559,11 @@ for users in [settings.md](settings.md). Its structure:
   whatever a host writes into the `cfg_` properties, in any order.
 - No Plasma import (System Settings' screen-locker module registers only a placeholder
   `org.kde.plasma.plasmoid`), no scroll view (both hosts scroll), no timer, no network request.
-- Wrapping texts and the quick-place buttons are capped at 20 grid units: a Kirigami form layout
+- Each section reads the body shown (`config.mjs` `settingsFromValues(values).body`) and shows what
+  applies to it: Earth-only items are hidden with `visible`, which also hides their form labels.
+  The translated body and place names come from `BodyNames.qml`.
+- Wrapping texts, the body radios and the quick-place and body-place buttons are capped at 20 grid
+  units: a Kirigami form layout
   aligns to the widest item of every layout it is twinned with (`FormLayout.qml`
   `trailingPlaceholder`), so an uncapped paragraph would widen every section and the desktop dialog's
   own form.
@@ -581,7 +590,8 @@ nix develop --command tools/settings-test.sh
 ```
 
 `tools/settings-test.sh` (gate step (j)) runs `qmltestrunner` on its own `xvfb-run --auto-display`
-display (screen 1280×3000, so the whole page fits and every control can be clicked) with the xcb
+display (screen 1280×3500, so the whole page fits and every control can be clicked; the harness window
+is 3400 px high, as the page reaches 2922 px right after it loads in the Earth & Moon view) with the xcb
 platform, the OpenGL RHI and Mesa llvmpipe, `TZ=UTC`, `QML_XHR_ALLOW_FILE_READ=1` (the harness and the
 shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable unset. Two passes:
 
@@ -600,8 +610,17 @@ shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable un
    places and manual coordinates (`91`, `abc`, empty and `50,5` rejected); the EUMETSAT notice, the
    Earth Now credit, the sky data credit, the "not affiliated" paragraph of `CREDITS.md` and `clouds.matteason.co.uk` are
    visible in every cloud mode; nothing extends beyond the page at 30 grid units (the desktop dialog's
-   minimum) and at 640 px; and it writes one screenshot per section,
-   `build/screenshots/settings-{view,place,motion,clouds,display,about}.png`.
+   minimum) and at 640 px; for each of the nine bodies at both widths the sections show what applies
+   (no Earth-only item or form label left for another body, the body's places in upstream's order,
+   "As seen from the Earth", the disabled clouds with their note, the band switch only for Jupiter
+   and Saturn, "Whole Globe" and "Globe position:", no horizontal overflow); the body radios, a body's
+   place buttons and the band switch work through both protocols and from the keyboard (Tab, Space),
+   selecting a body writes `Body` only, each body keeps its last place across switches, and a
+   `WallpaperView` fed with an applied Jupiter configuration shows Jupiter over its sub-Earth point
+   with the band animation and only Jupiter's map; and it writes one screenshot per section,
+   `build/screenshots/settings-{body,view,place,motion,clouds,display,about}.png`, and the sections
+   that change with another body with Jupiter shown,
+   `build/screenshots/settings-{place,motion,clouds,display}-jupiter.png`.
 2. `tests/settings/tst_translation.qml`, see [Translations](#translations).
 
 Every test calls `failOnWarning` for any message, and the script also fails on any `QWARN` line in a
@@ -698,6 +717,12 @@ Earth & Moon radio.
 domain and a map `bodies` keyed by body id, each value a literal call
 (`tr.i18nc("@label:sky name of the Moon", "Moon")`, `tr.i18nc("@label:sky planet name", "Mercury")`
 and so on for the seven planets), 8 messages. `SkyLabels.qml` shows them with the constellations.
+The bodies the wallpaper can show and the named places on the other bodies are messages of the
+hand-written `package/contents/ui/BodyNames.qml`, built the same way: `bodies` (the nine bodies,
+`tr.i18nc("@item celestial body", "Jupiter")`) and `places` (the 15 distinct place names of
+`bodylook.mjs` `BODY_PLACES`, `tr.i18nc("@action:button named place on another body", "Olympus Mons")`),
+read through `bodyName(id)` and `placeName(id)` by the Body and Place sections and the info line; no
+other file spells these messages.
 
 **Numbers, dates and coordinates** follow the system locale through `Qt.locale()`. Measured with
 `qmltestrunner` in the dev shell: numbers follow `LC_NUMERIC` (`LANG=de_DE.UTF-8
@@ -715,7 +740,11 @@ first in `XDG_DATA_DIRS` and `LOCALE_ARCHIVE` set to `EARTHLIVE_TEST_LOCALE_ARCH
 `de_DE.UTF-8` locale). It checks that every visible text of the page except bare numbers contains
 `⟦`, that the info line's separator, Sun and live-clouds parts are translated, that coordinates and
 the date use the German formats (`50,09° N`, `20.03.26 14:05`) and that the latitude field accepts
-`50,5`. With the night sky off it checks that the two night-sky switches (the unavailable
+`50,5`. The page is also checked with Jupiter and with the Moon shown: every visible text, the body
+radios, the body's place buttons, "Whole Globe", "Globe position:", "As seen from the Earth", the
+clouds note and the band switch are translated, and the info line for Jupiter and for the Moon (at a
+lunar eclipse) has its name, Sun and distance parts translated with the German number format
+(`4,23 AU`, `401.506 km`). With the night sky off it checks that the two night-sky switches (the unavailable
 constellations switch included), their explanations, their form labels and the sky data credit are
 translated, and so is the About section's Moon map credit. For the night sky it checks that every
 constellation name and every common name of `SkyNames.qml` and all eight names of `SkyBodyNames.qml`

@@ -60,16 +60,24 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   out, as they are now, and places its own camera, so it is not fine-tunable. Landscape and portrait
   screens show the same globe with the same perspective. When you change the view or the place, the
   camera flies there smoothly; into and out of Earth & Moon the picture cuts.
+- **The Moon and the planets as the wallpaper:** instead of the Earth, show the Moon, Mercury, Venus,
+  Mars, Jupiter, Saturn (with its rings), Uranus or Neptune, lit by the Sun as they are now. Each has
+  its own famous places, such as Olympus Mons on Mars or the Great Red Spot on Jupiter, or you enter
+  coordinates; each remembers the last place you chose. "As seen from the Earth" shows the body
+  exactly as it looks from the Earth right now, with its real phase. For Jupiter and Saturn an
+  optional switch lets the cloud bands flow, with Jupiter's Great Red Spot turning; it is off by
+  default and costs nothing while off. Clouds and city lights are the Earth's only.
 - **Your place:** the camera stands above your place. By default it is derived offline from your
   system's time zone or region; you can search 27 610 cities offline, pick one of eight quick places,
   or enter coordinates.
-- **Three motion modes:** stay above your place (default), orbit the Earth (speed and direction
-  adjustable) or follow the Sun.
+- **Motion modes:** stay above your place (default), orbit the Earth (speed and direction
+  adjustable) or follow the Sun; for the Moon and the planets also "As seen from the Earth".
 - **Adaptive frame rate with pause:** a new frame only when the picture has moved by one pixel, at
   most 30 frames per second (60 with the "maximum quality" switch), and nothing drawn while the
   wallpaper is hidden ([Efficiency](#efficiency)).
 - **An optional info line** at the bottom left: your place, the date and time, where the Sun is
-  overhead, and a notice during a solar or lunar eclipse.
+  overhead, and a notice during a solar or lunar eclipse; for the Moon or a planet, its name, the date
+  and time, where the Sun is overhead on it and its distance from the Earth.
 - **A settings page** on the desktop and on the lock screen, in English; every text is translatable.
 
 ## Requirements
@@ -221,14 +229,21 @@ These paths and the lock screen's network block are taken from the Plasma 6.8 so
 **Settings**, in the same page on both: [docs/settings.md](docs/settings.md) describes every
 setting, its default and its cost.
 
+- **Body:** the Earth (default), the Moon or one of the seven planets. The sections below show what
+  applies to the body chosen.
 - **View:** the six views, the side of the globe in Side View, and fine-tuning sliders with
-  **Reset to View** (not for Earth & Moon, which places its own camera).
-- **Place:** the active place, city search, quick places, coordinates and **Use the Default Place**.
-- **Motion:** stay above your place, orbit (speed and direction) or follow the Sun.
-- **Clouds:** Live, Built-in or Off, with the notice the live maps require.
+  **Reset to View** (not for Earth & Moon, which places its own camera). For another body Whole Earth
+  reads Whole Globe and there is no Earth & Moon view.
+- **Place:** the active place, city search, quick places, coordinates and **Use the Default Place**;
+  for another body its named places and coordinates.
+- **Motion:** stay above your place, orbit (speed and direction) or follow the Sun; for another body
+  also **As seen from the Earth**.
+- **Clouds:** Live, Built-in or Off, with the notice the live maps require; for another body the
+  choice is disabled, as clouds are shown on the Earth only.
 - **Display:** the info line, **Night sky** (the stars, the Milky Way, the Moon and the planets, on
   by default), **Show constellations & deep-sky objects** (with the names of the Moon and the
-  planets; off by default; available while the night sky is on) and the "maximum quality" switch.
+  planets; off by default; available while the night sky is on) and the "maximum quality" switch;
+  for Jupiter and Saturn also **Let the cloud bands flow** (off by default).
 - **About:** credits, licence, and a frame counter for measuring the cost.
 
 ## Efficiency
@@ -247,7 +262,9 @@ frame, its motion sets the pace too, so that it glides: 5.67 instead of 2.922 fr
 3840×2160 screen at the greatest eclipse of 2024-04-08, for a few hours a year
 ([docs/pacing.md](docs/pacing.md#rates-with-the-eclipse)). An orbit or a close
 view draws more often, and camera flights draw at up to 30 frames per second (60 with "maximum
-quality") for a few seconds. When the wallpaper's window is hidden, the redraw timer stops entirely.
+quality") for a few seconds. The giant planets turn faster than the Earth, so a still camera over
+Jupiter draws 7.1 frames per minute on a 3840×2160 screen in Whole Globe; with the cloud bands flowing
+61.2 ([docs/pacing.md](docs/pacing.md#band-term)). When the wallpaper's window is hidden, the redraw timer stops entirely.
 When the desktop is covered, locked or the screens are off, no Qt Quick signal says so: a Wayland
 compositor stops the frame callbacks of a surface it does not show, Qt then renders nothing, and the
 timer still wakes at the computed interval (that KWin does this for the desktop is to be confirmed on

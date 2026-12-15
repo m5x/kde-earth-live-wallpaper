@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Checks of package/contents/ui/infoline.mjs: the composition of the info line (with and
 // without the place, with and without live clouds and the solar- and lunar-eclipse notices, the separator and
-// texts from the translator)
+// texts from the translator; another body's line through the chain InfoLine.qml uses), the
+// distance's unit (km below 0.02 AU)
 // and the coordinate format (one decimal, hemisphere from the value as shown, the locale's
 // number format passed in).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { composeInfoLine, formatCoordinate } from "../../package/contents/ui/infoline.mjs";
+import { composeInfoLine, distanceParts, formatCoordinate, KM_BELOW_AU } from "../../package/contents/ui/infoline.mjs";
+import { AU_KM, BODY_IDS, bodyState } from "../../package/contents/ui/astronomy.mjs";
+import { bodyStateForMotion } from "../../package/contents/ui/bodylook.mjs";
+import { lunarEclipseInProgress } from "../../package/contents/ui/shadow.mjs";
 
 // A stub translator: English texts, as the package ships them.
 const EN = {
@@ -16,6 +20,8 @@ const EN = {
     liveClouds: "Live clouds",
     solarEclipse: "Solar eclipse in progress",
     lunarEclipse: "Lunar eclipse in progress",
+    distanceAu: (text) => text + " AU from the Earth",
+    distanceKm: (text) => text + " km from the Earth",
 };
 // A stub with recognisable texts, to show that every text comes from the translator.
 const MARKED = {
@@ -24,6 +30,8 @@ const MARKED = {
     liveClouds: "[live]",
     solarEclipse: "[eclipse]",
     lunarEclipse: "[lunar]",
+    distanceAu: (text) => "[au " + text + "]",
+    distanceKm: (text) => "[km " + text + "]",
 };
 
 const C_NUMBER = (value, decimals) => value.toFixed(decimals);
@@ -75,27 +83,100 @@ test("the separator and every text come from the translator", () => {
         "Prague | 20 03 2026 14:05 | [sun 0.1° S 32.6° W] | [live] | [eclipse]");
 });
 
-test("the Earth: earthShown true or missing gives the same line", () => {
+test("the Earth: a missing or non-object body part gives the same line", () => {
     const all = Object.assign({}, PARTS, { liveClouds: true, solarEclipse: true });
     for (const parts of [PARTS, all, Object.assign({}, PARTS, { lunarEclipse: true })]) {
         const line = composeInfoLine(parts, EN);
-        assert.equal(composeInfoLine(Object.assign({}, parts, { earthShown: true }), EN), line);
-        assert.equal(composeInfoLine(Object.assign({}, parts, { earthShown: "no" }), EN), line, "only false switches it");
+        for (const body of [undefined, null, "mars", 1])
+            assert.equal(composeInfoLine(Object.assign({}, parts, { body: body }), EN), line, String(body));
     }
 });
 
-test("another body: the date and time only, no place, Sun overhead, live clouds or solar eclipse", () => {
-    const body = Object.assign({}, PARTS, { liveClouds: true, solarEclipse: true, earthShown: false, shownBody: "mars" });
-    assert.equal(composeInfoLine(body, EN), "20 03 2026 14:05");
-    assert.equal(composeInfoLine(Object.assign({}, body, { shownBody: "jupiter" }), MARKED), "20 03 2026 14:05");
+const MARS = { id: "mars", name: "Mars", distanceText: "1.52", distanceUnit: "au" };
+
+test("another body: name, date and time, Sun overhead on it, distance; no place, live clouds or solar eclipse", () => {
+    const body = Object.assign({}, PARTS, { liveClouds: true, solarEclipse: true, lunarEclipse: true, body: MARS });
+    assert.equal(composeInfoLine(body, EN),
+        "Mars  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W  ·  1.52 AU from the Earth");
+    assert.equal(composeInfoLine(body, MARKED), "Mars | 20 03 2026 14:05 | [sun 0.1° S 32.6° W] | [au 1.52]");
+    const km = Object.assign({}, body, { body: { id: "mars", name: "Mars", distanceText: "384,400", distanceUnit: "km" } });
+    assert.equal(composeInfoLine(km, MARKED), "Mars | 20 03 2026 14:05 | [sun 0.1° S 32.6° W] | [km 384,400]");
 });
 
 test("another body: the lunar-eclipse notice is kept for the Moon and omitted for Mars", () => {
-    const moon = Object.assign({}, PARTS, { earthShown: false, shownBody: "moon", lunarEclipse: true });
-    assert.equal(composeInfoLine(moon, EN), "20 03 2026 14:05  ·  Lunar eclipse in progress");
-    assert.equal(composeInfoLine(moon, MARKED), "20 03 2026 14:05 | [lunar]");
-    assert.equal(composeInfoLine(Object.assign({}, moon, { lunarEclipse: false }), EN), "20 03 2026 14:05");
-    assert.equal(composeInfoLine(Object.assign({}, moon, { shownBody: "mars" }), EN), "20 03 2026 14:05");
+    const moonBody = { id: "moon", name: "Moon", distanceText: "384,400", distanceUnit: "km" };
+    const moon = Object.assign({}, PARTS, { body: moonBody, lunarEclipse: true });
+    assert.equal(composeInfoLine(moon, EN),
+        "Moon  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W  ·  384,400 km from the Earth  ·  Lunar eclipse in progress");
+    assert.equal(composeInfoLine(moon, MARKED), "Moon | 20 03 2026 14:05 | [sun 0.1° S 32.6° W] | [km 384,400] | [lunar]");
+    assert.equal(composeInfoLine(Object.assign({}, moon, { lunarEclipse: false }), EN),
+        "Moon  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W  ·  384,400 km from the Earth");
+    assert.equal(composeInfoLine(Object.assign({}, moon, { body: MARS }), EN),
+        "Mars  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W  ·  1.52 AU from the Earth");
+});
+
+test("distanceParts: km below 0.02 AU (rounded), AU from 0.02 on", () => {
+    assert.deepEqual(distanceParts(0.0026, AU_KM), { unit: "km", value: Math.round(0.0026 * AU_KM) });
+    assert.deepEqual(distanceParts(0.0026, AU_KM), { unit: "km", value: 388954 });
+    assert.deepEqual(distanceParts(4.95, AU_KM), { unit: "au", value: 4.95 });
+    assert.deepEqual(distanceParts(0.02, AU_KM), { unit: "au", value: 0.02 });
+    assert.equal(distanceParts(0.0199999, AU_KM).unit, "km");
+    assert.equal(KM_BELOW_AU, 0.02);
+    for (const bad of [NaN, Infinity, -1, "1", null])
+        assert.throws(() => distanceParts(bad, AU_KM), TypeError, String(bad));
+    for (const bad of [0, -1, NaN, "1"])
+        assert.throws(() => distanceParts(1, bad), TypeError, String(bad));
+});
+
+// The chain InfoLine.qml uses for another body: bodyStateForMotion (with the light-time in
+// "fromEarth") → formatCoordinate → distanceParts → composeInfoLine, with the C locale's numbers.
+const NAMES = { moon: "Moon", mercury: "Mercury", venus: "Venus", mars: "Mars", jupiter: "Jupiter", saturn: "Saturn",
+    uranus: "Uranus", neptune: "Neptune" };
+const C_GROUPED = (value, decimals) => value.toLocaleString("en-US", { minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals });
+
+function lineThroughTheChain(body, motion, timeMs) {
+    const state = bodyStateForMotion(body, motion, timeMs);
+    const distance = distanceParts(state.earthDistance, AU_KM);
+    return composeInfoLine({
+        body: { id: body, name: NAMES[body], distanceUnit: distance.unit,
+            distanceText: C_GROUPED(distance.value, distance.unit === "km" ? 0 : 2) },
+        dateTimeText: "15 01 2026 12:00",
+        sunLatText: formatCoordinate(state.sun.lat, N, S, C_NUMBER),
+        sunLonText: formatCoordinate(state.sun.lon, E, W, C_NUMBER),
+        lunarEclipse: lunarEclipseInProgress(timeMs)
+    }, EN);
+}
+
+// Independent of the chain: the expected text from bodyState itself.
+function hemisphere(value, positive, negative) {
+    const r = Math.round(value * 10) / 10;
+    return Math.abs(r).toFixed(1) + "° " + (r >= 0 ? positive : negative);
+}
+
+test("the info line's contents per body, in fixed and in fromEarth (light-time only there)", () => {
+    const t = Date.UTC(2026, 0, 15, 12, 0);
+    for (const body of BODY_IDS) {
+        for (const motion of ["fixed", "fromEarth"]) {
+            const state = bodyState(body, t, { lightTime: motion === "fromEarth" });
+            const km = state.earthDistance < 0.02;
+            const distance = km
+                ? Math.round(state.earthDistance * AU_KM).toLocaleString("en-US") + " km from the Earth"
+                : state.earthDistance.toFixed(2) + " AU from the Earth";
+            const expected = NAMES[body] + "  ·  15 01 2026 12:00  ·  Sun overhead at "
+                + hemisphere(state.sun.lat, "N", "S") + ", " + hemisphere(state.sun.lon, "E", "W") + "  ·  " + distance;
+            assert.equal(lineThroughTheChain(body, motion, t), expected, body + " " + motion);
+            assert.equal(km, body === "moon", body + ": km only for the Moon");
+        }
+    }
+});
+
+test("the Moon at a lunar-eclipse instant has the notice and Mars at that instant does not", () => {
+    // The total lunar eclipse of 2026-03-03 (greatest eclipse about 11:33 UTC).
+    const t = Date.UTC(2026, 2, 3, 11, 33);
+    assert.equal(lunarEclipseInProgress(t), true);
+    assert.ok(lineThroughTheChain("moon", "fixed", t).endsWith("  ·  Lunar eclipse in progress"));
+    assert.ok(!lineThroughTheChain("mars", "fixed", t).includes("Lunar eclipse"));
 });
 
 test("coordinates: one decimal, hemisphere from the sign, the magnitude without a sign", () => {

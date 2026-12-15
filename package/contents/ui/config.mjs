@@ -18,8 +18,9 @@
 
 import { BODY_IDS } from "./astronomy.mjs";
 import { VIEWS, viewPreset, EARTH_MOON_VIEW } from "./camera.mjs";
-import { wrap180, DEFAULT_ORBIT_SPEED, MOTIONS, DEFAULT_MOTION, DEFAULT_SUN_OFFSET, DEFAULT_MAX_FPS,
+import { wrap180, DEFAULT_ORBIT_SPEED, motionsFor, DEFAULT_MOTION, DEFAULT_SUN_OFFSET, DEFAULT_MAX_FPS,
     MAXIMUM_QUALITY_FPS, DEFAULT_MAX_INTERVAL_MS } from "./pacing.mjs";
+import { BODY_PLACES, bodyLook, bodyPlace } from "./bodylook.mjs";
 
 const freeze = Object.freeze;
 
@@ -96,14 +97,54 @@ function entry(values, name) {
     return values[name];
 }
 
+// A longitude in [−180, 180): unchanged when it already is (so a stored value reads back exactly),
+// wrapped otherwise.
+function wrapLon(lon) {
+    return lon >= -180 && lon < 180 ? lon : wrap180(lon);
+}
+
+function isPlainObject(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// The stored place of one body in a parsed BodyPlaces object: { id, lat, lon } with the latitude
+// clamped and the longitude wrapped, id "" unless it names a place of the body; null when the
+// entry is missing or not an object with two accepted coordinates.
+function storedBodyPlace(all, body) {
+    if (!isPlainObject(all) || !Object.prototype.hasOwnProperty.call(all, body))
+        return null;
+    const stored = all[body];
+    if (!isPlainObject(stored))
+        return null;
+    const lat = typeof stored.lat === "number" ? toFiniteNumber(stored.lat) : null;
+    const lon = typeof stored.lon === "number" ? toFiniteNumber(stored.lon) : null;
+    if (lat === null || lon === null)
+        return null;
+    const named = bodyPlace(body, stored.id);
+    return { id: named !== null ? named.id : "", lat: clamp(lat, RANGES.lat), lon: wrapLon(lon) };
+}
+
+// The parsed BodyPlaces entry, or null when it is not a JSON object.
+function parseBodyPlaces(raw) {
+    if (typeof raw !== "string")
+        return null;
+    try {
+        const parsed = JSON.parse(raw);
+        return isPlainObject(parsed) ? parsed : null;
+    } catch (e) {
+        return null;
+    }
+}
+
 /**
  * The validated settings of the raw configuration entries
- * { Body, View, SideViewLeft, FineTuned, Zoom, Pitch, Heading, Tilt, Fov, ShiftX, ShiftY,
- *   PlaceChosen, PlaceName, PlaceLatitude, PlaceLongitude, OrbitSpeed, Motion, MaximumQuality,
- *   InfoLine, NightSky, SkyLabels }:
- * { body, view, viewId, camera: { zoom, pitch, heading, tilt, fov, shiftX, shiftY }, fineTuned,
- *   place: { chosen, name, lat, lon }, orbitSpeed, motion, maxFps, infoLine, nightSky,
- *   skyLabels }. Every number is finite.
+ * { Body, BodyPlaces, View, SideViewLeft, FineTuned, Zoom, Pitch, Heading, Tilt, Fov, ShiftX,
+ *   ShiftY, PlaceChosen, PlaceName, PlaceLatitude, PlaceLongitude, OrbitSpeed, Motion,
+ *   MaximumQuality, InfoLine, NightSky, SkyLabels, BandAnimation }:
+ * { body, bodyPlace, view, viewId, camera: { zoom, pitch, heading, tilt, fov, shiftX, shiftY },
+ *   fineTuned, place: { chosen, name, lat, lon }, orbitSpeed, motion, maxFps, infoLine, nightSky,
+ *   skyLabels, bandAnimation }. Every number is finite. An entry that does not apply to the body
+ * shown has no effect, and is kept for when it applies again.
  *
  * - body is Body when it is one of CONFIG_BODIES exactly (case-sensitive), otherwise earth.
  * - View outside CONFIG_VIEWS → wholeEarth; viewId is sideViewMirrored for sideView with
@@ -118,14 +159,24 @@ function entry(values, name) {
  * - PlaceChosen === true with both coordinates accepted → the place (latitude clamped,
  *   longitude wrapped into [−180, 180)); otherwise not chosen (lat/lon 0, the default place
  *   applies).
+ * - bodyPlace (the place the camera stands over on another body): null for the Earth. For another
+ *   body, BodyPlaces is a JSON object of body id → { id, lat, lon } (docs/place.md); the shown
+ *   body's entry with numbers lat and lon gives { id, lat, lon } with the latitude clamped, the
+ *   longitude wrapped and id "" (coordinates) unless it names one of the body's places
+ *   (bodylook.mjs BODY_PLACES); anything else (no string, no JSON object, no entry, no numbers)
+ *   gives the body's first place with its id. The Earth's place (place) is computed from its own
+ *   entries whatever the body.
  * - OrbitSpeed clamped to RANGES.orbitSpeed, rejected → DEFAULT_ORBIT_SPEED; Motion outside
- *   MOTIONS → DEFAULT_MOTION.
+ *   the body's motions (pacing.mjs motionsFor: "fromEarth" only for another body) →
+ *   DEFAULT_MOTION, so a stored "fromEarth" acts as "fixed" with the Earth and returns with a body.
  * - maxFps is MAXIMUM_QUALITY_FPS (60) with MaximumQuality === true, otherwise DEFAULT_MAX_FPS
  *   (30); infoLine is InfoLine === true.
  * - nightSky is false only for NightSky === false; any other value (missing included) keeps
  *   the night sky on, its default.
  * - skyLabels is SkyLabels === true; any other value (missing included) keeps the constellations
  *   off, their default.
+ * - bandAnimation is BandAnimation === true for a body with a band flow (Jupiter and Saturn,
+ *   bodylook.mjs flow), false otherwise.
  */
 export function settingsFromValues(values) {
     const rawBody = entry(values, "Body");
@@ -151,22 +202,59 @@ export function settingsFromValues(values) {
         ? { chosen: true, name: typeof rawName === "string" ? rawName : "", lat: clamp(lat, RANGES.lat), lon: wrap180(lon) }
         : { chosen: false, name: "", lat: 0, lon: 0 };
 
+    let shownBodyPlace = null;
+    if (body !== DEFAULT_BODY) {
+        const stored = storedBodyPlace(parseBodyPlaces(entry(values, "BodyPlaces")), body);
+        const first = BODY_PLACES[body][0];
+        shownBodyPlace = stored !== null ? stored : { id: first.id, lat: first.lat, lon: first.lon };
+    }
+    const look = bodyLook(body);
+
     const speed = toFiniteNumber(entry(values, "OrbitSpeed"));
     const rawMotion = entry(values, "Motion");
     return {
         body: body,
+        bodyPlace: shownBodyPlace,
         view: view,
         viewId: viewId,
         camera: camera,
         fineTuned: fineTuned,
         place: place,
         orbitSpeed: speed === null ? DEFAULT_ORBIT_SPEED : clamp(speed, RANGES.orbitSpeed),
-        motion: typeof rawMotion === "string" && MOTIONS.indexOf(rawMotion) >= 0 ? rawMotion : DEFAULT_MOTION,
+        motion: typeof rawMotion === "string" && motionsFor(body).indexOf(rawMotion) >= 0 ? rawMotion : DEFAULT_MOTION,
         maxFps: entry(values, "MaximumQuality") === true ? MAXIMUM_QUALITY_FPS : DEFAULT_MAX_FPS,
         infoLine: entry(values, "InfoLine") === true,
         nightSky: entry(values, "NightSky") !== false,
         skyLabels: entry(values, "SkyLabels") === true,
+        bandAnimation: entry(values, "BandAnimation") === true && look !== null && look.flow !== null,
     };
+}
+
+/**
+ * The BodyPlaces entry to store when the place of body (one of astronomy.mjs BODY_IDS) becomes
+ * place ({ id, lat, lon }; id "" for coordinates) with the raw entries values: a JSON object with
+ * the valid entries of the other bodies kept (as settingsFromValues reads them) and the body's new
+ * entry, in BODY_IDS order with the keys id, lat, lon, so the text is deterministic. Invalid and
+ * unknown entries are dropped. RangeError for a body outside BODY_IDS, TypeError for a place
+ * without finite coordinates.
+ */
+export function bodyPlacesWith(values, body, place) {
+    if (BODY_IDS.indexOf(body) < 0)
+        throw new RangeError("unknown body " + JSON.stringify(body) + "; expected one of " + BODY_IDS.join(", "));
+    const lat = place ? toFiniteNumber(place.lat) : null;
+    const lon = place ? toFiniteNumber(place.lon) : null;
+    if (lat === null || lon === null || typeof place.lat !== "number" || typeof place.lon !== "number")
+        throw new TypeError("place must have finite numbers lat and lon");
+    const all = parseBodyPlaces(entry(values, "BodyPlaces"));
+    const out = {};
+    for (const id of BODY_IDS) {
+        const kept = id === body
+            ? { id: bodyPlace(body, place.id) !== null ? place.id : "", lat: clamp(lat, RANGES.lat), lon: wrapLon(lon) }
+            : storedBodyPlace(all, id);
+        if (kept !== null)
+            out[id] = { id: kept.id, lat: kept.lat, lon: kept.lon };
+    }
+    return JSON.stringify(out);
 }
 
 // --- Writes of the settings page (the contract of docs/camera.md) ---------------------

@@ -8,14 +8,14 @@
 // (loaded only then) derives one offline (docs/place.md). The EarthView is created once the
 // place is known, so the first frame shows it and no flight follows start-up. The info line
 // (InfoLine.qml) is loaded above it only while it is switched on. With another body shown instead
-// of the Earth (Body), the camera stands over that body's first place (bodylook.mjs firstPlace) and a
-// change of the body is a cut.
+// of the Earth (Body), the camera stands over that body's place (config.mjs bodyPlace: its last place
+// in BodyPlaces, else its first place), no default place is resolved, and a change of the body is a
+// cut; the Earth's place stays in its own entries for when the Earth is shown again.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import "config.mjs" as Config
 import "place.mjs" as Place
-import "bodylook.mjs" as BodyLook
 
 Item {
     id: root
@@ -30,6 +30,7 @@ Item {
         const c = root.configuration;
         return Config.settingsFromValues(c ? {
             Body: c.Body,
+            BodyPlaces: c.BodyPlaces,
             View: c.View,
             SideViewLeft: c.SideViewLeft,
             FineTuned: c.FineTuned,
@@ -49,7 +50,8 @@ Item {
             MaximumQuality: c.MaximumQuality,
             InfoLine: c.InfoLine,
             NightSky: c.NightSky,
-            SkyLabels: c.SkyLabels
+            SkyLabels: c.SkyLabels,
+            BandAnimation: c.BandAnimation
         } : null);
     }
 
@@ -58,17 +60,17 @@ Item {
     readonly property var defaultPlace: defaultPlaceLoader.status === Loader.Ready && readings.place
         ? readings.place : Place.defaultPlace(null, null)
     readonly property var place: root.settings.place.chosen ? root.settings.place : root.defaultPlace
-    // The place the camera stands over: the place for the Earth, the body's first place otherwise.
-    readonly property var cameraPlace: root.settings.body === Config.DEFAULT_BODY ? root.place
-        : BodyLook.firstPlace(root.settings.body)
+    // The place the camera stands over: the place for the Earth, the body's place otherwise.
+    readonly property var cameraPlace: root.settings.body === Config.DEFAULT_BODY ? root.place : root.settings.bodyPlace
     // Read-only, for the info line: the place's name and where it comes from ("chosen",
     // "timezone", "region" or "fallback").
     readonly property string placeName: root.place.name
     readonly property string placeSource: root.settings.place.chosen ? "chosen" : root.place.source
 
-    // True once the place is known: chosen, or the default place loaded (or failed to load).
-    readonly property bool placeKnown: root.settings.place.chosen || defaultPlaceLoader.status === Loader.Ready
-        || defaultPlaceLoader.status === Loader.Error
+    // True once the place is known: another body's place, the Earth's chosen place, or the default
+    // place loaded (or failed to load).
+    readonly property bool placeKnown: root.settings.body !== Config.DEFAULT_BODY || root.settings.place.chosen
+        || defaultPlaceLoader.status === Loader.Ready || defaultPlaceLoader.status === Loader.Error
 
     QtObject {
         id: priv
@@ -90,12 +92,12 @@ Item {
         id: readings
     }
 
-    // Active only while no place is chosen. Synchronous: DefaultPlace resolves while it is
-    // created (no asynchronous source).
+    // Active only while the Earth is shown and no place is chosen. Synchronous: DefaultPlace resolves
+    // while it is created (no asynchronous source).
     Loader {
         id: defaultPlaceLoader
         objectName: "defaultPlaceLoader"
-        active: !root.settings.place.chosen
+        active: root.settings.body === Config.DEFAULT_BODY && !root.settings.place.chosen
     }
 
     Loader {
@@ -126,6 +128,8 @@ Item {
             liveCloudsShown: viewLoader.item ? (viewLoader.item as EarthView).liveCloudsShown : false
             // The body drawn as of the last scheduler update, so that the line changes with the picture.
             body: viewLoader.item ? (viewLoader.item as EarthView).shownBody : "earth"
+            // The motion of the picture (fromEarth: the body's state with the light-time).
+            motion: viewLoader.item ? (viewLoader.item as EarthView).effectiveMotion : "fixed"
         }
     }
 
@@ -148,6 +152,7 @@ Item {
             lat: root.cameraPlace.lat
             lon: root.cameraPlace.lon
             motion: root.settings.motion
+            bandAnimation: root.settings.bandAnimation
             orbitSpeed: root.settings.orbitSpeed
             maxFps: root.settings.maxFps
             minuteTicks: root.settings.infoLine

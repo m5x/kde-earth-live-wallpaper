@@ -8,6 +8,10 @@
 // resolved by DefaultPlace.qml, loaded only while no place is chosen. No network. In the Earth & Moon
 // view, which places its own camera, a note says that the place does not move it; the controls stay
 // enabled (the place still names the info line's place and applies again in the other views).
+// With another body shown (Body section) the section offers that body's named places
+// (bodylook.mjs BODY_PLACES, upstream's list) and coordinates, written as the body's entry of
+// BodyPlaces (settingslogic.mjs chooseBodyPlace, useBodyCoordinates); the city search, the quick
+// places and the default place are the Earth's and are hidden, and the Earth's place stays stored.
 // See docs/settings.md and docs/place.md.
 pragma ComponentBehavior: Bound
 
@@ -17,6 +21,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.ki18n
 import ".." as Ui
+import "../bodylook.mjs" as BodyLook
 import "../citysearch.mjs" as CitySearch
 import "../config.mjs" as Config
 import "../place.mjs" as Place
@@ -43,8 +48,12 @@ Kirigami.FormLayout {
     property var results: []
 
     readonly property bool chosen: root.values.PlaceChosen === true
+    readonly property var settings: Config.settingsFromValues(root.values)
+    // The body shown; the Earth's place controls apply only to the Earth.
+    readonly property string body: root.settings.body
+    readonly property bool earthShown: root.body === Config.DEFAULT_BODY
     // The Earth & Moon view places its own camera: the place does not move it.
-    readonly property bool earthMoon: Config.settingsFromValues(root.values).view === "earthMoon"
+    readonly property bool earthMoon: root.settings.view === "earthMoon"
     // The default place { name, country, lat, lon, source } while none is chosen.
     readonly property var defaultPlace: defaultPlaceLoader.status === Loader.Ready && readings.place
         ? readings.place : Place.defaultPlace(null, null)
@@ -120,10 +129,15 @@ Kirigami.FormLayout {
         id: readings
     }
 
-    // Active only while no place is chosen (as in WallpaperView.qml).
+    Ui.BodyNames {
+        id: names
+    }
+
+    // Active only while the Earth is shown and no place is chosen (as in WallpaperView.qml).
     Loader {
         id: defaultPlaceLoader
-        active: !root.chosen
+        objectName: "settingsDefaultPlaceLoader"
+        active: root.earthShown && !root.chosen
         Component.onCompleted: defaultPlaceLoader.setSource(Qt.resolvedUrl("../DefaultPlace.qml"), { readings: readings })
     }
 
@@ -137,7 +151,7 @@ Kirigami.FormLayout {
         Layout.fillWidth: true
         Layout.maximumWidth: root.textWidth
         wrapMode: Text.WordWrap
-        visible: root.earthMoon
+        visible: root.earthMoon && root.earthShown
         text: tr.i18nc("@info", "The Earth & Moon view places its own camera: the place does not move it.")
     }
 
@@ -148,6 +162,12 @@ Kirigami.FormLayout {
         Layout.maximumWidth: root.textWidth
         wrapMode: Text.WordWrap
         text: {
+            const bodyPlace = root.settings.bodyPlace;
+            if (bodyPlace !== null) {
+                const where = root.coordinates(bodyPlace.lat, bodyPlace.lon);
+                return bodyPlace.id === "" ? where
+                    : tr.i18nc("@info %1 place name, %2 its coordinates", "%1 · %2", names.placeName(bodyPlace.id), where);
+            }
             if (root.chosen)
                 return tr.i18nc("@info %1 place name, %2 its coordinates", "%1 · %2", root.values.PlaceName,
                     root.coordinates(root.values.PlaceLatitude, root.values.PlaceLongitude));
@@ -167,7 +187,7 @@ Kirigami.FormLayout {
 
     QQC2.Button {
         objectName: "useDefaultPlace"
-        visible: root.chosen
+        visible: root.chosen && root.earthShown
         text: tr.i18nc("@action:button", "Use the Default Place")
         icon.name: "go-home"
         onClicked: root.writeRequested(Logic.useDefaultPlace())
@@ -176,6 +196,7 @@ Kirigami.FormLayout {
     QQC2.TextField {
         id: searchField
         objectName: "placeSearch"
+        visible: root.earthShown
         Kirigami.FormData.label: tr.i18nc("@label:textbox", "Search:")
         Layout.fillWidth: true
         placeholderText: tr.i18nc("@info:placeholder", "City name")
@@ -200,7 +221,7 @@ Kirigami.FormLayout {
         Layout.fillWidth: true
         Layout.maximumWidth: root.textWidth
         implicitHeight: contentHeight
-        visible: root.results.length > 0
+        visible: root.earthShown && root.results.length > 0
         interactive: false
         keyNavigationEnabled: true
         model: root.results
@@ -232,11 +253,13 @@ Kirigami.FormLayout {
 
     QQC2.Label {
         objectName: "placeNoMatch"
-        visible: searchField.text.trim() !== "" && root.results.length === 0
+        visible: root.earthShown && searchField.text.trim() !== "" && root.results.length === 0
         text: tr.i18nc("@info", "No city in the list matches.")
     }
 
     Flow {
+        objectName: "quickPlaces"
+        visible: root.earthShown
         Kirigami.FormData.label: tr.i18nc("@label", "Quick places:")
         Layout.fillWidth: true
         Layout.maximumWidth: root.textWidth
@@ -251,6 +274,28 @@ Kirigami.FormLayout {
                 objectName: "quick_" + modelData.id
                 text: root.quickName(modelData.id)
                 onClicked: root.writeRequested(Logic.chooseQuickPlace(modelData, root.quickName(modelData.id)))
+            }
+        }
+    }
+
+    // The named places of another body, in upstream's order (the first is the default).
+    Flow {
+        objectName: "bodyPlaces"
+        visible: !root.earthShown
+        Kirigami.FormData.label: tr.i18nc("@label named places on another body", "Places:")
+        Layout.fillWidth: true
+        Layout.maximumWidth: root.textWidth
+        spacing: Kirigami.Units.smallSpacing
+
+        Repeater {
+            model: BodyLook.BODY_PLACES[root.body] || []
+
+            QQC2.Button {
+                required property var modelData
+
+                objectName: "bodyPlace_" + modelData.id
+                text: names.placeName(modelData.id)
+                onClicked: root.writeRequested(Logic.chooseBodyPlace(root.values, root.body, modelData.id))
             }
         }
     }
@@ -293,8 +338,9 @@ Kirigami.FormLayout {
         text: tr.i18nc("@action:button", "Use These Coordinates")
         enabled: root.manualCheck.ok
         onClicked: {
-            root.writeRequested(Logic.useCoordinates(root.manualLat, root.manualLon,
-                root.coordinates(root.manualLat, root.manualLon)));
+            root.writeRequested(root.earthShown ? Logic.useCoordinates(root.manualLat, root.manualLon,
+                root.coordinates(root.manualLat, root.manualLon))
+                : Logic.useBodyCoordinates(root.values, root.body, root.manualLat, root.manualLon));
             latitudeField.text = "";
             longitudeField.text = "";
         }

@@ -800,8 +800,11 @@ Item {
         property real shadowRadius: root.bodyEclipse ? root.bodyEclipse.shadowRadius : 0
         property real shadowSunRadius: root.bodyEclipse ? root.bodyEclipse.shadowSunRadius : 0
         property Image bodyMap: bodyImage
-        // The ring strip for Saturn; the body map otherwise (no rings), so that the sampler has a texture.
-        property Image ringMap: bodyEffect.rings ? ringImage : bodyImage
+        // The ring strip for Saturn; for the other bodies the ring Image holds no map and Qt binds its
+        // dummy texture. Never the body map: OpenGL keeps a texture's filtering with the texture, so
+        // a second sampler on the body map would set the map's filtering too, and the scene graph can
+        // keep that sampler's earlier filtering (docs/renderer.md "Other bodies").
+        property Image ringMap: ringImage
         // The band flow of Jupiter and Saturn (bodylook.mjs flow) while the band animation is on as of
         // the last scheduler update: its amount and its phase at the scheduler's instant
         // (pacing.mjs bandPhase). Off, every flow uniform stays constant and the map is read once.

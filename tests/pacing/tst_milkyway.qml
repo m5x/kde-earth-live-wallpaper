@@ -181,12 +181,31 @@ Item {
                     frameSpy.clear();
             };
             image(r).statusChanged.connect(countFromReady);
+            // The frame that serves the map's update (the second): a swap after a synchronisation
+            // delivered after that update. The window's signals come from the render thread through
+            // queued connections, so a synchronisation made before the update can be delivered after
+            // it; the update therefore arms the check with a queued call, which is delivered after
+            // every signal queued before it. The first frame drawing the map can take longer than any
+            // fixed wait on a loaded host, and the frame of the clock change's update, requested
+            // before the map was ready, can swap after it and is no evidence of the map's frame.
+            const window = r.view.Window.window;
+            let armed = false, synced = false, swapped = false;
+            const arm = () => { armed = true; };
+            const onUpdate = () => { if (r.scheduler.updateCount === before + 2) Qt.callLater(arm); };
+            const onSync = () => { if (armed) synced = true; };
+            const onSwap = () => { if (synced) swapped = true; };
+            r.scheduler.updateCountChanged.connect(onUpdate);
+            window.afterSynchronizing.connect(onSync);
+            window.frameSwapped.connect(onSwap);
             r.view.clockStart = night;
             tryVerify(() => r.scheduler.timeMs === night, 5000, "the view did not show the night");
             verify(milkyWay(r).requested, "the map is requested in the first dark update");
             tryVerify(() => image(r).status === Image.Ready, 30000, "the map did not load");
             waitMilkyWay(r);
-            wait(300);
+            tryVerify(() => swapped, 30000, "the frame of the map's update was not swapped");
+            r.scheduler.updateCountChanged.disconnect(onUpdate);
+            window.afterSynchronizing.disconnect(onSync);
+            window.frameSwapped.disconnect(onSwap);
             image(r).statusChanged.disconnect(countFromReady);
             verify(frameSpy.count >= 1, "a frame rendered after the map is ready");
             settle(200);

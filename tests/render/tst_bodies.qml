@@ -21,7 +21,9 @@
 //   Great Red Spot at two instants a quarter cycle apart that differ in the flow, the same two
 //   instants equal with the band animation off, the vortex at the Great Red Spot and not at its
 //   mirror point north of the equator (a checkerboard fixture map in fixtures/planets-checker/),
-//   and Mars unchanged by the switch.
+//   and Mars unchanged by the switch;
+// - the body map read with its own filtering also when the body shader's ring sampler last read the
+//   same map with another one.
 // Every view has cloud mode "off" (or "bundled" where a cloud map must be released) and the night sky
 // off unless a case turns it on.
 import QtQuick
@@ -636,6 +638,24 @@ Item {
         // Half the pixels measured to differ by bandsThreshold or more between the two band references.
         readonly property var bandsMinDiffering: ({ landscape: 75, portrait: 680 })
 
+        // The zoom of the vortex views: from 0.62 in steps of 0.05 until the vortex's radius (0.035 of
+        // the map's height, 6.3° of arc) spans at least 8 px.
+        function vortexZoom(size) {
+            const vortexRad = BodyLook.BODY_LOOK.jupiter.flow.vortex[2] * Math.PI;
+            let zoom = 0.62;
+            while (Pacing.pixelRadius({ zoom: zoom * BodyLook.fit("jupiter"), pitch: 0, pixelWidth: size.width,
+                pixelHeight: size.height }) * vortexRad < 8)
+                zoom += 0.05;
+            return zoom;
+        }
+
+        // Jupiter with the checkerboard map in Whole Earth at the zoom, the camera at (0, −47), the
+        // band animation on, at the instant (ISO text).
+        function vortexProps(time, zoom) {
+            return { body: "jupiter", time: time, motion: "fixed", view: "wholeEarth", zoom: zoom, lat: 0, lon: -47,
+                bandAnimation: true, bodyMapBase: fixture("planets-checker/") };
+        }
+
         function test_vortexAtTheGreatRedSpot_data() {
             return orientations.map(o => ({ tag: o.name, size: o }));
         }
@@ -648,13 +668,8 @@ Item {
         function test_vortexAtTheGreatRedSpot(data) {
             const t = "2026-01-15T12:43:00Z", t2 = "2026-01-15T12:43:06Z";
             const vortexRad = BodyLook.BODY_LOOK.jupiter.flow.vortex[2] * Math.PI;
-            let zoom = 0.62;
-            while (Pacing.pixelRadius({ zoom: zoom * BodyLook.fit("jupiter"), pitch: 0, pixelWidth: data.size.width,
-                pixelHeight: data.size.height }) * vortexRad < 8)
-                zoom += 0.05;
-            const props = (time) => ({ body: "jupiter", time: time, motion: "fixed", view: "wholeEarth", zoom: zoom, lat: 0, lon: -47,
-                bandAnimation: true, bodyMapBase: fixture("planets-checker/") });
-            const a = render(props(t), data.size), b = render(props(t2), data.size);
+            const zoom = vortexZoom(data.size);
+            const a = render(vortexProps(t, zoom), data.size), b = render(vortexProps(t2, zoom), data.size);
             const sun = sunOf("jupiter", new Date(t).getTime());
             const spot = Astronomy.latLonToVec(-20, -47), mirror = Astronomy.latLonToVec(20, -47);
             verify(dot(spot, sun.dir) > 0.5 && dot(mirror, sun.dir) > 0.5, "both points are lit");
@@ -668,6 +683,90 @@ Item {
             console.log("bodies: vortex " + data.tag + ": zoom " + zoom.toFixed(2) + ", radius " + radius.toFixed(1) + " px, at the spot "
                 + JSON.stringify(atSpot) + ", at the mirror point " + JSON.stringify(atMirror));
             verify(atSpot.mean > 2 * atMirror.mean, "the vortex turns at the Great Red Spot: " + atSpot.mean + " vs " + atMirror.mean);
+        }
+
+        // A ShaderEffect with shaders/body.frag that reads `other` in its body sampler and `source`
+        // unfiltered (smooth: false) in its ring sampler; the uniforms are zero.
+        Component {
+            id: unfilteredRingEffect
+
+            ShaderEffect {
+                property alias other: otherMap.source
+                property alias source: unfilteredMap.source
+                property Image bodyMap: otherMap
+                property Image ringMap: unfilteredMap
+                property vector3d camPos
+                property vector3d camForward
+                property vector3d camRight
+                property vector3d camUp
+                property vector4d planeMap
+                property real planePerPixel
+                property vector3d sunDir
+                property vector2d mapTexSize
+                property vector3d ambient
+                property real rough
+                property vector3d earthPos
+                property real earthRadius
+                property real lunarEclipseOn
+                property vector3d shadowPos
+                property vector3d shadowSunDir
+                property real shadowRadius
+                property real shadowSunRadius
+                property vector3d haloColor
+                property real haloAmt
+                property real ringInner
+                property real ringOuter
+                property real flowAmt
+                property real flowTime
+                property vector3d vortex
+
+                fragmentShader: Qt.resolvedUrl("../../build/package/contents/shaders/body.frag.qsb")
+
+                Image {
+                    id: otherMap
+                    visible: false
+                }
+
+                Image {
+                    id: unfilteredMap
+                    visible: false
+                    smooth: false
+                    mipmap: true
+                }
+            }
+        }
+
+        function test_mapFilteringAfterAnotherUse_data() {
+            return orientations.map(o => ({ tag: o.name, size: o }));
+        }
+
+        // The body map is read with its own filtering also when the body shader's ring sampler last
+        // read the same map with another one: the vortex view at 12:43 UTC grabs the same picture
+        // before and after a frame of a ShaderEffect with shaders/body.frag that reads the
+        // checkerboard map unfiltered in its ring sampler. (Qt Quick shares one texture per loaded
+        // map, and OpenGL keeps the sampling with the texture, so a sampler bound to the same texture
+        // as the body sampler sets the sampling of both.)
+        function test_mapFilteringAfterAnotherUse(data) {
+            const t = "2026-01-15T12:43:00Z";
+            const zoom = vortexZoom(data.size);
+            const before = render(vortexProps(t, zoom), data.size);
+            before.view.visible = false;
+            const effect = createTemporaryObject(unfilteredRingEffect, root, { width: 64, height: 64,
+                other: fixture("planets/jupiter.jpg"), source: fixture("planets-checker/jupiter.jpg") });
+            verify(effect, "the ShaderEffect could not be instantiated");
+            tryVerify(() => effect.bodyMap.status === Image.Ready && effect.ringMap.status === Image.Ready, 30000,
+                "the maps did not load");
+            verify(effect.status !== ShaderEffect.Error, "shader error: " + effect.log);
+            for (let i = 0; i < 2; ++i) {
+                frameSpy.clear();
+                effect.update();
+                frameSpy.wait(10000);
+            }
+            effect.visible = false;
+            const after = render(vortexProps(t, zoom), data.size);
+            const diff = compareImages(before.image, after.image, 1);
+            console.log("bodies: map filtering after another use " + data.tag + ": " + JSON.stringify(diff));
+            compare(diff.maxDiff, 0, "the view drew the map with another filtering");
         }
 
         function test_bandsOnlyForJupiterAndSaturn_data() {

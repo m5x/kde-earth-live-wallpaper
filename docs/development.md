@@ -447,12 +447,16 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   its still camera's zero-frame window only after `drainFrames` ([pacing.md](pacing.md#tests)).
 - `tests/pacing/tst_skypacing.qml` tests the scheduler's sky term with the night sky on: the
   interval and frame counts per motion mode and view in deep night, no extra updates by day or with
-  the night sky off, switching it on and pausing ([pacing.md](pacing.md#tests)).
+  the night sky off, switching it on and pausing ([pacing.md](pacing.md#tests)). Each view is shown
+  only once every frame requested so far has been swapped (`drainFrames`), so its counted windows
+  never start while the first frame drawing the decoded maps is in flight.
 - `tests/pacing/tst_milkyway.qml` tests when the Milky Way map loads and what its load costs in
   scheduler updates and frames: the day side, the first dark update, the map kept through day and
   night, the night sky off and switched off and on, a load finishing while paused, and a missing and a
   truncated map ([pacing.md](pacing.md#tests)). Qt ends the truncated map's load in `Image.Error`
-  (`Invalid values in header of KTX file`).
+  (`Invalid values in header of KTX file`). The first dark update's test waits for the swap of the
+  frame that serves the map's update, observed without requesting a frame itself, instead of a fixed
+  wait.
 - `tests/pacing/tst_eclipse.qml` tests the scheduler's eclipse term at the greatest eclipse of
   2024-04-08: the interval and frame counts per view, size and motion, today's rate before P1 and
   with the eclipse input off, the shadow out of frame, a pause, and the info line's notice switching
@@ -469,7 +473,10 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
 - `tests/pacing/tst_skylabels.qml` tests the constellations' cost in updates, layouts and frames: one
   layout per scheduler update in a running night orbit at the night sky's interval, nothing in a
   settled view, switching them on, pausing with them on and switching them off while paused, and no
-  object of them with them or the night sky off ([pacing.md](pacing.md#tests)).
+  object of them with them or the night sky off ([pacing.md](pacing.md#tests)). As in
+  `tst_skypacing.qml`, each view is shown only once every frame requested so far has been swapped
+  (`drainFrames`), and the paused window starts after another drain, once the frame of the last
+  update before the pause has been swapped.
   `tools/pacing-test.sh` sets `TZ=UTC` and unsets every `LC_*` variable, so `LANG` (`C.UTF-8` in the
   gate environment) alone decides the info line's date and number formats, and preloads KI18n's QML
   library (below).
@@ -1609,6 +1616,21 @@ pacing script's log checks still pass with it. QtTest stops printing a test file
 its 2000th (`qmltestrunner -maxwarnings`), which these lines reach within a few test functions; to
 keep the rest of a file's log, put a scratch `qmltestrunner` wrapper that adds `-maxwarnings 0`
 ahead of the real one on `PATH` inside `nix develop`.
+
+Heavier load comes from a second gate running unconstrained beside the constrained one: copy the tree without `build/` and `.scratch/` into the scratch directory (for
+example `git archive HEAD | tar -x -C .scratch/<name>/load`) and run
+`while :; do nix develop --command .scratch/<name>/load/tools/verify.sh; done` there while the
+worktree's gate runs under `taskset -c 0,1`; two gates in one tree would share `build/`. With
+`QT_MESSAGE_PATTERN='%{time process} %{category}: %{message}'` exported as well, every render-loop
+line and every `console.log` line carries the process time in seconds, and the pacing and render
+scripts' log checks still pass. A render-loop line `frame rendered in <n>ms, sync=…, render=…,
+swap=…` ends a frame that started `<n>` ms earlier, and `Frame prepared, …, blockedForSync=<n> ms`
+ends a GUI-thread sync that waited `<n>` ms for the render thread. A counted window whose deficit
+comes from a frame in flight at its start shows a frame that started before the window and ended
+inside it, and a sync block across the window's start, often of seconds (the first frame drawing
+newly loaded maps or text); the deficit sits at the window's start. Starvation shows no such frame:
+the window starts with nothing in flight, and long frames, long sync blocks or gaps between the
+scheduler's updates spread over the window.
 
 Merges happen on the development host and are pushed to GitHub afterwards, so CI reports on `main`
 after the push; it does not gate merges. The badge in `README.md` shows the latest result on

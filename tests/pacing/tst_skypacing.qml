@@ -68,7 +68,9 @@ Item {
         }
 
         // Waits until the view shows the globe (and, with the night sky on, the stars and a settled
-        // Milky Way map: not loading and, once loaded, shown by an update) and has rendered a frame.
+        // Milky Way map: not loading and, once loaded, shown by an update), has rendered a frame and
+        // has swapped every frame requested so far (drainFrames); returns the drain, the frames
+        // swapped while draining and its real duration, for the log.
         function waitShown(r) {
             frameSpy.target = r.view.Window.window;
             verify(frameSpy.valid, "the window does not expose frameSwapped");
@@ -85,6 +87,29 @@ Item {
             frameSpy.clear();
             effect.update();
             frameSpy.wait(10000);
+            frameSpy.clear();
+            const drainStart = Date.now();
+            drainFrames(r.view.Window.window);
+            return frameSpy.count + " frames in " + (Date.now() - drainStart) + " ms";
+        }
+
+        // Waits until the scene graph has drawn everything requested so far: requests one more
+        // frame and waits for a swap that follows a synchronisation made after the request. The
+        // first swap after waitShown's request is not enough, because it can be that of an earlier
+        // frame while the first frame drawing the decoded maps (and the stars) is still in flight:
+        // on a loaded host that frame can hold the render thread for seconds while the GUI thread's
+        // next sync blocks behind it, so a window started then counts too few updates and frames.
+        function drainFrames(window) {
+            let synced = false;
+            let swapped = false;
+            const onSync = () => { synced = true; };
+            const onSwap = () => { if (synced) swapped = true; };
+            window.afterSynchronizing.connect(onSync);
+            window.frameSwapped.connect(onSwap);
+            window.update();
+            tryVerify(() => swapped, 30000, "the requested frame was not swapped");
+            window.afterSynchronizing.disconnect(onSync);
+            window.frameSwapped.disconnect(onSwap);
         }
 
         // Waits until no frame has been swapped for quietMs.
@@ -176,7 +201,7 @@ Item {
 
             const r = create({ view: data.viewId, motion: data.motion, timeScale: timeScale, clockStart: darkTime,
                 pixelWidth: data.res.w, pixelHeight: data.res.h, nightSky: true });
-            waitShown(r);
+            const drained = waitShown(r);
             verify(Math.abs(r.scheduler.intervalMs - targetInterval) < 1e-6, "scheduler interval " + r.scheduler.intervalMs);
             const count = countFrames(period);
             const expected = period / targetInterval;
@@ -184,7 +209,8 @@ Item {
             console.log("skypacing " + data.tag + ": " + (raw.globe > raw.withSky ? "sky" : "globe") + " term binds; computed "
                 + Pacing.framesPerMinute(raw.withSky).toFixed(3) + " fpm (globe alone "
                 + Pacing.framesPerMinute(raw.globe).toFixed(3) + "), measured " + measuredFpm.toFixed(3) + " fpm ("
-                + count + " frames in " + period + " ms at time warp " + timeScale.toFixed(3) + ", expected " + expected.toFixed(1) + ")");
+                + count + " frames in " + period + " ms at time warp " + timeScale.toFixed(3) + ", expected " + expected.toFixed(1)
+                + "); drained " + drained);
             verify(inBand(count, expected), count + " frames, expected " + expected.toFixed(1));
         }
 
@@ -205,7 +231,7 @@ Item {
             const globe = intervals("wholeEarth", data.motion, landscape4k, data.t, timeScale, false).globe;
             const r = create({ view: "wholeEarth", motion: data.motion, timeScale: timeScale, clockStart: data.t,
                 pixelWidth: landscape4k.w, pixelHeight: landscape4k.h, nightSky: data.nightSky });
-            waitShown(r);
+            const drained = waitShown(r);
             verify(Math.abs(r.scheduler.intervalMs - globe) < 1e-6, "the globe's interval: " + r.scheduler.intervalMs
                 + " against " + globe);
             if (data.nightSky)
@@ -215,7 +241,7 @@ Item {
             const count = countFrames(period);
             const expected = period / globe;
             console.log("skypacing " + data.tag + ": dark " + raw.dark.toFixed(3) + "; interval " + r.scheduler.intervalMs.toFixed(3)
-                + " ms, " + count + " frames in " + period + " ms (expected " + expected.toFixed(1) + ")");
+                + " ms, " + count + " frames in " + period + " ms (expected " + expected.toFixed(1) + "); drained " + drained);
             verify(inBand(count, expected), count + " frames, expected " + expected.toFixed(1));
         }
 

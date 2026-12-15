@@ -67,7 +67,9 @@ Item {
         }
 
         // Waits until the view shows the globe (with the night sky on, the stars and a settled Milky
-        // Way map; with the constellations on too, their line table shown) and has rendered a frame.
+        // Way map; with the constellations on too, their line table shown), has rendered a frame and
+        // has swapped every frame requested so far (drainFrames); returns the drain, the frames
+        // swapped while draining and its real duration, for the log.
         function waitShown(r) {
             frameSpy.target = r.view.Window.window;
             verify(frameSpy.valid, "the window does not expose frameSwapped");
@@ -87,6 +89,30 @@ Item {
             frameSpy.clear();
             effect.update();
             frameSpy.wait(10000);
+            frameSpy.clear();
+            const drainStart = Date.now();
+            drainFrames(r.view.Window.window);
+            return frameSpy.count + " frames in " + (Date.now() - drainStart) + " ms";
+        }
+
+        // Waits until the scene graph has drawn everything requested so far: requests one more
+        // frame and waits for a swap that follows a synchronisation made after the request. The
+        // first swap after waitShown's request is not enough, because it can be that of an earlier
+        // frame while the first frame drawing the decoded maps, the stars and the constellations'
+        // names is still in flight: on a loaded host that frame can hold the render thread for
+        // seconds while the GUI thread's next sync blocks behind it, so a window started then counts
+        // too few updates and frames, or a frame of a settled view.
+        function drainFrames(window) {
+            let synced = false;
+            let swapped = false;
+            const onSync = () => { synced = true; };
+            const onSwap = () => { if (synced) swapped = true; };
+            window.afterSynchronizing.connect(onSync);
+            window.frameSwapped.connect(onSwap);
+            window.update();
+            tryVerify(() => swapped, 30000, "the requested frame was not swapped");
+            window.afterSynchronizing.disconnect(onSync);
+            window.frameSwapped.disconnect(onSwap);
         }
 
         // Waits until no frame has been swapped for quietMs.
@@ -125,14 +151,14 @@ Item {
         }
 
         // A night orbit (orbitSpeed 0.4, Whole Earth) warped so that its night-sky interval is
-        // intervalMs; returns { r, intervals }.
+        // intervalMs, shown (waitShown); returns { r, intervals, drained }.
         function nightOrbit(intervalMs, props) {
             const timeScale = orbitIntervals(1, true).withSky / intervalMs;
             const intervals = orbitIntervals(timeScale, false);
             const r = create(Object.assign({ view: "wholeEarth", motion: "orbit", orbitSpeed: 0.4, timeScale: timeScale,
                 pixelWidth: landscape4k.w, pixelHeight: landscape4k.h }, props));
-            waitShown(r);
-            return { r: r, intervals: intervals };
+            const drained = waitShown(r);
+            return { r: r, intervals: intervals, drained: drained };
         }
 
         function noItems(view, label) {
@@ -165,7 +191,7 @@ Item {
             const expected = period / targetInterval;
             console.log("skylabels pacing: night orbit with the constellations: " + dUpdates + " updates, " + dLayouts + " layouts, "
                 + count + " frames in " + period + " ms (expected " + expected.toFixed(1) + "); interval "
-                + r.scheduler.intervalMs.toFixed(3) + " ms");
+                + r.scheduler.intervalMs.toFixed(3) + " ms; drained " + o.drained);
             compare(dLayouts, dUpdates, "one layout per update");
             verify(dUpdates > 0, "the orbit updates");
             verify(inBand(count, expected), count + " frames, expected " + expected.toFixed(1));
@@ -215,7 +241,14 @@ Item {
 
             r.view.pauseRequested = true;
             verify(r.view.paused);
-            wait(100); // a frame requested by the last update before the pause may still swap
+            // The frame of the last update before the pause is still to be drawn, and on a loaded
+            // host it can take longer than any fixed wait: the zero-frame window starts once every
+            // frame requested so far has been swapped.
+            frameSpy.clear();
+            const drainStart = Date.now();
+            drainFrames(r.view.Window.window);
+            console.log("skylabels pacing: paused with the constellations: drained " + o.drained + " when shown, "
+                + frameSpy.count + " frames in " + (Date.now() - drainStart) + " ms after the pause");
             const updates = r.scheduler.updateCount, layouts = labels.layoutCount;
             compare(countFrames(period), 0, "frames while paused");
             compare(r.scheduler.updateCount, updates, "updates while paused");
@@ -267,7 +300,7 @@ Item {
             const count = countFrames(period);
             const expected = period / targetInterval;
             console.log("skylabels pacing: night orbit without the constellations: " + count + " frames in " + period
-                + " ms (expected " + expected.toFixed(1) + ")");
+                + " ms (expected " + expected.toFixed(1) + "); drained " + o.drained);
             verify(inBand(count, expected), count + " frames, expected " + expected.toFixed(1));
             noItems(r.view, "after");
         }

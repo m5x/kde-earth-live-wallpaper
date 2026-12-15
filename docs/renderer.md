@@ -1092,6 +1092,18 @@ of the motion's state (`bodylook.mjs` `bodyStateForMotion`: with the light-time 
   ([Lunar eclipse](#lunar-eclipse)): the uniforms come from `skybodies.mjs` `moonEclipseUniforms` in
   the Moon's frame, with no Earth in front of it.
 
+**Samplers.** `body.frag` has two samplers, the body map and the ring strip. `bodyEffect` binds
+`bodyMapImage` to the first and `ringMapImage` to the second: Saturn's ring strip, or for the other
+bodies an `Image` without a source, for which Qt binds its 128×128 transparent dummy texture (the
+shader reads the ring sampler only for Saturn). It never binds the body map to both: OpenGL keeps a
+texture's filtering with the texture, so the sampler bound last would set it for both, and Qt
+Quick's batch renderer recomputes a sampler binding only when the binding's texture object changes
+or the texture's filtering changed since its last use, which the first of the two bindings
+consumes. Where a new map's texture object takes the memory of a freed one that the ring binding
+held, for example Saturn's ring strip after a switch to Jupiter, the ring binding would keep the
+freed texture's filtering, the strip's without mipmaps, and the map would be drawn from its
+full-resolution level only.
+
 ### The band flow
 
 With the band animation on (`EarthView.bandAnimation`, configuration entry `BandAnimation`,
@@ -1452,14 +1464,15 @@ Moon map they are 106.8, 118.0 and 151.6 MB, and before the first dark update wi
 
 With [another body](#other-bodies) shown, the view holds that body's map instead of the Earth's
 three maps and its cloud map (the body map with a full mip chain, the ring strip as one level of
-RGBA8, `mipmap: false`); the night sky's items are those above, without the Moon map (the night sky
+RGBA8, `mipmap: false`; without rings, Qt's 128×128 dummy texture in the ring sampler, one level of
+RGBA8, 65536 bytes); the night sky's items are those above, without the Moon map (the night sky
 draws no Moon and planets then):
 
 | Body | Maps | Night sky off | Night sky on, before the first dark update | Milky Way map loaded | Milky Way map and constellations |
 |---|---|---|---|---|---|
-| Moon, Mars, Jupiter | 4096×2048, 13 levels | 44739244 (44.7 MB) | 46159668 (46.2 MB) | 50353972 (50.4 MB) | 50925320 (50.9 MB) |
+| Moon, Mars, Jupiter | 4096×2048, 13 levels, and the dummy texture (65536) | 44804780 (44.8 MB) | 46225204 (46.2 MB) | 50419508 (50.4 MB) | 50990856 (51.0 MB) |
 | Saturn | 4096×2048, 13 levels, and the ring strip 2048×4, 1 level (32768) | 44772012 (44.8 MB) | 46192436 (46.2 MB) | 50386740 (50.4 MB) | 50958088 (51.0 MB) |
-| Mercury, Venus, Uranus, Neptune | 2048×1024, 12 levels | 11184812 (11.2 MB) | 12605236 (12.6 MB) | 16799540 (16.8 MB) | 17370888 (17.4 MB) |
+| Mercury, Venus, Uranus, Neptune | 2048×1024, 12 levels, and the dummy texture (65536) | 11250348 (11.3 MB) | 12670772 (12.7 MB) | 16865076 (16.9 MB) | 17436424 (17.4 MB) |
 
 With [the Sun](#the-sun) shown the view holds no map: without a picture the item's sampler is bound
 to Qt's 128×128 transparent dummy texture, one level of RGBA8, 65536 bytes (0.07 MB) per screen; with
@@ -1893,6 +1906,11 @@ position is computed in the test from `camera.mjs` and the body's Sun (`astronom
   camera at (0, −47) and the Sun overhead near longitude −47 (12:43 UTC), the mean channel difference
   between two instants a quarter cycle apart within the vortex's radius around (−20, −47) is 16.96,
   around the mirror point (20, −47) 7.74; it must be more than twice as large.
+- **The body map keeps its filtering:** the same view at 12:43 UTC grabs the same picture (no
+  channel differs) before and after two frames of a `ShaderEffect` with `body.frag` that reads
+  another map in its body sampler and the checkerboard map unfiltered (`smooth: false`) in its ring
+  sampler, so that the ring binding last held the view's map with another filtering
+  ([Other bodies](#other-bodies), Samplers).
 - **Other bodies ignore the switch:** Mars renders identically with the band animation on and off,
   and every reference case below renders with it off.
 

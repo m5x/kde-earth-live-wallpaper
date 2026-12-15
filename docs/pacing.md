@@ -1134,6 +1134,13 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   - **Pause:** with the night sky on, zero frames, no update, no timer and no boost while paused;
     switching it off while paused draws nothing and keeps the item; on resume exactly one update and
     one frame, after which the item is gone and the interval is the globe's.
+  - **Window start:** each view counts only once every frame requested so far has been swapped
+    (`drainFrames`): the first swap after the view is shown can be that of an earlier frame while
+    the first frame drawing the decoded maps and the stars is still in flight, and on a loaded host
+    that frame holds the render thread for seconds while the GUI thread's next sync blocks behind it,
+    so a window started then counts too few updates and frames. The `skypacing` log lines of the
+    first two cases end with the drain, `drained <n> frames in <ms> ms`: the frames swapped while
+    draining and its real duration.
 - `tests/pacing/tst_milkyway.qml`: the [Milky Way](renderer.md#milky-way) map's load, with the setup
   of `tst_pacing.qml`, a frozen clock and Whole Earth over the sub-solar point of 2024-03-20 12:00
   (`dark` 0); 12 hours later the view is in deep night (`deep` 1). A `clockStart` change costs one
@@ -1142,7 +1149,12 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     `Image.Null`; a clock change that stays on the day side costs exactly one update and loads nothing.
   - **First dark:** the jump into deep night requests the map in its update; once the map is ready
     the update count has risen by exactly 2 (the clock change, the map ready), a frame is rendered
-    after the map is ready and the effect is drawn.
+    after the map is ready and the effect is drawn. The test waits, up to 30 s, until the frame of the
+    map's update has been swapped: a swap after a synchronisation delivered after that update, armed
+    by a queued call from the update so that a synchronisation made earlier and delivered late does
+    not count, and without requesting a frame itself. The first frame drawing the map can take longer
+    than any fixed wait on a loaded host, and the frame of the clock change's update can be swapped
+    after the map is ready, so a frame swapped by then shows nothing about the map's frame.
   - **Kept:** back to the day side and into deep night again cost one update each; the map's status
     does not change and its source stays the same.
   - **Night sky off:** a view created with the night sky off in deep night has no Milky Way item and
@@ -1175,6 +1187,12 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   - **Off:** with the constellations off, no `SkyLabels`, `SkyNames` or line table object exists and
     the night orbit keeps the night sky's interval and frame count; with the night sky off and the
     constellations on, none exists either and the interval is the globe's.
+  - **Window start:** as in `tst_skypacing.qml`, each view counts only once every frame requested
+    so far has been swapped (`drainFrames`); the first frame also draws the constellations' names,
+    whose text pipelines add to it. The paused window starts after another drain, once the frame of
+    the last update before the pause has been swapped, which on a loaded host can take longer than
+    any fixed wait. The `skylabels pacing` log lines end with the drains (`drained <n> frames in
+    <ms> ms`, and for the pause both drains).
 - `tests/pacing/tst_skybodies.qml`: the [Moon and the planets](renderer.md#the-moon-and-the-planets)
   and [the Moon's day term](#the-moons-day-term), with the setup of `tst_pacing.qml`, Whole Earth
   over 0° N 0° E on 2026-01-06 by day, the Moon in frame at 15:00 UTC and out of frame at 12:00 UTC

@@ -22,6 +22,7 @@ const EN = {
     lunarEclipse: "Lunar eclipse in progress",
     distanceAu: (text) => text + " AU from the Earth",
     distanceKm: (text) => text + " km from the Earth",
+    sunLiveImage: "Sun (live image: NASA SDO)",
 };
 // A stub with recognisable texts, to show that every text comes from the translator.
 const MARKED = {
@@ -32,6 +33,7 @@ const MARKED = {
     lunarEclipse: "[lunar]",
     distanceAu: (text) => "[au " + text + "]",
     distanceKm: (text) => "[km " + text + "]",
+    sunLiveImage: "[sdo]",
 };
 
 const C_NUMBER = (value, decimals) => value.toFixed(decimals);
@@ -209,6 +211,22 @@ test("the Sun: its name, the date and time and its distance from the Earth, noth
     assert.equal(marked, "Sun | DATE TIME | [au 0.98]");
     for (const absent of ["Prague", "LAT", "LON", "[sun", "[live]", "[eclipse]", "[lunar]"])
         assert.ok(!marked.includes(absent), absent);
+});
+
+test("the Sun with NASA's live image shown: the live-image name, from the translator; the flag changes nothing else", () => {
+    const sun = { body: { id: "sun", name: "Sun", distanceUnit: "au", distanceText: "0.98" }, dateTimeText: "DATE TIME" };
+    assert.equal(composeInfoLine(sun, EN), "Sun  ·  DATE TIME  ·  0.98 AU from the Earth");
+    assert.equal(composeInfoLine(Object.assign({ sunLiveImage: true }, sun), EN),
+        "Sun (live image: NASA SDO)  ·  DATE TIME  ·  0.98 AU from the Earth");
+    assert.equal(composeInfoLine(Object.assign({ sunLiveImage: true }, sun), MARKED), "[sdo] | DATE TIME | [au 0.98]");
+    for (const value of [false, "true", 1, null, undefined])
+        assert.equal(composeInfoLine(Object.assign({ sunLiveImage: value }, sun), EN), "Sun  ·  DATE TIME  ·  0.98 AU from the Earth",
+            String(value));
+    // Ignored for every other body and the Earth.
+    const mars = { body: { id: "mars", name: "Mars", distanceUnit: "au", distanceText: "1.52" }, dateTimeText: "20 03 2026 14:05",
+        sunLatText: "0.1° S", sunLonText: "32.6° W" };
+    assert.equal(composeInfoLine(Object.assign({ sunLiveImage: true }, mars), EN), composeInfoLine(mars, EN));
+    assert.equal(composeInfoLine(Object.assign({ sunLiveImage: true }, PARTS), EN), composeInfoLine(PARTS, EN));
 });
 
 test("the Moon at a lunar-eclipse instant has the notice and Mars at that instant does not", () => {

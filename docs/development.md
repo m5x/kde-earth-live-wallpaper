@@ -55,12 +55,12 @@ Every change must pass the gate. Its steps:
   `kpackagetool6` installs the built package into a scratch data directory and the gate checks that
   the installed package lists the plugin and contains the metadata, the configuration schema
   (`contents/config/main.xml`), the QML files (`main.qml`, `WallpaperView.qml`, `EarthView.qml`,
-  `RedrawScheduler.qml`, `CloudLayer.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
+  `RedrawScheduler.qml`, `CloudLayer.qml`, `SunImageLayer.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
   `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
   `SkyLabels.qml`, `SkyBodies.qml`, `SkyBodyNames.qml`), the settings page (`config.qml` and the six
   section files in `contents/ui/settings/`), the astronomy, sky, sky-layout, sky-bodies, shadow,
-  Earth & Moon, body-look, camera, pacing, clouds, config, flight, place, city-search, settings-logic
-  and info-line modules, the
+  Earth & Moon, body-look, camera, pacing, clouds, Sun-image, config, flight, place, city-search,
+  settings-logic and info-line modules, the
   generated sky names (`contents/ui/SkyNames.qml`), the
   four data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
   `contents/data/sky-labels.mjs`, `contents/data/sky-tables.mjs`), the day map, the night map, the
@@ -76,8 +76,8 @@ Every change must pass the gate. Its steps:
   offscreen platform suffices. A failing test and a test file that does not load (for example a
   broken import) both fail the step.
 - **(h) Pacing:** `tools/pacing-test.sh`, the headless pacing tests described below.
-- **(i) Live clouds:** `tools/clouds-test.sh`, the live-cloud tests against a loopback server
-  described below.
+- **(i) Live clouds and the Sun's live image:** `tools/clouds-test.sh`, the live-cloud and live Sun
+  image tests against a loopback server described below.
 - **(j) Settings:** `tools/settings-test.sh`, the settings page and translation tests described
   below.
 - **(k) README pictures:** `tools/readme-pictures.sh` regenerates the pictures of `README.md` and
@@ -116,10 +116,13 @@ nix develop --command bash -c 'tools/build.sh && tools/readme-pictures.sh'  # (k
 ```
 
 The gate reads the working tree directly, including files not yet tracked by git, writes only below
-`build/`, and needs no network access once the dev shell is realised: the live-cloud tests talk only to a server on 127.0.0.1 that the gate starts itself, the
-settings test's one view in `live` mode starts paused and points its live maps at 127.0.0.1 before it
-runs, and every other view in the tests has its cloud mode set to `off` or `bundled`, so no test can
-reach the real cloud server.
+`build/`, and needs no network access once the dev shell is realised: the live-cloud and live Sun
+image tests talk only to a server on 127.0.0.1 that the gate starts itself, the settings test's one
+view in `live` mode starts paused and points its live maps at 127.0.0.1 before it runs, and every
+other view in the tests has its cloud mode set to `off` or `bundled`, so no test can reach the real
+cloud server. A bare `EarthView` has the Sun's live image off; every test that creates a
+`WallpaperView` pins `SunLiveImage: false` in its configuration or points `WallpaperView.sunImageUrl`
+at 127.0.0.1, so no test can reach `sdo.gsfc.nasa.gov` either.
 
 `nix flake check` runs the same `tools/verify.sh` in the Nix build sandbox (`checks.gate`, whose
 output holds the gate log) and also builds the package (`checks.package`). Unlike the dev shell
@@ -317,8 +320,11 @@ through `bodyMapBase` (and the Earth's fixture maps through `dayMap`, `nightMap`
 `tests/render/tst_sun.qml` asserts the Sun (`body: "sun"`) in the same frames. It computes every
 position as the shader's disc coordinate (the view ray's closest approach to the centre in the camera's
 right and up axes, from `camera.mjs`), toggles `nightSky` on one view for the sky check, and gives a
-view the fixture `build/render/fixtures/sun-disc.png` (64×64, black with a `#20C040` disc of radius 0.4,
-written by `tools/render-test.sh`) through `sunImage` and `sunImageDisc` for the picture of the disc.
+view pictures of the disc through `sunImage`, all written by `tools/render-test.sh` into
+`build/render/fixtures/`: `sun-disc.png` (64×64, black with a `#20C040` disc of radius 0.4),
+`sdo-disc.png` (1024×1024, lossless, a disc of SDO's geometry with a red upper and a green lower half
+over pure blue caption rows) and `sdo-nodisc.png` (a blob spanning 20 % of the width); the disc is
+found by the limb rule, as for the live image.
 Its scenarios are listed in [renderer.md](renderer.md#render-tests); its reference cases save
 `build/render/sun-<case>-<orientation>.png`, compared like the others.
 
@@ -404,7 +410,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   three fixture maps, a grey cloud map `clouds.png` and in `planets/` a grey map per body and Saturn's
   white ring strip, each set loaded by one case of `tst_bodies.qml` only, except `set-6/`, which the
   rate, band-term and `fromEarth` cases share; `tst_sun.qml`, in its own process, loads `set-0/` to
-  `set-2/` once each), then runs every
+  `set-3/` once each; `sun-picture-0.png` to `sun-picture-5.png`, 64×64 pictures of the Sun's disc in
+  one colour each, each loaded by one case of `tst_sun.qml` only), then runs every
   `tests/pacing/tst_*.qml` file at the same time, each in its own `qmltestrunner` in the render
   test's environment (xcb on its own `xvfb-run --auto-display` display, the OpenGL RHI, Mesa
   llvmpipe, checked with `glxinfo`), with the scene graph setup logged (`QSG_INFO=1`) and its own
@@ -516,10 +523,15 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   (`tests/render/tst_sun.qml`, `tests/pacing/tst_sun.qml`) and the body and Sun cases of
   `tst_wallpaperview.qml`, `tst_infoline.qml` and `tst_liveclouds.qml` set it, so no other helper pins
   it.
-- `sunImage` (default `""`) and `sunImageDisc` (default `{ center: [0.5, 0.5], radius: 0 }`) give the
-  Sun's item a picture of its disc and the disc in it ([renderer.md](renderer.md#the-sun)); only
-  `tests/render/tst_sun.qml` sets them, to the local fixture `sun-disc.png`. The wallpaper leaves them
-  empty.
+- `sunImage` (default `""`) gives the Sun's item a local picture of its disc, read and shown as the
+  live image is, without any request ([renderer.md](renderer.md#the-sun)); the read-only
+  `sunImageDisc` is the disc found in it. `tests/render/tst_sun.qml` sets it to the fixtures above,
+  `tests/pacing/tst_sun.qml` to `build/pacing/fixtures/sun-picture-<n>.png` (64×64 discs, each loaded by
+  one case only). The wallpaper leaves it empty.
+- `sunLiveImage` (default false here; the wallpaper passes `SunLiveImage`, default true),
+  `sunCheckIntervalMin`, `sunImageUrl`, `sunImageCheckOffsetMs` and `sunImageRequestTimeoutMs` are the
+  Sun's live image and its test inputs ([sun-image.md](sun-image.md#tests)); every test view leaves the
+  live image off or points `sunImageUrl` at 127.0.0.1 (below).
 - `bandAnimation` (default false) lets the bands of Jupiter and Saturn flow; only the band cases of
   the body tests set it. The flow's phase follows the scheduler's simulated instant, so a pinned
   `clockStart` with `timeScale: 0` pins it.
@@ -561,9 +573,36 @@ tests:
   held, also across a window's check, and that a live Earth view switched to Mars and back resumes;
   `test_sun` does the same for the Sun over three windows' checks, checks that the hub made no request
   of any URL meanwhile, and walks the Sun view's object tree: every `Image` holds an empty source or a
-  `file:`/`qrc:` URL. The package's only network code is the live-cloud agent (`clouds.mjs`,
-  `CloudLayer.qml`), so no request of any kind is made while the Sun is shown.
+  `file:`/`qrc:` URL, with the Sun's live image off (the `EarthView` default; its requests are tested
+  in `tst_sunimage.qml`, below).
   Logs are kept in `build/clouds/` (`clouds.log`, `server.log`, `xvfb.log`).
+
+## Live Sun image tests
+
+The Sun's live image and its fetch policy are described in [sun-image.md](sun-image.md). Their tests:
+
+- `tests/node/sunimage.test.mjs` tests `package/contents/ui/sunimage.mjs` in Node (gate step (f)):
+  the policy, the limb rule, base64 and the agent with fake views on a simulated clock, including the
+  requests and bytes per day per interval.
+- `tools/clouds-test.sh` (gate step (i)) also runs `tests/clouds/tst_sunimage.qml`, in the same
+  `qmltestrunner` process and against the same loopback server as the live-cloud tests. The script
+  writes three stand-ins for SDO's picture into `build/clouds/fixtures/` with ImageMagick:
+  `sun1.jpg` and `sun2.jpg` (1024×1024 JPEGs with a disc of SDO's geometry, centre 511.5 and radius
+  482.5 px, in two colours each, and a pure blue caption block in the rows below the disc) and
+  `nodisc.jpg` (a blob spanning 20 % of the width). The server answers `GET` and `HEAD`
+  `/<prefix>/assets/img/latest/latest_1024_HMIIC.jpg` (SDO's path) with SDO's headers (`ETag`,
+  `Last-Modified`, `Cache-Control: no-cache, no-store, must-revalidate`) and 304 without a body when
+  `If-None-Match` equals the `ETag` or, without it, `If-Modified-Since` equals the `Last-Modified`;
+  `POST /_control/<prefix>` sets `sdoBody` (`sun1`, `sun2`, `nodisc` or `garbage`), `sdoEtag`,
+  `sdoLastModified`, `status`, `hang` and `delayMs`, and `GET /_log/<prefix>` lists each request with
+  its `If-None-Match`, `If-Modified-Since`, `User-Agent` and `Accept-Language`. The views show the Sun
+  with `sunLiveImage: true` and `sunImageUrl` on their case's prefix, a fixed
+  `sunImageCheckOffsetMs` and a short `sunImageRequestTimeoutMs`; their clocks stand still and the
+  cases move them by setting `clockStart`. A refused connection (status 0, the lock screen's and the
+  offline case) uses `http://127.0.0.1:9/…`, where nothing listens. Qt keeps the connection of an
+  aborted request open, so aborts are checked on the client side: the agent has nothing in flight,
+  no failure is counted, and a late answer is ignored. `cleanupTestCase` checks that every request of
+  the agent went to 127.0.0.1, and every case fails on any warning.
 
 ## Settings page
 
@@ -629,7 +668,7 @@ shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable un
    its controls, the night sky on and the constellations off included; the place search finds
    Prague (Down, Return), `lodz` and `łódź` find Łódź, a nonsense query says so, Escape clears; quick
    places and manual coordinates (`91`, `abc`, empty and `50,5` rejected); the EUMETSAT notice, the
-   Earth Now credit, the sky data credit, the "not affiliated" paragraph of `CREDITS.md` and `clouds.matteason.co.uk` are
+   Earth Now credit, the sky data credit, the SDO credit, the "not affiliated" paragraph of `CREDITS.md` and `clouds.matteason.co.uk` are
    visible in every cloud mode; nothing extends beyond the page at 30 grid units (the desktop dialog's
    minimum) and at 640 px; for each of the ten bodies at both widths the sections show what applies
    (no Earth-only item or form label left for another body, the body's places in upstream's order,
@@ -637,7 +676,11 @@ shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable un
    and Saturn, "Whole Globe" and "Globe position:", for the Sun only the Place note and "Stay above
    the place" and "Orbit" with the Sun's help texts, no horizontal overflow); with the Sun a stored
    "sun" or "fromEarth" motion shows "Stay above the place" and is kept on Apply, selecting the Sun
-   keeps the other bodies' places, Defaults restores the Earth, and Shift+Tab reaches the Sun's radio; the body radios, a body's
+   keeps the other bodies' places, Defaults restores the Earth, and Shift+Tab reaches the Sun's radio;
+   the Sun's live-image switch and check interval are shown for the Sun only, write `SunLiveImage` and
+   `SunCheckInterval` in both protocols (the interval chosen with the keyboard), the interval stays
+   shown but disabled with the switch off, a stored interval of 45 shows "Every 30 minutes" and is
+   kept on Apply, Defaults restores them, and Tab reaches both; the body radios, a body's
    place buttons and the band switch work through both protocols and from the keyboard (Tab, Space),
    selecting a body writes `Body` only, each body keeps its last place across switches, and a
    `WallpaperView` fed with an applied Jupiter configuration shows Jupiter over its sub-Earth point
@@ -771,7 +814,9 @@ clouds note and the band switch are translated, and the info line for Jupiter an
 lunar eclipse) has its name, Sun and distance parts translated with the German number format
 (`4,23 AU`, `401.506 km`). With the Sun shown (in `fixed` and in `orbit`) every visible text is
 translated, the Sun's name, the Place note, the two Motion help texts and the info line's help among
-them, and the info line for the Sun reads `⟦Sun⟧⟦  ·  ⟧14.03.25 06:58⟦  ·  ⟧⟦0,99 AU from the Earth⟧`.
+them, the live-image switch, its interval's label and three choices, its help and the SDO credit
+too, and the info line for the Sun reads `⟦Sun⟧⟦  ·  ⟧14.03.25 06:58⟦  ·  ⟧⟦0,99 AU from the Earth⟧`,
+with the live image shown `⟦Sun (live image: NASA SDO)⟧⟦  ·  ⟧…`.
 With the night sky off it checks that the two night-sky switches (the unavailable
 constellations switch included), their explanations, their form labels and the sky data credit are
 translated, and so is the About section's Moon map credit. For the night sky it checks that every

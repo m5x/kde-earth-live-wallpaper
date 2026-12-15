@@ -65,6 +65,7 @@ step_d() {
         contents/ui/RedrawScheduler.qml contents/ui/CloudLayer.qml contents/ui/WallpaperView.qml \
         contents/ui/DefaultPlace.qml contents/ui/TimeZoneSource.qml contents/ui/PlaceReadings.qml \
         contents/ui/astronomy.mjs contents/ui/sky.mjs contents/ui/camera.mjs contents/ui/pacing.mjs contents/ui/clouds.mjs \
+        contents/ui/sunimage.mjs contents/ui/SunImageLayer.qml \
         contents/ui/config.mjs contents/ui/flight.mjs contents/ui/place.mjs contents/ui/citysearch.mjs \
         contents/ui/config.qml contents/ui/settings/ViewSection.qml contents/ui/settings/PlaceSection.qml \
         contents/ui/settings/MotionSection.qml contents/ui/settings/CloudsSection.qml \
@@ -138,7 +139,7 @@ declare -A titles=(
     [f]="Node tests"
     [g]="QML tests"
     [h]="headless pacing tests"
-    [i]="live-cloud tests against a loopback server"
+    [i]="live-cloud and live Sun image tests against a loopback server"
     [j]="headless settings page and translation tests"
     [k]="README pictures regenerate byte-identically"
 )

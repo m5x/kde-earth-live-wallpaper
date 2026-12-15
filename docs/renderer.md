@@ -1207,14 +1207,23 @@ planets.
   2 radii on. Upstream's `atan` wraps at ±180° to the left of the disc; the streak pattern may show a
   seam there ([hardware-checklist.md](hardware-checklist.md#the-sun)).
 
-**A picture of the disc.** The same item and pass can read the disc from a picture instead: the
-sampler `sunImage` is bound to an `Image` (`sunImageSource`) whose source is `EarthView.sunImage` while
-the Sun's maps are requested, and the uniforms `hasImage`, `imageCenter` and `imageRadius` come from
-`EarthView.sunImageDisc`, latched with each update. With `hasImage` 1 (the picture loaded and a disc
-radius above 0) the disc is `srgbToLinear(textureLod(sunImage, imageCenter + (vP.x, −vP.y) ·
-imageRadius, 0)) · 1.08` (upstream's SDO branch), the corona stays, and the granulation's pacing term
-is off. The wallpaper sets no picture: the source is empty, and Qt binds its 128×128 transparent dummy
-texture to the sampler (qtdeclarative `qsgrhishadereffectnode.cpp` `updateSampledImage`); the
+**The live image.** The same item and pass read the disc from a picture instead while one is shown:
+NASA's latest SDO picture of the disc with the live image on ([sun-image.md](sun-image.md)), or a
+local test picture (`EarthView.sunImage`). `SunImageLayer.qml` holds the picture in two `Image`s
+without mipmaps (a double buffer: a new picture loads outside the window into the one not shown and is
+committed by the next scheduler update, which releases the old one), finds its disc on the middle row
+by upstream's limb rule (the first pixel with R + G ≥ 60 from either side; plausible when the span
+exceeds 40 % of the width) and gives `EarthView.sunImageDisc` (`{ center, radius, maxV, plausible,
+width, height }`; radius 0 while none is shown). The sampler `sunImage` is bound to the shown `Image`,
+and the uniforms `hasImage`, `imageCenter`, `imageRadius` and `imageMaxV` come from that disc, latched
+with each update. With `hasImage` 1 (a plausible disc shown, its `Image` ready) the disc is
+`srgbToLinear(textureLod(sunImage, (u, min(v, imageMaxV)), 0)) · 1.08` with `(u, v) = imageCenter +
+(vP.x, −vP.y) · imageRadius` (upstream's SDO branch), the corona stays, and the granulation's pacing
+term is off. `imageMaxV` is the centre of the disc's last texel row (994.5 / 1024 on SDO's picture,
+whose disc ends at row 994), so bilinear filtering never reaches the caption SDO burns into rows
+995–1005. A picture without a plausible disc is not shown: the procedural disc is drawn. While no
+picture is shown the sampler is bound to an `Image` that never loads, and Qt binds its 128×128
+transparent dummy texture (qtdeclarative `qsgrhishadereffectnode.cpp` `updateSampledImage`); the
 procedural branch samples no texture.
 
 **Pixels per redraw.** All of the item is blended; per pixel the disc makes two noise calls (eight
@@ -1282,7 +1291,7 @@ variant.
 `precision highp int` for the whole shader, so the lunar-eclipse term, the ray–sphere and the
 ray–plane intersections all run at full precision; it carries `GL_EXT_shader_texture_lod`
 (`texture2DLodEXT` for the body map and the ring strip), and its GLSL 120 variant
-`GL_ARB_shader_texture_lod`. The compiled file is 11990 bytes. `sun.frag.qsb` (5064 bytes) is
+`GL_ARB_shader_texture_lod`. The compiled file is 11990 bytes. `sun.frag.qsb` (5154 bytes) is
 `highp` in the same way: its GLSL 100 es variant declares `precision highp float` and `highp int`, so
 the granulation's phase (up to 1e5 s) and the arguments of the hash's `sin` keep full precision (a
 `mediump` `sin` of such arguments would destroy the hash); it carries `GL_EXT_shader_texture_lod`
@@ -1452,10 +1461,25 @@ draws no Moon and planets then):
 | Saturn | 4096×2048, 13 levels, and the ring strip 2048×4, 1 level (32768) | 44772012 (44.8 MB) | 46192436 (46.2 MB) | 50386740 (50.4 MB) | 50958088 (51.0 MB) |
 | Mercury, Venus, Uranus, Neptune | 2048×1024, 12 levels | 11184812 (11.2 MB) | 12605236 (12.6 MB) | 16799540 (16.8 MB) | 17370888 (17.4 MB) |
 
-With [the Sun](#the-sun) shown the view holds no map: the item's sampler is bound to Qt's 128×128
-transparent dummy texture, one level of RGBA8, 65536 bytes (0.07 MB) per screen; with the night sky
-on before the first dark update 1485960 bytes (1.49 MB), with the constellations too 2057308 bytes
-(2.06 MB). The Sun's sky is never dark, so the Milky Way map is never loaded.
+With [the Sun](#the-sun) shown the view holds no map: without a picture the item's sampler is bound
+to Qt's 128×128 transparent dummy texture, one level of RGBA8, 65536 bytes (0.07 MB) per screen; with
+the night sky on before the first dark update 1485960 bytes (1.49 MB), with the constellations too
+2057308 bytes (2.06 MB). The Sun's sky is never dark, so the Milky Way map is never loaded. With [the
+live image](sun-image.md) shown, the picture replaces the dummy texture, only while the Sun is shown
+with it:
+
+| Sun item | Size | Bytes |
+|---|---|---|
+| SDO picture | 1024×1024, RGBA8, 1 level | 4194304 (4.19 MB) |
+| The Sun with the picture, night sky off, per screen | | 4194304 (4.19 MB) |
+| Night sky on, before the first dark update | | 5614728 (5.61 MB) |
+| Night sky on, with the constellations | | 6186076 (6.19 MB) |
+
+At a commit the old and the new picture exist together around that scene-graph synchronisation:
+8388608 bytes (8.39 MB) with the night sky off, 10380380 bytes (10.38 MB) with the night sky and the
+constellations. In main memory Qt Quick's pixmap cache keeps the decoded picture as a 32-bit image,
+4194304 bytes (4 MiB) once per process, and another while a new one loads; its 4 MiB is above Qt
+Quick's 2 MiB cache of unreferenced pixmaps, so a released picture is not kept.
 
 Every body and the Sun are within the 125 MB budget in every view, by 74 MB at the least, and well
 below the Earth's totals. A switch between the Earth and a body never holds both sets (the two-phase switch of
@@ -1888,17 +1912,28 @@ night sky off unless stated; every position is the shader's disc coordinate comp
   the item at `globeScreenRect` of radius 3.2 and the shader not in error; every sampled pixel beyond
   3.2 radii is black.
 - **Only the Sun's item:** with the Sun (and the cloud mode `bundled`) the Earth's, the clouds', the
-  body's, the ring's, the Earth & Moon view's and the picture's `Image`s have an empty source and
+  body's, the ring's, the Earth & Moon view's and both pictures' `Image`s have an empty source and
   `Image.Null`, `earthEffect`, `bodyEffect` and `viewMoon` are hidden, and there is no eclipse
-  geometry; with Mars, `sunEffect` is hidden and the picture's source empty.
+  geometry; with Mars, `sunEffect` is hidden, both pictures' sources are empty and `sunImageDisc`'s
+  radius is 0.
 - **The picture of the disc:** with `sunImage` the fixture `sun-disc.png` (64×64, black with a
-  `#20C040` disc of radius 0.4, written by `tools/render-test.sh`) and `sunImageDisc` `{ center:
-  [0.5, 0.5], radius: 0.4 }`, the disc's centre shows the fixture's green times 1.08 in linear light
-  (33, 199, 67) and every corona pixel equals the procedural frame's; with the radius 0 the whole
-  frame equals the procedural one.
+  `#20C040` disc of radius 0.4, written by `tools/render-test.sh`), the limb rule finds a plausible
+  disc of radius 0.4 (within 1.5 px), the disc's centre shows the fixture's green times 1.08 in linear
+  light (33, 199, 67) and every corona pixel equals the procedural frame's.
+- **An SDO-like picture:** `sdo-disc.png` (1024×1024, lossless, black with a disc of SDO's geometry,
+  centre 511.5 and radius 482.5 px, its upper half pure red and its lower half pure green, and pure
+  blue caption rows 995–1005 across the whole width): the disc found matches the circle's extent on
+  the middle row (x 29–994: centre 511.5 px, radius 482.5 px, `imageMaxV` 994.5 / 1024) within a
+  pixel; 0.4 radii above the projected centre the frame is red, below it green (north up, not
+  mirrored); no pixel of the disc has blue above 2 (the caption is never sampled); every corona pixel
+  equals the procedural frame's.
+- **No plausible disc:** `sdo-nodisc.png` (a blob spanning 20 % of the width): `sunImageDisc` is not
+  plausible, `hasImage` is 0, both pictures are `Image.Null`, and the whole frame equals the procedural
+  one.
 
 Its reference cases render Whole Earth and Close-up and are saved as `sun-<case>-<orientation>.png`:
-`whole-earth` and `close-up`.
+`whole-earth` and `close-up`; the SDO-like picture in Whole Earth is saved as
+`sun-image-whole-earth-<orientation>.png`.
 
 The reference cases render the shipped maps, each body over the latitude of its first place
 ([camera.md](camera.md#views-for-another-body)) in Whole Earth with `motion: "sun"`, and are saved as

@@ -1,10 +1,10 @@
-# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies, the Sun
+# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies, the Sun and its live image
 
 The settings page, the info line, the "maximum quality" setting, the translations, the night sky
 (its switches, the star image, the Milky Way map and the constellation labels), the solar eclipse
 (the shadow's look and its notice), the Moon and the planets in the night sky (their look, the
 Moon's day rate and their names), the Earth & Moon view with the lunar eclipse, the other bodies and
-the Sun are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
+the Sun with its live image are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
 `tools/render-test.sh`; [development.md](development.md)). The development host has no Plasma session
 and renders with Mesa llvmpipe only, so the items below have not been exercised in Plasma's own hosts
 or on a real GPU. Each item lists its steps and the expected result; record the outcome next to it.
@@ -392,8 +392,48 @@ and the screenshots `build/screenshots/settings-{place,motion,display}-sun.png`
    the Sun's items; a stored "Follow the Sun" shows **Stay above the place** selected and is kept.
 6. **The lock screen with the Sun** (scenario 12c): the procedural Sun appears, and the info line
    (when on) reads `Sun  ·  <date and time>  ·  0.98 … 1.02 AU from the Earth`.
-7. **No network traffic with the Sun:** with `Clouds` `live` and the Sun shown across a live-cloud
-   window's check, `ss -tnp | grep plasmashell` shows no connection at all; back on the Earth the live
-   clouds return.
+7. **No live-cloud traffic with the Sun:** with `Clouds` `live`, `SunLiveImage` false and the Sun
+   shown across a live-cloud window's check, `ss -tnp | grep plasmashell` shows no connection at all;
+   back on the Earth the live clouds return. With the live image on, the only connections are those
+   of [18](#18-the-suns-live-image).
 8. **The switch:** `earth` → `sun` → `earth` during a run: one dark frame at each switch, no camera
    flight, and the GPU memory falls to the night sky's share with the Sun (no map held).
+
+## 18. The Sun's live image
+
+With `Body` `sun` and `SunLiveImage` on (its default), the wallpaper shows NASA's latest SDO picture of
+the disc ([sun-image.md](sun-image.md)). The headless references
+`tests/render/reference/sun-image-whole-earth-{landscape,portrait}.png` (an SDO-like test picture, red
+above and green below the centre) and the screenshot `build/screenshots/settings-display-sun.png`
+(`tools/settings-test.sh`) show what to expect. Scenario 12d of
+[measurement.md](measurement.md#sun-scenarios) records the traffic and the frame counter.
+
+1. **The picture appears:** within seconds of selecting the Sun, the drawn disc gives way to NASA's
+   picture (sunspots, an even orange-white disc darkening to its edge), with the drawn glow around it;
+   north up, not mirrored (compare the sunspots with the picture at
+   `https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_HMIIC.jpg` in a browser), and no caption
+   or text anywhere on the disc, on both 4K screens and in both orientations.
+2. **One conditional GET per interval with the Sun shown:** `sudo tcpdump -n -i any host
+   sdo.gsfc.nasa.gov` shows one connection at the switch to the Sun and then one per check interval
+   (every 30 minutes by default) at the process's fixed offset; after an interval in which SDO
+   published nothing, the connection carries no picture (a 304 of a few kilobytes). With two screens,
+   record whether both screens' wallpapers share one connection per interval (one QML engine) or make
+   one each.
+3. **None with another body:** with the Earth or another body shown, tcpdump shows no connection to
+   `sdo.gsfc.nasa.gov` across a full interval, and switching the live image off with the Sun shown
+   returns the drawn Sun at once and stops the connections.
+4. **None from the lock screen:** with the lock screen set to the Sun (its own configuration, the live
+   image on), lock the session across a check interval: the lock screen shows the drawn Sun, no error
+   text appears, and tcpdump shows no connection from it.
+5. **The info line:** with the info line on, it reads `Sun (live image: NASA SDO)  ·  <date and
+   time>  ·  <distance>` while the picture is shown, and `Sun  ·  …` with the live image off or before
+   the picture has loaded.
+6. **The settings page in both hosts:** with the Sun selected, Display shows **Live image:** with
+   "Show NASA's latest picture of the Sun" (on) and **Check for a new picture:** (every 30 minutes,
+   every hour, every 3 hours), disabled while the switch is off; neither shows for another body; the
+   About section shows "Sun: Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams."; the lock
+   screen's Defaults restores the switch on and every 30 minutes.
+7. **The Sun stands still:** with the picture shown and the camera still, the frame counter shows
+   about one frame per maximum interval, plus one when a new picture arrives.
+8. **The GPU memory:** the `… GPU memory` rows hold about 4.2 MB per screen more than the drawn Sun
+   while the picture is shown, and fall back when another body is selected.

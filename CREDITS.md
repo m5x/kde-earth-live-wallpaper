@@ -131,6 +131,7 @@ Tables of coefficients in the package's code, transcribed from pinned sources
 | Content | Source | Licence / notice |
 |---|---|---|
 | Live clouds (loaded at runtime): the greyscale JPEG cloud maps `https://clouds.matteason.co.uk/images/2048x1024/clouds.jpg` and `https://clouds.matteason.co.uk/images/4096x2048/clouds.jpg` | [matteason/live-cloud-maps](https://github.com/matteason/live-cloud-maps), images CC0 1.0 | **Required notice:** *Contains modified EUMETSAT data* ([EUMETSAT data licensing](https://www.eumetsat.int/eumetsat-data-licensing)) |
+| The Sun's live image (loaded at runtime while the Sun is shown with the live image on): `https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_HMIIC.jpg`, NASA's latest HMI continuum picture of the Sun, 1024×1024 JPEG | NASA's [Solar Dynamics Observatory](https://sdo.gsfc.nasa.gov) (NASA/SDO), not copyrighted unless noted, per SDO's data rules | **Requested credit:** *Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams.* |
 
 ### README pictures
 

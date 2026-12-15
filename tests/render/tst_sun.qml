@@ -10,9 +10,12 @@
 //   axes, in solar radii): the limb darkening, the corona above black and fading outwards and black
 //   beyond 3.2 radii, the granulation's phase from the instant (the disc changes over 600 s, the
 //   corona does not), the disc hiding the night sky (always "day": no Milky Way map), every built-in
-//   view rendering, no Earth or body map held, and a picture of the disc (sunImage, the fixture
-//   build/render/fixtures/sun-disc.png written by tools/render-test.sh) replacing the procedural disc
-//   in the same item while the corona stays.
+//   view rendering, no Earth or body map held, and a picture of the disc (sunImage, fixtures written
+//   by tools/render-test.sh into build/render/fixtures/) replacing the procedural disc in the same
+//   item while the corona stays: its disc found by the limb rule (sunimage.mjs, SDO's geometry in
+//   sdo-disc.png), north up and not mirrored, the caption rows below the disc never sampled, and the
+//   procedural frame for a picture without a plausible disc (sdo-nodisc.png);
+// - reference cases of the SDO-like picture, saved as build/render/sun-image-<case>-<orientation>.png.
 import QtQuick
 import QtTest
 import "../../build/package/contents/ui/camera.mjs" as Camera
@@ -350,7 +353,7 @@ Item {
         function test_noOtherMaps() {
             const r = render({ view: "wholeEarth", cloudMode: "bundled" }, orientations[0]);
             for (const name of ["dayMapImage", "nightMapImage", "normalSpecularImage", "cloudMapImageA", "cloudMapImageB",
-                    "bodyMapImage", "ringMapImage", "sunImageSource", "viewMoonImage"]) {
+                    "bodyMapImage", "ringMapImage", "sunImageA", "sunImageB", "viewMoonImage"]) {
                 const image = findChild(r.view, name);
                 verify(image, name);
                 compare(String(image.source), "", name + " holds no source");
@@ -369,7 +372,9 @@ Item {
                 orientations[0]);
             tryVerify(() => r.ready, 30000, "the view did not become ready");
             verify(!findChild(r, "sunEffect").visible);
-            compare(String(findChild(r, "sunImageSource").source), "", "the picture of the Sun is held only with the Sun");
+            for (const name of ["sunImageA", "sunImageB"])
+                compare(String(findChild(r, name).source), "", "the picture of the Sun is held only with the Sun");
+            compare(r.sunImageDisc.radius, 0);
         }
 
         // --- The picture of the disc --------------------------------------------------------------
@@ -379,19 +384,21 @@ Item {
         }
 
         // The picture of the disc replaces the procedural disc in the same item and pass: the centre
-        // shows the fixture's green, the corona is the procedural frame's. With a disc radius of 0 the
-        // procedural disc is drawn.
+        // shows the fixture's green, the corona is the procedural frame's. The disc is found by the limb
+        // rule in the 64×64 fixture (a disc of radius 0.4: a span of 80 % of the width).
         function test_imageReplacesTheDisc(data) {
             const procedural = render({ view: "wholeEarth" }, data.size);
             const centre = Camera.projectToScreen({ x: 0, y: 0, z: 0 }, procedural.params, procedural.width, procedural.height);
             const cx = Math.floor(centre.x), cy = Math.floor(centre.y);
             procedural.view.visible = false;
 
-            const pictured = render({ view: "wholeEarth", sunImage: fixture("sun-disc.png"),
-                sunImageDisc: { center: [0.5, 0.5], radius: 0.4 } }, data.size);
+            const pictured = render({ view: "wholeEarth", sunImage: fixture("sun-disc.png") }, data.size);
             const effect = findChild(pictured.view, "sunEffect");
-            compare(findChild(pictured.view, "sunImageSource").status, Image.Ready);
+            compare(pictured.view.sunImageDisc.width, 64);
+            verify(pictured.view.sunImageDisc.plausible);
+            verify(Math.abs(pictured.view.sunImageDisc.radius - 0.4) < 1.5 / 64, "radius " + pictured.view.sunImageDisc.radius);
             compare(effect.hasImage, 1);
+            verify(!pictured.view.sunLiveImageShown, "a local picture is not the live image");
             // #20C040 decoded, times upstream's 1.08, encoded.
             const expected = [0x20, 0xC0, 0x40].map(c => Math.round(255 * linearToSrgb(srgbToLinear(c / 255) * 1.08)));
             const got = [pictured.image.red(cx, cy), pictured.image.green(cx, cy), pictured.image.blue(cx, cy)];
@@ -399,33 +406,113 @@ Item {
             for (let i = 0; i < 3; ++i)
                 verify(Math.abs(got[i] - expected[i]) <= 3, "channel " + i + ": " + got[i] + " vs " + expected[i]);
             verify(got[1] > got[0] + 100 && got[1] > got[2] + 100, "green dominates");
+            compare(coronaDiffering(pictured, procedural), 0, "the corona is the procedural frame's");
+        }
+
+        // The pixels of the corona (beyond 1.01 radii) that differ between two frames; at least 100 compared.
+        function coronaDiffering(a, b) {
             let corona = 0, differing = 0;
-            for (let y = 0; y < pictured.height; ++y) {
-                for (let x = 0; x < pictured.width; ++x) {
-                    if (discAt(pictured, x, y).r > 1.01) {
+            for (let y = 0; y < a.height; ++y) {
+                for (let x = 0; x < a.width; ++x) {
+                    if (discAt(a, x, y).r > 1.01) {
                         corona += 1;
-                        if (maxDiff(pictured.image, procedural.image, x, y) > 0)
+                        if (maxDiff(a.image, b.image, x, y) > 0)
                             differing += 1;
                     }
                 }
             }
-            verify(corona > 100);
-            compare(differing, 0, "the corona is the procedural frame's");
-            pictured.view.visible = false;
+            verify(corona > 100, corona + " corona pixels");
+            return differing;
+        }
 
-            // A disc radius of 0: the procedural disc.
-            const zero = render({ view: "wholeEarth", sunImage: fixture("sun-disc.png"), sunImageDisc: { center: [0.5, 0.5], radius: 0 } },
-                data.size);
-            compare(findChild(zero.view, "sunImageSource").status, Image.Ready);
-            compare(findChild(zero.view, "sunEffect").hasImage, 0);
-            let zeroDiffering = 0;
-            for (let y = 0; y < zero.height; ++y) {
-                for (let x = 0; x < zero.width; ++x) {
-                    if (maxDiff(zero.image, procedural.image, x, y) > 0)
-                        zeroDiffering += 1;
+        // The pixel nearest the disc point (u, v) (solar radii in the camera's right and up axes).
+        function pixelAtDisc(r, u, v) {
+            let best = null, bestErr = Infinity;
+            for (let y = 0; y < r.height; ++y) {
+                for (let x = 0; x < r.width; ++x) {
+                    const d = discAt(r, x, y);
+                    const err = Math.hypot(d.u - u, d.v - v);
+                    if (err < bestErr) {
+                        bestErr = err;
+                        best = { x: x, y: y };
+                    }
                 }
             }
-            compare(zeroDiffering, 0, "the procedural frame");
+            return best;
+        }
+
+        function test_sdoImage_data() {
+            return orientations.map(o => ({ tag: o.name, size: o }));
+        }
+
+        // An SDO-like picture (sdo-disc.png: SDO's disc geometry, the upper half red, the lower half
+        // green, blue caption rows directly below the disc): the limb found where the fixture's circle
+        // has R + G ≥ 60 on the middle row, the picture north up and not mirrored, no pixel of the disc
+        // reading the caption, the corona the procedural frame's. Saved as a reference.
+        function test_sdoImage(data) {
+            const procedural = render({ view: "wholeEarth" }, data.size);
+            procedural.view.visible = false;
+            const r = render({ view: "wholeEarth", sunImage: fixture("sdo-disc.png") }, data.size);
+            const disc = r.view.sunImageDisc;
+            // The fixture's limb on the middle row (y = 512, 0.5 px from the circle's centre row): the
+            // circle's extent there (centre 511.5, radius 482.5 px, ImageMagick's pixel coordinates),
+            // to the nearest pixel; the disc's pixels are fully red or green, the rest black.
+            const half = Math.sqrt(482.5 * 482.5 - 0.5 * 0.5);
+            const l = Math.round(511.5 - half), rr = Math.round(511.5 + half);
+            console.log("sun: " + data.tag + " limb expected " + l + "–" + rr + ", found centre " + disc.center[0] * 1024 + " radius "
+                + disc.radius * 1024 + " px, maxV " + disc.maxV * 1024 + " px");
+            verify(disc.plausible);
+            compare(disc.width, 1024);
+            compare(disc.height, 1024);
+            verify(Math.abs(disc.center[0] * 1024 - (l + rr) / 2) <= 1, "the centre");
+            verify(Math.abs(disc.radius * 1024 - (rr - l) / 2) <= 1, "the radius");
+            verify(disc.maxV * 1024 < 995, "samples stay above the caption rows");
+            const effect = findChild(r.view, "sunEffect");
+            compare(effect.hasImage, 1);
+            compare(effect.imageMaxV, disc.maxV);
+
+            // North up, not mirrored: 0.4 radii above the centre red, below it green.
+            const above = pixelAtDisc(r, 0, 0.4), below = pixelAtDisc(r, 0, -0.4);
+            verify(r.image.red(above.x, above.y) > r.image.green(above.x, above.y) + 100, "red above the centre");
+            verify(r.image.green(below.x, below.y) > r.image.red(below.x, below.y) + 100, "green below the centre");
+
+            // The caption is never sampled: no blue anywhere in the disc.
+            let discPixels = 0;
+            for (let y = 0; y < r.height; ++y) {
+                for (let x = 0; x < r.width; ++x) {
+                    if (discAt(r, x, y).r < 1) {
+                        discPixels += 1;
+                        verify(r.image.blue(x, y) <= blackMax, "no caption blue in the disc at " + x + "," + y + ": " + r.image.blue(x, y));
+                    }
+                }
+            }
+            verify(discPixels > 1000, discPixels + " disc pixels");
+            compare(coronaDiffering(r, procedural), 0, "the corona is the procedural frame's");
+            r.image.save(localPath("../../build/render/sun-image-whole-earth-" + data.tag + ".png"));
+        }
+
+        function test_noDiscImage_data() {
+            return orientations.map(o => ({ tag: o.name, size: o }));
+        }
+
+        // A picture without a plausible disc (sdo-nodisc.png: a blob spanning 20 % of the width): not
+        // shown; the procedural frame pixel for pixel.
+        function test_noDiscImage(data) {
+            const procedural = render({ view: "wholeEarth" }, data.size);
+            procedural.view.visible = false;
+            const r = render({ view: "wholeEarth", sunImage: fixture("sdo-nodisc.png") }, data.size);
+            verify(!r.view.sunImageDisc.plausible);
+            compare(findChild(r.view, "sunEffect").hasImage, 0);
+            compare(findChild(r.view, "sunImageA").status, Image.Null);
+            compare(findChild(r.view, "sunImageB").status, Image.Null);
+            let differing = 0;
+            for (let y = 0; y < r.height; ++y) {
+                for (let x = 0; x < r.width; ++x) {
+                    if (maxDiff(r.image, procedural.image, x, y) > 0)
+                        differing += 1;
+                }
+            }
+            compare(differing, 0, "the procedural frame");
         }
     }
 }

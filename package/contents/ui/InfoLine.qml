@@ -9,13 +9,14 @@
 // dark outline keeps it readable over clouds, and on a narrow (portrait) screen it wraps upwards
 // instead of being clipped. Dates and numbers follow the given locale (the system locale), texts
 // go through the package's translation domain. The text changes only when minuteMs (written by
-// the redraw scheduler on the minute), the place or the live-cloud state changes: no timer, no
-// animation, no clock read; the eclipse notices switch on the minute ticks. With another body shown
-// instead of the Earth (body), it shows the body's name, the date and time, where the Sun is
+// the redraw scheduler on the minute), the place, the live-cloud or the live-image state changes: no
+// timer, no animation, no clock read; the eclipse notices switch on the minute ticks. With another
+// body shown instead of the Earth (body), it shows the body's name, the date and time, where the Sun is
 // overhead on the body and its distance from the Earth (bodylook.mjs bodyStateForMotion for the
 // shown minute: with the light-time in "fromEarth"), and for the Moon the lunar-eclipse notice; with
 // the Sun shown, its name, the date and time and its distance from the Earth (astronomy.mjs
-// earthSunDistanceAu for the shown minute).
+// earthSunDistanceAu for the shown minute); while NASA's live image of the Sun is shown, the name is
+// "Sun (live image: NASA SDO)" (upstream's), changing with sunLiveImageShown.
 // WallpaperView loads it only while the info line is switched on.
 // See docs/settings.md.
 import QtQuick
@@ -35,6 +36,8 @@ Item {
     property real minuteMs: NaN
     // Whether a live cloud map is shown (EarthView liveCloudsShown).
     property bool liveCloudsShown: false
+    // Whether NASA's live image of the Sun is shown (EarthView sunLiveImageShown).
+    property bool sunLiveImageShown: false
     // The body shown (EarthView effectiveBody): "earth", another body or "sun".
     property string body: "earth"
     // The effective motion of the picture (EarthView effectiveMotion): in "fromEarth" another body's
@@ -69,12 +72,15 @@ Item {
                     distanceUnit: sunDistance.unit,
                     distanceText: formatNumber(sunDistance.value, sunDistance.unit === "km" ? 0 : 2)
                 },
-                dateTimeText: loc.toString(new Date(root.minuteMs), Locale.ShortFormat)
+                dateTimeText: loc.toString(new Date(root.minuteMs), Locale.ShortFormat),
+                sunLiveImage: root.sunLiveImageShown
             }, {
                 separator: separator,
                 sunOverhead: sunOverhead,
                 distanceAu: distanceAu,
-                distanceKm: distanceKm
+                distanceKm: distanceKm,
+                sunLiveImage: tr.i18nc("@info name of the shown body while NASA's live image of the Sun is shown",
+                    "Sun (live image: NASA SDO)")
             });
         }
         if (root.body !== "earth") {

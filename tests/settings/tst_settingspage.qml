@@ -16,8 +16,11 @@
 //   body, its place, "As seen from the Earth" and the band animation the page wrote;
 // - the screen locker's Defaults restores the documented defaults in the page and its controls;
 // - place search through the UI, quick places and validated manual coordinates;
-// - shipped copy: the EUMETSAT notice, the Earth Now credit, the sky data credit, the "not
-//   affiliated" statement of CREDITS.md and the live-cloud server, in every cloud mode;
+// - the Sun's live image: the switch and the interval for the Sun only, their writes in both
+//   protocols, the disabled interval with the switch off, a stored invalid interval, Defaults and
+//   the keyboard;
+// - shipped copy: the EUMETSAT notice, the Earth Now credit, the sky data credit, the SDO credit,
+//   the "not affiliated" statement of CREDITS.md and the live-cloud server, in every cloud mode;
 // - no horizontal overflow at the desktop dialog's minimum width;
 // - screenshots of each section in build/screenshots/.
 import QtQuick
@@ -251,7 +254,10 @@ Item {
                     expect: { BodyPlaces: '{"mars":{"id":"olympusMons","lat":18.65,"lon":-133.8}}' }, only: true },
                 { tag: "bands jupiter", initial: { Body: "jupiter" }, click: "bandAnimationSwitch", expect: { BandAnimation: true }, only: true },
                 { tag: "bands saturn", initial: { Body: "saturn", BandAnimation: true }, click: "bandAnimationSwitch",
-                    expect: { BandAnimation: false }, only: true }
+                    expect: { BandAnimation: false }, only: true },
+                { tag: "sun live image off", initial: { Body: "sun" }, click: "sunLiveImageSwitch", expect: { SunLiveImage: false }, only: true },
+                { tag: "sun live image on", initial: { Body: "sun", SunLiveImage: false }, click: "sunLiveImageSwitch",
+                    expect: { SunLiveImage: true }, only: true }
             ].concat(bodyOrder.map(id => ({
                 tag: "body " + id, initial: id === "earth" ? { Body: "mars" } : {}, click: "body_" + id, expect: { Body: id }, only: true
             })));
@@ -393,7 +399,8 @@ Item {
             const holder = Qt.createQmlObject("import QtQuick; Item { visible: false; width: 192; height: 108 }", root, "holder");
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
             compare(component.status, Component.Ready, component.errorString());
-            const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values });
+            const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values,
+                sunImageUrl: "http://127.0.0.1:9/no-sdo" });
             const view = findChild(wallpaper, "earthView");
             verify(view);
             verify(view.paused);
@@ -438,7 +445,8 @@ Item {
             const holder = Qt.createQmlObject("import QtQuick; Item { visible: false; width: 192; height: 108 }", root, "holder");
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
             compare(component.status, Component.Ready, component.errorString());
-            const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values });
+            const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values,
+                sunImageUrl: "http://127.0.0.1:9/no-sdo" });
             const view = findChild(wallpaper, "earthView");
             verify(view);
             compare(view.nightSky, data.nightSky);
@@ -588,6 +596,9 @@ Item {
             compare(bodyPlaceButtons(host).length, 0, "no body place button");
             verify(!find(host, "bandAnimationSwitch").visible);
             verify(find(host, "placeSearch").visible);
+            compare(cfg(host, "SunLiveImage"), true);
+            compare(cfg(host, "SunCheckInterval"), 30);
+            verify(!find(host, "sunLiveImageSwitch").visible, "the live image only with the Sun");
         }
 
         // --- Body ----------------------------------------------------------------------------
@@ -679,8 +690,16 @@ Item {
             compare(find(host, "infoLineHelp").text.indexOf("its distance from the Earth") >= 0, !earth);
             compare(find(host, "infoLineHelp").text.indexOf("where the Sun is overhead") >= 0, !sun);
 
+            // The Sun's live image: its switch, interval and help for the Sun only, with their form labels.
+            for (const name of ["sunLiveImageSwitch", "sunCheckIntervalCombo", "sunLiveImageHelp"])
+                compare(find(host, name).visible, sun, name);
+            compare(has("Live image:"), sun, "the live-image switch's form label");
+            compare(has("Check for a new picture:"), sun, "the interval's form label");
+            compare(has("Show NASA's latest picture of the Sun"), sun);
+
             // About: the credit lines for every body.
-            for (const name of ["earthNowCredit", "imageryCredit", "skyCredit", "citiesCredit", "moonCredit", "notAffiliated", "licence"])
+            for (const name of ["earthNowCredit", "imageryCredit", "skyCredit", "citiesCredit", "moonCredit", "sdoCredit", "notAffiliated",
+                    "licence"])
                 verify(find(host, name).visible, name);
 
             compare(host.page.width, width);
@@ -733,6 +752,92 @@ Item {
             compare(bodyPlaceButtons(host).join(","), BodyLook.BODY_PLACES.mars.map(p => p.id).join(","));
             verify(find(host, "activePlace").text.indexOf(find(host, "bodyPlace_olympusMons").text + " · ") === 0);
             verify(find(host, "motionFromEarth").checked);
+        }
+
+        // --- The Sun's live image --------------------------------------------------------------
+
+        // The defaults show the switch on and every 30 minutes; the interval is chosen with the
+        // keyboard (Down on the combo) and written as minutes; with the switch off the combo stays
+        // shown, disabled, with its label.
+        function test_sunLiveImage_data() {
+            return [{ tag: "desktop" }, { tag: "kcm" }];
+        }
+
+        function test_sunLiveImage(data) {
+            const host = createHost(data.tag, { Body: "sun" });
+            const toggle = find(host, "sunLiveImageSwitch");
+            const combo = find(host, "sunCheckIntervalCombo");
+            verify(toggle.visible && toggle.checked, "on by default");
+            verify(combo.visible && combo.enabled);
+            compare(combo.currentIndex, 0);
+            compare(combo.displayText, "Every 30 minutes");
+            compare(combo.count, 3);
+            compare(combo.textAt(1), "Every hour");
+            compare(combo.textAt(2), "Every 3 hours");
+            verify(combo.contentItem.implicitWidth <= combo.contentItem.width + 0.5, "the choice is not cut off");
+            verify(find(host, "sunLiveImageHelp").text.indexOf("sdo.gsfc.nasa.gov") >= 0, "the help names the server");
+            combo.forceActiveFocus();
+            verify(combo.activeFocus);
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Down);
+            compare(combo.displayText, "Every 3 hours");
+            compare(cfg(host, "SunCheckInterval"), 180);
+            if (data.tag === "kcm") {
+                compare(host.map.value("SunCheckInterval"), 180, "written at once");
+            } else {
+                verify(host.unsavedChanges);
+                host.saveConfig();
+                compare(host.map.value("SunCheckInterval"), 180, "written on Apply");
+            }
+            click(host, "sunLiveImageSwitch");
+            compare(cfg(host, "SunLiveImage"), false);
+            verify(combo.visible && !combo.enabled, "the interval shown, disabled, with the switch off");
+            const texts = visibleTexts(host.page).map(t => t.text);
+            verify(texts.indexOf("Check for a new picture:") >= 0, "the disabled combo keeps its form label");
+            compare(cfg(host, "SunCheckInterval"), 180, "the interval kept");
+        }
+
+        // A stored interval outside the choices shows (and acts as) every 30 minutes and is kept on
+        // Apply until another is chosen.
+        function test_sunCheckIntervalInvalid() {
+            const host = createHost("desktop", { Body: "sun", SunCheckInterval: 45 });
+            compare(find(host, "sunCheckIntervalCombo").displayText, "Every 30 minutes");
+            click(host, "infoLineSwitch");
+            host.saveConfig();
+            compare(host.map.value("SunCheckInterval"), 45, "kept unless changed");
+        }
+
+        // Defaults in the lock-screen host restore the live image and the 30-minute interval.
+        function test_sunLiveImageDefaults() {
+            const host = createHost("kcm", { Body: "sun", SunLiveImage: false, SunCheckInterval: 180 });
+            verify(!find(host, "sunLiveImageSwitch").checked);
+            compare(find(host, "sunCheckIntervalCombo").currentIndex, 2);
+            host.defaults(11);
+            compare(cfg(host, "SunLiveImage"), true);
+            compare(cfg(host, "SunCheckInterval"), 30);
+            compare(cfg(host, "Body"), "earth");
+            verify(!find(host, "sunLiveImageSwitch").visible);
+            click(host, "body_sun");
+            verify(find(host, "sunLiveImageSwitch").checked);
+            compare(find(host, "sunCheckIntervalCombo").currentIndex, 0);
+        }
+
+        // The keyboard reaches the live-image switch and the interval; Space toggles the switch.
+        function test_keyboardSunLiveImage() {
+            const host = createHost("kcm", { Body: "sun" });
+            const start = find(host, "maximumQualitySwitch");
+            start.forceActiveFocus();
+            verify(start.activeFocus);
+            const toggle = find(host, "sunLiveImageSwitch");
+            for (let i = 0; i < 6 && !toggle.activeFocus; ++i)
+                keyClick(Qt.Key_Tab);
+            verify(toggle.activeFocus, "Tab reaches the live-image switch");
+            keyClick(Qt.Key_Space);
+            compare(host.map.value("SunLiveImage"), false);
+            keyClick(Qt.Key_Space);
+            compare(host.map.value("SunLiveImage"), true);
+            keyClick(Qt.Key_Tab);
+            verify(find(host, "sunCheckIntervalCombo").activeFocus, "Tab reaches the interval");
         }
 
         // Defaults in the lock-screen host restore the Earth from the Sun.
@@ -865,7 +970,8 @@ Item {
             const holder = Qt.createQmlObject("import QtQuick; Item { visible: false; width: 192; height: 108 }", root, "holder");
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
             compare(component.status, Component.Ready, component.errorString());
-            const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values });
+            const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values,
+                sunImageUrl: "http://127.0.0.1:9/no-sdo" });
             const view = findChild(wallpaper, "earthView");
             verify(view);
             holder.visible = true;
@@ -1009,6 +1115,9 @@ Item {
                 "the Moon and planet maps are credited");
             const moon = find(host, "moonCredit");
             verify(moon.visible && moon.height > 0, "the Moon map credit is visible in mode " + data.mode);
+            verify(all.indexOf("Sun: Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams.") >= 0, "the SDO image is credited");
+            const sdo = find(host, "sdoCredit");
+            verify(sdo.visible && sdo.height > 0, "the SDO credit is visible in mode " + data.mode);
         }
 
         // --- Layout ---------------------------------------------------------------------------

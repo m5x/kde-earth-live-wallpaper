@@ -7,8 +7,12 @@
 // constellations switch can be used only while the night sky is on; turning the night sky off
 // keeps the constellations choice. With Jupiter or Saturn shown (Body section) a band animation
 // switch lets their cloud bands flow (BandAnimation, off by default); it is hidden for every other
-// body and keeps its stored value while hidden. With another body or the Sun the info line's help
-// names that body's items. See docs/settings.md.
+// body and keeps its stored value while hidden. With the Sun shown, a live-image switch
+// (SunLiveImage, on by default) shows NASA's latest SDO picture of the Sun instead of the drawn disc,
+// with the check interval (SunCheckInterval: every 30 minutes, every hour or every 3 hours), usable
+// only while the switch is on; both are hidden for every other body and keep their stored values
+// while hidden. With another body or the Sun the info line's help names that body's items. See
+// docs/settings.md.
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
@@ -137,5 +141,46 @@ Kirigami.FormLayout {
         font: Kirigami.Theme.smallFont
         text: tr.i18nc("@info",
             "The cloud bands flow slowly and Jupiter's Great Red Spot turns. The wallpaper then redraws whenever the bands have moved by one pixel, which uses more power.")
+    }
+
+    QQC2.Switch {
+        id: sunLiveImageSwitch
+        objectName: "sunLiveImageSwitch"
+        visible: Logic.sunLiveImageAvailable(section.values)
+        Kirigami.FormData.label: tr.i18nc("@label", "Live image:")
+        text: tr.i18nc("@option:check", "Show NASA's latest picture of the Sun")
+        checked: Logic.sunLiveImageOn(section.values)
+        onToggled: section.writeRequested({ SunLiveImage: checked })
+    }
+
+    // The check interval: 30, 60 or 180 minutes (sunimage.mjs CHECK_INTERVALS_MIN); a stored value
+    // outside them shows (and acts as) every 30 minutes and is kept until another is chosen.
+    QQC2.ComboBox {
+        id: sunCheckIntervalCombo
+        objectName: "sunCheckIntervalCombo"
+        visible: Logic.sunLiveImageAvailable(section.values)
+        enabled: Logic.sunLiveImageOn(section.values)
+        Kirigami.FormData.label: tr.i18nc("@label", "Check for a new picture:")
+        // As wide as the longest choice, so that no translation is cut off.
+        implicitContentWidthPolicy: QQC2.ComboBox.WidestText
+        readonly property var minutes: [30, 60, 180]
+        model: [
+            tr.i18nc("@item:inlistbox check interval", "Every 30 minutes"),
+            tr.i18nc("@item:inlistbox check interval", "Every hour"),
+            tr.i18nc("@item:inlistbox check interval", "Every 3 hours")
+        ]
+        currentIndex: sunCheckIntervalCombo.minutes.indexOf(Logic.sunCheckIntervalOf(section.values))
+        onActivated: index => section.writeRequested(Logic.selectSunCheckInterval(sunCheckIntervalCombo.minutes[index]))
+    }
+
+    QQC2.Label {
+        objectName: "sunLiveImageHelp"
+        visible: Logic.sunLiveImageAvailable(section.values)
+        Layout.fillWidth: true
+        Layout.maximumWidth: section.textWidth
+        wrapMode: Text.WordWrap
+        font: Kirigami.Theme.smallFont
+        text: tr.i18nc("@info",
+            "While the Sun is shown, loads the newest picture from NASA's Solar Dynamics Observatory (sdo.gsfc.nasa.gov). Each check is one small request, and a picture of about 0.2 MB is downloaded only when it has changed. Without a network and on the lock screen, the drawn Sun is shown.")
     }
 }

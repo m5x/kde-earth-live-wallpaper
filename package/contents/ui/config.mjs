@@ -21,6 +21,7 @@ import { VIEWS, viewPreset, EARTH_MOON_VIEW } from "./camera.mjs";
 import { wrap180, DEFAULT_ORBIT_SPEED, motionsFor, DEFAULT_MOTION, DEFAULT_SUN_OFFSET, DEFAULT_MAX_FPS,
     MAXIMUM_QUALITY_FPS, DEFAULT_MAX_INTERVAL_MS } from "./pacing.mjs";
 import { BODY_PLACES, SUN, bodyLook, bodyPlace, firstPlace } from "./bodylook.mjs";
+import { effectiveCheckIntervalMin } from "./sunimage.mjs";
 
 const freeze = Object.freeze;
 
@@ -142,10 +143,10 @@ function parseBodyPlaces(raw) {
  * The validated settings of the raw configuration entries
  * { Body, BodyPlaces, View, SideViewLeft, FineTuned, Zoom, Pitch, Heading, Tilt, Fov, ShiftX,
  *   ShiftY, PlaceChosen, PlaceName, PlaceLatitude, PlaceLongitude, OrbitSpeed, Motion,
- *   MaximumQuality, InfoLine, NightSky, SkyLabels, BandAnimation }:
+ *   MaximumQuality, InfoLine, NightSky, SkyLabels, BandAnimation, SunLiveImage, SunCheckInterval }:
  * { body, bodyPlace, view, viewId, camera: { zoom, pitch, heading, tilt, fov, shiftX, shiftY },
  *   fineTuned, place: { chosen, name, lat, lon }, orbitSpeed, motion, maxFps, infoLine, nightSky,
- *   skyLabels, bandAnimation }. Every number is finite. An entry that does not apply to the body
+ *   skyLabels, bandAnimation, sunLiveImage, sunCheckIntervalMin }. Every number is finite. An entry that does not apply to the body
  * shown has no effect, and is kept for when it applies again.
  *
  * - body is Body when it is one of CONFIG_BODIES exactly (case-sensitive), otherwise earth.
@@ -182,6 +183,11 @@ function parseBodyPlaces(raw) {
  *   off, their default.
  * - bandAnimation is BandAnimation === true for a body with a band flow (Jupiter and Saturn,
  *   bodylook.mjs flow), false otherwise.
+ * - sunLiveImage (NASA's live image of the Sun, docs/sun-image.md) is false only for
+ *   SunLiveImage === false; any other value (missing included) keeps it on, its default.
+ *   sunCheckIntervalMin is SunCheckInterval as a finite number when it is exactly 30, 60 or 180
+ *   (sunimage.mjs CHECK_INTERVALS_MIN), otherwise 30. Both act only while the Sun is shown (the
+ *   wallpaper requests the image only then).
  */
 export function settingsFromValues(values) {
     const rawBody = entry(values, "Body");
@@ -235,6 +241,8 @@ export function settingsFromValues(values) {
         nightSky: entry(values, "NightSky") !== false,
         skyLabels: entry(values, "SkyLabels") === true,
         bandAnimation: entry(values, "BandAnimation") === true && look !== null && look.flow !== null,
+        sunLiveImage: entry(values, "SunLiveImage") !== false,
+        sunCheckIntervalMin: effectiveCheckIntervalMin(toFiniteNumber(entry(values, "SunCheckInterval"))),
     };
 }
 

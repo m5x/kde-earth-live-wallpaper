@@ -571,7 +571,7 @@ Item {
         readonly property real lateToleranceMs: 150
 
         function wallpaperConfig(entries) {
-            return Object.assign({ Clouds: "off", NightSky: false, PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09,
+            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09,
                 PlaceLongitude: 14.42, Motion: "fixed" }, entries);
         }
 

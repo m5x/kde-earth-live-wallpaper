@@ -95,6 +95,14 @@ for n in 0 1 2 3 4 5 6 7 8 9 10 11; do
     cp build/package/contents/textures/moon-sky.jpg "$out_dir/fixtures/moon-view-$n.jpg"
 done
 
+# Pictures of the Sun's disc for tests/pacing/tst_sun.qml (EarthView.sunImage): 64×64, black, with a
+# disc of radius 0.4 in one colour each; each loaded by one case only (sun-picture-<n>.png), so none
+# is in Qt's pixmap cache when its case requests it.
+for n in 0 1 2 3 4 5; do
+    magick -size 64x64 xc:black -fill "rgb($((200 - 20 * n)),$((120 + 20 * n)),40)" -draw 'circle 31.5,31.5 31.5,57.1' \
+        -strip -define png:exclude-chunks=date,time "PNG24:$out_dir/fixtures/sun-picture-$n.png"
+done
+
 # Map sets for tests/pacing/tst_bodies.qml: set-<n>/ holds the Earth's fixture maps, a grey cloud
 # map, a grey map per body and Saturn's white ring strip; each set is loaded by one case only, so
 # none of its maps is in Qt's pixmap cache when that case requests it.

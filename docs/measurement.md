@@ -308,15 +308,17 @@ screens):
 
 These scenarios price [the Sun](renderer.md#the-sun) shown instead of the Earth. Each runs with the
 desktop script above with `d.writeConfig("Body", "sun");` inside the loop, the frame counter on,
-`Motion` `fixed`, `NightSky` false and `Clouds` `live`; `Body` `earth` returns to the Earth. The
-expected rates are those of [pacing.md](pacing.md#the-sun) at real time (the same on both 4K
-screens):
+`Motion` `fixed`, `NightSky` false and `Clouds` `live`; `Body` `earth` returns to the Earth. 12a to
+12c price the drawn Sun, with the live image off (`d.writeConfig("SunLiveImage", false);`); 12d
+prices NASA's live image ([sun-image.md](sun-image.md)). The expected rates are those of
+[pacing.md](pacing.md#the-sun) at real time (the same on both 4K screens):
 
 | # | Scenario | Set-up | Command | Expected |
 |---|---|---|---|---|
 | 12a | The Sun in Whole Earth | `Body` `sun`, `View` `wholeEarth`; against 2b (the Earth) | `tools/measure.sh sun-whole 300 > sun-whole.md` | the frame counter shows 13.39 fpm on each 4K screen (2.92 for the Earth); each redraw shades the whole screen (8.29 Mpx, blended) with two noise lookups per disc pixel and two noise lookups, an `atan` and two `exp` per corona pixel; the GPU busy and power rows against 2b price it; the `… GPU memory` rows fall to the night-sky-off minimum (no map, a 0.07 MB placeholder texture per screen, [renderer.md](renderer.md#textures)); no live-cloud request |
 | 12b | The Sun in Close-up | as 12a with `View` `closeUp` | `tools/measure.sh sun-closeup 300 > sun-closeup.md` | 80.03 fpm on each 4K screen, 8.29 Mpx per redraw; the busiest still-camera Sun case |
-| 12c | The Sun on the lock screen | desktop as 2b; the lock screen with `Body` `sun` (its own configuration, [Configure the lock screen](#configure-the-lock-screen)) | `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-sun 300 > locked-sun.md` | the lock screen shows the procedural Sun; its process's frame counter 13.39 fpm in Whole Earth; no network request |
+| 12c | The Sun on the lock screen | desktop as 2b; the lock screen with `Body` `sun` (its own configuration, [Configure the lock screen](#configure-the-lock-screen)), the live image on there (its default) | `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-sun 300 > locked-sun.md` | the lock screen shows the procedural Sun; its process's frame counter 13.39 fpm in Whole Earth; no request leaves the machine (the greeter refuses it) |
+| 12d | The Sun with the live image | as 12a with `SunLiveImage` true (`d.writeConfig("SunLiveImage", true);`, the default) and `SunCheckInterval` 30; in a second terminal `sudo tcpdump -n -i any host sdo.gsfc.nasa.gov` from before the switch to the Sun to the end of the run | `tools/measure.sh sun-live 2100 > sun-live.md` (35 minutes, across one check) | NASA's picture replaces the drawn disc within seconds of the switch; the frame counter falls to about 1 per `maxIntervalMs` (the Sun stands still) plus one redraw per new picture; the `… GPU memory` rows hold the picture's 4.19 MB per screen instead of the 0.07 MB placeholder ([renderer.md](renderer.md#textures)); tcpdump shows one TLS connection to port 443 at the switch (the unconditional GET, about 200 KB from the server) and one more at the process's offset in the next 30-minute window (a few kilobytes for a 304, about 200 KB when SDO published a new picture); nothing between |
 
 `tools/measure.sh` reads the GPU memory once, at the end of the run, so scenario 11b samples it
 during the switches with the same sources, once per second:
@@ -328,6 +330,14 @@ while sleep 1; do date +%T; grep -h "drm-memory-vram" /proc/$(pidof plasmashell)
 
 (the first line for NVIDIA, the second for AMD). A peak shorter than the second between two samples
 can be missed; repeat the switch a few times.
+
+Reading scenario 12d's tcpdump: every check opens a new TLS connection, because the server's
+keep-alive (5 s) is far shorter than the interval. One check is a burst of packets of one connection
+to `…:443`: the TCP handshake, the TLS handshake (a few kilobytes, mostly the server's certificate
+chain), one request of a few hundred bytes, and then either a short answer (304, nothing changed) or
+about 200 KB of data from the server (a new picture), then the connection's close. Count the bursts
+per interval: one per check interval while the Sun is shown with the live image on, none while
+another body is shown, none on the lock screen.
 
 ## The table
 

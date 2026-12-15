@@ -19,8 +19,9 @@
 //   version, the live map shown again; during a backoff, nothing until the retry time;
 // - another body shown instead of the Earth: no request, no cloud map, also across a window's check;
 //   back to the Earth, the requests resume;
-// - the Sun shown: no request in three windows and no cloud map, every image of the view a local
-//   file; a live Earth switched to the Sun makes no request, and back to the Earth the requests resume;
+// - the Sun shown (its live image off): no request in three windows and no cloud map, every image of
+//   the view a local file; a live Earth switched to the Sun makes no request, and back to the Earth
+//   the requests resume;
 // - every request of the hub went to the loopback server.
 import QtQuick
 import QtTest
@@ -526,14 +527,16 @@ Item {
             return result;
         }
 
-        // The Sun shown with live clouds: no request in three windows, no cloud map, out of the hub, and
-        // every image of the view a local file (the package's only network code is the cloud agent).
-        // A live Earth switched to the Sun makes no request; back to the Earth the requests resume.
+        // The Sun shown with live clouds and the Sun's live image off (EarthView's default; its requests
+        // are tested in tst_sunimage.qml): no request in three windows, no cloud map, out of the hub, and
+        // every image of the view a local file. A live Earth switched to the Sun makes no request; back to
+        // the Earth the requests resume.
         function test_sun() {
             const p = "sun";
             control(p, { etag: "\"a\"", body: "big" });
             const hubBefore = Clouds.sharedHub.requestLog.length;
             const sun = create(p, t0 + 5 * minute, { body: "sun" });
+            verify(!sun.view.sunLiveImage, "the Sun's live image is off by default");
             tryVerify(() => sun.view.ready && sun.view.shownBody === "sun", 10000, "the Sun is shown");
             for (let k = 0; k < 3; ++k) {
                 setTime(sun, t0 + k * windowMs + offset + minute);

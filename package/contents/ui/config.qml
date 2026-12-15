@@ -54,6 +54,8 @@ ColumnLayout {
     property bool cfg_NightSky: true
     property bool cfg_SkyLabels: false
     property bool cfg_BandAnimation: false
+    property bool cfg_SunLiveImage: true
+    property int cfg_SunCheckInterval: 30
     property bool cfg_DebugFrameCounter: false
 
     // The current values under their entry names, as the sections and settingslogic.mjs read them.
@@ -82,6 +84,8 @@ ColumnLayout {
             NightSky: page.cfg_NightSky,
             SkyLabels: page.cfg_SkyLabels,
             BandAnimation: page.cfg_BandAnimation,
+            SunLiveImage: page.cfg_SunLiveImage,
+            SunCheckInterval: page.cfg_SunCheckInterval,
             DebugFrameCounter: page.cfg_DebugFrameCounter
         })
 

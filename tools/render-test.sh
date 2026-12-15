@@ -22,9 +22,10 @@
 # build/render/fixtures/planets/ (and a checkerboard Jupiter map into planets-checker/ for the band
 # flow) and saves one grab per body case and orientation as
 # build/render/body-<case>-<orientation>.png; tests/render/tst_sun.qml asserts the Sun (limb
-# darkening, granulation, corona, the picture of the disc read from build/render/fixtures/sun-disc.png,
-# written by this script) and saves one grab per reference case and orientation as
-# build/render/sun-<case>-<orientation>.png. The script then compares every grab directly in
+# darkening, granulation, corona, the picture of the disc found by the limb rule in
+# build/render/fixtures/sun-disc.png, sdo-disc.png and sdo-nodisc.png, written by this script) and
+# saves one grab per reference case and orientation as build/render/sun-<case>-<orientation>.png
+# (sun-image-<case>-<orientation>.png with the SDO-like picture). The script then compares every grab directly in
 # build/render/ with tests/render/reference/<case>-<orientation>.png. The X screen is
 # 3840×3840 at 24 bits, large enough for the 4K frames in both orientations. The X server
 # picks its own free display, so runs in several worktrees at the same time do not share or
@@ -123,6 +124,18 @@ magick -size 16x16 xc:white -fill black -draw 'rectangle 0,0 7,7' -draw 'rectang
 # uniform #20C040 disc of radius 0.4 (25.6 px) at the centre (pixel centres at i + 0.5 in uv).
 magick -size 64x64 xc:black -fill '#20C040' -draw 'circle 31.5,31.5 31.5,57.1' \
     -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/sun-disc.png"
+# Lossless stand-ins for NASA's SDO image (1024×1024) for the limb rule and the caption clamp
+# (tests/render/tst_sun.qml): black with a disc of SDO's geometry (centre 511.5, radius 482.5 px)
+# whose upper half is pure red and lower half pure green (no blue in the disc), and pure blue
+# caption rows directly below the disc (995 to 1005; SDO burns its caption at x 4 to 321 there, the
+# block here spans the whole width so that it also lies under the disc's lowest point); and black
+# with a bright blob spanning less than 40 % of the width (no plausible disc).
+magick -size 1024x1024 xc:black +antialias -fill '#FF0000' -draw 'circle 511.5,511.5 511.5,29' \
+    \( -size 1024x1024 xc:black +antialias -fill '#00FF00' -draw 'circle 511.5,511.5 511.5,29' -crop 1024x512+0+512 +repage \) \
+    -geometry +0+512 -composite -fill '#0000FF' -draw 'rectangle 0,995 1023,1005' \
+    -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/sdo-disc.png"
+magick -size 1024x1024 xc:black +antialias -fill '#FFC040' -draw 'circle 511.5,511.5 511.5,411.5' \
+    -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/sdo-nodisc.png"
 
 node tests/render/stars-fixture.mjs build/package/contents/textures/star-table.png \
     build/package/contents/data/sky-tables.mjs "$fixture_dir/stars.mjs"

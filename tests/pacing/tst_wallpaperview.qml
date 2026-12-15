@@ -50,17 +50,18 @@ Item {
 
         // --- Helpers ------------------------------------------------------------------
 
-        // Clouds off in every configuration: no view may reach a live-cloud server.
+        // Clouds and the Sun's live image off in every configuration: no view may reach the live cloud
+        // server or NASA's SDO server.
         function config(entries) {
-            return Object.assign({ Clouds: "off", NightSky: false }, entries);
+            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false }, entries);
         }
 
-        function create(configuration) {
+        function create(configuration, props) {
             compare(GraphicsInfo.api, GraphicsInfo.OpenGL, "scene graph is not using the OpenGL RHI");
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
             compare(component.status, Component.Ready, "WallpaperView.qml failed to load: " + component.errorString());
             const wallpaper = createTemporaryObject(component, root,
-                { width: root.width, height: root.height, configuration: configuration });
+                Object.assign({ width: root.width, height: root.height, configuration: configuration }, props || {}));
             verify(wallpaper, "WallpaperView could not be instantiated");
             const view = findChild(wallpaper, "earthView");
             verify(view, "EarthView 'earthView' not found");
@@ -515,6 +516,40 @@ Item {
             compare(r.view.cameraParams.zoom, 0.62, "the Whole Earth zoom");
             verify(!findChild(r.view, "viewMoon").visible, "no Earth & Moon Moon");
             compare(String(findChild(r.view, "viewMoonImage").source), "");
+        }
+
+        // The Sun's live image: the entries reach the EarthView (an invalid interval acts as 30 minutes),
+        // the image URL test input too; here it points at a closed loopback port, so the request is
+        // refused and the procedural Sun is shown. The info line follows the view's live-image state.
+        function test_sunLiveImageEntries_data() {
+            return [{ tag: "180", interval: 180, expected: 180 }, { tag: "45", interval: 45, expected: 30 },
+                { tag: "missing", interval: undefined, expected: 30 }];
+        }
+
+        function test_sunLiveImageEntries(data) {
+            const entries = { Body: "sun", SunLiveImage: true, InfoLine: true };
+            if (data.interval !== undefined)
+                entries.SunCheckInterval = data.interval;
+            const r = create(config(entries), { sunImageUrl: "http://127.0.0.1:9/no-sdo" });
+            verify(r.view.sunLiveImage);
+            compare(r.view.sunCheckIntervalMin, data.expected);
+            compare(r.view.sunImageUrl, "http://127.0.0.1:9/no-sdo");
+            waitSunShown(r);
+            tryVerify(() => findChild(r.wallpaper, "infoLine") !== null, 5000, "the info line is loaded");
+            const line = findChild(r.wallpaper, "infoLine");
+            verify(!r.view.sunLiveImageShown, "nothing from a closed port");
+            compare(line.sunLiveImageShown, r.view.sunLiveImageShown);
+            verify(line.text.indexOf("Sun  ·  ") === 0, line.text);
+            r.wallpaper.configuration = config(Object.assign({}, entries, { SunLiveImage: false }));
+            verify(!r.view.sunLiveImage, "the switch reaches the view");
+        }
+
+        // The default configuration: the live image on, every 30 minutes, NASA's URL.
+        function test_sunLiveImageDefaults() {
+            const r = create({ Clouds: "off", NightSky: false, Body: "earth" });
+            verify(r.view.sunLiveImage, "on by default");
+            compare(r.view.sunCheckIntervalMin, 30);
+            compare(r.view.sunImageUrl, "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_HMIIC.jpg");
         }
 
         // Mars over a remembered place → the Sun → Mars: Mars's place returns, each switch a cut.

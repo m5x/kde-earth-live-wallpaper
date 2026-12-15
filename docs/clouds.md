@@ -3,7 +3,9 @@
 Earth Live draws a cloud layer over the globe in the same single pass as the rest of the picture
 ([renderer.md](renderer.md#clouds)). This document covers where the cloud map comes from: the cloud
 modes, and the policy by which the live cloud map is fetched. The policy is part of the product: the
-live maps come from a privately run server, and every install must stay polite to it.
+live maps come from a privately run server, and every install must stay polite to it. The package's
+second network host, NASA's server of the Sun's live image, has its own policy in
+[sun-image.md](sun-image.md).
 
 Three files implement it:
 

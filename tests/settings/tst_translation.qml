@@ -101,7 +101,18 @@ Item {
                 compare(findChild(host.page, "motionOrbitHelp").text, "⟦The camera slowly circles the Sun.⟧");
                 compare(findChild(host.page, "infoLineHelp").text,
                     "⟦Shows the Sun, the date and time and its distance from the Earth, at the bottom left of the wallpaper. It changes once a minute, so a still camera then redraws at least once a minute.⟧");
+                // The live image: the switch, its label, the interval and its items, the help.
+                compare(findChild(host.page, "sunLiveImageSwitch").text, "⟦Show NASA's latest picture of the Sun⟧");
+                const combo = findChild(host.page, "sunCheckIntervalCombo");
+                compare(combo.displayText, "⟦Every 30 minutes⟧");
+                compare(combo.textAt(1), "⟦Every hour⟧");
+                compare(combo.textAt(2), "⟦Every 3 hours⟧");
+                const help = findChild(host.page, "sunLiveImageHelp").text;
+                verify(help.indexOf("⟦While the Sun is shown, loads the newest picture") === 0 && help.endsWith("the drawn Sun is shown.⟧"), help);
+                for (const label of ["Live image:", "Check for a new picture:"])
+                    verify(visibleTexts(host.page).some(t => t.text === "⟦" + label + "⟧"), "the form label " + label + " is translated");
             }
+            compare(findChild(host.page, "sdoCredit").text, "⟦Sun: Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams.⟧");
             if (data.tag === "jupiter") {
                 compare(findChild(host.page, "bodyPlace_greatRedSpot").text, "⟦Great Red Spot⟧");
                 compare(findChild(host.page, "bandAnimationSwitch").text, "⟦Let the cloud bands flow⟧");
@@ -213,6 +224,9 @@ Item {
                 minuteMs: Date.UTC(2025, 2, 14, 6, 58, 0) });
             console.log("translation: info line for the Sun \"" + sun.text + "\"");
             compare(sun.text, "⟦Sun⟧⟦  ·  ⟧14.03.25 06:58⟦  ·  ⟧⟦0,99 AU from the Earth⟧");
+            // NASA's live image of the Sun shown: upstream's name, from the catalog.
+            sun.sunLiveImageShown = true;
+            compare(sun.text, "⟦Sun (live image: NASA SDO)⟧⟦  ·  ⟧14.03.25 06:58⟦  ·  ⟧⟦0,99 AU from the Earth⟧");
             // The template the pseudo catalog was built from holds the notice with its context.
             const xhr = new XMLHttpRequest();
             xhr.open("GET", Qt.resolvedUrl("../../build/settings/plasma_wallpaper_io.github.m5x.earthlive.pot"), false);

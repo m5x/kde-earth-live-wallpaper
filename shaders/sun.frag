@@ -6,10 +6,10 @@
 // centre, written in the camera's right and up axes (vP, solar radii): the picture is a disc that
 // faces the camera from every side, as upstream's camera-facing quad. Inside the disc (|vP| < 1) it
 // draws upstream's limb darkening with the moving granulation, or, behind a uniform flag (hasImage),
-// a picture of the Sun's disc read from sunImage in the same pass; outside it the corona with its
-// faint rays, out to 3.2 solar radii. The output is premultiplied: the disc covers what lies below
-// (the night sky), the corona is blended over it with upstream's alpha. See docs/renderer.md
-// "The Sun".
+// a picture of the Sun's disc read from sunImage in the same pass, never below the disc's last texel
+// row (imageMaxV); outside it the corona with its faint rays, out to 3.2 solar radii. The output is
+// premultiplied: the disc covers what lies below (the night sky), the corona is blended over it with
+// upstream's alpha. See docs/renderer.md "The Sun".
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006, web/index.html: sunMat, lines 1443–1490, with its hash
@@ -45,6 +45,7 @@ layout(std140, binding = 0) uniform buf {
     float hasImage;      // 1: the disc is read from sunImage; 0: the procedural disc
     vec2 imageCenter;    // the disc's centre in sunImage, uv
     float imageRadius;   // the disc's radius in sunImage, uv
+    float imageMaxV;     // the largest v sampled: the centre of the disc's last texel row
 };
 
 // A picture of the Sun's disc (sRGB colour); bound to Qt's empty texture while none is shown.
@@ -94,6 +95,10 @@ vec3 discColour(vec2 vP, float mu, float limb)
 {
     if (hasImage > 0.5) {
         vec2 uv = imageCenter + vec2(vP.x, -vP.y) * imageRadius;
+        // Never below the disc's last texel row (sunimage.mjs maxV): bilinear filtering then cannot
+        // reach the rows under the disc, where SDO burns its caption (rows 995–1005 of the 1024² image,
+        // below a disc ending at row 994).
+        uv.y = min(uv.y, imageMaxV);
         return srgbToLinear(textureLod(sunImage, uv, 0.0).rgb) * 1.08;
     }
     vec2 q = vP / max(mu, 0.15) * 60.0;

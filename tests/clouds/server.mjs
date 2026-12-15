@@ -1,15 +1,23 @@
 // SPDX-License-Identifier: MIT
-// Loopback test server for the live-cloud tests (tools/clouds-test.sh). It binds to
-// 127.0.0.1 on a free port only, prints "listening <port>", and serves a stand-in for the
-// live cloud server under per-test prefixes:
+// Loopback test server for the live-cloud and live Sun image tests (tools/clouds-test.sh). It
+// binds to 127.0.0.1 on a free port only, prints "listening <port>", and serves a stand-in for
+// the live cloud server and for NASA's SDO image under per-test prefixes:
 //
 //   HEAD|GET /<prefix>/images/<resolution>/clouds.jpg   the map, per the prefix's behaviour
+//   HEAD|GET /<prefix>/assets/img/latest/latest_1024_HMIIC.jpg
+//            the Sun's image (SDO's path), per the prefix's behaviour: 304 without a body when
+//            If-None-Match equals its ETag or, without If-None-Match, If-Modified-Since equals its
+//            Last-Modified; otherwise the image with its ETag, Last-Modified and SDO's
+//            Cache-Control
 //   POST     /_control/<prefix>   JSON merged into the prefix's behaviour:
-//            etag (string; "" sends no ETag), status (HTTP status of map requests),
+//            etag (string; "" sends no ETag), status (HTTP status of map and image requests),
 //            hang (true: never answer), delayMs (answer after this delay),
 //            body ("map1" | "map2" | "big" | "garbage": the GET body, from the fixture
-//            directory)
-//   GET      /_log/<prefix>       JSON list of the prefix's map requests: { method, path }
+//            directory); for the Sun's image sdoBody ("sun1" | "sun2" | "nodisc" | "garbage"),
+//            sdoEtag and sdoLastModified ("" sends none)
+//   GET      /_log/<prefix>       JSON list of the prefix's requests: { method, path } for a map;
+//            { method, path, ifNoneMatch, ifModifiedSince, userAgent, acceptLanguage } for the
+//            Sun's image
 //
 // Every request line received is printed (method and request target), so the calling script
 // can check what reached the server.
@@ -29,9 +37,13 @@ const bodies = {
     map1: fs.readFileSync(path.join(fixtureDir, "map1.jpg")),
     map2: fs.readFileSync(path.join(fixtureDir, "map2.jpg")),
     big: fs.readFileSync(path.join(fixtureDir, "big.jpg")),
-    garbage: fs.readFileSync(path.join(fixtureDir, "garbage.jpg"))
+    garbage: fs.readFileSync(path.join(fixtureDir, "garbage.jpg")),
+    sun1: fs.readFileSync(path.join(fixtureDir, "sun1.jpg")),
+    sun2: fs.readFileSync(path.join(fixtureDir, "sun2.jpg")),
+    nodisc: fs.readFileSync(path.join(fixtureDir, "nodisc.jpg"))
 };
-const DEFAULT_BEHAVIOUR = { etag: "\"map1\"", status: 200, hang: false, delayMs: 0, body: "map1" };
+const DEFAULT_BEHAVIOUR = { etag: "\"map1\"", status: 200, hang: false, delayMs: 0, body: "map1",
+    sdoBody: "sun1", sdoEtag: "\"319ed-6629680d69b83\"", sdoLastModified: "Mon, 14 Dec 2026 11:40:06 GMT" };
 const behaviours = new Map();
 const logs = new Map();
 const sockets = new Set();
@@ -59,6 +71,32 @@ function answerMap(req, res, b) {
     if (b.etag)
         headers.etag = b.etag;
     res.writeHead(b.status, headers);
+    res.end(req.method === "HEAD" ? undefined : body);
+}
+
+function answerSun(req, res, b) {
+    if (b.status < 200 || b.status >= 300) {
+        res.writeHead(b.status, { "content-type": "text/plain", "content-length": "5" });
+        res.end(req.method === "HEAD" ? undefined : "error");
+        return;
+    }
+    const validators = {};
+    if (b.sdoEtag)
+        validators.etag = b.sdoEtag;
+    if (b.sdoLastModified)
+        validators["last-modified"] = b.sdoLastModified;
+    const noneMatch = req.headers["if-none-match"];
+    const modifiedSince = req.headers["if-modified-since"];
+    const unchanged = noneMatch !== undefined ? b.sdoEtag !== "" && noneMatch === b.sdoEtag
+        : modifiedSince !== undefined && b.sdoLastModified !== "" && modifiedSince === b.sdoLastModified;
+    const cacheControl = { "cache-control": "no-cache, no-store, must-revalidate" };
+    if (unchanged) {
+        res.writeHead(304, Object.assign({}, validators, cacheControl));
+        res.end();
+        return;
+    }
+    const body = bodies[b.sdoBody] || bodies.sun1;
+    res.writeHead(200, Object.assign({ "content-type": "image/jpeg", "content-length": String(body.length) }, validators, cacheControl));
     res.end(req.method === "HEAD" ? undefined : body);
 }
 
@@ -96,6 +134,26 @@ const server = http.createServer((req, res) => {
             setTimeout(() => answerMap(req, res, b), b.delayMs);
         else
             answerMap(req, res, b);
+        return;
+    }
+    if ((req.method === "HEAD" || req.method === "GET")
+        && (m = /^\/([A-Za-z0-9_-]+)\/assets\/img\/latest\/latest_1024_HMIIC\.jpg$/.exec(req.url))) {
+        const entry = {
+            method: req.method,
+            path: req.url,
+            ifNoneMatch: req.headers["if-none-match"] || "",
+            ifModifiedSince: req.headers["if-modified-since"] || "",
+            userAgent: req.headers["user-agent"] || "",
+            acceptLanguage: req.headers["accept-language"] || ""
+        };
+        log(m[1]).push(entry);
+        const b = Object.assign({}, behaviour(m[1]));
+        if (b.hang)
+            return; // never answered; the client aborts or times out
+        if (b.delayMs > 0)
+            setTimeout(() => answerSun(req, res, b), b.delayMs);
+        else
+            answerSun(req, res, b);
         return;
     }
     // Anything else, including a request target with a fragment, is logged above and refused.

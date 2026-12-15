@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Headless live-cloud tests: runs tests/clouds/ (qmltestrunner) against the assembled
-# EarthView (build/package, see tools/build.sh) and a loopback HTTP server
-# (tests/clouds/server.mjs, bound to 127.0.0.1 only) that stands in for the live cloud
-# server; no request goes to any other host. The tests move the views' clocks by hand.
+# Headless live-cloud and live Sun image tests: runs tests/clouds/ (qmltestrunner) against the
+# assembled EarthView (build/package, see tools/build.sh) and a loopback HTTP server
+# (tests/clouds/server.mjs, bound to 127.0.0.1 only) that stands in for the live cloud server
+# and for NASA's SDO image server; no request goes to any other host. The tests move the views' clocks by hand.
 # Environment as the render and pacing tests: the xcb platform plugin on an Xvfb display,
 # the OpenGL RHI and Mesa llvmpipe. Fails on a failing, erroring or skipped test, on a test
 # file that does not load, and when a request target with a URL fragment reached the server.
@@ -46,6 +46,19 @@ for _ in $(seq 64); do printf 'not a JPEG image. '; done >"$fixture_dir/garbage.
 magick -size 64x32 xc:'#808080' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/grey.png"
 magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-black.png"
 magick -size 64x32 xc:'#808000' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/flat.png"
+
+# Stand-ins for SDO's 1024x1024 image of the Sun: a disc of SDO's geometry (centre 511.5, radius
+# 482.5 px: x 29 to 994 on the middle row) with its upper and lower half in two colours, and a
+# pure blue caption block in the rows below the disc (SDO burns its caption there); a second image
+# in other colours; and an image whose bright blob spans less than 40 % of the width (no disc).
+sun_disc() { # <upper colour> <lower colour> <output>
+    magick -size 1024x1024 xc:black -fill "$1" -draw 'circle 511.5,511.5 511.5,29' \
+        \( -size 1024x1024 xc:black -fill "$2" -draw 'circle 511.5,511.5 511.5,29' -crop 1024x512+0+512 +repage \) \
+        -geometry +0+512 -composite -fill '#0000FF' -draw 'rectangle 4,995 321,1005' -strip -quality 90 "$3"
+}
+sun_disc '#F0A040' '#D07020' "$fixture_dir/sun1.jpg"
+sun_disc '#80F040' '#40C080' "$fixture_dir/sun2.jpg"
+magick -size 1024x1024 xc:black -fill '#F0A040' -draw 'circle 511.5,511.5 511.5,411.5' -strip -quality 90 "$fixture_dir/nodisc.jpg"
 
 # No proxy: the loopback server is reached directly.
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
@@ -121,4 +134,6 @@ if grep -E '^(HEAD|GET|POST) .*#' "$server_log"; then
 fi
 requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/images/' "$server_log" || true)
 echo "clouds-test: $requests map requests reached the loopback server"
+sun_requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/assets/img/latest/' "$server_log" || true)
+echo "clouds-test: $sun_requests Sun image requests reached the loopback server"
 echo "clouds-test: PASS"

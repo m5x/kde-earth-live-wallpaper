@@ -90,7 +90,7 @@ Item {
         while ((m = pattern.exec(text)) !== null) {
             const d = /<default>([\s\S]*?)<\/default>/.exec(m[3]);
             const raw = d ? d[1] : "";
-            const value = m[2] === "Bool" ? raw === "true" : m[2] === "Double" ? Number(raw) : raw;
+            const value = m[2] === "Bool" ? raw === "true" : m[2] === "Double" || m[2] === "Int" ? Number(raw) : raw;
             result.push({ name: m[1], type: m[2], defaultValue: value });
         }
         return result;

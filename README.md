@@ -68,9 +68,15 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   optional switch lets the cloud bands flow, with Jupiter's Great Red Spot turning; it is off by
   default and costs nothing while off. Clouds and city lights are the Earth's only.
 - **The Sun as the wallpaper:** a glowing disc, darker towards its edge, with a slowly seething
-  surface and a soft corona with faint rays, drawn entirely on your computer. It looks the same from
-  every side, so it has no places; the camera stands still in front of it or orbits it. Around it the
-  sky is always day: only the brightest stars show.
+  surface and a soft corona with faint rays. It looks the same from every side, so it has no places;
+  the camera stands still in front of it or orbits it. Around it the sky is always day: only the
+  brightest stars show.
+- **The Sun's live image:** with the Sun shown, NASA's newest picture of the Sun's surface from the
+  Solar Dynamics Observatory replaces the drawn disc, with today's sunspots where they really are,
+  and the glow around it stays. The wallpaper checks for a newer picture every 30 minutes (or every
+  hour or every 3 hours, as you choose) and downloads one only when it has changed. On by default,
+  with a switch to turn it off; on the lock screen and without a network the drawn Sun is shown. The
+  info line then names it "Sun (live image: NASA SDO)".
 - **Your place:** the camera stands above your place. By default it is derived offline from your
   system's time zone or region; you can search 27 610 cities offline, pick one of eight quick places,
   or enter coordinates.
@@ -270,9 +276,10 @@ frame, its motion sets the pace too, so that it glides: 5.67 instead of 2.922 fr
 view draws more often, and camera flights draw at up to 30 frames per second (60 with "maximum
 quality") for a few seconds. The giant planets turn faster than the Earth, so a still camera over
 Jupiter draws 7.1 frames per minute on a 3840×2160 screen in Whole Globe; with the cloud bands flowing
-61.2 ([docs/pacing.md](docs/pacing.md#band-term)). In front of the Sun the slowly seething surface sets
-the pace: 13.39 frames per minute on a 3840×2160 screen in Whole Earth, 6.70 on 1920×1080
-([docs/pacing.md](docs/pacing.md#the-sun)). When the wallpaper's window is hidden, the redraw timer stops entirely.
+61.2 ([docs/pacing.md](docs/pacing.md#band-term)). In front of the drawn Sun the slowly seething
+surface sets the pace: 13.39 frames per minute on a 3840×2160 screen in Whole Earth, 6.70 on 1920×1080;
+with NASA's live image shown the Sun stands still and is drawn once per new picture and otherwise only
+at the maximum interval ([docs/pacing.md](docs/pacing.md#the-sun)). When the wallpaper's window is hidden, the redraw timer stops entirely.
 When the desktop is covered, locked or the screens are off, no Qt Quick signal says so: a Wayland
 compositor stops the frame callbacks of a surface it does not show, Qt then renders nothing, and the
 timer still wakes at the computed interval (that KWin does this for the desktop is to be confirmed on
@@ -292,7 +299,10 @@ exists for Earth Live. The procedure for measuring it on a Plasma desktop is in
 
 ## Network and privacy
 
-The only network requests Earth Live makes are for **live clouds**, the default cloud mode:
+Earth Live makes network requests to two servers: for **live clouds**, the default cloud mode, and
+for **the Sun's live image**, while the Sun is shown.
+
+**Live clouds:**
 
 - **To whom:** `clouds.matteason.co.uk`, the server of the
   [live-cloud-maps](https://github.com/matteason/live-cloud-maps) project, run privately by its author.
@@ -311,14 +321,40 @@ The only network requests Earth Live makes are for **live clouds**, the default 
   screen; which applies is to be confirmed on real hardware. Nothing is requested while the
   wallpaper is paused (its window hidden), and nothing is stored on disk. Details:
   [docs/clouds.md](docs/clouds.md).
+- **To switch them off:** in the settings, **Clouds → Built-in** (a fixed cloud map shipped with the
+  wallpaper) or **Clouds → Off**.
+
+**The Sun's live image:**
+
+- **To whom:** `sdo.gsfc.nasa.gov`, the server of NASA's Solar Dynamics Observatory at NASA Goddard
+  Space Flight Center.
+- **What:** a conditional `GET` of `https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_HMIIC.jpg`
+  (NASA's latest 1024×1024 picture of the Sun): it carries the version of the picture already held
+  (`If-None-Match` and `If-Modified-Since`), and the server answers "unchanged" without a picture, or
+  sends the new picture (about 0.2 MB). The request carries no settings, place or other data of yours,
+  only what Qt sends with every request: `User-Agent: Mozilla/5.0`, `Accept-Language` from your
+  system's language, `Accept-Encoding` and `Connection`. The server sees your IP address and the time
+  of the request.
+- **When:** only while the Sun is the body shown and **Live image** is on (its default); never while
+  the Earth, the Moon or a planet is shown, and never while the wallpaper is paused.
+- **How often:** once per check interval, at a random time into each interval chosen once per process,
+  plus once when the Sun is shown (at start-up, or when you select the Sun). NASA publishes a new
+  picture every 30 minutes, so typically each check downloads one: every 30 minutes (the default) 48
+  checks and about 9.8 MB a day, every hour 24 and 4.9 MB, every 3 hours 8 and 1.6 MB. A check that
+  finds the picture unchanged costs well under a kilobyte of HTTP plus a TLS handshake. After a failure
+  the retries wait 1, 2, 4 … up to 60 minutes; the worst case with a failing server is 245, 150 or 72
+  requests a day, plus a few per return to the Sun. The counts cover all screens together when Plasma
+  runs their wallpapers in one QML engine, otherwise each screen. Nothing is stored on disk. Details:
+  [docs/sun-image.md](docs/sun-image.md).
+- **To switch it off:** in the settings, with the Sun selected, **Display → Live image** off, or show
+  another body; the drawn Sun is then shown.
 
 Nothing else contacts the network: not the settings page, not the city search (the city list is
 built in), not the default place (no location service). The links on the settings page open in your
 browser only when you click them. On the lock screen, the lock screen's process refuses network
-requests to other machines (from the Plasma sources; to be confirmed on real hardware).
-
-**To switch the requests off:** in the settings, **Clouds → Built-in** (a fixed cloud map shipped with
-the wallpaper) or **Clouds → Off**. Desktop and lock screen have separate settings.
+requests to other machines (from the Plasma sources; to be confirmed on real hardware), so neither
+live clouds nor the Sun's live image leave the machine there. Desktop and lock screen have separate
+settings.
 
 ## Credits and notices
 
@@ -337,6 +373,9 @@ Thank you, Henning, for making it and for publishing it under a licence that all
   Frohn (BSD 3-Clause).
 - Moon and planet maps: [Solar System Scope](https://www.solarsystemscope.com/textures/), licensed
   under CC BY 4.0, modified.
+- Sun: Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams. The Sun's live image is NASA's
+  latest picture from the [Solar Dynamics Observatory](https://sdo.gsfc.nasa.gov), loaded while the
+  Sun is shown.
 
 Earth Live is an independent open-source project. It is not affiliated with, endorsed or sponsored
 by NASA, EUMETSAT, NOAA, CelesTrak, Solar System Scope, GeoNames, KDE or the Earth Now project.

@@ -652,8 +652,12 @@ motion enters the one-pixel rule with no fixed frame-rate floor and no timer of 
 - `redrawIntervalMs` takes it as `featurePxPerSec`: the faster of it and the motion's image speed
   sets the interval, clamped to `[1000 / maxFps, maxIntervalMs]`. A frozen clock waits `maxIntervalMs`.
 - `RedrawScheduler.qml` passes it while its `sunGranulation` input is on, which `EarthView` sets while
-  the procedural disc is drawn; while a picture of the disc is drawn the term is off and a still camera
-  waits `maxIntervalMs`. The sky never enters with the Sun: its exposure is always "day"
+  the procedural disc is drawn; while a picture of the disc is drawn (NASA's live image,
+  [sun-image.md](sun-image.md), or a local test picture) the term is off: the Sun stands still, a
+  still camera waits `maxIntervalMs`, and each new picture adds exactly one update (its `Image.Ready`
+  asks for `boost(0)`, and that update commits the picture). A picture that loads while the view is
+  paused is drawn by the resume's update; nothing is drawn while paused. `orbit` keeps its orbit term
+  with a picture (the stars move). The sky never enters with the Sun: its exposure is always "day"
   (`sky.mjs` `exposureAt(…, "sun")` gives `dark` 0); the Moon's day term, the eclipse's term and the
   band term do not apply. Paused, nothing is drawn, as always.
 
@@ -886,7 +890,7 @@ confirmed on real hardware.
 
 ## Timers in the package
 
-In `RedrawScheduler.qml` and `CloudLayer.qml`; nothing else in the package has a `Timer`,
+In `RedrawScheduler.qml`, `CloudLayer.qml` and `SunImageLayer.qml`; nothing else in the package has a `Timer`,
 `FrameAnimation`, `Behavior` or running animation. Camera flights add none: they run on the boost's
 `FrameAnimation`. The info line adds none either: it has no timer object of its own, and the redraw
 `Timer` fires on its minute boundaries (the row below). The night-sky items (`NightSky.qml`,
@@ -912,6 +916,8 @@ otherwise waits for D-Bus time-zone change signals and clock-skew notifications 
 | Debug log `Timer` (`repeat: true`) | `debugLogPeriodMs`, default 60000 ms | only while `debugFrameCounter` is true | off by default; one log line per period |
 | `CloudLayer` check `Timer` (`repeat: false`) | the time until the hub's next live-cloud deadline for the view's map, converted to real time (`/ timeScale`): up to one 3-hour window, or a backoff of 1 to 60 minutes | only while the view is in `live` mode, not paused and has a future deadline; not with a frozen clock (`timeScale` 0) | it fires when a check is due ([clouds.md](clouds.md)); a firing that finds nothing due only re-arms |
 | `CloudLayer` request `Timer` (`repeat: false`) | 30 s for a HEAD, 120 s for a GET (real time) | only while a live-cloud request owned by the view is in flight | the time limit of that one request; stopped when it completes |
+| `SunImageLayer` check `Timer` (`repeat: false`) | the time until the agent's next deadline for the Sun's live image, converted to real time (`/ timeScale`): up to one check interval (30, 60 or 180 minutes), or a backoff of 1 to 60 minutes | only while the Sun is shown with the live image on, the view is not paused and a deadline lies ahead; not with a frozen clock | it fires when a check is due ([sun-image.md](sun-image.md)); a firing that finds nothing due only re-arms |
+| `SunImageLayer` request `Timer` (`repeat: false`) | 120 s (real time) | only while a live-image request owned by the view is in flight (its GET and the readback of the picture's disc) | the time limit of that one request; stopped when it completes |
 
 ## Frame counter
 
@@ -958,8 +964,14 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   instant after each of three updates), zero updates and frames and a still phase while paused and one
   update and one frame on resume, the switches Earth → Sun → Earth and Saturn → Sun → Mars (cuts; the
   frame without a globe and exactly one update to the Sun; release before load; only the shown body's
-  maps held; nothing afterwards), a switch while paused, and the night sky with the Sun (never dark,
-  the Milky Way map never requested, the interval the one without the sky).
+  maps held; nothing afterwards), a switch while paused, the night sky with the Sun (never dark,
+  the Milky Way map never requested, the interval the one without the sky), and a picture of the disc
+  (the fixtures `build/pacing/fixtures/sun-picture-<n>.png`, as the live image is shown): the
+  maximum interval and its band instead of the granulation's (back to the granulation's without it),
+  exactly one update and one frame per new picture and none between with a frozen clock, a picture
+  set while paused drawn only by the resume's single update, zero updates and frames while paused,
+  and both pictures released on the Earth and loaded again on the Sun. The live image's requests are
+  tested against a loopback server ([sun-image.md](sun-image.md#tests)).
 
 - `tests/node/pacing.test.mjs`: the one-pixel rule for each motion mode at the four sizes above,
   equal pacing of landscape and portrait frames (also at a non-zero pitch), the 30 and 60 fps caps,
@@ -1031,8 +1043,9 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   the configured view with plain JavaScript objects as configuration, among them the `Body` entry
   (another body over its first place without a flight, `earthMoon` acting as `wholeEarth` with
   another body, a wrongly cased body acting as the Earth, the info line with the body's items, the
-  last place per body across switches, `fromEarth` acting as `fixed` with the Earth, and
-  `BandAnimation` per body).
+  last place per body across switches, `fromEarth` acting as `fixed` with the Earth,
+  `BandAnimation` per body, and `SunLiveImage` and `SunCheckInterval` reaching the view, an invalid
+  interval acting as 30 minutes, with the image URL on a closed loopback port).
 - `tests/node/pacing.bodies.test.mjs`: the [bodies section](#other-bodies). The sub-solar rate of
   every body at 2026-01-15 12:00, 2032-07-01 00:00 and 2025-05-15 00:00 UTC against an independent
   ±1 min difference of `bodyState` (within 0.5 %), within 1 % of the rotation for Mars and the giant

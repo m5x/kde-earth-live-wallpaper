@@ -406,6 +406,29 @@ test("BandAnimation: on only with Jupiter and Saturn", () => {
     }
 });
 
+test("SunLiveImage: on unless exactly false; SunCheckInterval: 30, 60 or 180, anything else 30", () => {
+    for (const values of [{}, undefined, null])
+        assert.equal(config.settingsFromValues(values).sunLiveImage, true, String(values));
+    assert.equal(config.settingsFromValues({ SunLiveImage: true }).sunLiveImage, true);
+    assert.equal(config.settingsFromValues({ SunLiveImage: false }).sunLiveImage, false);
+    for (const kept of ["false", 0, null, undefined, "", {}])
+        assert.equal(config.settingsFromValues({ SunLiveImage: kept }).sunLiveImage, true, JSON.stringify(kept));
+
+    assert.equal(config.settingsFromValues({}).sunCheckIntervalMin, 30, "missing");
+    for (const [raw, expected] of [[30, 30], [60, 60], [180, 180], ["60", 60], [" 180 ", 180], [45, 30], [0, 30], [-30, 30],
+        [NaN, 30], [null, 30], ["abc", 30], [Infinity, 30], [true, 30], [60.5, 30]])
+        assert.equal(config.settingsFromValues({ SunCheckInterval: raw }).sunCheckIntervalMin, expected, JSON.stringify(raw));
+
+    // Both are read whatever the body; only the Sun uses them, and no other setting changes.
+    for (const body of config.CONFIG_BODIES) {
+        const plain = config.settingsFromValues({ Body: body });
+        const set = config.settingsFromValues({ Body: body, SunLiveImage: false, SunCheckInterval: 180 });
+        assert.equal(set.sunLiveImage, false, body);
+        assert.equal(set.sunCheckIntervalMin, 180, body);
+        assert.deepEqual(Object.assign({}, set, { sunLiveImage: true, sunCheckIntervalMin: 30 }), plain, body);
+    }
+});
+
 test("BodyPlaces: every stored state", () => {
     const first = (body) => Object.assign({}, BODY_PLACES[body][0]);
     const mars = (raw) => config.settingsFromValues({ Body: "mars", BodyPlaces: raw }).bodyPlace;

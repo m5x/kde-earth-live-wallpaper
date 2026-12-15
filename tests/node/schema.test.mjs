@@ -35,7 +35,7 @@ test("the schema lists exactly these entries, each with a type, a default and a 
         "Zoom:Double", "Pitch:Double", "Heading:Double", "Tilt:Double", "Fov:Double", "ShiftX:Double", "ShiftY:Double",
         "PlaceChosen:Bool", "PlaceName:String", "PlaceLatitude:Double", "PlaceLongitude:Double",
         "OrbitSpeed:Double", "Clouds:String", "MaximumQuality:Bool", "InfoLine:Bool", "NightSky:Bool", "SkyLabels:Bool",
-        "BandAnimation:Bool", "DebugFrameCounter:Bool",
+        "BandAnimation:Bool", "SunLiveImage:Bool", "SunCheckInterval:Int", "DebugFrameCounter:Bool",
     ]);
     for (const e of ENTRIES) {
         assert.notEqual(e.default, undefined, e.name + " has a default");
@@ -59,6 +59,8 @@ test("the defaults are those of docs/decisions.md \"Defaults\"", () => {
     assert.equal(BY_NAME.NightSky.default, "true", "night sky on");
     assert.equal(BY_NAME.SkyLabels.default, "false", "constellations off");
     assert.equal(BY_NAME.BandAnimation.default, "false", "band animation off");
+    assert.equal(BY_NAME.SunLiveImage.default, "true", "the Sun's live image on");
+    assert.equal(BY_NAME.SunCheckInterval.default, "30", "a check every 30 minutes");
     assert.equal(BY_NAME.BodyPlaces.default, "", "no body place stored");
     assert.equal(BY_NAME.DebugFrameCounter.default, "false");
     assert.equal(BY_NAME.SideViewLeft.default, "false");
@@ -74,4 +76,25 @@ test("the fine-tuning defaults are the Whole Earth view's values; the place defa
     assert.equal(Number(BY_NAME.PlaceLatitude.default), FALLBACK_PLACE.lat);
     assert.equal(Number(BY_NAME.PlaceLongitude.default), FALLBACK_PLACE.lon);
     assert.equal(Number(BY_NAME.OrbitSpeed.default), DEFAULT_ORBIT_SPEED);
+});
+
+test("the settings page's cfg_ properties start at the schema's defaults", () => {
+    const qml = readFileSync(new URL("../../package/contents/ui/config.qml", import.meta.url), "utf8");
+    const declared = {};
+    const pattern = /property\s+(bool|int|real|string)\s+cfg_(\w+)\s*:\s*([^\n]+)/g;
+    let m;
+    while ((m = pattern.exec(qml)) !== null)
+        declared[m[2]] = { type: m[1], value: m[3].trim() };
+    const qmlType = { Bool: "bool", Int: "int", Double: "real", String: "string" };
+    for (const e of ENTRIES) {
+        const d = declared[e.name];
+        assert.ok(d, "config.qml declares cfg_" + e.name);
+        assert.equal(d.type, qmlType[e.type], e.name);
+        if (d.type === "string")
+            assert.equal(JSON.parse(d.value), e.default, e.name);
+        else if (d.type === "bool")
+            assert.equal(d.value, e.default, e.name);
+        else
+            assert.equal(Number(d.value), Number(e.default), e.name);
+    }
 });

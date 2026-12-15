@@ -292,3 +292,28 @@ test("with another body a stored Earth & Moon view fine-tunes Whole Earth", () =
     assert.equal(after.fineTuned, true);
     assert.equal(after.camera.pitch, 10);
 });
+
+// --- The Sun's live image -------------------------------------------------------------------------
+
+test("the Sun's live-image controls: shown only for the Sun; the switch and the interval follow the wallpaper's rules", () => {
+    for (const id of ["earth", "moon", "mars", "jupiter", "saturn"])
+        assert.equal(logic.sunLiveImageAvailable({ Body: id }), false, id);
+    assert.equal(logic.sunLiveImageAvailable({}), false, "the default body is the Earth");
+    assert.equal(logic.sunLiveImageAvailable({ Body: "sun" }), true);
+    assert.equal(logic.sunLiveImageAvailable({ Body: "Sun" }), false, "an unknown body shows the Earth");
+
+    assert.equal(logic.sunLiveImageOn({}), true);
+    assert.equal(logic.sunLiveImageOn({ SunLiveImage: false }), false);
+    assert.equal(logic.sunLiveImageOn({ SunLiveImage: "false" }), true);
+    assert.equal(logic.sunLiveImageOn({ Body: "mars", SunLiveImage: false }), false, "kept while hidden");
+
+    assert.equal(logic.sunCheckIntervalOf({}), 30);
+    assert.equal(logic.sunCheckIntervalOf({ SunCheckInterval: 180 }), 180);
+    assert.equal(logic.sunCheckIntervalOf({ SunCheckInterval: 45 }), 30);
+
+    assert.deepEqual(logic.selectSunCheckInterval(30), { SunCheckInterval: 30 });
+    assert.deepEqual(logic.selectSunCheckInterval(60), { SunCheckInterval: 60 });
+    assert.deepEqual(logic.selectSunCheckInterval(180), { SunCheckInterval: 180 });
+    for (const bad of [45, 0, "60", null, undefined, NaN])
+        assert.deepEqual(logic.selectSunCheckInterval(bad), {}, String(bad));
+});

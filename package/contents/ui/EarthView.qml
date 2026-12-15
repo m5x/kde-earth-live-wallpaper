@@ -42,10 +42,12 @@
 // The Sun (body "sun") is drawn by a third item, sunEffect (shaders/sun.frag, one ShaderEffect
 // sized to the corona's bounding box of 3.2 solar radii, above the night sky, blended with
 // upstream's alpha): a camera-facing disc with limb darkening and the granulation, whose phase
-// follows the scheduler's instant, and the corona. It holds no map; the same item can read a
-// picture of the disc instead (sunImage, sunImageDisc; empty in the wallpaper). With the Sun the
+// follows the scheduler's instant, and the corona. It holds no map; with the live image on
+// (sunLiveImage) it shows NASA's latest SDO picture of the disc instead, fetched and read by the
+// SunImageLayer child (docs/sun-image.md), held only while the Sun is shown. With the Sun the
 // Earth-only parts are off as for another body, the night sky is always "day" (bright stars only,
-// no Milky Way) and the granulation enters the redraw interval (docs/renderer.md "The Sun").
+// no Milky Way) and, while the procedural disc is drawn, the granulation enters the redraw interval
+// (docs/renderer.md "The Sun").
 // JavaScript runs only when an input changes and during a camera flight, never per frame
 // otherwise. See docs/renderer.md and docs/pacing.md.
 pragma ComponentBehavior: Bound
@@ -59,6 +61,7 @@ import "clouds.mjs" as Clouds
 import "shadow.mjs" as Shadow
 import "skybodies.mjs" as SkyBodies
 import "bodylook.mjs" as BodyLook
+import "sunimage.mjs" as SunImage
 
 Item {
     id: root
@@ -94,13 +97,30 @@ Item {
     property url nightMap: Qt.resolvedUrl("../textures/night.jpg")
     property url normalSpecularMap: Qt.resolvedUrl("../textures/normal-specular.png")
     property url bodyMapBase: Qt.resolvedUrl("../textures/planets/")
-    // A picture of the Sun's disc for sunEffect (the next task's input; the wallpaper leaves it empty
-    // and tests set it to local fixtures): sunImage is its URL, requested only while the Sun's maps
-    // are, and sunImageDisc the disc in it ({ center: [u, v], radius }, uv). The picture replaces the
-    // procedural disc, in the same item and pass, once it is loaded and the radius is above 0; the
-    // granulation and its pacing term are then off.
+    // A local picture of the Sun's disc for sunEffect (a test input; the wallpaper leaves it empty):
+    // read only while the Sun's maps are requested, its disc found by the limb rule (sunimage.mjs) and
+    // shown like the live image, without any request. While it is set the live image is not requested.
     property url sunImage: ""
-    property var sunImageDisc: ({ center: [0.5, 0.5], radius: 0 })
+    // The disc of the picture of the Sun shown (sunimage.mjs discOfRow: { center: [u, v], radius,
+    // maxV, plausible, width, height }); radius 0 while the procedural disc is drawn.
+    readonly property var sunImageDisc: sunLayer.disc
+
+    // NASA's live image of the Sun (docs/sun-image.md): with the Sun shown and this on, the latest SDO
+    // picture replaces the procedural disc once loaded; one conditional GET per check interval
+    // (sunCheckIntervalMin minutes: 30, 60 or 180, anything else 30). Off by default here, so that a
+    // bare EarthView never contacts the server; the wallpaper passes the configuration (on by
+    // default). The picture's GPU texture is held only while the Sun is shown with it.
+    property bool sunLiveImage: false
+    property int sunCheckIntervalMin: SunImage.DEFAULT_CHECK_INTERVAL_MIN
+    // Read-only live-image state: whether a live image is shown, and the scheduler time (ms since the
+    // Unix epoch) of the last successful check (NaN before).
+    readonly property bool sunLiveImageShown: sunLayer.liveShown
+    readonly property real sunLiveImageLastCheckMs: sunLayer.lastCheckMs
+    // Test inputs: the image's URL, the check offset within each window in ms (NaN = random) and the
+    // request time limit in real ms (NaN = the default). The wallpaper leaves them at their defaults.
+    property string sunImageUrl: SunImage.IMAGE_URL
+    property real sunImageCheckOffsetMs: NaN
+    property real sunImageRequestTimeoutMs: NaN
 
     // Place under the camera, degrees (upstream's default place).
     property real lat: 28
@@ -215,12 +235,13 @@ Item {
 
     // The Earth: true once all three textures are loaded, the clouds have been complete once since
     // the start (latched, so a later cloud mode change never hides the globe). Another body: true
-    // once its map (and Saturn's ring strip) is loaded. The Sun: true unless a picture of its disc
-    // (sunImage) is loading. False while a body change is pending.
+    // once its map (and Saturn's ring strip) is loaded. The Sun: true unless the local picture of its
+    // disc (sunImage) is still being read or loaded; the live image is never waited for. False while a
+    // body change is pending.
     readonly property bool texturesReady: priv.mapsBody === priv.body && (priv.body === "earth"
         ? dayImage.status === Image.Ready && nightImage.status === Image.Ready
             && normalSpecularImage.status === Image.Ready && cloudLayer.readyOnce
-        : priv.body === "sun" ? sunImageSource.status !== Image.Loading
+        : priv.body === "sun" ? !sunLayer.localPending
         : bodyImage.status === Image.Ready && (root.bodyLook === null || root.bodyLook.ring === null || ringImage.status === Image.Ready))
     // True once the textures are loaded and the globe (the Earth, the body or the Sun) is shown.
     readonly property bool ready: root.texturesReady
@@ -322,6 +343,8 @@ Item {
             if (nightSkyLoader.item)
                 (nightSkyLoader.item as NightSky).update();
             viewMoon.update();
+            // The Sun's picture: a new one ready is shown, a released one dropped, only here.
+            sunLayer.commit();
             priv.bodyShown = priv.body !== "earth" && root.texturesReady;
             priv.sunImageDiscShown = priv.body === "sun" && priv.mapsBody === "sun" ? root.sunImageDiscUsable() : null;
             if (priv.body === "sun")
@@ -373,12 +396,10 @@ Item {
         // Whether the last scheduler update found the maps of the body drawn loaded: the body item is
         // shown only from an update, so a map reaching Image.Ready draws with that update's frame.
         property bool bodyShown: false
-        // The disc in the picture of the Sun ({ center: [u, v], radius }) as of the last scheduler update
-        // that drew the disc from it (sunImage loaded and sunImageDisc usable); null draws the
-        // procedural disc with the granulation.
+        // The disc in the picture of the Sun (sunimage.mjs discOfRow) as of the last scheduler update
+        // that drew the disc from it (a picture with a plausible disc shown); null draws the procedural
+        // disc with the granulation.
         property var sunImageDiscShown: null
-        // The picture of the Sun's disc has failed to load and this has been logged (once per URL).
-        property bool sunImageErrorLogged: false
     }
 
     Component.onCompleted: {
@@ -413,20 +434,15 @@ Item {
         priv.switchStage = 0;
         priv.mapsBody = priv.body;
         // The Sun has no map whose Image.Ready would ask for the update that shows it: one update now
-        // (with a picture of its disc set, its Image.Ready asks instead).
-        if (priv.body === "sun" && sunImageSource.status !== Image.Loading)
+        // (with a local picture of its disc set, the picture shown asks instead).
+        if (priv.body === "sun" && !sunLayer.localPending)
             scheduler.boost(0);
     }
 
-    // The disc of the picture of the Sun to draw ({ center: [u, v], radius }, a copy of sunImageDisc):
-    // only when the picture is loaded and the disc has a finite radius above 0 and a finite centre;
-    // null otherwise.
+    // The disc of the picture of the Sun to draw (sunImageDisc): only while the layer shows a picture
+    // with a plausible disc; null otherwise.
     function sunImageDiscUsable(): var {
-        const disc = root.sunImageDisc;
-        if (sunImageSource.status !== Image.Ready || disc === null || typeof disc !== "object" || !disc.center)
-            return null;
-        const u = Number(disc.center[0]), v = Number(disc.center[1]), radius = Number(disc.radius);
-        return isFinite(u) && isFinite(v) && isFinite(radius) && radius > 0 ? { center: [u, v], radius: radius } : null;
+        return sunLayer.imageShown ? sunLayer.disc : null;
     }
 
     // Phase 2's trigger, connected only while a body change is pending. afterAnimating is emitted on
@@ -796,28 +812,26 @@ Item {
             bodyEffect.look.flow.vortex[1], bodyEffect.look.flow.vortex[2]) : Qt.vector3d(0, 0, 1)
     }
 
-    // A picture of the Sun's disc (sunImage), requested only while the Sun's maps are
-    // (priv.mapsBody); empty otherwise and in the wallpaper, so sunEffect's sampler is bound to Qt's
-    // empty texture. Reaching Image.Ready asks for one update; a failure logs one warning and the
-    // procedural disc is drawn. No mipmaps: the disc is read with one tap at level 0.
-    Image {
-        id: sunImageSource
-        objectName: "sunImageSource"
-        visible: false
-        source: priv.mapsBody === "sun" ? root.sunImage : ""
-        mipmap: false
-        smooth: true
-        asynchronous: true
-        onSourceChanged: priv.sunImageErrorLogged = false
-        onStatusChanged: {
-            if (sunImageSource.status === Image.Ready) {
-                scheduler.boost(0);
-            } else if (sunImageSource.status === Image.Error && !priv.sunImageErrorLogged) {
-                priv.sunImageErrorLogged = true;
-                console.warn("EarthView: the picture of the Sun failed to load: " + sunImageSource.source);
-                scheduler.boost(0);
-            }
-        }
+    // The picture of the Sun's disc and the view's live-image agent (SunImageLayer.qml): the live image
+    // while the Sun's maps are requested (priv.mapsBody), the live image is on and no local picture is
+    // set; the local picture (sunImage) while the Sun's maps are requested. Nothing is held otherwise,
+    // so the images and their GPU textures exist only while the Sun is shown; a body change makes
+    // `wanted` false in the update that starts it, which aborts a request in flight and releases the
+    // picture in that update. A picture ready or to be released asks for one update, which commits it
+    // (onFrameRequested), so the shader's picture changes only with the scheduler's updates.
+    SunImageLayer {
+        id: sunLayer
+        objectName: "sunImageLayer"
+
+        redrawScheduler: scheduler
+        wanted: priv.mapsBody === "sun" && root.sunLiveImage && root.sunImage.toString() === ""
+        intervalMin: root.sunCheckIntervalMin
+        imageUrl: root.sunImageUrl
+        checkOffsetMs: root.sunImageCheckOffsetMs
+        requestTimeoutMs: root.sunImageRequestTimeoutMs
+        localImage: priv.mapsBody === "sun" ? root.sunImage : ""
+
+        onShownChanged: scheduler.boost(0)
     }
 
     // The Sun drawn instead of the Earth (shaders/sun.frag): upstream's camera-facing disc with limb
@@ -825,8 +839,9 @@ Item {
     // or the picture of the disc, and the corona out to 3.2 solar radii, in one pass over the
     // corona's bounding box (globeRect). Declared after the night sky, so the disc covers the stars
     // and the corona is blended over them with upstream's alpha. Shown from the first scheduler update
-    // that finds the Sun's maps requested and no picture loading; drawn only from the scheduler's
-    // updates (its phase and the picture flag change only there).
+    // that finds the Sun's maps requested and no local picture pending; drawn only from the scheduler's
+    // updates (its phase and the picture's disc change only there). The picture is sampled from the
+    // layer's front image, which is Ready whenever a disc is latched.
     ShaderEffect {
         id: sunEffect
         objectName: "sunEffect"
@@ -849,10 +864,11 @@ Item {
         // The granulation's phase at the scheduler's instant (seconds modulo 100 000), so it changes
         // only with an update and stands still while paused.
         property real phase: BodyLook.sunPhase(scheduler.timeMs)
-        property real hasImage: priv.sunImageDiscShown !== null ? 1 : 0
+        property real hasImage: priv.sunImageDiscShown !== null && sunLayer.front.status === Image.Ready ? 1 : 0
         property vector2d imageCenter: priv.sunImageDiscShown !== null
             ? Qt.vector2d(priv.sunImageDiscShown.center[0], priv.sunImageDiscShown.center[1]) : Qt.vector2d(0.5, 0.5)
         property real imageRadius: priv.sunImageDiscShown !== null ? priv.sunImageDiscShown.radius : 0
-        property Image sunImage: sunImageSource
+        property real imageMaxV: priv.sunImageDiscShown !== null ? priv.sunImageDiscShown.maxV : 1
+        property Image sunImage: sunLayer.front
     }
 }

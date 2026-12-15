@@ -102,6 +102,14 @@
       <label>Let the cloud bands of Jupiter and Saturn flow (docs/settings.md).</label>
       <default>false</default>
     </entry>
+    <entry name="SunLiveImage" type="Bool">
+      <label>With the Sun shown, show NASA's latest picture of its disc from the Solar Dynamics Observatory (sdo.gsfc.nasa.gov), loaded only while the Sun is shown (docs/sun-image.md).</label>
+      <default>true</default>
+    </entry>
+    <entry name="SunCheckInterval" type="Int">
+      <label>Minutes between checks for a new live image of the Sun: 30, 60 or 180 (docs/sun-image.md).</label>
+      <default>30</default>
+    </entry>
     <entry name="DebugFrameCounter" type="Bool">
       <label>Log frames per minute to the journal (docs/pacing.md).</label>
       <default>false</default>

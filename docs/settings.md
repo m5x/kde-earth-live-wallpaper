@@ -48,7 +48,8 @@ change the cost:
 | Constellations & deep-sky objects | Off by default. No extra redraws: they are laid out in the redraws the night sky makes anyway, at about 2 ms of processor time each (1.75 and 1.80 ms on average, measured on the development computer in night Horizon at 1920×1080); their graphics memory is listed in [renderer.md](renderer.md#textures) ([below](#constellations-and-deep-sky-objects)). |
 | Maximum quality | Raises the cap from 30 to 60 redraws per second during camera flights and fast motion; a still camera is unaffected ([below](#maximum-quality)). |
 | Body | Only the shown body's maps are held ([renderer.md](renderer.md#textures)). The Moon, Mercury and Venus turn slowly: a still camera redraws once a minute on 3840×2160 in every view but Horizon. The giant planets turn in about 10 to 17 hours, so a still camera redraws more often than over the Earth: Jupiter in Whole Globe 7.1 times a minute and in Close-up 42.2 on 3840×2160, against 2.92 and 17.46 for the Earth ([pacing.md](pacing.md#other-bodies)). |
-| The Sun (Body) | No map, no network: it holds only a 0.07 MB placeholder texture of graphics memory ([renderer.md](renderer.md#textures)). Its slowly seething surface sets the pace with no fixed frame rate: standing still in Whole Earth 6.70 redraws a minute on 1920×1080 and 13.39 on 3840×2160, in Close-up 40.01 and 80.03; every redraw shades the whole screen (Far Out half of it) with two noise lookups per pixel. Orbit redraws as over the Earth (280.48 a minute in Whole Earth on 3840×2160). The night sky adds no redraws: around the Sun it is always day ([pacing.md](pacing.md#the-sun)). |
+| The Sun (Body) | No map. Drawn (without the live image, or until it has loaded): it holds only a 0.07 MB placeholder texture of graphics memory ([renderer.md](renderer.md#textures)), and its slowly seething surface sets the pace with no fixed frame rate: standing still in Whole Earth 6.70 redraws a minute on 1920×1080 and 13.39 on 3840×2160, in Close-up 40.01 and 80.03; every redraw shades the whole screen (Far Out half of it) with two noise lookups per pixel. Orbit redraws as over the Earth (280.48 a minute in Whole Earth on 3840×2160). The night sky adds no redraws: around the Sun it is always day ([pacing.md](pacing.md#the-sun)). |
+| Live image of the Sun | On by default, only while the Sun is shown. One small request per check interval to NASA's server; a picture of about 0.2 MB is downloaded only when it has changed. SDO publishes every 30 minutes, so every 30 minutes (the default) 48 checks and about 9.8 MB a day, every hour 24 and 4.9 MB, every 3 hours 8 and 1.6 MB; with a failing server at most 245, 150 or 72 requests a day ([sun-image.md](sun-image.md#requests-and-bytes-per-day)). The picture holds 4.19 MB of graphics memory ([renderer.md](renderer.md#textures)) and stops the surface's redraws: a still camera redraws at the maximum interval plus once per new picture ([pacing.md](pacing.md#the-sun)). Each new picture takes about 10 to 20 ms of the processor on the development computer. |
 | As seen from the Earth (another body) | Costs what staying above the place costs on the giant planets and Mars (Jupiter in Whole Globe 7.1 redraws a minute on 3840×2160), once a minute for the Moon, Mercury and Venus outside Horizon ([pacing.md](pacing.md#other-bodies)). |
 | Band animation (Jupiter, Saturn) | Off by default and then without any cost. On, the wallpaper redraws whenever the bands have moved by one pixel: Jupiter in Whole Globe 61.2 instead of 7.1 times a minute on 3840×2160, in Close-up 365.5 instead of 42.2; Saturn 11.0 instead of 3.3 and 66.0 instead of 19.7, and each redraw reads the map twice per pixel ([pacing.md](pacing.md#band-term), [below](#band-animation)). |
 
@@ -91,7 +92,8 @@ With the Sun the sections change in the same way, except:
 - **Place:** only the note "The Sun looks the same from every side, so it has no places." The camera
   stands in front of the Sun's single place.
 - **Motion:** only stay above the place and orbit, with the Sun's help texts ([below](#motion)).
-- **Display:** the info line's help names the Sun's items; there is no band animation.
+- **Display:** the info line's help names the Sun's items; there is no band animation; the [live
+  image](#live-image-of-the-sun) switch and its check interval are shown.
 
 ## View
 
@@ -268,7 +270,8 @@ In "As seen from the Earth" the sub-solar point and the distance are those of th
 Earth now, as the picture shows them. With the Sun the line shows its name, the date and time and its
 distance from the Earth, between 0.98 AU in early January and 1.02 AU in early July, for example
 `Sun  ·  20 03 2026 14:05  ·  1.00 AU from the Earth` (Earth Now shows a constant 1.00 AU); no
-sub-solar point and no eclipse notice.
+sub-solar point and no eclipse notice. While NASA's [live image](#live-image-of-the-sun) is shown the
+name reads `Sun (live image: NASA SDO)`, as in Earth Now.
 
 Cost: the line changes once a minute, on the minute, in the same frame as a redraw of the globe, so
 a still camera redraws at least once a minute and at every minute boundary: by day or with the night
@@ -342,12 +345,34 @@ Jupiter in Whole Globe 61.2 instead of 7.1 times a minute on 3840×2160, in Clos
 redraw reads Jupiter's or Saturn's map twice per pixel instead of once. Off, it costs nothing: the
 bands stand still and the redraws are those of the body alone. Paused or covered, nothing is drawn.
 
+### Live image of the Sun
+
+| Control | Entry | Default |
+|---|---|---|
+| Live image: Show NASA's latest picture of the Sun (the Sun only) | `SunLiveImage` | on |
+| Check for a new picture: every 30 minutes, every hour, every 3 hours (the Sun only) | `SunCheckInterval` (minutes: 30, 60, 180) | every 30 minutes |
+
+With the Sun selected in the [Body](#body) section, the wallpaper shows NASA's newest picture of the
+Sun's visible surface from the Solar Dynamics Observatory (`sdo.gsfc.nasa.gov`) instead of the drawn
+disc, with its sunspots where they are; the glow around it stays drawn. It asks the server once per
+check interval whether there is a newer picture; when nothing changed the server answers "unchanged"
+and nothing is downloaded. Until the first picture has loaded, after a failure, without a network and
+on the lock screen (which refuses such requests), the drawn Sun is shown, with no error message. Both
+controls are shown only while the Sun is selected and keep their values while hidden; the interval
+can be changed only while the switch is on, and a stored interval other than 30, 60 or 180 minutes
+acts as 30. What is sent, when and how often: [README](../README.md#network-and-privacy),
+[sun-image.md](sun-image.md).
+
+Cost: see [Costs at a glance](#costs-at-a-glance). Off, or with another body shown, nothing is
+requested and no picture is held.
+
 ## About
 
 The credits (Earth Now by Henning Sobota, NASA imagery, three.js textures, the night sky's data: the
 Yale Bright Star Catalogue, the NASA/Goddard Milky Way map with Gaia DR2 and d3-celestial, GeoNames,
-and the Moon map from Solar System Scope under CC BY 4.0), the "not affiliated" statement and the licence, as in [`CREDITS.md`](../CREDITS.md), with links that open in
-the browser when clicked.
+the Moon map from Solar System Scope under CC BY 4.0, and NASA's live image of the Sun: "Sun: Courtesy
+of NASA/SDO and the AIA, EVE, and HMI science teams."), the "not affiliated" statement and the
+licence, as in [`CREDITS.md`](../CREDITS.md), with links that open in the browser when clicked.
 
 | Control | Entry | Default |
 |---|---|---|

@@ -56,7 +56,7 @@ Item {
         }
 
         function config(entries) {
-            return Object.assign({ Clouds: "off", NightSky: false, PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09,
+            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09,
                 PlaceLongitude: 14.42 }, entries);
         }
 
@@ -187,6 +187,13 @@ Item {
             compare(perihelion.text, "Sun  ·  3 01 2026 17:00  ·  0.98 AU from the Earth");
             const german = createLine({ minuteMs: Date.UTC(2026, 6, 6, 12, 0), body: "sun", locale: Qt.locale("de_DE") });
             compare(german.text, "Sun  ·  06.07.26 12:00  ·  1,02 AU from the Earth");
+            // NASA's live image of the Sun shown: upstream's name, switching with the input.
+            const live = createLine({ minuteMs: minute, body: "sun", sunLiveImageShown: true });
+            compare(live.text, "Sun (live image: NASA SDO)  ·  20 03 2026 14:05  ·  1.00 AU from the Earth");
+            live.sunLiveImageShown = false;
+            compare(live.text, "Sun  ·  20 03 2026 14:05  ·  1.00 AU from the Earth");
+            const mars = createLine({ minuteMs: minute, body: "mars", sunLiveImageShown: true });
+            verify(mars.text.indexOf("Mars  ·  ") === 0, mars.text);
         }
 
         function test_liveCloudsPlaceAndLocale() {

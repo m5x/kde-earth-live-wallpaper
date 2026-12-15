@@ -17,6 +17,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "config.mjs" as Config
 import "place.mjs" as Place
+import "sunimage.mjs" as SunImage
 
 Item {
     id: root
@@ -25,6 +26,9 @@ Item {
     // object. Held as `var` (libplasma declares KConfigPropertyMap opaque); each entry is read
     // in the binding below, so a change of any entry re-evaluates it.
     property var configuration: null
+    // Test input: the URL of the Sun's live image ("" = EarthView's default, NASA's server). Tests
+    // point it at a closed loopback port; the wallpaper leaves it empty.
+    property string sunImageUrl: ""
 
     // The validated settings (config.mjs settingsFromValues).
     readonly property var settings: {
@@ -52,7 +56,9 @@ Item {
             InfoLine: c.InfoLine,
             NightSky: c.NightSky,
             SkyLabels: c.SkyLabels,
-            BandAnimation: c.BandAnimation
+            BandAnimation: c.BandAnimation,
+            SunLiveImage: c.SunLiveImage,
+            SunCheckInterval: c.SunCheckInterval
         } : null);
     }
 
@@ -127,6 +133,7 @@ Item {
             placeSource: root.placeSource
             minuteMs: viewLoader.item ? (viewLoader.item as EarthView).minuteMs : NaN
             liveCloudsShown: viewLoader.item ? (viewLoader.item as EarthView).liveCloudsShown : false
+            sunLiveImageShown: viewLoader.item ? (viewLoader.item as EarthView).sunLiveImageShown : false
             // The body drawn as of the last scheduler update, so that the line changes with the picture.
             body: viewLoader.item ? (viewLoader.item as EarthView).shownBody : "earth"
             // The motion of the picture (fromEarth: the body's state with the light-time).
@@ -160,6 +167,9 @@ Item {
             nightSky: root.settings.nightSky
             skyLabels: root.settings.skyLabels
             cloudMode: root.configuration && root.configuration.Clouds ? root.configuration.Clouds : "live"
+            sunLiveImage: root.settings.sunLiveImage
+            sunCheckIntervalMin: root.settings.sunCheckIntervalMin
+            sunImageUrl: root.sunImageUrl !== "" ? root.sunImageUrl : SunImage.IMAGE_URL
             debugFrameCounter: root.configuration ? root.configuration.DebugFrameCounter === true : false
         }
     }

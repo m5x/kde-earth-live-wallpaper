@@ -16,7 +16,12 @@
 //   frame without a globe and the new ones requested after it; only the shown body's maps held;
 //   nothing afterwards; a switch while paused does nothing until the resume;
 // - the night sky with the Sun: always "day", the Milky Way map never requested and the sky's term
-//   never in the interval, also with the camera over the Earth's night side.
+//   never in the interval, also with the camera over the Earth's night side;
+// - a picture of the disc (EarthView.sunImage, the fixtures build/pacing/fixtures/sun-picture-<n>.png,
+//   as the live image is shown): the Sun stands still, redrawn at the maximum interval instead of the
+//   granulation's; one update and one frame per new picture and none between; a new picture while
+//   paused draws nothing until the resume, which draws it with one update; zero updates and frames
+//   while paused; the pictures held only while the Sun is shown.
 // The night sky, the clouds, the eclipse and the info line are off unless a case turns them on.
 import QtQuick
 import QtQuick.Window
@@ -134,7 +139,7 @@ Item {
         }
 
         readonly property var mapImages: ["dayMapImage", "nightMapImage", "normalSpecularImage", "cloudMapImageA", "cloudMapImageB",
-            "bodyMapImage", "ringMapImage", "sunImageSource"]
+            "bodyMapImage", "ringMapImage", "sunImageA", "sunImageB"]
 
         function held(r) {
             return mapImages.filter(name => findChild(r.view, name).source.toString() !== "");
@@ -316,7 +321,8 @@ Item {
                 } else {
                     verify(held(r).length > 0, body + ": its maps are held");
                     verify(!r.sun.visible);
-                    compare(held(r).indexOf("sunImageSource"), -1);
+                    compare(held(r).indexOf("sunImageA"), -1);
+                    compare(held(r).indexOf("sunImageB"), -1);
                 }
                 // Release before load: the last old source cleared, then a synchronised and swapped
                 // frame, then the first new source set.
@@ -400,6 +406,118 @@ Item {
             console.log("sun: night sky on, orbit: interval " + r.scheduler.intervalMs.toFixed(1) + " ms (the Earth's with the sky "
                 + earthWithSky.toFixed(1) + " ms)");
             verify(earthWithSky < expected, "the sky's term would be shorter");
+        }
+
+        // --- The picture of the disc ---------------------------------------------------------------
+
+        // With a picture the Sun stands still: in "fixed" at a time warp that makes the granulation's
+        // interval 100 ms, the interval is the maximum interval (300 ms) and the frame count over 2 s is
+        // in its band; without the picture the granulation's 100 ms return.
+        function test_stillWithPicture() {
+            const timeScale = sunRule("closeUp", "fixed", 3840, 2160, 1) / targetInterval;
+            const withGranulation = sunRule("closeUp", "fixed", 3840, 2160, timeScale, 300);
+            compare(Math.round(withGranulation), targetInterval);
+            const r = create({ view: "closeUp", timeScale: timeScale, maxIntervalMs: 300, pixelWidth: 3840, pixelHeight: 2160,
+                sunImage: fixture("sun-picture-0.png") });
+            frameWatch.target = r.window;
+            waitReady(r, "sun");
+            tryVerify(() => r.sun.hasImage === 1, 5000, "the picture is drawn");
+            drainFrames(r.window);
+            compare(r.scheduler.intervalMs, 300, "the maximum interval");
+            verify(!r.scheduler.sunGranulation, "no granulation term with the picture");
+            framesSeen = 0;
+            wait(period);
+            const still = framesSeen;
+            verify(inBand(still, period / 300), still + " frames, expected " + period / 300);
+
+            r.view.sunImage = "";
+            tryVerify(() => r.sun.hasImage === 0 && r.scheduler.sunGranulation, 5000, "the procedural disc returns");
+            drainFrames(r.window);
+            verify(Math.abs(r.scheduler.intervalMs - withGranulation) < 1e-6 * withGranulation, "interval " + r.scheduler.intervalMs);
+            framesSeen = 0;
+            wait(period);
+            console.log("sun: picture: " + still + " frames in " + period + " ms with the picture, " + framesSeen + " without");
+            verify(inBand(framesSeen, period / withGranulation), framesSeen + " frames, expected " + period / withGranulation);
+            frameWatch.target = null;
+        }
+
+        // A frozen clock: a new picture gives exactly one update and one frame, then nothing; a new
+        // picture while paused draws nothing until the resume, which draws it with one update and one
+        // frame.
+        function test_oneRedrawPerNewPicture() {
+            const r = create({ view: "wholeEarth", timeScale: 0, maxIntervalMs: 600000, sunImage: fixture("sun-picture-1.png") });
+            frameWatch.target = r.window;
+            waitReady(r, "sun");
+            tryVerify(() => r.sun.hasImage === 1, 5000, "the first picture is drawn");
+            drainFrames(r.window);
+            wait(300);
+            const first = r.sun.sunImage.source.toString();
+            let updates = r.scheduler.updateCount;
+            framesSeen = 0;
+            r.view.sunImage = fixture("sun-picture-2.png");
+            tryVerify(() => r.sun.sunImage.source.toString() === fixture("sun-picture-2.png"), 5000, "the second picture is drawn");
+            wait(500);
+            compare(r.scheduler.updateCount, updates + 1, "one update for the new picture");
+            compare(framesSeen, 1, "one frame for the new picture");
+            compare(findChild(r.view, "sunImageLayer").back.status, Image.Null, "the first picture is released");
+            verify(first !== r.sun.sunImage.source.toString());
+            updates = r.scheduler.updateCount;
+            framesSeen = 0;
+            wait(1000);
+            compare(r.scheduler.updateCount, updates, "no update between pictures");
+            compare(framesSeen, 0, "no frame between pictures");
+
+            r.view.pauseRequested = true;
+            verify(r.view.paused);
+            wait(300);
+            drainFrames(r.window);
+            updates = r.scheduler.updateCount;
+            framesSeen = 0;
+            r.view.sunImage = fixture("sun-picture-3.png");
+            wait(1500);
+            compare(r.scheduler.updateCount, updates, "no update while paused");
+            compare(framesSeen, 0, "no frame while paused");
+            compare(r.sun.sunImage.source.toString(), fixture("sun-picture-2.png"), "the shown picture is kept while paused");
+            r.view.pauseRequested = false;
+            wait(1500);
+            compare(r.scheduler.updateCount, updates + 1, "one update on resume");
+            compare(framesSeen, 1, "one frame on resume");
+            compare(r.sun.sunImage.source.toString(), fixture("sun-picture-3.png"), "the resume draws the new picture");
+            frameWatch.target = null;
+        }
+
+        // With the picture shown and the view paused: zero updates and frames.
+        function test_pausedWithPicture() {
+            const r = create({ view: "wholeEarth", timeScale: 1, clockStart: NaN, maxIntervalMs: 300, sunImage: fixture("sun-picture-4.png") });
+            frameWatch.target = r.window;
+            waitReady(r, "sun");
+            tryVerify(() => r.sun.hasImage === 1, 5000, "the picture is drawn");
+            r.view.pauseRequested = true;
+            verify(r.view.paused);
+            wait(300);
+            drainFrames(r.window);
+            const updates = r.scheduler.updateCount;
+            framesSeen = 0;
+            wait(period);
+            compare(r.scheduler.updateCount, updates, "no update while paused");
+            compare(framesSeen, 0, "no frame while paused");
+            frameWatch.target = null;
+        }
+
+        // The pictures are held only while the Sun is shown: the Earth releases them, the Sun loads the
+        // picture again.
+        function test_pictureOnlyWithTheSun() {
+            const r = create(Object.assign({ view: "wholeEarth", sunImage: fixture("sun-picture-5.png") }, mapSet(3)));
+            waitReady(r, "sun");
+            tryVerify(() => r.sun.hasImage === 1, 5000, "the picture is drawn");
+            r.view.body = "earth";
+            waitReady(r, "earth");
+            tryVerify(() => findChild(r.view, "sunImageA").status === Image.Null && findChild(r.view, "sunImageB").status === Image.Null,
+                5000, "both pictures released");
+            compare(r.view.sunImageDisc.radius, 0);
+            r.view.body = "sun";
+            waitReady(r, "sun");
+            tryVerify(() => r.sun.hasImage === 1 && r.view.sunImageDisc.plausible, 5000, "the picture is loaded again");
         }
     }
 }

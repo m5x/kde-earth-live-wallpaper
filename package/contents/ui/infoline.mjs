@@ -29,19 +29,21 @@
  * the lunar-eclipse notice only when body.id is "moon"; the place, the live-clouds note and the
  * solar-eclipse notice are omitted. With the Sun shown (body.id "sun") the line is its name, the
  * date and time and its distance from the Earth: no sub-solar point and no eclipse notice
- * (upstream's Sun line, with the real distance instead of upstream's constant 1.00 AU).
+ * (upstream's Sun line, with the real distance instead of upstream's constant 1.00 AU); while
+ * NASA's live image of the Sun is shown (sunLiveImage true) its name is tr.sunLiveImage (upstream's
+ * "Sun (live image: NASA SDO)").
  * parts: { placeName, dateTimeText, sunLatText, sunLonText, liveClouds, solarEclipse, lunarEclipse,
- * body: { id, name, distanceText, distanceUnit } or absent for the Earth }.
+ * sunLiveImage, body: { id, name, distanceText, distanceUnit } or absent for the Earth }.
  * tr: { separator, sunOverhead(latText, lonText), liveClouds, solarEclipse, lunarEclipse,
- * distanceAu(text), distanceKm(text) } with the translated texts (the distance texts are needed
- * only with a body).
+ * distanceAu(text), distanceKm(text), sunLiveImage } with the translated texts (the distance texts
+ * are needed only with a body, sunLiveImage only with the Sun's live image).
  */
 export function composeInfoLine(parts, tr) {
     const p = parts || {};
     const items = [];
     const body = p.body !== null && typeof p.body === "object" ? p.body : null;
     if (body !== null) {
-        items.push(String(body.name));
+        items.push(body.id === "sun" && p.sunLiveImage === true ? String(tr.sunLiveImage) : String(body.name));
         items.push(String(p.dateTimeText));
         if (body.id !== "sun")
             items.push(tr.sunOverhead(p.sunLatText, p.sunLonText));

@@ -22,6 +22,7 @@ import { RANGES, CAMERA_KEYS, CAMERA_ENTRIES, CONFIG_BODIES, DEFAULT_BODY, selec
 import { EARTH_MOON_VIEW } from "./camera.mjs";
 import { motionsFor } from "./pacing.mjs";
 import { SUN, bodyLook, bodyPlace } from "./bodylook.mjs";
+import { CHECK_INTERVALS_MIN } from "./sunimage.mjs";
 
 /** The orbit speed slider's magnitude range, degrees per second (upstream's 0.02 … 3). */
 export const SPEED_RANGE = Object.freeze([0.02, 3]);
@@ -284,4 +285,30 @@ export function skyLabelsOn(values) {
  */
 export function skyLabelsAvailable(values) {
     return nightSkyOn(values);
+}
+
+/**
+ * Whether the Sun's live-image controls apply: the Sun is the body shown (the wallpaper requests
+ * NASA's picture only then; docs/sun-image.md).
+ */
+export function sunLiveImageAvailable(values) {
+    return sunShown(values);
+}
+
+/**
+ * Whether the live-image switch shows on: the wallpaper's own rule (config.mjs), so only
+ * SunLiveImage false is off and a missing or other value keeps it on.
+ */
+export function sunLiveImageOn(values) {
+    return settingsFromValues(values).sunLiveImage;
+}
+
+/** The check interval the combo shows, minutes: the wallpaper's rule (30, 60 or 180; anything else 30). */
+export function sunCheckIntervalOf(values) {
+    return settingsFromValues(values).sunCheckIntervalMin;
+}
+
+/** Choosing a check interval: { SunCheckInterval: min } for 30, 60 or 180, nothing otherwise. */
+export function selectSunCheckInterval(min) {
+    return CHECK_INTERVALS_MIN.indexOf(min) >= 0 ? { SunCheckInterval: min } : {};
 }

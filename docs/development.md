@@ -293,8 +293,9 @@ imports `camera.mjs`, `astronomy.mjs`, `sky.mjs` and `skybodies.mjs` from the as
 assertion views show `milkyway-black.ktx` and toggle `nightSky` on one view, waiting for
 `SkyBodies.settled`; the phase cases set `skyMoonMap` to `moon-grey.png` and look at the Moon from a
 camera above the sub-lunar point (pitch 180°, field of view 3°), whose globe is out of the frame, so
-they wait for the textures instead of `ready`. Its scenarios are listed in
-[renderer.md](renderer.md#render-tests); its reference cases save
+they wait for the textures instead of `ready`. Its (e) cases draw the Moon from the shipped map, hide
+and re-show one view around two frames of a `ShaderEffect` with `body.frag.qsb` of their own. Its
+scenarios are listed in [renderer.md](renderer.md#render-tests); its reference cases save
 `build/render/sky-bodies-<case>-<orientation>.png` at 320×180 and 180×320, compared like
 `tst_earthview.qml`'s.
 
@@ -303,8 +304,9 @@ they wait for the textures instead of `ready`. Its scenarios are listed in
 `camera.mjs`, `astronomy.mjs` and `skybodies.mjs` from the assembled package, uses the grey fixture
 maps (`moon-grey.png` for the Moon) and the white and black Milky Way fixture maps
 (`tests/render/milkyway-fixtures.mjs`), toggles `nightSky` or `lunarEclipse` on one view, and saves
-its assertion grabs in `build/render/earth-moon-4k/`, outside the compared directory. Its scenarios
-are listed in [renderer.md](renderer.md#render-tests); its reference cases save
+its assertion grabs in `build/render/earth-moon-4k/`, outside the compared directory. Its (e) cases
+draw the Moon from the shipped map, hide and re-show one view around two frames of a `ShaderEffect`
+with `body.frag.qsb` of their own. Its scenarios are listed in [renderer.md](renderer.md#render-tests); its reference cases save
 `build/render/earth-moon-<case>-<orientation>.png` at 960×540 and 540×960 with the shipped maps,
 compared like the others.
 

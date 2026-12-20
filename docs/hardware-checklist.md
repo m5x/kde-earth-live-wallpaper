@@ -272,9 +272,10 @@ of 2025-03-14) show what to expect.
    **Reset to View** are greyed out with the note "The Earth & Moon view places its own camera;
    fine-tuning does not apply to it.", and the Place and Motion sections show their notes; selecting
    another view brings the sliders back and hides the notes.
-6. **GPU memory per screen** with the Moon map (scenario 10c): about 2.80 MB more than Whole Earth,
-   at most 120.8 MB per screen with the clouds, the Milky Way map and the constellations, within the
-   125 MB budget; back in a close view, within the 155 MB budget.
+6. **GPU memory per screen** with the Moon map (scenario 10c): about 2.86 MB more than Whole Earth
+   (the Moon map and the ring sampler's dummy texture), at most 120.9 MB per screen with the clouds,
+   the Milky Way map and the constellations (121.0 MB after a switch from a view whose night-sky Moon
+   was drawn), within the 125 MB budget; back in a close view, within the 155 MB budget.
 7. **The lunar eclipse:** view the grabs `earth-moon-lunar-eclipse-*-4k.png` and
    `sky-moon-lunar-eclipse-landscape-4k.png` at 100 %: the Moon dark and reddish in the umbra
    (upstream's shading and glow); record whether the depth and the colour are kept. During a real

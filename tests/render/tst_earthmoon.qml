@@ -14,7 +14,11 @@
 //     eclipse of 2025-03-14 darkens and reddens the disc and changes nothing else; at the full Moon
 //     of 2025-04-13 both grabs are identical;
 // (d) the same eclipse on the night sky's Moon: a camera looking at the Moon from the sub-lunar
-//     point during the totality.
+//     point during the totality;
+// (e) the view's Moon map only in the body sampler (the ring sampler reads an Image without a
+//     source), and its filtering kept after another effect reads the same map unfiltered through
+//     its ring sampler: the shipped Moon map, the same view grabbed before and after two frames of
+//     that effect, no pixel differs.
 // The assertion grabs are saved in build/render/earth-moon-4k/ (not compared with references). The
 // reference cases render at 960×540 and 540×960 with the shipped maps, the bundled clouds and the
 // night sky on, and save build/render/earth-moon-<case>-<orientation>.png, which
@@ -410,6 +414,119 @@ Item {
             verify(a.l / b.l <= totalityRatioBound, "the eclipsed sky Moon is not dark enough");
             verify(a.r > a.g && a.g > a.b, "the eclipsed sky Moon is not reddish");
             compare(p.outsideChanged, 0, "pixels outside the sky Moon changed");
+        }
+
+        // --- (e) The view's Moon map only in the body sampler ------------------------------------
+
+        function test_moonMapOnlyInTheBodySampler_data() {
+            return assertionSizes.map(o => ({ tag: o.name, size: o }));
+        }
+
+        // The view's Moon binds its map to the body sampler of shaders/body.frag and an Image without
+        // a source to the ring sampler (Qt's dummy texture), never the map to both.
+        function test_moonMapOnlyInTheBodySampler(data) {
+            const view = create({ time: gibbous }, data.size);
+            const moon = findChild(view, "viewMoon");
+            verify(moon.bodyMap === findChild(view, "viewMoonImage"), "the body sampler reads the view's Moon map");
+            compare(moon.bodyMap.status, Image.Ready, "the Moon map is loaded");
+            verify(moon.ringMap !== moon.bodyMap, "the ring sampler reads the Moon map");
+            const ring = findChild(view, "viewMoonRingImage");
+            verify(ring !== null, "the view's Moon has a ring Image");
+            verify(moon.ringMap === ring, "the ring sampler reads the view's Moon's ring Image");
+            compare(String(moon.ringMap.source), "", "the ring Image holds no source");
+            compare(moon.ringMap.status, Image.Null, "the ring Image holds no image");
+        }
+
+        // A ShaderEffect with shaders/body.frag that reads `other` in its body sampler and `source`
+        // unfiltered (smooth: false) in its ring sampler; the uniforms are zero.
+        Component {
+            id: unfilteredRingEffect
+
+            ShaderEffect {
+                property alias other: otherMap.source
+                property alias source: unfilteredMap.source
+                property Image bodyMap: otherMap
+                property Image ringMap: unfilteredMap
+                property vector3d camPos
+                property vector3d camForward
+                property vector3d camRight
+                property vector3d camUp
+                property vector4d planeMap
+                property real planePerPixel
+                property vector3d sunDir
+                property vector2d mapTexSize
+                property vector3d ambient
+                property real rough
+                property vector3d earthPos
+                property real earthRadius
+                property real lunarEclipseOn
+                property vector3d shadowPos
+                property vector3d shadowSunDir
+                property real shadowRadius
+                property real shadowSunRadius
+                property vector3d haloColor
+                property real haloAmt
+                property real ringInner
+                property real ringOuter
+                property real flowAmt
+                property real flowTime
+                property vector3d vortex
+
+                fragmentShader: Qt.resolvedUrl("../../build/package/contents/shaders/body.frag.qsb")
+
+                Image {
+                    id: otherMap
+                    visible: false
+                }
+
+                Image {
+                    id: unfilteredMap
+                    visible: false
+                    smooth: false
+                    mipmap: true
+                }
+            }
+        }
+
+        function test_moonMapFilteringAfterAnotherUse_data() {
+            return assertionSizes.map(o => ({ tag: o.name, size: o }));
+        }
+
+        // The view's Moon draws its map (the shipped one: 1024×512 minified to a disc of about 32 px
+        // in radius) with its own filtering also after a ShaderEffect with shaders/body.frag read the
+        // same map unfiltered in its ring sampler: the same view grabs the same picture before and
+        // after two frames of that effect. (Qt Quick shares one texture per loaded map, and OpenGL
+        // keeps the sampling with the texture.)
+        function test_moonMapFilteringAfterAnotherUse(data) {
+            const view = create({ time: gibbous }, data.size);
+            const before = grab(view);
+            view.visible = false;
+            const effect = createTemporaryObject(unfilteredRingEffect, root, { width: 64, height: 64,
+                other: fixture("moon-grey.png"), source: view.skyMoonMap });
+            verify(effect, "the ShaderEffect could not be instantiated");
+            tryVerify(() => effect.bodyMap.status === Image.Ready && effect.ringMap.status === Image.Ready, 30000,
+                "the maps did not load");
+            verify(effect.status !== ShaderEffect.Error, "shader error: " + effect.log);
+            for (let i = 0; i < 2; ++i) {
+                frameSpy.clear();
+                effect.update();
+                frameSpy.wait(10000);
+            }
+            effect.visible = false;
+            view.visible = true;
+            const after = grab(view);
+            let differing = 0, maxDiff = 0;
+            for (let y = 0; y < before.height; ++y)
+                for (let x = 0; x < before.width; ++x) {
+                    const d = Math.max(Math.abs(before.red(x, y) - after.red(x, y)), Math.abs(before.green(x, y) - after.green(x, y)),
+                        Math.abs(before.blue(x, y) - after.blue(x, y)));
+                    if (d > 0)
+                        ++differing;
+                    maxDiff = Math.max(maxDiff, d);
+                }
+            console.log("earthmoon (e) " + data.tag + ": Moon map filtering after another use: " + differing + " pixels differ, max "
+                + maxDiff);
+            compare(differing, 0, "the view drew the Moon map with another filtering");
         }
 
         // --- References ---------------------------------------------------------------------

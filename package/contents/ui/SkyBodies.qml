@@ -177,6 +177,14 @@ Item {
         }
     }
 
+    // The ring sampler's Image of the Moon's disc: never given a source, so Qt binds its dummy
+    // texture there (docs/renderer.md "Other bodies").
+    Image {
+        id: moonRingImage
+        objectName: "skyMoonRingImage"
+        visible: false
+    }
+
     // The planets: declared before the Moon, so the Moon's disc hides a planet behind it.
     Repeater {
         id: points
@@ -254,13 +262,15 @@ Item {
         property real shadowRadius: moonDisc.u ? moonDisc.u.shadowRadius : 0
         property real shadowSunRadius: moonDisc.u ? moonDisc.u.shadowSunRadius : 0
         property Image bodyMap: moonImage
-        // No halo and no rings (shaders/body.frag skips both); the ring sampler is bound to the Moon map
-        // so that it has a texture.
+        // No halo and no rings (shaders/body.frag skips both): the ring Image holds no map and Qt binds
+        // its dummy texture. Never the Moon map: OpenGL keeps a texture's filtering with the texture,
+        // so a second sampler on the map would set the map's filtering too, and the scene graph can
+        // keep that sampler's earlier filtering (docs/renderer.md "Other bodies").
         property vector3d haloColor: Qt.vector3d(0, 0, 0)
         property real haloAmt: 0
         property real ringInner: 0
         property real ringOuter: 0
-        property Image ringMap: moonImage
+        property Image ringMap: moonRingImage
         // No band flow (shaders/body.frag reads the map with one tap).
         property real flowAmt: 0
         property real flowTime: 0

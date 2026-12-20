@@ -768,7 +768,8 @@ the Earth's limb coverage (`earthPos`, `earthRadius` in Moon radii) and draws
 changes and the Moon sets behind the limb with an antialiased edge. The Moon is drawn by day too.
 
 **The Moon map.** `contents/textures/moon-sky.jpg` (1024×512, [Textures](#textures)) is an invisible
-mipmapped `Image`. It is requested in the first update at which the Moon is in frame and visible (any
+mipmapped `Image`, bound to the body sampler only; the ring sampler holds Qt's dummy texture
+([Other bodies](#other-bodies), Samplers). It is requested in the first update at which the Moon is in frame and visible (any
 part of its disc not hidden by the Earth) and kept from then on while the night sky is on; reaching
 `Image.Ready` asks the scheduler for one update, from which the Moon is drawn (latched in `update()`).
 A map that ends in `Image.Error` logs one warning ("SkyBodies: the Moon map failed to load") and is
@@ -835,7 +836,8 @@ one Moon geometry for both. The globe is drawn by `earth.frag` with the same cam
   on, stays and is anchored to the same Moon.
 - **Its map:** the night sky's Moon map, `moon-sky.jpg` (1024×512 with mipmaps), in an invisible
   `Image` (`viewMoonImage`) whose source is set only while the last scheduler update showed the view
-  and is cleared on leaving it. Reaching `Image.Ready` asks for one update, from which the Moon is
+  and is cleared on leaving it, bound to the body sampler only; the ring sampler holds Qt's dummy
+  texture ([Other bodies](#other-bodies), Samplers). Reaching `Image.Ready` asks for one update, from which the Moon is
   drawn (latched once per update); `Image.Error` logs one warning ("EarthView: the Moon map failed to
   load") and the view shows no Moon. When the night sky's Moon already holds the map, both `Image`s
   share one GPU texture ([Textures](#textures)).
@@ -1098,17 +1100,22 @@ of the motion's state (`bodylook.mjs` `bodyStateForMotion`: with the light-time 
   ([Lunar eclipse](#lunar-eclipse)): the uniforms come from `skybodies.mjs` `moonEclipseUniforms` in
   the Moon's frame, with no Earth in front of it.
 
-**Samplers.** `body.frag` has two samplers, the body map and the ring strip. `bodyEffect` binds
-`bodyMapImage` to the first and `ringMapImage` to the second: Saturn's ring strip, or for the other
-bodies an `Image` without a source, for which Qt binds its 128×128 transparent dummy texture (the
-shader reads the ring sampler only for Saturn). It never binds the body map to both: OpenGL keeps a
+**Samplers.** `body.frag` has two samplers, the body map and the ring strip. Each of its three
+`ShaderEffect`s binds its map to the first and its own `Image` to the second: `bodyEffect` binds
+`bodyMapImage` and `ringMapImage`, Saturn's ring strip or for the other bodies an `Image` without a
+source; the Earth & Moon view's Moon (`viewMoon`) binds `viewMoonImage` and `viewMoonRingImage`, and
+the night sky's Moon (`skyMoon`) `skyMoonImage` and `skyMoonRingImage`, both ring `Image`s without a
+source. For an `Image` without a source Qt binds its 128×128 transparent dummy texture (the shader
+reads the ring sampler only for Saturn). None binds one texture to both samplers: OpenGL keeps a
 texture's filtering with the texture, so the sampler bound last would set it for both, and Qt
 Quick's batch renderer recomputes a sampler binding only when the binding's texture object changes
 or the texture's filtering changed since its last use, which the first of the two bindings
 consumes. Where a new map's texture object takes the memory of a freed one that the ring binding
 held, for example Saturn's ring strip after a switch to Jupiter, the ring binding would keep the
 freed texture's filtering, the strip's without mipmaps, and the map would be drawn from its
-full-resolution level only.
+full-resolution level only. The two Moons' map `Image`s load the same file and share one texture
+with any other `Image` of it, so another effect's sampling of that texture must not reach them
+([Render tests](#render-tests)).
 
 ### The band flow
 
@@ -1404,11 +1411,27 @@ equals the KTX header's `imageSize`:
 | `milkyway.ktx` | 4096×2048, BC1, 1 level | 4194304 (4.00 MiB, 4.19 MB) |
 | Night sky with the Milky Way map, per screen | | 5614728 (5.35 MiB, 5.61 MB) |
 
-The Moon adds, once it has been in view, its map with a full mip chain (the planets hold no texture):
+The Moon adds, once it has been in view, its map with a full mip chain and, once drawn, Qt's
+128×128 dummy texture in the ring sampler of its `ShaderEffect` ([Other bodies](#other-bodies),
+Samplers; the planets hold no texture):
 
 | Night-sky item | Size | Bytes |
 |---|---|---|
 | `moon-sky.jpg` | 1024×512, RGBA8, 11 levels | 2796204 (2.67 MiB, 2.80 MB) |
+| Ring sampler's dummy texture | 128×128, RGBA8, 1 level | 65536 (0.07 MB) |
+| The Moon, per screen | | 2861740 (2.73 MiB, 2.86 MB) |
+
+Qt creates the dummy texture on the effect's material the first time the material is drawn with a
+sampler that has no texture, and deletes it with the material, that is with the item's scene-graph
+node (qtdeclarative `src/quick/scenegraph/qsgrhishadereffectnode.cpp` `updateSampledImage` and
+`~QSGRhiShaderEffectMaterial`). Hiding the item keeps its node (`src/quick/items/qquickwindow.cpp`
+`updateDirtyNode`); the node is deleted when the item's width or height becomes zero
+(`src/quick/items/qquickshadereffect.cpp` `handleUpdatePaintNode`) or with the item. Computed from
+these sources, the night sky's Moon keeps its dummy texture while its rectangle is not empty, also
+while it is hidden behind the Earth or in the Earth & Moon view, and releases it once the Moon leaves
+the frame, the night sky is switched off or another body is shown; its map stays loaded when the Moon leaves the frame. An
+apitrace trace on llvmpipe shows the night sky's Moon uploading its dummy texture with its first frame
+and keeping it in the Earth & Moon view (below).
 
 The cloud map adds, per cloud mode:
 
@@ -1424,11 +1447,11 @@ zoom 1.5 and at most 155 MB in close views (zoom above 1.5); the night sky with 
 and the Moon map counts toward them. Without the constellations, without clouds, with the bundled map
 and with the 2048×1024 live map the total is at most 117.5 MB with the Milky Way map loaded (113.3 MB
 before it, 111.8 MB with the night sky off), within the 125 MB budget by 7.5 MB; with the Moon map
-loaded too it is 120.3 MB (120259044 bytes), within the budget by 4.7 MB (109.1 MB without clouds). In
+loaded too it is 120.3 MB (120324580 bytes), within the budget by 4.7 MB (109.1 MB without clouds). In
 close views the 4096×2048 live map brings the total to 151.0 MB (151017272 bytes) with the Milky Way
 map loaded, within the 155 MB budget by 4.0 MB, 146.8 MB before the Milky Way map and 145.4 MB with
-the night sky off; with the Moon map loaded too it is 153.8 MB (153813476 bytes), within the budget by
-1.2 MB.
+the night sky off; with the Moon map loaded too it is 153.9 MB (153879012 bytes), within the budget by
+1.1 MB.
 
 In the [Earth & Moon view](#the-earth--moon-views-moon) the Moon map is loaded for the view's Moon,
 with the night sky on or off, and the live cloud map is the 2048×1024 one (the view's own zoom stays
@@ -1436,16 +1459,23 @@ far below 1.5, [clouds.md](clouds.md)). When the night sky's Moon already holds 
 Moon `Image` of the same file uses the same GPU texture, so the map counts once: measured with an
 apitrace trace on llvmpipe of a Whole Earth view whose night-sky Moon was drawn, switched to the
 Earth & Moon view, which uploads one 1024×512 texture, as many as a run that starts in the view. The
-view's totals per screen:
+view's Moon adds its own dummy texture in its ring sampler (65536 bytes). The same trace uploads one
+128×128 texture with the view's Moon's first frame, keeps the night sky's Moon's, and deletes the
+view's Moon's on the return to Whole Earth; a run that starts in the view uploads one for the Moon.
+The view's totals per screen, with one Moon dummy texture:
 
 | Cloud mode | Night sky off | Night sky on, before the first dark update | Milky Way map loaded | Milky Way map and constellations |
 |---|---|---|---|---|
-| `off` | 103459504 (103.5 MB) | 104879928 (104.9 MB) | 109074232 (109.1 MB) | 109645580 (109.6 MB) |
-| `bundled` or `live` | 114644316 (114.6 MB) | 116064740 (116.1 MB) | 120259044 (120.3 MB) | 120830392 (120.8 MB) |
+| `off` | 103525040 (103.5 MB) | 104945464 (104.9 MB) | 109139768 (109.1 MB) | 109711116 (109.7 MB) |
+| `bundled` or `live` | 114709852 (114.7 MB) | 116130276 (116.1 MB) | 120324580 (120.3 MB) | 120895928 (120.9 MB) |
 
-All are within the 125 MB budget, by 4.2 MB at the least. Leaving the view clears its map's source;
-back in a close view the totals are those above: 151.0 MB with the Milky Way map, 153.8 MB while the
-night sky's Moon holds its map, 154.4 MB with the constellations too, within the 155 MB budget.
+After a switch from a view whose night-sky Moon was drawn, both Moons' dummy textures are held with
+the night sky on, 65536 bytes more: at most 120961464 bytes (121.0 MB) with the bundled or a
+2048×1024 live map, the Milky Way map and the constellations. All are within the 125 MB budget, by
+4.1 MB at the least with one dummy texture and 4.0 MB with both. Leaving the view clears its map's
+source and releases its Moon's dummy texture; back in a close view the totals are those above:
+151.0 MB with the Milky Way map, at most 153.9 MB while the night sky's Moon holds its map, 154.5 MB
+with the constellations too, within the 155 MB budget.
 
 The constellations add, while they and the night sky are on:
 
@@ -1464,11 +1494,11 @@ larger when a new glyph does not fit. Measured with apitrace traces of the night
 of the Moon and the planets drawn: two textures, 1026×120 and 1869×176 texels in the largest run and
 777×174 and 877×221 in the smallest (0.33 to 0.45 MB; the packing order varies between runs and
 outweighs the names' glyphs), the larger total given above. With the constellations on, the totals
-with the Milky Way and Moon maps loaded become 109.6 MB without clouds, 120.8 MB (120830392 bytes) with
-the bundled or a 2048×1024 live map (within the 125 MB budget by 4.2 MB) and 154.4 MB (154384824
-bytes) in close views with the 4096×2048 live map (within the 155 MB budget by 0.6 MB); without the
+with the Milky Way and Moon maps loaded become 109.7 MB without clouds, 120.9 MB (120895928 bytes) with
+the bundled or a 2048×1024 live map (within the 125 MB budget by 4.1 MB) and 154.5 MB (154450360
+bytes) in close views with the 4096×2048 live map (within the 155 MB budget by 0.5 MB); without the
 Moon map they are 106.8, 118.0 and 151.6 MB, and before the first dark update with the Moon map
-105.5, 116.6 and 150.2 MB, all within the budgets.
+105.5, 116.7 and 150.3 MB, all within the budgets.
 
 With [another body](#other-bodies) shown, the view holds that body's map instead of the Earth's
 three maps and its cloud map (the body map with a full mip chain, the ring strip as one level of
@@ -1505,7 +1535,7 @@ Quick's 2 MiB cache of unreferenced pixmaps, so a released picture is not kept.
 Every body and the Sun are within the 125 MB budget in every view, by 74 MB at the least, and well
 below the Earth's totals. A switch between the Earth and a body never holds both sets (the two-phase switch of
 [Other bodies](#other-bodies)): its peak is the larger set, the Earth's, whose totals are given above
-(at most 154.4 MB in a close view with the 4096×2048 live map, the Milky Way and Moon maps and the
+(at most 154.5 MB in a close view with the 4096×2048 live map, the Milky Way and Moon maps and the
 constellations); the night-sky items stay loaded across the switch and count in both. When the GPU
 memory is actually released is to be confirmed on real hardware ([measurement.md](measurement.md)).
 In main memory, Qt Quick's pixmap cache keeps the decoded body map as a 32-bit image while it is shown
@@ -1520,16 +1550,18 @@ scene-graph synchronisation: 2 × 11184812 bytes (123.0 MB in total) from the bu
 125 MB budget of views up to zoom 1.5 by 2.0 MB, 156.6 MB is above both budgets, and 190.1 MB is
 above the 155 MB budget of close views. With the night sky on, each peak is 1.42 MB higher before the
 first dark update, 124.5 MB, 158.0 MB and 191.6 MB, and 5.61 MB higher with the Milky Way map loaded,
-128.6 MB, 162.2 MB and 195.8 MB; the Moon map, once loaded, adds 2.80 MB (131.4 MB, 165.0 MB and
-198.6 MB with the Milky Way map, 127.2 MB, 160.8 MB and 194.4 MB before the first dark update) and
-the constellations 0.57 MB to each. In the Earth & Moon view, which always holds the Moon map, the swap from the
-bundled to a 2048×1024 live map peaks at 125.8 MB with the night sky off (above the 125 MB budget by
-0.8 MB), 127.2 MB before the first dark update, 131.4 MB with the Milky Way map and 132.0 MB with
-the constellations too. The swap to a 2048×1024 live map stays within the 125 MB budget
+128.6 MB, 162.2 MB and 195.8 MB; the Moon, once drawn, adds 2.86 MB, its map and its dummy texture
+(131.5 MB, 165.1 MB and 198.6 MB with the Milky Way map, 127.3 MB, 160.9 MB and 194.4 MB before the
+first dark update) and the constellations 0.57 MB to each. In the Earth & Moon view, which always
+holds the Moon map and its Moon's dummy texture, the swap from the bundled to a 2048×1024 live map
+peaks at 125.9 MB with the night sky off (above the 125 MB budget by 0.9 MB), 127.3 MB before the
+first dark update, 131.5 MB with the Milky Way map and 132.1 MB with the constellations too, each
+0.07 MB higher with the night sky on while the night sky's Moon holds its dummy texture too. The swap
+to a 2048×1024 live map stays within the 125 MB budget
 before the first dark update while the Moon map is not loaded and the constellations are off (by
 0.5 MB; 125.02 MB with the constellations' larger measured glyph cache) and is above it with the
-Milky Way map or the Moon map loaded (127.2 MB with the Moon map alone, 128.6 MB with the Milky Way
-map, 132.0 MB with both and the constellations); every other peak is above the same budgets as the
+Milky Way map or the Moon map loaded (127.3 MB with the Moon alone, 128.6 MB with the Milky Way
+map, 132.1 MB with both and the constellations); every other peak is above the same budgets as the
 peak it raises. When the GPU memory is actually released is to
 be confirmed on real hardware.
 
@@ -1841,6 +1873,11 @@ settled (`SkyBodies.settled`: not requested, failed, or loaded and seen by an up
   and with `NightSky.sizeScale` 2 the sum grows by 3.6 to 4.4.
 - **(d) Behind the Earth:** with the camera over the point opposite Jupiter, Jupiter is not drawn and
   no pixel around its place changes.
+- **(e) The Moon map only in the body sampler** (both orientations, the camera of (b) at the gibbous
+  Moon, the shipped Moon map): the Moon's body sampler reads `skyMoonImage` and its ring sampler
+  `skyMoonRingImage`, a different `Image` without a source (`Image.Null`); the same view grabs the
+  same picture (0 pixels differ) before and after two frames of a `ShaderEffect` with `body.frag`
+  that reads the same map unfiltered (`smooth: false`, `mipmap: true`) in its ring sampler.
 
 The reference cases render at 320×180 and 180×320 with the shipped maps and are saved as
 `sky-bodies-<case>-<orientation>.png`: `prague-horizon` (Horizon over Prague Castle, 2026-09-06
@@ -1868,6 +1905,12 @@ the names of the Moon and Jupiter; Mars' name loses the overlap to the Moon's), 
 - **(d) The lunar eclipse on the night sky's Moon** (a camera 6 Earth radii above the sub-lunar point
   looking away from the Earth at 2025-03-14 07:05, inside the totality): the same bounds (measured
   0.0420), no pixel outside the Moon's rectangle changes.
+- **(e) The view's Moon map only in the body sampler** (both orientations, the gibbous Moon, the
+  shipped Moon map, clouds and night sky off): the view's Moon's body sampler reads `viewMoonImage`
+  and its ring sampler `viewMoonRingImage`, a different `Image` without a source (`Image.Null`); the
+  same view grabs the same picture (0 pixels differ) before and after two frames of a `ShaderEffect`
+  with `body.frag` that reads the same map unfiltered (`smooth: false`, `mipmap: true`) in its ring
+  sampler.
 
 The reference cases render at 960×540 and 540×960 with the shipped maps, the bundled clouds and the
 night sky on, and are saved as `earth-moon-<case>-<orientation>.png`: `gibbous` (2026-01-29 18:00

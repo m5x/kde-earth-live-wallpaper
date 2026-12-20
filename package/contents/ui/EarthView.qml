@@ -698,6 +698,14 @@ Item {
         }
     }
 
+    // The ring sampler's Image of the Earth & Moon view's Moon: never given a source, so Qt binds its
+    // dummy texture there (docs/renderer.md "Other bodies").
+    Image {
+        id: viewMoonRingImage
+        objectName: "viewMoonRingImage"
+        visible: false
+    }
+
     // The Earth & Moon view's Moon (shaders/body.frag): its true place, size, phase and orientation
     // for the view's camera (skybodies.mjs skyMoon, the night sky's Moon geometry) and the Earth's
     // shadow during a lunar eclipse. Declared after the night sky, so its disc covers the stars,
@@ -736,13 +744,15 @@ Item {
         property real shadowRadius: viewMoon.u ? viewMoon.u.shadowRadius : 0
         property real shadowSunRadius: viewMoon.u ? viewMoon.u.shadowSunRadius : 0
         property Image bodyMap: viewMoonImage
-        // No halo and no rings (shaders/body.frag skips both); the ring sampler is bound to the Moon map
-        // so that it has a texture.
+        // No halo and no rings (shaders/body.frag skips both): the ring Image holds no map and Qt binds
+        // its dummy texture. Never the Moon map: OpenGL keeps a texture's filtering with the texture,
+        // so a second sampler on the map would set the map's filtering too, and the scene graph can
+        // keep that sampler's earlier filtering (docs/renderer.md "Other bodies").
         property vector3d haloColor: Qt.vector3d(0, 0, 0)
         property real haloAmt: 0
         property real ringInner: 0
         property real ringOuter: 0
-        property Image ringMap: viewMoonImage
+        property Image ringMap: viewMoonRingImage
         // No band flow (shaders/body.frag reads the map with one tap).
         property real flowAmt: 0
         property real flowTime: 0

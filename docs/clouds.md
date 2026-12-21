@@ -26,7 +26,7 @@ of `contents/config/main.xml`, default `live`):
 |---|---|---|
 | `live` (default) | The live cloud map. Until one is held, the bundled map stands in; once a live map is shown it stays through later failures. | Per the [fetch policy](#live-cloud-fetch-policy) |
 | `bundled` | `contents/textures/clouds.jpg`, standing still over the map (it does not drift). | None |
-| `off` | None: both cloud `Image`s are empty, the shader takes no cloud sample. | None |
+| `off` | None: both cloud `Image`s are empty, the shader takes no cloud sample; its cloud sampler holds Qt's 128×128 dummy texture, 65536 bytes ([renderer.md](renderer.md#textures)). | None |
 
 Any other value acts as `live`. Live clouds contain modified EUMETSAT data; wherever live clouds are
 offered in the user interface, the notice "Contains modified EUMETSAT data" is shown

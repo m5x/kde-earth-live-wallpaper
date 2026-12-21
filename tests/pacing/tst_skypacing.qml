@@ -8,7 +8,8 @@
 //   pacing.mjs redrawIntervalWithSkyMs, and which term binds;
 // - no extra updates while the view is not dark, nor with the night sky off;
 // - switching the night sky on (on the day side) redraws only through the scheduler's updates;
-// - zero frames and updates while paused with the night sky on, and one update on resume.
+// - zero frames and updates while paused with the night sky on (from a drain after the pause),
+//   and one update on resume.
 import QtQuick
 import QtQuick.Window
 import QtTest
@@ -273,12 +274,19 @@ Item {
             verify(globe > 1500, "the globe interval exceeds the resume window: " + globe);
             const r = create({ view: "wholeEarth", motion: "orbit", timeScale: timeScale, clockStart: darkTime,
                 pixelWidth: landscape4k.w, pixelHeight: landscape4k.h, nightSky: true });
-            waitShown(r);
+            const drained = waitShown(r);
             verify(countFrames(900) >= 2, "the orbit draws before the pause");
 
             r.view.pauseRequested = true;
             verify(r.view.paused);
-            wait(100); // a frame requested by the last update before the pause may still swap
+            // The frame of the last update before the pause is still to be drawn, and on a loaded
+            // host it can take longer than any fixed wait: the zero-frame window starts once every
+            // frame requested so far has been swapped.
+            frameSpy.clear();
+            const drainStart = Date.now();
+            drainFrames(r.view.Window.window);
+            console.log("skypacing: paused with the night sky: drained " + drained + " when shown, "
+                + frameSpy.count + " frames in " + (Date.now() - drainStart) + " ms after the pause");
             const updates = r.scheduler.updateCount;
             compare(countFrames(period), 0, "frames while paused");
             compare(r.scheduler.updateCount, updates, "updates while paused");

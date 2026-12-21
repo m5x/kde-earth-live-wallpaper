@@ -8,7 +8,9 @@
 //   end, then normal pacing and zero frames;
 // - the longest flight over the validated ranges (heading −180° → 180°);
 // - the shortest way across the antimeridian; retargeting mid-flight without a jump;
-// - no flight at start-up and none on resume; motion, orbit speed and size changes.
+// - no flight at start-up and none on resume (the zero-frame window after the resume starts
+//   once drainFrames has seen every frame requested so far swapped); motion, orbit speed and
+//   size changes.
 import QtQuick
 import QtQuick.Window
 import QtTest
@@ -86,6 +88,25 @@ Item {
                     return;
             }
             fail("frames kept arriving");
+        }
+
+        // Waits until the scene graph has drawn everything requested so far: requests one more
+        // frame and waits for a swap that follows a synchronisation made after the request. A
+        // fixed wait alone does not show that, because the frame of the resume's update, or of the
+        // flight cancelled by the pause, can keep the GUI thread busy in its polish and
+        // synchronisation longer than any fixed wait on a loaded host, and that frame's swap then
+        // arrives after the wait.
+        function drainFrames(window) {
+            let synced = false;
+            let swapped = false;
+            const onSync = () => { synced = true; };
+            const onSwap = () => { if (synced) swapped = true; };
+            window.afterSynchronizing.connect(onSync);
+            window.frameSwapped.connect(onSwap);
+            window.update();
+            tryVerify(() => swapped, 30000, "the requested frame was not swapped");
+            window.afterSynchronizing.disconnect(onSync);
+            window.frameSwapped.disconnect(onSwap);
         }
 
         function countFrames(ms) {
@@ -252,7 +273,12 @@ Item {
             verify(!r.scheduler.boosting, "no boost on resume");
             compare(r.view.cameraParams.lat, -20);
             compare(r.view.cameraParams.lon, -60);
-            wait(100);
+            // The resume's frame can take longer than any fixed wait on a loaded host; the
+            // zero-frame window starts once every frame requested so far has been swapped.
+            frameSpy.clear();
+            const drainStart = Date.now();
+            drainFrames(r.view.Window.window);
+            console.log("flight: resume drained " + frameSpy.count + " frames in " + (Date.now() - drainStart) + " ms");
             compare(countFrames(1000), 0, "frames after resume");
             compare(r.scheduler.updateCount, updates0 + 1);
         }

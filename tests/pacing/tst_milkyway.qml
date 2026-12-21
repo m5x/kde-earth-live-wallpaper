@@ -12,7 +12,8 @@
 // - the map is kept through day and night: no reload;
 // - with the night sky off nothing is loaded; switching it off releases the map, switching it on
 //   again requests it at the next dark update;
-// - a map that becomes ready while the view is paused draws nothing until the update on resume;
+// - a map that becomes ready while the view is paused draws nothing until the update on resume
+//   (counted from a drain after the pause);
 // - a map that fails to load (missing, truncated): one warning, no update, no retry.
 import QtQuick
 import QtQuick.Window
@@ -122,6 +123,21 @@ Item {
                     return;
             }
             fail("frames kept arriving");
+        }
+
+        // Asks the window for a frame and waits until a frame synchronised after the request has
+        // been swapped, so no frame of an earlier update is still in flight.
+        function drainFrames(window) {
+            let synced = false;
+            let swapped = false;
+            const onSync = () => { synced = true; };
+            const onSwap = () => { if (synced) swapped = true; };
+            window.afterSynchronizing.connect(onSync);
+            window.frameSwapped.connect(onSwap);
+            window.update();
+            tryVerify(() => swapped, 30000, "the requested frame was not swapped");
+            window.afterSynchronizing.disconnect(onSync);
+            window.frameSwapped.disconnect(onSwap);
         }
 
         // Sets the clock to t and waits until the view shows it, its Milky Way map has settled and no
@@ -282,7 +298,13 @@ Item {
             tryVerify(() => r.view.paused, 5000, "the view did not pause");
             image(r).sourceChanged.disconnect(pauseOnRequest);
             compare(statusAtPause, Image.Loading, "paused while the map loads");
-            wait(100); // a frame requested by the clock change's update may still swap
+            // The frame of the clock change's update can take longer than any fixed wait on a
+            // loaded host; the paused window starts once every frame requested so far has been swapped.
+            frameSpy.clear();
+            const drainStart = Date.now();
+            drainFrames(r.view.Window.window);
+            console.log("milkyway: paused during the load: drained " + frameSpy.count + " frames in "
+                + (Date.now() - drainStart) + " ms");
             const updates = r.scheduler.updateCount;
             frameSpy.clear();
             tryVerify(() => image(r).status === Image.Ready, 30000, "the map did not load");

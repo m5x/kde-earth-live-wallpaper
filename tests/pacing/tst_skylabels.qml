@@ -274,7 +274,14 @@ Item {
             settle(200);
             r.view.pauseRequested = true;
             verify(r.view.paused);
-            wait(100);
+            // A frame requested before the pause can take longer than any fixed wait on a loaded
+            // host: the zero-frame and resume windows start once every frame requested so far has
+            // been swapped.
+            frameSpy.clear();
+            const drainStart = Date.now();
+            drainFrames(r.view.Window.window);
+            console.log("skylabels pacing: settled resume: drained " + frameSpy.count + " frames in "
+                + (Date.now() - drainStart) + " ms after the pause");
             const updates = r.scheduler.updateCount;
             r.view.skyLabels = false;
             compare(countFrames(300), 0, "frames after switching the constellations off while paused");

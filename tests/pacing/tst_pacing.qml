@@ -6,7 +6,8 @@
 // counter's case counts them with a Connections, as the counter does.
 // - frame counts per motion mode at four screen sizes (time warp makes each computed
 //   interval about 100 ms), the frame-rate cap (30 and 60) and the maximum interval;
-// - pause: zero frames while paused, exactly one redraw on resume, the instant shown
+// - pause: zero frames while paused, exactly one redraw on resume (each window after a pause
+//   starts once drainFrames has seen every frame requested so far swapped), the instant shown
 //   after a pause, the orbit after a pause, pause through visibility and window state;
 // - boost, one redraw when a texture finishes loading, the default motion and the debug
 //   frame counter.
@@ -148,6 +149,25 @@ Item {
             frameSpy.clear();
             wait(ms);
             return frameSpy.count;
+        }
+
+        // Waits until the scene graph has drawn everything requested so far: requests one more
+        // frame and waits for a swap that follows a synchronisation made after the request. A
+        // fixed wait alone does not show that, because the frame of the last update before a
+        // pause, or the frame removing a hidden view from the scene, can keep the GUI thread busy
+        // in its polish and synchronisation longer than any fixed wait on a loaded host, and that
+        // frame's swap then arrives after the wait.
+        function drainFrames(window) {
+            let synced = false;
+            let swapped = false;
+            const onSync = () => { synced = true; };
+            const onSwap = () => { if (synced) swapped = true; };
+            window.afterSynchronizing.connect(onSync);
+            window.frameSwapped.connect(onSwap);
+            window.update();
+            tryVerify(() => swapped, 30000, "the requested frame was not swapped");
+            window.afterSynchronizing.disconnect(onSync);
+            window.frameSwapped.disconnect(onSwap);
         }
 
         function inBand(count, expected) {
@@ -298,7 +318,13 @@ Item {
             verify(r.view.paused);
             compare(r.view.pauseReasons, ["requested"]);
             const timeAtPause = r.view.time.getTime();
-            wait(100); // a frame requested by the last update before the pause may still swap
+            // The frame of the last update before the pause can take longer than any fixed wait
+            // on a loaded host; the window starts once every frame requested so far has been swapped.
+            frameSpy.clear();
+            const drainStart = Date.now();
+            drainFrames(r.view.Window.window);
+            console.log("pacing: paused (requested): drained " + frameSpy.count + " frames in "
+                + (Date.now() - drainStart) + " ms");
             compare(countFrames(period), 0, "frames while paused");
             verify(!r.scheduler.timerRunning, "timer stopped");
             verify(!r.scheduler.boosting, "no boost");
@@ -316,7 +342,14 @@ Item {
             verify(r.view.paused);
             compare(r.view.pauseReasons, ["item-hidden"]);
             verify(!r.scheduler.timerRunning);
-            wait(100); // the frame that removes the view from the scene
+            // The frame removing the view from the scene is still to be drawn and can take longer
+            // than any fixed wait on a loaded host; the window starts once every frame requested so
+            // far has been swapped.
+            frameSpy.clear();
+            const drainStart = Date.now();
+            drainFrames(r.view.Window.window);
+            console.log("pacing: hidden item: drained " + frameSpy.count + " frames in "
+                + (Date.now() - drainStart) + " ms");
             compare(countFrames(period), 0, "frames while hidden");
             verify(!r.scheduler.timerRunning);
             verify(!r.scheduler.boosting);
@@ -368,7 +401,13 @@ Item {
             else
                 r.view.pauseRequested = true;
             verify(r.view.paused);
-            wait(500);
+            // A frame requested before the pause can take longer than any fixed wait on a loaded
+            // host; the resume window starts once every frame requested so far has been swapped.
+            frameSpy.clear();
+            const drainStart = Date.now();
+            drainFrames(r.view.Window.window);
+            console.log("pacing: resume (" + data.tag + "): drained " + frameSpy.count + " frames in "
+                + (Date.now() - drainStart) + " ms after the pause");
             const updatesBefore = r.scheduler.updateCount;
             frameSpy.clear();
             const before = Date.now();

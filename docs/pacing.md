@@ -1023,9 +1023,16 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     `maxIntervalMs` 300 the count over 2000 ms is in the band (measured 6).
   - **Pause:** zero frames in 2000 ms with `pauseRequested`, with the item hidden, and with the view
     in a hidden window; the timer stopped, no boost, the time input unchanged. On Xvfb without a
-    window manager `showMinimized()` reports `Minimized` and pauses the view as well.
+    window manager `showMinimized()` reports `Minimized` and pauses the view as well. The windows
+    after `pauseRequested` and after hiding the item start only once every frame requested so far
+    has been swapped (`drainFrames`): the frame of the last update before the pause, or the frame
+    removing the hidden view from the scene, can take longer than any fixed wait on a loaded host.
+    The `pacing: paused (requested): drained <n> frames in <ms> ms` and `pacing: hidden item:
+    drained …` log lines give the frames swapped while draining and how long the drain took.
   - **Resume:** exactly one update and one frame within 1.5 s, at the instant of the resume, for
-    `pauseRequested` and for the item's visibility.
+    `pauseRequested` and for the item's visibility. The paused view is drained the same way before
+    the resume, so no frame requested before the pause is counted in the resume's window; logged as
+    `pacing: resume (<row>): drained <n> frames in <ms> ms after the pause`.
   - **Picture time after a pause:** a place on the equator at local solar noon (grey fixture day
     map, black night map, flat normal-specular map without ocean) is lit; after a 2 s pause at 21 600× time warp the first update shows the clock's instant
     (about 12 h later) and the place is dark.
@@ -1045,7 +1052,9 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   `duration · maxFps`, the exact target at the end, the timer re-armed with `maxIntervalMs` and zero
   frames in the 2000 ms after settling; the shortest way across the antimeridian; retargeting without
   a jump; no flight at start-up or on resume; an `orbitSpeed` change makes no flight and a size change
-  one frame.
+  one frame. The zero frames in 1000 ms after the resume are counted only once every frame requested
+  so far, the resume's own frame among them, has been swapped (`drainFrames`), logged as
+  `flight: resume drained <n> frames in <ms> ms`.
 - `tests/pacing/tst_wallpaperview.qml` ([camera.md](camera.md#tests), [place.md](place.md#tests)):
   the configured view with plain JavaScript objects as configuration, among them the `Body` entry
   (another body over its first place without a flight, `earthMoon` acting as `wholeEarth` with
@@ -1145,7 +1154,10 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     two scheduler updates (the switch, the star table ready) and no frame afterwards.
   - **Pause:** with the night sky on, zero frames, no update, no timer and no boost while paused;
     switching it off while paused draws nothing and keeps the item; on resume exactly one update and
-    one frame, after which the item is gone and the interval is the globe's.
+    one frame, after which the item is gone and the interval is the globe's. The paused window starts
+    after another drain, once the frame of the last update before the pause has been swapped, which
+    on a loaded host can take longer than any fixed wait; its `skypacing: paused with the night sky`
+    log line gives both drains, when shown and after the pause.
   - **Window start:** each view counts only once every frame requested so far has been swapped
     (`drainFrames`): the first swap after the view is shown can be that of an earlier frame while
     the first frame drawing the decoded maps and the stars is still in flight, and on a loaded host
@@ -1178,6 +1190,9 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     milkyway-pause.ktx`, so it is not in Qt's pixmap cache), the view is paused right after the dark
     update has requested the map, while it loads; after the map is ready, no frame and no update in
     1000 ms and the effect not drawn; on resume exactly one update, after which the effect is drawn.
+    The paused checks start once every frame requested so far, that of the clock change's update
+    among them, has been swapped (`drainFrames`), logged as `milkyway: paused during the load:
+    drained <n> frames in <ms> ms`.
   - **Error:** a missing map and a truncated one (the shipped map's first 100 bytes) end in
     `Image.Error` with exactly one `MilkyWay: the Milky Way map failed to load` warning and one update
     for the clock change; day and night again cost one update each, without a further warning or a
@@ -1203,8 +1218,10 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     so far has been swapped (`drainFrames`); the first frame also draws the constellations' names,
     whose text pipelines add to it. The paused window starts after another drain, once the frame of
     the last update before the pause has been swapped, which on a loaded host can take longer than
-    any fixed wait. The `skylabels pacing` log lines end with the drains (`drained <n> frames in
-    <ms> ms`, and for the pause both drains).
+    any fixed wait; the settled view paused, switched off and resumed drains after the pause as well,
+    so its zero-frame window and its resume window count no frame requested before the pause. The
+    `skylabels pacing` log lines end with the drains (`drained <n> frames in <ms> ms`, for the pause
+    both drains, and `settled resume: drained … after the pause`).
 - `tests/pacing/tst_skybodies.qml`: the [Moon and the planets](renderer.md#the-moon-and-the-planets)
   and [the Moon's day term](#the-moons-day-term), with the setup of `tst_pacing.qml`, Whole Earth
   over 0° N 0° E on 2026-01-06 by day, the Moon in frame at 15:00 UTC and out of frame at 12:00 UTC

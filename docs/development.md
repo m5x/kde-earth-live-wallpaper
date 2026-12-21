@@ -430,10 +430,17 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   separate queued connection, so it can count a frame swapped just before the counter's period
   began, which the counter's `Connections` never receives. A test that checks a QML handler's count
   of a render-thread signal takes its reference count from a `Connections` connected before the
-  handler's and reset in the same JavaScript turn as the handler's count. They count frames over real time and wait for
-  camera flights to settle, so the run lasts as long as its longest file, `tst_infoline.qml`.
+  handler's and reset in the same JavaScript turn as the handler's count. Every zero-frame or
+  exact-count window right after a pause or a resume starts only once `drainFrames` has seen every
+  frame requested so far swapped (it requests a frame and waits for a swap that follows a
+  synchronisation made after the request), so no window starts while a frame requested before it is
+  in flight; a fixed wait does not show that on a loaded host. In `tests/pacing/tst_pacing.qml` this
+  holds for the requested pause, the hidden item and the resume window. They count frames over real
+  time and wait for camera flights to settle, so the run lasts as long as its longest file,
+  `tst_infoline.qml`.
 - `tests/pacing/tst_flight.qml` flies an `EarthView` with a frozen clock and counts the flight's
-  scheduler updates and frames ([camera.md](camera.md#tests)); `tests/pacing/tst_wallpaperview.qml`
+  scheduler updates and frames ([camera.md](camera.md#tests)), counting the zero frames after a
+  resume from a drain; `tests/pacing/tst_wallpaperview.qml`
   loads `WallpaperView.qml` with plain JavaScript objects as configuration (chosen and default place,
   hostile values, fine-tuning). Both run in the same `tools/pacing-test.sh` run, each on its own display.
 - `tests/pacing/tst_infoline.qml` tests the info line (content, one change per minute, zero cost when
@@ -452,14 +459,15 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   interval and frame counts per motion mode and view in deep night, no extra updates by day or with
   the night sky off, switching it on and pausing ([pacing.md](pacing.md#tests)). Each view is shown
   only once every frame requested so far has been swapped (`drainFrames`), so its counted windows
-  never start while the first frame drawing the decoded maps is in flight.
+  never start while the first frame drawing the decoded maps is in flight, and the paused window
+  starts after another drain, once the frame of the last update before the pause has been swapped.
 - `tests/pacing/tst_milkyway.qml` tests when the Milky Way map loads and what its load costs in
   scheduler updates and frames: the day side, the first dark update, the map kept through day and
   night, the night sky off and switched off and on, a load finishing while paused, and a missing and a
   truncated map ([pacing.md](pacing.md#tests)). Qt ends the truncated map's load in `Image.Error`
   (`Invalid values in header of KTX file`). The first dark update's test waits for the swap of the
   frame that serves the map's update, observed without requesting a frame itself, instead of a fixed
-  wait.
+  wait; the paused-during-load test starts its paused checks after `drainFrames`.
 - `tests/pacing/tst_eclipse.qml` tests the scheduler's eclipse term at the greatest eclipse of
   2024-04-08: the interval and frame counts per view, size and motion, today's rate before P1 and
   with the eclipse input off, the shadow out of frame, a pause, and the info line's notice switching
@@ -478,8 +486,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   settled view, switching them on, pausing with them on and switching them off while paused, and no
   object of them with them or the night sky off ([pacing.md](pacing.md#tests)). As in
   `tst_skypacing.qml`, each view is shown only once every frame requested so far has been swapped
-  (`drainFrames`), and the paused window starts after another drain, once the frame of the last
-  update before the pause has been swapped.
+  (`drainFrames`), and each paused window, the settled resume's among them, starts after another
+  drain, once the frame of the last update before the pause has been swapped.
   `tools/pacing-test.sh` sets `TZ=UTC` and unsets every `LC_*` variable, so `LANG` (`C.UTF-8` in the
   gate environment) alone decides the info line's date and number formats, and preloads KI18n's QML
   library (below).

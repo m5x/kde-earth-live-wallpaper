@@ -135,6 +135,15 @@ Item {
             const r = create(config({ MaximumQuality: data.on }));
             r.view.timeScale = 0;
             settle(200);
+            // The flight starts once every frame requested so far has been swapped: a quiet period
+            // does not show that no frame is in flight, and a frame in flight keeps the GUI thread
+            // blocked in its synchronisation (no scheduler update) during the wall-clock flight's
+            // start. The swaps while draining (the requested one, plus any still in flight) are
+            // logged.
+            frameSpy.clear();
+            const drainStart = Date.now();
+            drainFrames(r.view.Window.window);
+            const drained = frameSpy.count + " frames in " + (Date.now() - drainStart) + " ms";
             const before = r.scheduler.updateCount;
             frameSpy.clear();
             r.wallpaper.configuration = config({ MaximumQuality: data.on, PlaceLongitude: 180 });
@@ -144,7 +153,7 @@ Item {
             const updates = r.scheduler.updateCount - before;
             const expected = durationMs * data.fps / 1000;
             console.log("maxquality: antipodal flight of " + durationMs.toFixed(0) + " ms, switch " + data.tag + ": "
-                + updates + " updates (" + expected.toFixed(1) + " at " + data.fps + " fps), " + frameSpy.count + " frames swapped");
+                + updates + " updates (" + expected.toFixed(1) + " at " + data.fps + " fps), " + frameSpy.count + " frames swapped; drained " + drained);
             verify(updates >= expected * flightBandLow - 1 && updates <= expected * flightBandHigh + 2,
                 updates + " updates outside the band of " + expected.toFixed(1));
         }

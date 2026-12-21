@@ -1120,7 +1120,7 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
 - `tests/pacing/tst_maxquality.qml`: the "maximum quality" setting through `WallpaperView` (the
   view's `solarEclipse` input off, as the still camera runs at the real clock): `maxFps`
   60 when on, 30 when off, absent or not a boolean; an orbit at 3°/s at a simulated 11520×6480 (raw
-  interval 9.5 ms) made 116 updates in 2000 ms when on and 58 when off; an antipodal flight
+  interval 9.5 ms) made 115 updates in 2000 ms when on and 58 when off; an antipodal flight
   (5691 ms) made 343 updates when on (341.4 at 60 per second) and 172 when off (170.7 at 30); a still
   camera has the same interval (20 536.1 ms at 3840×2160) and no frame in 2000 ms either way;
   switching it makes no flight. The still camera's 2000 ms start only once every frame requested so
@@ -1128,7 +1128,11 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   can keep the render thread busy, and the GUI thread blocked in its next sync, for longer than a
   quiet period, so that frame and the one queued behind it would otherwise be swapped inside the
   counted window. Its `maxquality: still camera drained` log line gives, per switch state, the frames
-  swapped while draining (1 when nothing was in flight) and how long the drain took.
+  swapped while draining (1 when nothing was in flight) and how long the drain took. The antipodal
+  flight's place change likewise waits for `drainFrames`: the flight runs on wall-clock time, so a
+  frame in flight at the place change would keep the GUI thread blocked in its sync, without
+  scheduler updates, through the flight's start, and the flight would get too few updates. Its
+  `maxquality: antipodal flight` log line ends with `drained <n> frames in <ms> ms`.
 - `tests/pacing/tst_skypacing.qml`: the [scheduler's sky term](#the-schedulers-sky-term), with the
   setup of `tst_pacing.qml`, at the fallback place:
   - **Per motion mode and view:** with the night sky on in deep night, the interval equals

@@ -446,7 +446,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   have been swapped (`drainFrames`), and counts from the next minute boundary; its one-change-per-minute
   test likewise starts its clock, frozen until then, only after `drainFrames` ([pacing.md](pacing.md#tests));
   `tests/pacing/tst_maxquality.qml` tests the "maximum quality" setting and, the same way, starts
-  its still camera's zero-frame window only after `drainFrames` ([pacing.md](pacing.md#tests)).
+  its still camera's zero-frame window and its antipodal flight's place change only after
+  `drainFrames` ([pacing.md](pacing.md#tests)).
 - `tests/pacing/tst_skypacing.qml` tests the scheduler's sky term with the night sky on: the
   interval and frame counts per motion mode and view in deep night, no extra updates by day or with
   the night sky off, switching it on and pausing ([pacing.md](pacing.md#tests)). Each view is shown

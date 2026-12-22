@@ -5,8 +5,8 @@
 #
 # `nix flake check` runs this same script in the Nix sandbox (checks.gate).
 # It reads the working tree directly (no git), needs no network once the dev shell
-# is realised (the live-cloud tests use a server on 127.0.0.1 only), and writes only
-# below build/.
+# is realised (the live-cloud tests and the aurora pacing test use a server on 127.0.0.1
+# only), and writes only below build/.
 #
 # Step (a) assembles build/package first; every other step reads only build/package and
 # the working tree and writes only its own output and scratch directories. Step (g), which

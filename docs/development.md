@@ -125,8 +125,10 @@ cloud server. A bare `EarthView` has the Sun's live image off; every test that c
 at 127.0.0.1, so no test can reach `sdo.gsfc.nasa.gov` either. No test reaches `services.swpc.noaa.gov`: the
 aurora agent's tests use 127.0.0.1 URLs and answer them themselves, the aurora worker's test fakes
 `XMLHttpRequest`, the QML test of the aurora module asks only a refused loopback port, and the
-aurora layer's tests talk only to the loopback server; a bare `EarthView` has the auroras off and the
-wallpaper does not turn them on.
+aurora layer's tests (the live aurora tests and the pacing run's `tests/pacing/tst_aurora.qml`) talk
+only to a loopback server on 127.0.0.1 that their script starts, or set a local grid picture with a
+refused loopback port as `auroraUrl`; a bare `EarthView` has the auroras off and the wallpaper does
+not turn them on.
 
 `nix flake check` runs the same `tools/verify.sh` in the Nix build sandbox (`checks.gate`, whose
 output holds the gate log) and also builds the package (`checks.package`). Unlike the dev shell
@@ -436,7 +438,18 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   white ring strip, each set loaded by one case of `tst_bodies.qml` only, except `set-6/`, which the
   rate, band-term and `fromEarth` cases share; `tst_sun.qml`, in its own process, loads `set-0/` to
   `set-3/` once each; `sun-picture-0.png` to `sun-picture-5.png`, 64×64 pictures of the Sun's disc in
-  one colour each, each loaded by one case of `tst_sun.qml` only), then runs every
+  one colour each, each loaded by one case of `tst_sun.qml` only; in `aurora/` the live aurora tests'
+  OVATION files, grid pictures and expected facts written by `tests/clouds/aurora-fixtures.mjs`, in
+  `aurora/strong/` the render tests' strong synthetic oval `aurora-k7.bmp` and its cap bound written by
+  `tests/render/aurora-fixtures.mjs`, `aurora/aurora-strong.bmp`, a copy of it shared by the rate cases
+  of `tst_aurora.qml`, and `aurora/aurora-grid-0.bmp` to `aurora-grid-6.bmp`, copies of the strong
+  grid, `grid-a.bmp`, `grid-b.bmp` and `grid-empty.bmp`, each loaded by one case of `tst_aurora.qml`
+  only, the mapping named in the script). When `tests/pacing/tst_aurora.qml` is among the files, it
+  also unsets the proxy variables, starts the loopback server `tests/clouds/server.mjs` on 127.0.0.1
+  over `build/pacing/fixtures/aurora/` (its log in `build/pacing/server.log`), writes its address to
+  `build/pacing/server.mjs` for the test to import, stops it on every exit path, prints
+  `pacing-test: <n> aurora requests reached the loopback server` after the runs, and fails when a
+  request target with a URL fragment reached it; a run without that file starts no server. It then runs every
   `tests/pacing/tst_*.qml` file at the same time, each in its own `qmltestrunner` in the render
   test's environment (xcb on its own `xvfb-run --auto-display` display, the OpenGL RHI, Mesa
   llvmpipe, checked with `glxinfo`), with the scene graph setup logged (`QSG_INFO=1`) and its own
@@ -460,7 +473,7 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   in flight; a fixed wait does not show that on a loaded host. In `tests/pacing/tst_pacing.qml` this
   holds for the requested pause, the hidden item and the resume window. They count frames over real
   time and wait for camera flights to settle, so the run lasts as long as its longest file,
-  `tst_infoline.qml`.
+  `tst_aurora.qml`.
 - `tests/pacing/tst_flight.qml` flies an `EarthView` with a frozen clock and counts the flight's
   scheduler updates and frames ([camera.md](camera.md#tests)), counting the zero frames after a
   resume from a drain; `tests/pacing/tst_wallpaperview.qml`
@@ -504,6 +517,18 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   (with the stars at night), the cut into and out of it without flight frames, the ignored camera
   entries, the re-fit on a size change, the pause and the Moon map's load and failure, and the info
   line's lunar-eclipse notice switching on the minute across U1 and U4 ([pacing.md](pacing.md#tests)).
+- `tests/pacing/tst_aurora.qml` tests the auroras' cost ([pacing.md](pacing.md#auroras)): the rate of
+  every built-in view in every motion mode and of the Earth & Moon view at both 4K orientations with the
+  strong grid committed and then with `auroras` switched off on the same view, each warped window
+  started from a frozen clock; zero updates and frames while paused; a picture ready while paused
+  committed by the resume's single update; one update per committed file; and the stale-forecast
+  removal as one update through the loopback server the script starts for this file. Its inputs are
+  `auroraGridImage` (the fixtures `build/pacing/fixtures/aurora/aurora-strong.bmp` and
+  `aurora-grid-<n>.bmp`, with `auroraUrl` at the refused port `http://127.0.0.1:9/…`) and, in the
+  stale case, `auroraUrl` on the loopback server (`build/pacing/server.mjs`) with
+  `auroraCheckOffsetMs` and `auroraRequestTimeoutMs`; every counted or zero-frame window starts after
+  `drainFrames`, and `cleanupTestCase` checks that every request of the aurora agent was a `GET` to the
+  loopback server.
 - `tests/pacing/tst_skylabels.qml` tests the constellations' cost in updates, layouts and frames: one
   layout per scheduler update in a running night orbit at the night sky's interval, nothing in a
   settled view, switching them on, pausing with them on and switching them off while paused, and no
@@ -581,7 +606,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   its cap bound read back from its grid rows, no Observation Time, never stale, no request. The
   read-only `auroraGridShown`, `auroraCapBound`, `auroraObservationMs` and `auroraGridSource` change
   only with the scheduler's updates ([aurora-data.md](aurora-data.md#tests)). Every test view that
-  turns `auroras` on points `auroraUrl` at 127.0.0.1 or sets `auroraGridImage` (below).
+  turns `auroras` on points `auroraUrl` at 127.0.0.1 or sets `auroraGridImage` (below):
+  `tests/pacing/tst_aurora.qml` sets `auroraGridImage` with `auroraUrl` at the refused port
+  `http://127.0.0.1:9/…`, and its stale case points `auroraUrl` at the pacing run's loopback server.
 - `bandAnimation` (default false) lets the bands of Jupiter and Saturn flow; only the band cases of
   the body tests set it. The flow's phase follows the scheduler's simulated instant, so a pinned
   `clockStart` with `timeScale: 0` pins it.
@@ -691,7 +718,10 @@ server as the live-cloud and Sun image tests:
   `garbage`), `noaaEtag`, `noaaLastModified` (`""` sends none), `status`, `hang` and `delayMs`;
   `GET /_log/<prefix>` lists each request with its `If-None-Match`, `If-Modified-Since`,
   `Accept-Encoding` and the encoding served (`gzip`, `identity`, or `""` for a 304). The script prints
-  how many aurora requests reached the server.
+  how many aurora requests reached the server. The server reads each fixture file on first use and
+  keeps it; a request whose fixture is missing from its directory is answered 500 (the reason
+  printed) and the server keeps running, so `tools/pacing-test.sh` can start it over a directory with
+  only the aurora fixtures.
 - The views show the Earth with the fixture globe maps, `auroras: true`, `auroraUrl` on their case's
   prefix, an `auroraCheckOffsetMs` of one minute and an `auroraRequestTimeoutMs` of 2 s; their clocks
   stand still and the cases move them by setting `clockStart`. Every counted or zero-frame window

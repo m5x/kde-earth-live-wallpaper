@@ -57,7 +57,7 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `earthMoon` | — | Read-only: `view` is `earthMoon`, the [Earth & Moon view](#the-earth--moon-view), which places its own camera and paces at its own image speed. |
 | `body` | `"earth"` | The body shown: `earth` or one of `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, `uranus`, `neptune`, `sun` (any other value acts as `earth`); another body's rotation and sub-solar point drive the motion and the redraw interval ([below](#other-bodies)), and its zoom is multiplied by its fit; the Sun's granulation drives its interval ([below](#the-sun)). A change is a cut ([camera.md](camera.md#when-there-is-no-flight)). |
 | `sunImage`, `sunImageDisc` | `""`, radius 0 | Test inputs (the next task's): a picture of the Sun's disc and the disc in it ([renderer.md](renderer.md#the-sun)); while it is drawn the granulation's term is off. The wallpaper leaves them empty. |
-| `auroras` | false | NOAA's aurora forecast ([aurora-data.md](aurora-data.md)): with the Earth shown, the grid is fetched and its picture committed by the scheduler's updates; nothing is drawn from it yet. A new grid and its removal for staleness cost one update each; the forecast adds no term to the redraw interval. The wallpaper does not set it. |
+| `auroras` | false | NOAA's aurora forecast ([aurora-data.md](aurora-data.md)): with the Earth shown, the grid is fetched and its picture committed by the scheduler's updates, and the globe draws the auroras from it ([renderer.md](renderer.md#auroras)). A new grid and its removal for staleness cost one update each; the forecast adds no term to the redraw interval. The wallpaper does not set it. |
 | `auroraUrl`, `auroraGridImage`, `auroraCheckOffsetMs`, `auroraRequestTimeoutMs` | NOAA's URL, `""`, NaN, NaN | Test inputs: the forecast's URL, a local grid picture in place of the forecast, the check offset within each window and the request time limit ([aurora-data.md](aurora-data.md#tests)); the wallpaper leaves them at their defaults. |
 | `auroraGridShown`, `auroraCapBound`, `auroraObservationMs`, `auroraGridSource` | — | Read-only, changed only by the scheduler's updates: whether a grid is committed, its cap bound, its Observation Time and the committed picture's URL. |
 | `effectiveBody`, `shownBody`, `bodySwitchPending` | — | Read-only: the body the input names (unknown → `earth`), the body drawn as of the last scheduler update, and whether a [body switch](renderer.md#other-bodies) is waiting for its frame without a globe. |
@@ -684,6 +684,59 @@ Measured as the pacing tests measure (`tests/pacing/tst_sun.qml` `test_rate`, th
 interval with the granulation's term 100 ms): Whole Earth and Close-up at 3840×2160 and 2160×3840 in
 `fixed`, and Whole Earth in `orbit`, counted 20 frames in 2000 ms against the expected 20.
 
+## Auroras
+
+The auroras ([renderer.md](renderer.md#auroras), [aurora-data.md](aurora-data.md)) stand still between
+data updates and add no term to the redraw interval: `RedrawScheduler.qml` and `pacing.mjs` take no
+aurora input. The pattern's phase `auroraTime` is the committed file's Observation Time, not the
+scheduler's instant, so the picture does not move between two files.
+
+- **One update per committed file.** A new grid picture reaching `Image.Ready` asks for `boost(0)`, and
+  that update commits it (`AuroraLayer.commit()`, [Boost](#boost)): one update and one frame per file,
+  also for a grid without a cell of at least 4 %, which switches the term off.
+- **One update per stale-forecast removal.** The check timer fires at the grid's Forecast Time + 30 min
+  (`aurora.mjs` `staleAt`); the removal asks for one update, which releases the picture, and nothing
+  follows it.
+- **Nothing else.** A check answered 304, a failure while no grid is shown or one that keeps the grid
+  shown, and an aurora timer firing cause no update ([Boost](#boost)).
+- **Pause.** Nothing is drawn while paused, with or without a grid. A picture that becomes ready while
+  paused is committed by the resume's single update.
+
+The forecast is checked once per 30-minute window aligned to UTC (`aurora.mjs` `CHECK_INTERVAL_MIN`), so
+at most one new file is committed per window: at most 48 commits a day, about 0.033 updates per minute
+on top of the view's own rate.
+
+Rates with the strong synthetic grid committed (upstream's `synthOvation` for k = 7, the render tests'
+`aurora-k7.bmp`) and the term on, next to the same view with `auroras` switched off, measured by
+`tests/pacing/tst_aurora.qml` `test_rate` (Prague, 2026-12-22 01:30 UTC, night there; the night sky
+off; the defaults; the time warp making the rule's interval 100 ms, frames counted over 2000 ms, 20
+expected; four runs). The computed rate is the rule's at real time without the clamps; 20 frames
+measure exactly that rate, 19 frames 95 % of it. The computed rates are the same at 3840×2160 and
+2160×3840 except in the Earth & Moon view.
+
+| View | Motion | Computed fpm | Frames with auroras, 3840×2160 / 2160×3840 | Frames without auroras, 3840×2160 / 2160×3840 |
+|---|---|---|---|---|
+| Whole Earth | `orbit` | 280.481 | 20 / 20 | 20 / 20 |
+| Whole Earth | `fixed` | 2.922 | 20 / 20 | 20 / 20 |
+| Whole Earth | `sun` | 2.930 | 20 / 20 | 20 / 20 |
+| Close-up | `orbit` | 1676.052 | 19–20 / 19 | 19–20 / 19–20 |
+| Close-up | `fixed` | 17.459 | 19–20 / 19 | 19–20 / 19–20 |
+| Close-up | `sun` | 17.507 | 20 / 20 | 20 / 20 |
+| Horizon | `orbit` | 5371.572 | 20 / 20 | 20 / 20 |
+| Horizon | `fixed` | 55.954 | 20 / 20 | 20 / 20 |
+| Horizon | `sun` | 56.107 | 20 / 20 | 20 / 20 |
+| Side View, Side View mirrored | `orbit` | 565.487 | 20 / 20 | 20 / 20 |
+| Side View, Side View mirrored | `fixed` | 5.890 | 19–20 / 20 | 20 / 20 |
+| Side View, Side View mirrored | `sun` | 5.907 | 20 / 20 | 20 / 20 |
+| Far Out | `orbit` | 135.717 | 20 / 20 | 20 / 20 |
+| Far Out | `fixed` | 1.414 | 20 / 20 | 20 / 20 |
+| Far Out | `sun` | 1.418 | 20 / 20 | 20 / 20 |
+| Earth & Moon | its own camera | 1.279 / 0.719 | 19 / 19 | 19 / 19 |
+
+The Earth & Moon view's computed rate is 1.279 fpm at 3840×2160 and 0.719 fpm at 2160×3840; at real
+time `maxIntervalMs` (60 s) raises the latter to 1.00 fpm. Every count lies in the band of the rate
+tests ([Tests](#tests)) with auroras and without them alike.
+
 ## Scheduling
 
 `update()` is the one place that sets the renderer inputs. Unless the view is paused it takes
@@ -994,6 +1047,22 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   aurora grid, none for a 304, zero updates and frames while paused (a request in flight aborted), a
   grid ready while paused committed by the resume's single update, and the staleness removal as one
   update ([aurora-data.md](aurora-data.md#tests)).
+- `tests/pacing/tst_aurora.qml`: the rates of [Auroras](#auroras): every view of `Camera.VIEWS` in
+  every motion mode and the Earth & Moon view at 3840×2160 and 2160×3840, each created with the clock
+  standing still and the strong grid committed (`auroraGridImage`, the term on), drained, then warped
+  so that the rule's interval is 100 ms and drained again; the scheduler's interval is the rule's
+  (within 1e-6, in the Earth & Moon view 2 %) and the count over 2000 ms lies in the band of
+  `tst_pacing.qml`, with the auroras on and then switched off on the same view. Zero updates and frames
+  while paused with a grid committed, no aurora timer running; a picture arriving during the pause,
+  ready while paused, committed only by the resume's single update and frame; exactly one update, one
+  frame and one commit per new picture (also the grid without a cell of at least 4 %, which switches
+  the term off), the old picture released, and nothing after the last; and the stale-forecast removal
+  through the loopback server that `tools/pacing-test.sh` starts for this file (a local picture is never
+  stale): one update and one frame for the fetched file, a 304 two seconds before Forecast Time +
+  30 min, the clock started from there, the removal as one update and one frame, then nothing and no
+  further request. Every counted or zero-frame window starts after `drainFrames`. Its
+  `cleanupTestCase` checks that every request of the aurora agent was a GET to the loopback server and
+  that no live-cloud request was made.
 
 - `tests/node/pacing.test.mjs`: the one-pixel rule for each motion mode at the four sizes above,
   equal pacing of landscape and portrait frames (also at a non-zero pitch), the 30 and 60 fps caps,

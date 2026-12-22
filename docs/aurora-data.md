@@ -198,7 +198,8 @@ the window). A removal for staleness, a release on leaving and a released local 
 for one update, which commits the release. So a new grid costs exactly one update and one frame, and
 its removal one update; a 304, a failure (which keeps the grid shown) or a timer firing costs none.
 While the view is paused nothing is drawn: a picture that becomes ready then is committed by the
-update of the resume. `EarthView`'s read-only `auroraGridShown`, `auroraCapBound`,
+update of the resume. The pacing tests measure these costs and the rates with and without the
+auroras ([pacing.md](pacing.md#auroras)). `EarthView`'s read-only `auroraGridShown`, `auroraCapBound`,
 `auroraObservationMs` and `auroraGridSource` follow the committed picture, so they change only with
 the scheduler's updates. The globe's shader samples the committed picture
 ([renderer.md](renderer.md#auroras)); a released picture's texture is kept until Qt Quick's pixmap cache
@@ -319,6 +320,12 @@ inside the worker, while it parses.
   the resume, a local picture ready while paused committed by the resume's update, the staleness
   removal as one update, no request with another body, with the auroras off, while paused or with a
   local picture, and the release and return; every request goes to 127.0.0.1.
+- `tests/pacing/tst_aurora.qml` (gate step (h), run by `tools/pacing-test.sh`, which starts the same
+  loopback server for it, [development.md](development.md#pacing-tests)): the redraw rate of every
+  view and motion mode with a strong grid committed equal to the rate without the auroras, zero frames
+  while paused, a picture ready while paused committed by the resume's single update, one update per
+  committed file and one update for the stale-forecast removal, with nothing after it
+  ([pacing.md](pacing.md#auroras)).
 - `EarthView`'s test inputs: `auroraUrl` (the file's URL), `auroraCheckOffsetMs` (the check offset
   within each window, NaN for the random one), `auroraRequestTimeoutMs` (the request's time limit,
   NaN for 120 s) and `auroraGridImage` (a local grid picture in place of the forecast: its cap bound

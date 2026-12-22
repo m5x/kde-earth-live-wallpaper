@@ -34,7 +34,12 @@
 // Every request line received is printed (method and request target), so the calling script
 // can check what reached the server.
 //
+// Each fixture file is read from the fixture directory on first use and kept; a request whose fixture
+// is missing there is answered 500 (the reason printed) and the server keeps running.
+//
 // Usage: node tests/clouds/server.mjs <fixture directory>
+//   The directory may hold only the fixtures the caller's tests request: tools/clouds-test.sh
+//   writes all of them, tools/pacing-test.sh only the aurora forecast's.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -46,24 +51,54 @@ if (!fixtureDir) {
     process.exit(2);
 }
 
-const bodies = {
-    map1: fs.readFileSync(path.join(fixtureDir, "map1.jpg")),
-    map2: fs.readFileSync(path.join(fixtureDir, "map2.jpg")),
-    big: fs.readFileSync(path.join(fixtureDir, "big.jpg")),
-    garbage: fs.readFileSync(path.join(fixtureDir, "garbage.jpg")),
-    sun1: fs.readFileSync(path.join(fixtureDir, "sun1.jpg")),
-    sun2: fs.readFileSync(path.join(fixtureDir, "sun2.jpg")),
-    nodisc: fs.readFileSync(path.join(fixtureDir, "nodisc.jpg"))
+// The fixture files of each body name. Each file is read on first use and kept; a request for a
+// fixture missing from the directory is answered 500 and its reason printed, and the server keeps
+// running, so a caller's directory needs only the fixtures its tests request.
+const BODY_FILES = {
+    map1: "map1.jpg",
+    map2: "map2.jpg",
+    big: "big.jpg",
+    garbage: "garbage.jpg",
+    sun1: "sun1.jpg",
+    sun2: "sun2.jpg",
+    nodisc: "nodisc.jpg"
 };
-// The aurora forecast's files (tests/clouds/aurora-fixtures.mjs) and their gzip encodings.
-const noaaFiles = {
-    ovation1: fs.readFileSync(path.join(fixtureDir, "ovation1.json")),
-    ovation2: fs.readFileSync(path.join(fixtureDir, "ovation2.json")),
-    garbage: fs.readFileSync(path.join(fixtureDir, "ovation-garbage.json"))
+// The aurora forecast's files (tests/clouds/aurora-fixtures.mjs), served as is or gzip-encoded.
+const NOAA_FILES = {
+    ovation1: "ovation1.json",
+    ovation2: "ovation2.json",
+    garbage: "ovation-garbage.json"
 };
-const noaaGzip = {};
-for (const name of Object.keys(noaaFiles))
-    noaaGzip[name] = zlib.gzipSync(noaaFiles[name]);
+const fixtureCache = new Map();
+
+// The bytes of the fixture file name (gzip-encoded with gzip true), read on first use; null when it
+// cannot be read, after printing why.
+function fixture(name, gzip) {
+    const key = (gzip ? "gzip:" : "") + name;
+    if (fixtureCache.has(key))
+        return fixtureCache.get(key);
+    let bytes;
+    try {
+        bytes = fs.readFileSync(path.join(fixtureDir, name));
+        if (gzip)
+            bytes = zlib.gzipSync(bytes);
+    } catch (e) {
+        console.log("fixture " + name + " unavailable: " + e.message);
+        return null;
+    }
+    fixtureCache.set(key, bytes);
+    return bytes;
+}
+
+function answerMissing(req, res) {
+    res.writeHead(500, { "content-type": "text/plain", "content-length": "15" });
+    res.end(req.method === "HEAD" ? undefined : "missing fixture");
+}
+
+function has(table, name) {
+    return Object.prototype.hasOwnProperty.call(table, name);
+}
+
 const DEFAULT_BEHAVIOUR = { etag: "\"map1\"", status: 200, hang: false, delayMs: 0, body: "map1",
     sdoBody: "sun1", sdoEtag: "\"319ed-6629680d69b83\"", sdoLastModified: "Mon, 14 Dec 2026 11:40:06 GMT",
     noaaFile: "ovation1", noaaEtag: "W/\"e089e-6632efcbfd897\"", noaaLastModified: "Tue, 22 Dec 2026 01:35:20 GMT" };
@@ -89,7 +124,11 @@ function answerMap(req, res, b) {
         res.end(req.method === "HEAD" ? undefined : "error");
         return;
     }
-    const body = bodies[b.body] || bodies.map1;
+    const body = fixture(BODY_FILES[has(BODY_FILES, b.body) ? b.body : "map1"]);
+    if (body === null) {
+        answerMissing(req, res);
+        return;
+    }
     const headers = { "content-type": "image/jpeg", "content-length": String(body.length) };
     if (b.etag)
         headers.etag = b.etag;
@@ -118,7 +157,11 @@ function answerSun(req, res, b) {
         res.end();
         return;
     }
-    const body = bodies[b.sdoBody] || bodies.sun1;
+    const body = fixture(BODY_FILES[has(BODY_FILES, b.sdoBody) ? b.sdoBody : "sun1"]);
+    if (body === null) {
+        answerMissing(req, res);
+        return;
+    }
     res.writeHead(200, Object.assign({ "content-type": "image/jpeg", "content-length": String(body.length) }, validators, cacheControl));
     res.end(req.method === "HEAD" ? undefined : body);
 }
@@ -147,8 +190,12 @@ function answerNoaa(req, res, b, entry) {
         res.end();
         return;
     }
-    const name = Object.prototype.hasOwnProperty.call(noaaFiles, b.noaaFile) ? b.noaaFile : "ovation1";
     const gzip = /\bgzip\b/.test(req.headers["accept-encoding"] || "");
+    const file = fixture(NOAA_FILES[has(NOAA_FILES, b.noaaFile) ? b.noaaFile : "ovation1"], gzip);
+    if (file === null) {
+        answerMissing(req, res);
+        return;
+    }
     const headers = Object.assign({ "content-type": "application/json" }, common);
     if (b.noaaLastModified)
         headers["last-modified"] = b.noaaLastModified;
@@ -158,7 +205,7 @@ function answerNoaa(req, res, b, entry) {
     res.writeHead(200, headers);
     entry.encoding = gzip ? "gzip" : "identity";
     if (req.method !== "HEAD")
-        res.write(gzip ? noaaGzip[name] : noaaFiles[name]);
+        res.write(file);
     res.end();
 }
 

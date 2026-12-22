@@ -41,7 +41,9 @@ Item {
     readonly property bool cloudsOn: layer.effectiveMode !== "off" && layer.front.status === Image.Ready
     // True when the clouds of the current mode are complete (a map is shown, or mode off).
     readonly property bool ready: layer.effectiveMode === "off" || layer.front.status === Image.Ready
-    // Latched: true once ready has been true since the layer started.
+    // Latched: true once ready has been true since the layer started, or since the owner last
+    // released a hold (holdReady, releaseReady); false while held. A mode change alone never
+    // clears it.
     readonly property bool readyOnce: priv.readyOnce
     // True when a live map is shown (live mode); false while the bundled map stands in.
     readonly property bool liveShown: layer.effectiveMode === "live" && priv.frontKind === "live"
@@ -101,6 +103,8 @@ Item {
 
         property bool started: false
         property bool readyOnce: false
+        // The owner holds the latch (holdReady): readyOnce stays false until releaseReady.
+        property bool readyHeld: false
         property int front: 0
         // What the front image shows: "" (nothing), "bundled" or "live" (frontUrl, frontEtag).
         property string frontKind: ""
@@ -329,11 +333,26 @@ Item {
     function start() {
         priv.started = true;
         layer.applyMode();
-        if (layer.ready)
+        if (layer.ready && !priv.readyHeld)
             priv.readyOnce = true;
     }
 
-    onReadyChanged: if (layer.ready && priv.started) priv.readyOnce = true
+    // Restarts the readyOnce latch: holdReady clears it and keeps it clear (a mode change to off
+    // makes ready true without latching it); releaseReady latches the current ready (once the layer
+    // has started), and from then on ready latches it again. The owner releases the hold only after
+    // the mode it wants has been applied, so ready then reflects that mode's cloud map.
+    function holdReady() {
+        priv.readyHeld = true;
+        priv.readyOnce = false;
+    }
+
+    function releaseReady() {
+        priv.readyHeld = false;
+        if (layer.ready && priv.started)
+            priv.readyOnce = true;
+    }
+
+    onReadyChanged: if (layer.ready && priv.started && !priv.readyHeld) priv.readyOnce = true
     onEffectiveModeChanged: layer.applyMode()
     onActiveChanged: layer.syncHub()
     onLiveUrlChanged: { layer.syncHub(); layer.refreshState(); }

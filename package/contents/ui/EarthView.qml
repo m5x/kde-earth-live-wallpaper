@@ -6,8 +6,8 @@
 // atmosphere shell over a black background. Three textures feed it, each loaded
 // asynchronously from contents/textures/: the day map (day.jpg), the night map with the
 // city lights (night.jpg) and the packed relief and ocean map (normal-specular.png). The
-// globe appears only once all three are loaded and the clouds of the cloud mode are shown;
-// each texture reaching Image.Ready asks the scheduler for a redraw. The cloud map (live,
+// globe appears only once all three are loaded and the clouds of the cloud mode are shown, at the
+// start and again on each return from another body; each texture reaching Image.Ready asks the scheduler for a redraw. The cloud map (live,
 // bundled or none) comes from the CloudLayer child (docs/clouds.md). With the night sky on, a
 // NightSky item above the globe item adds the Milky Way, the stars, the planets and the Moon to the
 // picture (NightSky.qml, SkyBodies.qml); it is loaded and drawn only from the scheduler's updates,
@@ -233,8 +233,9 @@ Item {
     readonly property bool flying: scheduler.flying
     readonly property real flightDurationMs: scheduler.flightDurationMs
 
-    // The Earth: true once all three textures are loaded, the clouds have been complete once since
-    // the start (latched, so a later cloud mode change never hides the globe). Another body: true
+    // The Earth: true once all three textures are loaded and the clouds have been complete once since
+    // the start, or since the last return to the Earth from another body (CloudLayer.readyOnce,
+    // latched, so a cloud mode change while the Earth is shown never hides the globe). Another body: true
     // once its map (and Saturn's ring strip) is loaded. The Sun: true unless the local picture of its
     // disc (sunImage) is still being read or loaded; the live image is never waited for. False while a
     // body change is pending.
@@ -411,7 +412,7 @@ Item {
 
     // Called on each scheduler update, first: a body different from the one drawn starts a body
     // change (phase 1): the new body is drawn from now on, every map source is cleared (both globe
-    // items hide), and a frame of the window is requested, so that the frame without a globe is
+    // items hide) and the clouds' readiness latch is held, and a frame of the window is requested, so that the frame without a globe is
     // drawn also when nothing visible changed. A further change while one is pending only changes
     // the body drawn. Phase 2 (finishBodySwitch) follows the frame.
     function latchBody() {
@@ -420,6 +421,7 @@ Item {
         priv.body = scheduler.effectiveBody;
         if (priv.switchPending)
             return;
+        cloudLayer.holdReady();
         priv.mapsBody = "";
         priv.switchStage = 0;
         priv.switchPending = true;
@@ -433,6 +435,11 @@ Item {
         priv.switchPending = false;
         priv.switchStage = 0;
         priv.mapsBody = priv.body;
+        // Back to the Earth: the cloud mode has been applied by the assignment above, so the clouds'
+        // latch starts again from the cloud map now requested, and the Earth waits for it as at
+        // start-up.
+        if (priv.body === "earth")
+            cloudLayer.releaseReady();
         // The Sun has no map whose Image.Ready would ask for the update that shows it: one update now
         // (with a local picture of its disc set, the picture shown asks instead).
         if (priv.body === "sun" && !sunLayer.localPending)

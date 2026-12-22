@@ -594,6 +594,19 @@ tests:
   of any URL meanwhile, and walks the Sun view's object tree: every `Image` holds an empty source or a
   `file:`/`qrc:` URL, with the Sun's live image off (the `EarthView` default; its requests are tested
   in `tst_sunimage.qml`, below).
+  Three cases take the view's `bundledCloudMap` from the loopback server (the big fixture under a
+  prefix of its own, so its reload reaches the server) and delay it with the prefix's `delayMs`, so
+  that it finishes loading after the three small Earth maps. `test_returnToEarthWaitsForClouds`
+  (rows `bundled`, `live`, `off`) switches the Earth to Mars, delays the map (in the `live` row the
+  live map too) and switches back; it records each window `afterAnimating` (through a QML
+  `Connections`), each change of `earthEffect.visible` and of the view's `ready` at which the Earth is
+  shown without clouds in a mode other than `off`, and asserts that there is none, that the three
+  Earth maps were `Image.Ready` before the cloud map, and that the bundled map was requested again;
+  the `off` row asserts that the Earth is shown with no cloud map and no request.
+  `test_pendingReturnWaitsForClouds` makes the same return with Earth → Mars → Earth issued in two
+  scheduler updates of one event-loop turn, before the switch's second phase.
+  `test_modeChangeKeepsGlobe` switches the cloud mode `bundled` → `off` → `bundled` while the Earth is
+  shown and asserts that the globe is never hidden and the clouds go off and on again.
   Logs are kept in `build/clouds/` (`clouds.log`, `server.log`, `xvfb.log`).
 
 ## Live Sun image tests

@@ -148,7 +148,8 @@ its own request.
 
 - While a view is paused (the scheduler's `paused`, [pacing.md](pacing.md#pause)) or not in `live`
   mode, it makes no request and runs no cloud timer; so does a view that shows another body than the
-  Earth, whose cloud layer is in `off` until the Earth is shown again.
+  Earth, whose cloud layer is in `off` until the Earth is shown again; back on the Earth, the globe
+  waits for the cloud map of the mode ([Swap and redraw](#swap-and-redraw)).
 - When no active view wants the URL of the request in flight any more, the request is aborted
   (`XMLHttpRequest.abort()`, or the back images' sources are cleared, which cancels the image load).
   An aborted attempt is neither a check nor a failure.
@@ -176,8 +177,13 @@ its own request.
 
 A new map loads into the back image; when it is `Image.Ready` the two images swap, the view asks the
 scheduler for one redraw (`boost(0)`), and the previous map's image source is cleared, releasing it.
-The shader always samples a ready image, so no frame is drawn without clouds. A HEAD that finds the
-same ETag, a failure, a timer firing or a resolution change without a new map causes no redraw.
+The shader always samples a ready image, and the Earth is shown only once a cloud map is shown, at
+start-up and again after each return from another body, whose switch cleared the cloud map
+([renderer.md](renderer.md#other-bodies), "The switch"); so, in the modes `live` and `bundled`, no
+frame draws the Earth without clouds. The one exception is a change from `off` to another mode while
+the Earth is shown: the globe stays shown, and its clouds appear once their map is loaded. A HEAD
+that finds the same ETag, a failure, a timer firing or a resolution change without a new map causes
+no redraw.
 
 ### Clock rules
 

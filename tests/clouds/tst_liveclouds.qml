@@ -22,6 +22,10 @@
 // - the Sun shown (its live image off): no request in three windows and no cloud map, every image of
 //   the view a local file; a live Earth switched to the Sun makes no request, and back to the Earth
 //   the requests resume;
+// - back to the Earth from Mars with a delayed bundled (and live) cloud map, also when the return is
+//   made before the switch's second phase: the Earth is never drawn or shown without clouds, and the
+//   three Earth maps were Ready before the cloud map; in mode off it is shown without a cloud map;
+// - a cloud mode change bundled → off → bundled while the Earth is shown never hides the globe;
 // - every request of the hub went to the loopback server.
 import QtQuick
 import QtTest
@@ -56,6 +60,23 @@ Item {
         SignalSpy {
             id: cloudsOnSpy
             signalName: "cloudsOnChanged"
+        }
+
+        // Called with "frame" at each afterAnimating of the watched window (GUI thread, right before a
+        // frame is synchronised); set by watchEarthWithoutClouds.
+        property var frameCheck: null
+        Connections {
+            id: animatingWatch
+            target: null
+            function onAfterAnimating() {
+                if (testCase.frameCheck)
+                    testCase.frameCheck("frame");
+            }
+        }
+
+        function cleanup() {
+            animatingWatch.target = null;
+            testCase.frameCheck = null;
         }
 
         // --- Helpers ------------------------------------------------------------------
@@ -160,6 +181,42 @@ Item {
         function failures(prefix, path) {
             const s = Clouds.sharedHub.urlState(liveUrl(prefix, path));
             return s ? s.failures : -1;
+        }
+
+        // Records every moment the Earth is drawn or shown without clouds although the cloud mode has
+        // some: each frame about to be synchronised (afterAnimating), each change of the globe item's
+        // visibility and of the view's ready. Also notes, when the three Earth maps have all become
+        // Ready, whether the cloud map shown was Ready then. Returns { events, mapsReady, frames, stop }.
+        function watchEarthWithoutClouds(r) {
+            const rec = { events: [], mapsReady: null, frames: 0 };
+            const maps = ["dayMapImage", "nightMapImage", "normalSpecularImage"].map(n => findChild(r.view, n));
+            const check = kind => {
+                if (kind === "frame")
+                    rec.frames += 1;
+                if (r.effect.visible && r.effect.cloudsOn === 0 && r.layer.effectiveMode !== "off")
+                    rec.events.push(kind + " (ready " + r.view.ready + ", cloud map status " + r.layer.front.status + ")");
+            };
+            const onVisible = () => check("visibleChanged");
+            const onReady = () => check("readyChanged");
+            const onMapStatus = () => {
+                if (rec.mapsReady === null && maps.every(m => m.status === Image.Ready))
+                    rec.mapsReady = { cloudReady: r.layer.front.status === Image.Ready };
+            };
+            r.effect.visibleChanged.connect(onVisible);
+            r.view.readyChanged.connect(onReady);
+            for (const m of maps)
+                m.statusChanged.connect(onMapStatus);
+            testCase.frameCheck = check;
+            animatingWatch.target = r.view.Window.window;
+            rec.stop = () => {
+                animatingWatch.target = null;
+                testCase.frameCheck = null;
+                r.effect.visibleChanged.disconnect(onVisible);
+                r.view.readyChanged.disconnect(onReady);
+                for (const m of maps)
+                    m.statusChanged.disconnect(onMapStatus);
+            };
+            return rec;
         }
 
         // --- One HEAD per window, GET only on change -----------------------------------------
@@ -575,6 +632,131 @@ Item {
             expectRequests(q, 3, "back to the Earth in the checked window");
             compare(methods(q), "HEAD,GET,GET", "one GET, no HEAD");
             tryVerify(() => showsVersion(r, "\"a\"") && r.view.ready, 10000, "the live map is shown again");
+        }
+
+        // --- Return to the Earth: the globe waits for its cloud map -----------------------------
+        // The bundled map comes from the loopback server (the big fixture, so a released map is not
+        // kept in Qt's pixmap cache and its reload reaches the server). On the return from Mars it is
+        // delayed, so it finishes loading after the three (small, local) Earth maps.
+
+        function test_returnToEarthWaitsForClouds_data() {
+            return [{ tag: "bundled", mode: "bundled" }, { tag: "live", mode: "live" }, { tag: "off", mode: "off" }];
+        }
+
+        function test_returnToEarthWaitsForClouds(data) {
+            const p = "returnwait" + data.mode;
+            const pb = p + "-bundled";
+            control(p, { etag: "\"a\"", body: "big" });
+            control(pb, { body: "big" });
+            const r = create(p, t0 + 5 * minute, { cloudMode: data.mode, bundledCloudMap: liveUrl(pb) });
+            const clouds = data.mode !== "off";
+            tryVerify(() => r.view.ready && (!clouds || r.layer.front.status === Image.Ready), 10000, "the Earth is shown");
+            if (data.mode === "live")
+                tryVerify(() => showsVersion(r, "\"a\""), 10000, "the live map is shown");
+
+            r.view.body = "mars";
+            tryVerify(() => r.view.ready && r.view.shownBody === "mars" && !r.view.bodySwitchPending, 10000, "Mars is shown");
+            const a = findChild(r.view, "cloudMapImageA"), b = findChild(r.view, "cloudMapImageB");
+            compare(a.status, Image.Null);
+            compare(b.status, Image.Null);
+            const bundledGets = serverLog(pb).length;
+            compare(bundledGets, clouds ? 1 : 0, "the bundled map's requests at start-up");
+
+            control(pb, { delayMs: 2000 });
+            control(p, { delayMs: 2000 });
+            const rec = watchEarthWithoutClouds(r);
+            r.view.body = "earth";
+            if (!clouds) {
+                tryVerify(() => r.view.ready && r.view.shownBody === "earth" && !r.view.bodySwitchPending, 10000,
+                    "the Earth is shown again");
+                compare(r.effect.cloudsOn, 0);
+                compare(a.status, Image.Null);
+                compare(b.status, Image.Null);
+                wait(300);
+                compare(serverLog(pb).length, 0, "mode off requests no cloud map");
+                rec.stop();
+                return;
+            }
+            tryVerify(() => serverLog(pb).length === bundledGets + 1, 5000, "the bundled map is requested again: "
+                + JSON.stringify(serverLog(pb)));
+            tryVerify(() => r.view.ready && r.view.shownBody === "earth" && r.effect.cloudsOn === 1, 10000,
+                "the Earth is shown again with clouds");
+            if (data.mode === "live")
+                tryVerify(() => showsVersion(r, "\"a\""), 10000, "the live map is shown again");
+            rec.stop();
+            console.log("clouds: return to the Earth (" + data.mode + "): " + rec.frames + " frames watched");
+            verify(rec.mapsReady !== null, "the three Earth maps became Ready");
+            verify(!rec.mapsReady.cloudReady, "the three Earth maps were Ready before the cloud map");
+            compare(JSON.stringify(rec.events), "[]", "the Earth was drawn or shown without clouds");
+        }
+
+        // Earth → Mars → Earth issued before the switch's second phase: only the body drawn changes,
+        // and the Earth still appears only with its (delayed) cloud map.
+        function test_pendingReturnWaitsForClouds() {
+            const pb = "pendingreturn";
+            control(pb, { body: "big" });
+            const r = create(pb, t0 + 5 * minute, { cloudMode: "bundled", bundledCloudMap: liveUrl(pb) });
+            tryVerify(() => r.view.ready && r.layer.front.status === Image.Ready, 10000, "the Earth is shown with clouds");
+            compare(serverLog(pb).length, 1);
+
+            control(pb, { delayMs: 2000 });
+            const rec = watchEarthWithoutClouds(r);
+            // Two scheduler updates in one event-loop turn: no frame, so no second phase, in between.
+            r.view.body = "mars";
+            r.scheduler.update();
+            verify(r.view.bodySwitchPending && r.view.shownBody === "mars", "the switch to Mars is pending");
+            r.view.body = "earth";
+            r.scheduler.update();
+            verify(r.view.bodySwitchPending && r.view.shownBody === "earth", "the return was made before the second phase");
+            verify(!r.view.ready);
+
+            tryVerify(() => !r.view.bodySwitchPending, 10000, "the switch ends");
+            tryVerify(() => serverLog(pb).length === 2, 5000, "the bundled map is requested again: " + JSON.stringify(serverLog(pb)));
+            tryVerify(() => r.view.ready && r.effect.cloudsOn === 1, 10000, "the Earth is shown again with clouds");
+            rec.stop();
+            verify(rec.mapsReady !== null && !rec.mapsReady.cloudReady, "the three Earth maps were Ready before the cloud map");
+            compare(JSON.stringify(rec.events), "[]", "the Earth was drawn or shown without clouds");
+        }
+
+        // A cloud mode change while the Earth is shown never hides the globe: off drops the clouds at
+        // once, back to bundled the globe stays shown without clouds until the (delayed) map is loaded.
+        function test_modeChangeKeepsGlobe() {
+            const pb = "modekeepsglobe";
+            control(pb, { body: "big" });
+            const r = create(pb, t0 + 5 * minute, { cloudMode: "bundled", bundledCloudMap: liveUrl(pb) });
+            tryVerify(() => r.view.ready && r.layer.front.status === Image.Ready, 10000, "the Earth is shown with clouds");
+            compare(serverLog(pb).length, 1);
+            compare(r.effect.cloudsOn, 1);
+
+            control(pb, { delayMs: 2000 });
+            const hidden = [];
+            const check = kind => {
+                if (!r.view.ready || !r.effect.visible)
+                    hidden.push(kind);
+            };
+            const onVisible = () => check("visibleChanged");
+            const onReady = () => check("readyChanged");
+            r.effect.visibleChanged.connect(onVisible);
+            r.view.readyChanged.connect(onReady);
+            const values = [];
+            const onCloudsOn = () => values.push(r.effect.cloudsOn);
+            r.effect.cloudsOnChanged.connect(onCloudsOn);
+
+            r.view.cloudMode = "off";
+            compare(r.effect.cloudsOn, 0);
+            verify(r.view.ready, "the globe stays shown with the clouds off");
+            wait(200);
+            r.view.cloudMode = "bundled";
+            tryVerify(() => serverLog(pb).length === 2, 5000, "the bundled map is requested again: " + JSON.stringify(serverLog(pb)));
+            verify(r.view.ready && r.effect.visible, "the globe stays shown while the map loads");
+            compare(r.effect.cloudsOn, 0);
+            tryVerify(() => r.effect.cloudsOn === 1, 10000, "the clouds are shown again");
+            r.effect.visibleChanged.disconnect(onVisible);
+            r.view.readyChanged.disconnect(onReady);
+            r.effect.cloudsOnChanged.disconnect(onCloudsOn);
+            compare(JSON.stringify(values), "[0,1]", "the clouds went 1 → 0 → 1");
+            compare(JSON.stringify(hidden), "[]", "the globe was hidden");
+            verify(r.view.ready);
         }
 
         function test_returnFromBuiltIn() {

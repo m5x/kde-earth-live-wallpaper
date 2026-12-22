@@ -56,9 +56,11 @@ body on its own item ([Other bodies](#other-bodies)).
 The globe needs no mesh: `earthEffect` is a plain quad. The star field uses a `GridMesh`, the only
 mesh of the view. There is no depth buffer, no MSAA, no `ShaderEffectSource`, no `layer` and no
 other render target. The effect is visible only when all three textures are loaded (`Image.Ready`), the cloud
-layer has been complete once since the start (a cloud map is shown, or the cloud mode is `off`) and
-the globe is on screen; until then the item shows only its black background, so no half-shaded globe
-ever appears. The cloud condition is latched, so a later cloud mode change never hides the globe.
+layer has been complete (a cloud map is shown, or the cloud mode is `off`) once since the start and
+again since the last return to the Earth from another body, and the globe is on screen; until then the
+item shows only its black background, so no half-shaded globe and no globe without its clouds ever
+appears. The cloud condition is latched (`CloudLayer.readyOnce`), so a cloud mode change while the
+Earth is shown never hides the globe: the clouds of the new mode appear once their map is loaded.
 `ready` is true once these hold and the effect is visible. Each texture reaching `Image.Ready`, each
 new cloud map shown and each cloud mode change calls the scheduler's `boost(0)`, which requests one
 redraw ([pacing.md](pacing.md#boost)); every redraw goes through the scheduler.
@@ -1163,8 +1165,12 @@ an earlier frame and is not taken. Each map reaching `Image.Ready` asks for one 
 item is shown from the first update that finds its maps loaded. So one frame without a globe is drawn,
 the old and the new maps are never requested at the same time, and the GPU peak of a switch is the
 larger of the two sets, not their sum ([Textures](#textures)); the same holds on the way back to the
-Earth. A further change while a switch is pending only changes the body drawn. While paused nothing
-happens; the resume update makes the switch. The camera does not fly: the switch is a cut
+Earth. Phase 1 also holds the cloud layer's readiness latch, and phase 2 releases it on the way back to
+the Earth only after the Earth's sources, the cloud map of the cloud mode among them, are set: the Earth
+is shown only once its three maps are loaded and the clouds of the cloud mode are shown, as at start-up,
+however the loads finish. With the cloud mode `off` it waits for the three maps only. A further change
+while a switch is pending only changes the body drawn. While paused nothing happens; the resume update
+makes the switch. The camera does not fly: the switch is a cut
 ([camera.md](camera.md#when-there-is-no-flight)).
 
 **Pixels shaded per redraw** (`globeScreenRect` areas, re-measured with `camera.mjs`; the same in

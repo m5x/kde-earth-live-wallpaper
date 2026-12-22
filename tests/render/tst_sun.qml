@@ -470,6 +470,7 @@ Item {
             const effect = findChild(r.view, "sunEffect");
             compare(effect.hasImage, 1);
             compare(effect.imageMaxV, disc.maxV);
+            compare(effect.imageShare, 0.5, "the 1024 rows fill the upper half of a 2048-row texture");
 
             // North up, not mirrored: 0.4 radii above the centre red, below it green.
             const above = pixelAtDisc(r, 0, 0.4), below = pixelAtDisc(r, 0, -0.4);

@@ -97,23 +97,26 @@ peak, divided by 100, to 1.
 any cell of at least 4 %, plus 1.5° (one cell diagonal, which bilinear filtering spreads), the angle
 capped at 180°. A point farther from both poles has nothing to draw. Without any cell of at least 4 %
 it is −2: nothing to draw anywhere. For upstream's synthetic oval with Kp 7 the bound is 37.954°.
-`capCosOfGrid` computes the same bound from the quantised grid (the picture's rows 0 … 180, read back
-from a local picture): a cell counts from the byte `SPOT_MIN_BYTE` = round(4 · 2.55) = 10 on. For
+`capCosOfGrid` computes the same bound from the quantised grid (`gridOfPicture` reads it back from a
+local picture): a cell counts from the byte `SPOT_MIN_BYTE` = round(4 · 2.55) = 10 on. For
 integer percentages, as NOAA sends them, that is the percentage grid's own bound: 3 % quantises to 8
 and 4 % to 10, while 10 / 2.55 = 3.92 would fall below 4 %.
 
-**The picture** (`combinedRgba`, `bmp24`): one 361×185 opaque 24-bit BMP (BITMAPINFOHEADER, bottom-up
-BGR rows padded to 4 bytes, 200594 bytes), as a `data:image/bmp;base64,…` URL of 267482 characters:
+**The picture** (`combinedRgba`, `bmp24`): one 4096×19 opaque 24-bit BMP (BITMAPINFOHEADER, bottom-up
+BGR rows, 233526 bytes), as a `data:image/bmp;base64,…` URL of 311390 characters:
 
-| Rows | Content |
-|---|---|
-| 0 … 180 | The grid, R = G = B: row y is latitude 90° − y, column x longitude x° E, and column 360 repeats column 0, so that linear filtering across 0°/360° needs no wrap mode (an `Image` texture clamps). |
-| 181, 182 | The ridge of the north and the south oval: columns 1 … 256 hold the magnetic longitudes 0 … 255, column 0 holds 255 and column 257 holds 0 (their wrapped neighbours). The mid colatitude is 16 bits over 0 … 60° in R (high byte) and G (low byte), the width 8 bits over 0 … 12° in B. Columns 258 … 360 are 0. |
-| 183, 184 | The smoothed peak of the north and the south oval, round(peak · 255) in R = G = B, in the same columns. |
+| Columns | Rows | Content |
+|---|---|---|
+| 0 … 3609 | 0 … 18 | The grid, R = G = B, in ten blocks of 361 columns side by side. Row j of block b is the grid's row y = 18 b + j, latitude 90° − y; its column x is longitude x° E, and column 360 repeats column 0, so that linear filtering across 0°/360° needs no wrap mode (an `Image` texture clamps). The last row of a block is the first of the next one. |
+| 3610 … 3867 | 0, 1 | The ridge of the north and the south oval: the second to the 257th of these columns hold the magnetic longitudes 0 … 255, the first holds 255 and the last holds 0 (their wrapped neighbours). The mid colatitude is 16 bits over 0 … 60° in R (high byte) and G (low byte), the width 8 bits over 0 … 12° in B. |
+| 3610 … 3867 | 2, 3 | The smoothed peak of the north and the south oval, round(peak · 255) in R = G = B, in the same columns. |
 
-Opaque 24-bit pixels reach the GPU unchanged (no premultiplication). How the shader samples the
-picture is described in [renderer.md](renderer.md#auroras), its texture and the texture atlas it passes
-through in [renderer.md](renderer.md#textures).
+Every other pixel is black.
+
+The width keeps the picture out of Qt Quick's texture atlas ([renderer.md](renderer.md#textures)). The
+blocks keep the grid's bilinear filtering in one fetch: the four texels around any point of the grid lie
+in one block. Opaque 24-bit pixels reach the GPU unchanged (no premultiplication). How the shader
+samples the picture is described in [renderer.md](renderer.md#auroras).
 
 `textureFromText` runs the whole path and returns `{ url, observationMs, forecastMs, capCos, max }`,
 a small plain object a `WorkerScript` message carries; `max` is the largest cell value.
@@ -291,15 +294,15 @@ with the range:
 
 | Step (ms) | Kp 1 | Kp 7 |
 |---|---|---|
-| `parseOvation` (`JSON.parse` and the grid) | 68 (68–88) | 70 (67–74) |
-| `quantise` | 5 (4–8) | 5 (4–8) |
-| `ridge` | 40 (37–49) | 38 (38–41) |
-| BMP and base64 | 18 (17–41) | 17 (16–19) |
-| `textureFromText` | 149 (142–184) | 152 (134–158) |
-| Worker round trip (request, parse, encode, reply) | 162 (151–203) | 151 (142–162) |
+| `parseOvation` (`JSON.parse` and the grid) | 79 (74–95) | 77 (72–96) |
+| `quantise` | 5 (5–8) | 5 (5–6) |
+| `ridge` | 40 (40–51) | 40 (39–69) |
+| BMP and base64 | 20 (20–65) | 20 (20–21) |
+| `textureFromText` | 152 (143–211) | 152 (138–153) |
+| Worker round trip (request, parse, encode, reply) | 186 (147–216) | 173 (149–186) |
 | GUI event loop's largest gap, idle | 11 (11–11) | 11 (11–11) |
-| … with `textureFromText` on the GUI thread | 154 (151–205) | 162 (152–174) |
-| … with the work in the worker | 11 (11–11) | 11 (11–26) |
+| … with `textureFromText` on the GUI thread | 152 (147–219) | 163 (153–202) |
+| … with the work in the worker | 11 (10–11) | 11 (10–11) |
 
 The gap is that of a 1-ms `Timer`, whose granularity there is 11 ms. On the GUI thread the work would
 stall the event loop by about 150 ms per new file; in the worker the loop's largest gap stays that of
@@ -308,13 +311,13 @@ the reply.
 
 Through the layer, in an `EarthView` on Xvfb (xcb, the OpenGL RHI, Mesa llvmpipe, the same machine),
 seven runs against the loopback server of the tests with the Kp 7 file: the worker round trip, from
-the dispatch to the agent's report of the reply, 204 ms (194–213); the decode of the `data:` URL to
-`Image.Ready` 11 ms (9–11), and none when the same picture is still in the pixmap cache; the GUI event
-loop's largest gap while the request is in flight 19 ms (17–19), against 11 ms idle (the reply, a
-267482-character string, is converted and handled on the GUI thread).
+the dispatch to the agent's report of the reply, 203 ms (193–213); the decode of the `data:` URL to
+`Image.Ready` 11 ms (11–12), and none when the same picture is still in the pixmap cache; the GUI event
+loop's largest gap while the request is in flight 12 ms (11–13), against 11 ms idle (the reply, a
+311390-character string, is converted and handled on the GUI thread).
 
-**Memory:** the `data:` URL is 267482 characters (534964 bytes as UTF-16), held by the agent while a
-forecast is held. The decoded picture is 361 × 185 × 4 = 267140 bytes. The parsed JSON exists only
+**Memory:** the `data:` URL is 311390 characters (622780 bytes as UTF-16), held by the agent while a
+forecast is held. The decoded picture is 4096 × 19 × 4 = 311296 bytes. The parsed JSON exists only
 inside the worker, while it parses.
 
 ## Tests
@@ -327,7 +330,7 @@ inside the worker, while it parses.
 - `tests/node/aurora-worker.test.mjs` (gate step (f)): the worker's message protocol, with a fake
   `WorkerScript` and a fake `XMLHttpRequest`.
 - `tests/qml/tst_aurora.qml` (gate step (g)): Qt Quick evaluates the module to Node's answers, the
-  picture's URL decodes in an `Image` to 361×185, and the worker loads in a `WorkerScript` and answers a
+  picture's URL decodes in an `Image` to 4096×19, and the worker loads in a `WorkerScript` and answers a
   request to a refused loopback port.
 - `tests/clouds/tst_aurora.qml` (gate step (i), run by `tools/clouds-test.sh` against a loopback
   stand-in for NOAA with NOAA's headers, [development.md](development.md#live-aurora-tests)): the

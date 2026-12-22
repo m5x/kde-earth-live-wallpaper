@@ -550,7 +550,10 @@ sampled. The compiled `earth.frag.qsb` is 21615 bytes.
 Upstream's flat aurora on the Earth (`auroraMat` as `applyAurora` sets it up for the Earth: one shell,
 its front faces, additive blending, the colour `colorLow` of layer 0), drawn by `earth.frag`
 `auroraFlat()` from NOAA's OVATION grid ([aurora-data.md](aurora-data.md)). The grid and the ridge of
-both ovals come in one 361×185 picture of `aurora.mjs`, bound to the sampler `auroraMap` (binding 5).
+both ovals come in one 4096×19 picture of `aurora.mjs`, bound to the sampler `auroraMap` (binding 5):
+the grid's 181 rows in ten blocks side by side, each 361 columns wide and 18 steps of latitude high (19
+rows, neighbouring blocks share a row), and the ridge right of them
+([aurora-data.md](aurora-data.md#the-grid-picture)).
 `d`, `tca` and `m` are the pixel's ray and its closest approach ([Per-pixel work](#per-pixel-work)),
 `t` in the noise arguments is `auroraTime`, and `noiseₙ` is upstream's value noise with its lattice
 wrapped in x after `n` cells:
@@ -559,7 +562,8 @@ wrapped in x after `n` cells:
 R       = AURORA_RADIUS = 1.010                      // upstream's SphereGeometry(1.010, …)
 X       = camPos + (tca − sqrt(R² − m²)) · d          // the ray's near intersection with the shell
 P       = X / R,  sP = P · sunDir
-grid    = auroraMap at u = (lon + 0.5) / 361, v = (clamp(90 − lat, 0, 180) + 0.5) / 185   // bilinear
+row     = clamp(90 − lat, 0, 180),  b = min(floor(row / 18), 9)                            // block
+grid    = auroraMap at u = (361 b + lon + 0.5) / 4096, v = (row − 18 b + 0.5) / 19          // bilinear
 I       = smoothstep(0.04, 0.45, grid)
 pole    = P · poleN > 0 ? poleN : poleS
 c       = acos(P · pole),  q1 = normalize(pole × (|pole.y| < 0.99 ? ŷ : x̂))
@@ -805,10 +809,11 @@ star setting behind the limb fades continuously, and a star just outside the lit
 glow.
 
 **Star records.** `contents/textures/star-table.png` holds 9096 stars, sorted by V magnitude, in an
-opaque 8-bit RGB image of 384×72 texels: 128 records per row, 3 texels each — RA as
+opaque 8-bit RGB image of 4096×7 texels: 1365 records per row, 3 texels each — RA as
 `round(RA / 360° · 2^24) mod 2^24` and Dec as `round((Dec + 90°) / 180° · (2^24 − 1))` (24 bits, red
 the high byte), then `[round((V + 2) · 25), round((B−V + 0.5) · 100), 0]`; the positions are at the
 epoch J2030.0 in the J2000.0 equinox (`data/sky-tables.mjs`, [development.md](development.md#night-sky-data)).
+The width keeps the image out of Qt Quick's texture atlas ([Textures](#textures)).
 The image is loaded with `smooth: false` and `mipmap: false` and sampled at texel centres, so the
 vertex shader reads the bytes exactly.
 
@@ -900,8 +905,8 @@ Out, which moves its image by up to 579 px against its direction from the Earth'
 **The Moon.** A lit, textured disc drawn by `shaders/body.frag` on a `ShaderEffect` sized to the
 Moon's screen rectangle (the sphere-rect rule of `globeScreenRect` with a 2 px pad, clamped to the
 item): per pixel the view ray against the unit sphere in Moon radii, with the limb coverage of
-`earth.frag`; the hit point mapped to the equirectangular map `moon-sky.jpg` (longitude 0 at the
-centre, east to the right) with one `textureLod` tap at the level of detail of the pixel's footprint;
+`earth.frag`; the hit point mapped to the equirectangular Moon map (longitude 0 at the
+centre, east to the right), read at the level of detail of the pixel's footprint;
 the colour decoded to linear light and lit with upstream's body material (Earth Now `planetMat` with
 the Moon's values of `moonMat`): Minnaert light with `rough` = 0.55 and the night-side ambient
 (0.0045, 0.006, 0.009), without earthshine. The uniforms (`skybodies.mjs` `skyMoon()`) are in Moon
@@ -916,7 +921,15 @@ coverage (`earthPos`, `earthRadius` in Moon radii) and draws
 `vec4(colour · a, a)` with `a = coverage · (1 − earthCoverage)`, so no pixel of the Earth's disc
 changes and the Moon sets behind the limb with an antialiased edge. The Moon is drawn by day too.
 
-**The Moon map.** `contents/textures/moon-sky.jpg` (1024×512, [Textures](#textures)) is an invisible
+**The Moon map.** `contents/textures/moon-sky.jpg` holds a 1024×512 map as its northern and its southern
+half side by side, 2048×256 pixels, which keeps the picture out of Qt Quick's texture atlas
+([Textures](#textures)) with the map's own texels at every mip level. `body.frag` reads it with the
+uniform `mapHalves` 1 (`mapTexSize` is the whole map's size; the maps of the other bodies are whole
+maps, `mapHalves` 0): one `textureLod` tap where both mip levels it blends lie clear of the halves'
+edges. Within a texel of the equator the rows to blend lie in different halves, so it takes one tap per
+half and level at the rows' centres and blends them with the filter's weights; on the levels with a
+single row it averages the two halves. Measured against the whole map in one picture, on discs of 4 to
+1300 px from three sides, no pixel differs by more than 2 of 255. The map is an invisible
 mipmapped `Image`, bound to the body sampler only; the ring sampler holds Qt's dummy texture
 ([Other bodies](#other-bodies), Samplers). It is requested in the first update at which the Moon is in frame and visible (any
 part of its disc not hidden by the Earth) and kept from then on while the night sky is on; reaching
@@ -983,7 +996,7 @@ one Moon geometry for both. The globe is drawn by `earth.frag` with the same cam
   disc its premultiplied output is transparent. The night sky's Moon is not drawn in this view and its
   map is not requested there (`SkyBodies.moonSuppressed`); the Moon's name, with the constellations
   on, stays and is anchored to the same Moon.
-- **Its map:** the night sky's Moon map, `moon-sky.jpg` (1024×512 with mipmaps), in an invisible
+- **Its map:** the night sky's Moon map, `moon-sky.jpg` (its halves side by side, with mipmaps), in an invisible
   `Image` (`viewMoonImage`) whose source is set only while the last scheduler update showed the view
   and is cleared on leaving it, bound to the body sampler only; the ring sampler holds Qt's dummy
   texture ([Other bodies](#other-bodies), Samplers). Reaching `Image.Ready` asks for one update, from which the Moon is
@@ -1087,7 +1100,7 @@ deep-sky objects as Earth Now draws them (`web/index.html` lines 1668–1811, `b
 object exists and `skylayout.mjs` is not evaluated.
 
 **Figure lines.** `contents/textures/sky-lines.png` holds the 743 segments of the figures in an opaque
-8-bit RGB image of 384×8 texels: 96 segments per row, 4 texels each, RA and Dec of the start and of the
+8-bit RGB image of 4096×1 texels: 1024 segments per row, 4 texels each, RA and Dec of the start and of the
 end (J2000.0) in the star records' 24-bit form ([development.md](development.md#night-sky-data)). One
 `ShaderEffect` (`skyLines`) draws them as one `GridMesh` of resolution `(4·743 − 1, 1)`, 5,944
 vertices in one draw call, with `shaders/skylines.vert` and `shaders/skylines.frag`:
@@ -1408,11 +1421,13 @@ exceeds 40 % of the width) and gives `EarthView.sunImageDisc` (`{ center, radius
 width, height }`; radius 0 while none is shown). The sampler `sunImage` is bound to the shown `Image`,
 and the uniforms `hasImage`, `imageCenter`, `imageRadius` and `imageMaxV` come from that disc, latched
 with each update. With `hasImage` 1 (a plausible disc shown, its `Image` ready) the disc is
-`srgbToLinear(textureLod(sunImage, (u, min(v, imageMaxV)), 0)) · 1.08` with `(u, v) = imageCenter +
+`srgbToLinear(textureLod(sunImage, (u, min(v, imageMaxV) · imageShare), 0)) · 1.08` with `(u, v) = imageCenter +
 (vP.x, −vP.y) · imageRadius` (upstream's SDO branch), the corona stays, and the granulation's pacing
 term is off. `imageMaxV` is the centre of the disc's last texel row (994.5 / 1024 on SDO's picture,
 whose disc ends at row 994), so bilinear filtering never reaches the caption SDO burns into rows
-995–1005. A picture without a plausible disc is not shown: the procedural disc is drawn. While no
+995–1005. The texture is 2048 rows high, with the picture in its upper rows, which keeps it out of Qt
+Quick's texture atlas ([Textures](#textures), [sun-image.md](sun-image.md#the-texture)); `imageShare` is
+the picture's share of that height (0.5 for SDO's picture). A picture without a plausible disc is not shown: the procedural disc is drawn. While no
 picture is shown the sampler is bound to an `Image` that never loads, and Qt binds its 128×128
 transparent dummy texture (qtdeclarative `qsgrhishadereffectnode.cpp` `updateSampledImage`); the
 procedural branch samples no texture.
@@ -1485,7 +1500,7 @@ variant.
 `precision highp int` for the whole shader, so the lunar-eclipse term, the ray–sphere and the
 ray–plane intersections all run at full precision; it carries `GL_EXT_shader_texture_lod`
 (`texture2DLodEXT` for the body map and the ring strip), and its GLSL 120 variant
-`GL_ARB_shader_texture_lod`. The compiled file is 11990 bytes. `sun.frag.qsb` (5154 bytes) is
+`GL_ARB_shader_texture_lod`. The compiled file is 13920 bytes. `sun.frag.qsb` (5209 bytes) is
 `highp` in the same way: its GLSL 100 es variant declares `precision highp float` and `highp int`, so
 the granulation's phase (up to 1e5 s) and the arguments of the hash's `sin` keep full precision (a
 `mediump` `sin` of such arguments would destroy the hash); it carries `GL_EXT_shader_texture_lod`
@@ -1521,7 +1536,7 @@ the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](c
 | `night-linear.png` | 1746305 | 4096×2048 | RGB (linear light) | `night.jpg`, converted from sRGB to linear light (8-bit), lossless PNG without colour chunks |
 | `normal-specular.png` | 1731890 | 2048×1024 | R = normal x, G = normal y, B = ocean mask | `normal.jpg` (red, green) and `specular.jpg` (red), lossless PNG |
 | `clouds.jpg` | 671893 | 2048×1024 | grey = cloud coverage | the alpha channel of `clouds.png`, greyscale JPEG quality 90 |
-| `moon-sky.jpg` | 160614 | 1024×512 | RGB (sRGB) | Solar System Scope's `8k_moon.jpg` (CC BY 4.0, not Earth Now's), 8192×4096, resized in linear light (Lanczos), JPEG quality 86 |
+| `moon-sky.jpg` | 160629 | 2048×256 | RGB (sRGB) | Solar System Scope's `8k_moon.jpg` (CC BY 4.0, not Earth Now's), 8192×4096, resized to 1024×512 in linear light (Lanczos), the northern and the southern half side by side, JPEG quality 86 |
 
 The maps of [the bodies shown instead of the Earth](#other-bodies) are in
 `package/contents/textures/planets/`, with upstream's file names; each is loaded only while its body
@@ -1571,12 +1586,12 @@ equals the KTX header's `imageSize`:
 
 | Night-sky item | Size | Bytes |
 |---|---|---|
-| `star-table.png` | 384×72, RGBA8, 1 level | 110592 (0.11 MB) |
+| `star-table.png` | 4096×7, RGBA8, 1 level | 114688 (0.11 MB) |
 | Star meshes, vertices | 65,536 + 7,232 | 1164288 (1.16 MB) |
 | Star meshes, indices | 65,538 + 7,234 | 145544 (0.15 MB) |
-| Night sky before the first dark update, per screen | | 1420424 (1.35 MiB, 1.42 MB) |
+| Night sky before the first dark update, per screen | | 1424520 (1.36 MiB, 1.42 MB) |
 | `milkyway.ktx` | 4096×2048, BC1, 1 level | 4194304 (4.00 MiB, 4.19 MB) |
-| Night sky with the Milky Way map, per screen | | 5614728 (5.35 MiB, 5.61 MB) |
+| Night sky with the Milky Way map, per screen | | 5618824 (5.36 MiB, 5.62 MB) |
 
 The Moon adds, once it has been in view, its map with a full mip chain and, once drawn, Qt's
 128×128 dummy texture in the ring sampler of its `ShaderEffect` ([Other bodies](#other-bodies),
@@ -1584,9 +1599,9 @@ Samplers; the planets hold no texture):
 
 | Night-sky item | Size | Bytes |
 |---|---|---|
-| `moon-sky.jpg` | 1024×512, RGBA8, 11 levels | 2796204 (2.67 MiB, 2.80 MB) |
+| `moon-sky.jpg` | 2048×256, RGBA8, 12 levels | 2796220 (2.67 MiB, 2.80 MB) |
 | Ring sampler's dummy texture | 128×128, RGBA8, 1 level | 65536 (0.07 MB) |
-| The Moon, per screen | | 2861740 (2.73 MiB, 2.86 MB) |
+| The Moon, per screen | | 2861756 (2.73 MiB, 2.86 MB) |
 
 Qt creates the dummy texture on the effect's material the first time the material is drawn with a
 sampler that has no texture, and deletes it with the material, that is with the item's scene-graph
@@ -1627,29 +1642,29 @@ The cloud map adds, per cloud mode:
 
 | Cloud mode | Cloud texture | Cloud bytes | Total per screen, night sky off | Night sky on, before the first dark update | Night sky on, Milky Way map loaded |
 |---|---|---|---|---|---|
-| `off` | Qt's dummy texture, 128×128, 1 level | 65536 (0.07 MB) | 100728836 (100.7 MB) | 102149260 (102.1 MB) | 106343564 (106.3 MB) |
-| `bundled`, or `live` before the first live map | `clouds.jpg`, 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) | 113268536 (113.3 MB) | 117462840 (117.5 MB) |
-| `live`, most views | live map 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) | 113268536 (113.3 MB) | 117462840 (117.5 MB) |
-| `live`, close views (zoom above 1.5) | live map 4096×2048, 13 levels | 44739244 (42.7 MiB) | 145402544 (145.4 MB) | 146822968 (146.8 MB) | 151017272 (151.0 MB) |
+| `off` | Qt's dummy texture, 128×128, 1 level | 65536 (0.07 MB) | 100728836 (100.7 MB) | 102153356 (102.2 MB) | 106347660 (106.3 MB) |
+| `bundled`, or `live` before the first live map | `clouds.jpg`, 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) | 113272632 (113.3 MB) | 117466936 (117.5 MB) |
+| `live`, most views | live map 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) | 113272632 (113.3 MB) | 117466936 (117.5 MB) |
+| `live`, close views (zoom above 1.5) | live map 4096×2048, 13 levels | 44739244 (42.7 MiB) | 145402544 (145.4 MB) | 146827064 (146.8 MB) | 151021368 (151.0 MB) |
 
 [decisions.md](decisions.md) sets two budgets of GPU memory per screen: at most 125 MB in views up to
 zoom 1.5 and at most 155 MB in close views (zoom above 1.5); the night sky with the Milky Way map
 and the Moon map counts toward them. Without the constellations, without clouds, with the bundled map
 and with the 2048×1024 live map the total is at most 117.5 MB with the Milky Way map loaded (113.3 MB
 before it, 111.8 MB with the night sky off), within the 125 MB budget by 7.5 MB; with the Moon map
-loaded too it is 120.3 MB (120324580 bytes), within the budget by 4.7 MB (109.2 MB without clouds). In
-close views the 4096×2048 live map brings the total to 151.0 MB (151017272 bytes) with the Milky Way
+loaded too it is 120.3 MB (120328692 bytes), within the budget by 4.7 MB (109.2 MB without clouds). In
+close views the 4096×2048 live map brings the total to 151.0 MB (151021368 bytes) with the Milky Way
 map loaded, within the 155 MB budget by 4.0 MB, 146.8 MB before the Milky Way map and 145.4 MB with
-the night sky off; with the Moon map loaded too it is 153.9 MB (153879012 bytes), within the budget by
+the night sky off; with the Moon map loaded too it is 153.9 MB (153883124 bytes), within the budget by
 1.1 MB. With the Earth's dummy texture held (above) these totals with a cloud map become 111.9 MB with
-the night sky off and 120.4 MB (120390116 bytes) with the Moon map, within the 125 MB budget by
-4.6 MB, and in close views 145.5, 146.9 and 151.1 MB (151082808 bytes, within the 155 MB budget by
+the night sky off and 120.4 MB (120394228 bytes) with the Moon map, within the 125 MB budget by
+4.6 MB, and in close views 145.5, 146.9 and 151.1 MB (151086904 bytes, within the 155 MB budget by
 3.9 MB); the other figures and margins are unchanged at one decimal. With the bodies' and the Sun's
 dummy textures held as well (above), 131072 bytes (0.13 MB) more, the totals with a cloud map are
 112.0 MB with the night sky off, 113.5 MB before the first dark update and 117.7 MB with the Milky
-Way map (within the 125 MB budget by 7.3 MB), 120.5 MB (120521188 bytes) with the Moon map too,
+Way map (within the 125 MB budget by 7.3 MB), 120.5 MB (120525300 bytes) with the Moon map too,
 within the budget by 4.5 MB (109.3 MB without clouds), and in close views 145.6, 147.0 and 151.2 MB
-(151213880 bytes, within the 155 MB budget by 3.8 MB) and 154.1 MB (154075620 bytes) with the Moon
+(151217976 bytes, within the 155 MB budget by 3.8 MB) and 154.1 MB (154079732 bytes) with the Moon
 map too, within the budget by 0.9 MB.
 
 In the [Earth & Moon view](#the-earth--moon-views-moon) the Moon map is loaded for the view's Moon,
@@ -1657,7 +1672,7 @@ with the night sky on or off, and the live cloud map is the 2048×1024 one (the 
 far below 1.5, [clouds.md](clouds.md)). When the night sky's Moon already holds the map, the view's
 Moon `Image` of the same file uses the same GPU texture, so the map counts once: measured with an
 apitrace trace on llvmpipe of a Whole Earth view whose night-sky Moon was drawn, switched to the
-Earth & Moon view, which uploads one 1024×512 texture, as many as a run that starts in the view. The
+Earth & Moon view, which uploads one texture of the map, as many as a run that starts in the view. The
 view's Moon adds its own dummy texture in its ring sampler (65536 bytes). The same trace uploads one
 128×128 texture with the view's Moon's first frame, keeps the night sky's Moon's, and deletes the
 view's Moon's on the return to Whole Earth; a run that starts in the view uploads one for the Moon.
@@ -1665,16 +1680,16 @@ The view's totals per screen, with one Moon dummy texture:
 
 | Cloud mode | Night sky off | Night sky on, before the first dark update | Milky Way map loaded | Milky Way map and constellations |
 |---|---|---|---|---|
-| `off` | 103590576 (103.6 MB) | 105011000 (105.0 MB) | 109205304 (109.2 MB) | 109776652 (109.8 MB) |
-| `bundled` or `live` | 114709852 (114.7 MB) | 116130276 (116.1 MB) | 120324580 (120.3 MB) | 120895928 (120.9 MB) |
+| `off` | 103590592 (103.6 MB) | 105015112 (105.0 MB) | 109209416 (109.2 MB) | 109784860 (109.8 MB) |
+| `bundled` or `live` | 114709868 (114.7 MB) | 116134388 (116.1 MB) | 120328692 (120.3 MB) | 120904136 (120.9 MB) |
 
 After a switch from a view whose night-sky Moon was drawn, both Moons' dummy textures are held with
-the night sky on, 65536 bytes more: at most 120961464 bytes (121.0 MB) with the bundled or a
+the night sky on, 65536 bytes more: at most 120969672 bytes (121.0 MB) with the bundled or a
 2048×1024 live map, the Milky Way map and the constellations. All are within the 125 MB budget, by
 4.1 MB at the least with one dummy texture and 4.0 MB with both; the Earth's dummy texture, when
-held (above), adds 0.07 MB more, at most 121027000 bytes
+held (above), adds 0.07 MB more, at most 121035208 bytes
 (121.0 MB), within the budget by 4.0 MB, and the bodies' and the Sun's, when held (above), 0.13 MB
-more, at most 121158072 bytes (121.2 MB), within the budget by 3.8 MB. Leaving the view clears its
+more, at most 121166280 bytes (121.2 MB), within the budget by 3.8 MB. Leaving the view clears its
 map's source and releases its Moon's dummy texture; back in a close view the totals are those above:
 151.0 MB with the Milky Way map, at most 153.9 MB while the night sky's Moon holds its map, 154.5 MB
 with the constellations too, within the 155 MB budget, and up to 0.20 MB higher with the held dummy
@@ -1684,10 +1699,10 @@ The constellations add, while they and the night sky are on:
 
 | Constellations item | Size | Bytes |
 |---|---|---|
-| `sky-lines.png` | 384×8, RGBA8, 1 level | 12288 (0.01 MB) |
+| `sky-lines.png` | 4096×1, RGBA8, 1 level | 16384 (0.02 MB) |
 | Line mesh, vertices and indices | 5,944 and 5,946 | 95104 + 11892 (0.11 MB) |
 | Glyph cache | two single-channel textures, one per font weight | 452064 (0.45 MB) |
-| Constellations, per screen | | 571348 (0.57 MB) |
+| Constellations, per screen | | 575444 (0.58 MB) |
 
 The glyph cache is Qt Quick's distance-field cache (qtdeclarative
 `src/quick/scenegraph/qsgrhidistancefieldglyphcache.cpp`): one `RED_OR_ALPHA8` texture (one byte per
@@ -1697,16 +1712,16 @@ larger when a new glyph does not fit. Measured with apitrace traces of the night
 of the Moon and the planets drawn: two textures, 1026×120 and 1869×176 texels in the largest run and
 777×174 and 877×221 in the smallest (0.33 to 0.45 MB; the packing order varies between runs and
 outweighs the names' glyphs), the larger total given above. With the constellations on, the totals
-with the Milky Way and Moon maps loaded become 109.8 MB without clouds, 120.9 MB (120895928 bytes) with
-the bundled or a 2048×1024 live map (within the 125 MB budget by 4.1 MB) and 154.5 MB (154450360
+with the Milky Way and Moon maps loaded become 109.8 MB without clouds, 120.9 MB (120904136 bytes) with
+the bundled or a 2048×1024 live map (within the 125 MB budget by 4.1 MB) and 154.5 MB (154458568
 bytes) in close views with the 4096×2048 live map (within the 155 MB budget by 0.5 MB); without the
 Moon map they are 106.9, 118.0 and 151.6 MB, and before the first dark update with the Moon map
 105.6, 116.7 and 150.3 MB, all within the budgets. With the Earth's dummy texture held the totals
-with a cloud map are 0.07 MB higher, 121.0 MB (120961464 bytes, within the 125 MB budget by 4.0 MB)
-and 154.5 MB (154515896 bytes, within the 155 MB budget by 0.5 MB) with the Milky Way and Moon maps;
-with the bodies' and the Sun's dummy textures held too (above), 0.13 MB more, 121.1 MB (121092536
-bytes, within the 125 MB budget by 3.9 MB) and 154.6 MB (154646968 bytes, within the 155 MB budget
-by 0.4 MB).
+with a cloud map are 0.07 MB higher, 121.0 MB (120969672 bytes, within the 125 MB budget by 4.0 MB)
+and 154.5 MB (154524104 bytes, within the 155 MB budget by 0.5 MB) with the Milky Way and Moon maps;
+with the bodies' and the Sun's dummy textures held too (above), 0.13 MB more, 121.1 MB (121100744
+bytes, within the 125 MB budget by 3.9 MB) and 154.7 MB (154655176 bytes, within the 155 MB budget
+by 0.3 MB).
 
 With [another body](#other-bodies) shown, the view holds that body's map instead of the Earth's
 three maps and its cloud map (the body map with a full mip chain, the ring strip as one level of
@@ -1722,20 +1737,20 @@ and the view's destruction deletes it. Once the view has drawn the Earth without
 aurora grid it also keeps the Earth's dummy texture, and once it has drawn the Sun without a picture the Sun's (below),
 each 65536 bytes (0.07 MB) more than each total below; Saturn's totals are 65536 bytes higher too
 once a body without rings has been drawn. With all of them held, the totals with the Milky Way map
-and the constellations are at most 51121928 bytes (51.1 MB) for the Moon, Mars and Jupiter,
-51154696 bytes (51.2 MB) for Saturn and 17567496 bytes (17.6 MB) for Mercury, Venus, Uranus and
+and the constellations are at most 51130120 bytes (51.1 MB) for the Moon, Mars and Jupiter,
+51162888 bytes (51.2 MB) for Saturn and 17575688 bytes (17.6 MB) for Mercury, Venus, Uranus and
 Neptune:
 
 | Body | Maps | Night sky off | Night sky on, before the first dark update | Milky Way map loaded | Milky Way map and constellations |
 |---|---|---|---|---|---|
-| Moon, Mars, Jupiter | 4096×2048, 13 levels, and the dummy texture (65536) | 44804780 (44.8 MB) | 46225204 (46.2 MB) | 50419508 (50.4 MB) | 50990856 (51.0 MB) |
-| Saturn | 4096×2048, 13 levels, and the ring strip 2048×4, 1 level (32768) | 44772012 (44.8 MB) | 46192436 (46.2 MB) | 50386740 (50.4 MB) | 50958088 (51.0 MB) |
-| Mercury, Venus, Uranus, Neptune | 2048×1024, 12 levels, and the dummy texture (65536) | 11250348 (11.3 MB) | 12670772 (12.7 MB) | 16865076 (16.9 MB) | 17436424 (17.4 MB) |
+| Moon, Mars, Jupiter | 4096×2048, 13 levels, and the dummy texture (65536) | 44804780 (44.8 MB) | 46229300 (46.2 MB) | 50423604 (50.4 MB) | 50999048 (51.0 MB) |
+| Saturn | 4096×2048, 13 levels, and the ring strip 2048×4, 1 level (32768) | 44772012 (44.8 MB) | 46196532 (46.2 MB) | 50390836 (50.4 MB) | 50966280 (51.0 MB) |
+| Mercury, Venus, Uranus, Neptune | 2048×1024, 12 levels, and the dummy texture (65536) | 11250348 (11.3 MB) | 12674868 (12.7 MB) | 16869172 (16.9 MB) | 17444616 (17.4 MB) |
 
 With [the Sun](#the-sun) shown the view holds no map: without a picture the item's sampler is bound
 to Qt's 128×128 transparent dummy texture, one level of RGBA8, 65536 bytes (0.07 MB) per screen; with
-the night sky on before the first dark update 1485960 bytes (1.49 MB), with the constellations too
-2057308 bytes (2.06 MB). The Sun's sky is never dark, so the Milky Way map is never loaded. The Sun's
+the night sky on before the first dark update 1490056 bytes (1.49 MB), with the constellations too
+2065500 bytes (2.07 MB). The Sun's sky is never dark, so the Milky Way map is never loaded. The Sun's
 `ShaderEffect` (`sunEffect`) creates its dummy texture with the first Sun frame drawn without a
 picture and, computed from the sources above, keeps it until its item has an empty rectangle or the
 view is destroyed. Measured with apitrace traces of a Whole Earth view on llvmpipe: the Sun uploads
@@ -1743,8 +1758,8 @@ one 128×128 texture with its first frame, shown first or after Mars; Mars and t
 afterwards keep it, and the view's destruction deletes it. Once the view has drawn the Earth without a
 cloud map or without an aurora grid, the Earth's dummy texture, and once it has drawn a body without rings, the
 bodies' (above), each add 65536 bytes (0.07 MB) to each of the Sun's totals: with both, at most
-196608 bytes (0.20 MB) with the night sky off, 1617032 bytes (1.62 MB) before the first dark update
-and 2188380 bytes (2.19 MB) with the constellations. [The live image](sun-image.md) is not waited
+196608 bytes (0.20 MB) with the night sky off, 1621128 bytes (1.62 MB) before the first dark update
+and 2196572 bytes (2.20 MB) with the constellations. [The live image](sun-image.md) is not waited
 for, so the Sun's first frame is drawn without it and creates the dummy texture; the picture is
 held next to the dummy texture, only while the Sun is shown with it. Measured: the picture is
 uploaded after the procedural frames without deleting the dummy texture, and leaving the Sun deletes
@@ -1754,24 +1769,24 @@ and the Sun's dummy texture:
 
 | Sun item | Size | Bytes |
 |---|---|---|
-| SDO picture | 1024×1024, RGBA8, 1 level | 4194304 (4.19 MB) |
-| The Sun with the picture and its dummy texture, night sky off, per screen | | 4259840 (4.26 MB) |
-| Night sky on, before the first dark update | | 5680264 (5.68 MB) |
-| Night sky on, with the constellations | | 6251612 (6.25 MB) |
+| SDO picture (1024×1024 in the upper half) | 1024×2048, RGBA8, 1 level | 8388608 (8.39 MB) |
+| The Sun with the picture and its dummy texture, night sky off, per screen | | 8454144 (8.45 MB) |
+| Night sky on, before the first dark update | | 9878664 (9.88 MB) |
+| Night sky on, with the constellations | | 10454108 (10.45 MB) |
 
-The Earth's and the bodies' dummy textures, when held, add 65536 bytes each: at most 4390912,
-5811336 and 6382684 bytes (4.39, 5.81 and 6.38 MB). At a commit the old and the new picture exist
-together around that scene-graph synchronisation: 8454144 bytes (8.45 MB) with the Sun's dummy
-texture and the night sky off, 10445916 bytes (10.45 MB) with the night sky and the constellations,
+The Earth's and the bodies' dummy textures, when held, add 65536 bytes each: at most 8585216,
+10009736 and 10585180 bytes (8.59, 10.01 and 10.59 MB). At a commit the old and the new picture exist
+together around that scene-graph synchronisation: 16842752 bytes (16.84 MB) with the Sun's dummy
+texture and the night sky off, 18842716 bytes (18.84 MB) with the night sky and the constellations,
 and up to 131072 bytes (0.13 MB) more with the Earth's and the bodies' dummy textures. In main
-memory Qt Quick's pixmap cache keeps the decoded picture as a 32-bit image, 4194304 bytes (4 MiB) once per process, and another while a new one loads; its 4 MiB is above Qt
+memory Qt Quick's pixmap cache keeps the decoded picture as a 32-bit image, 8388608 bytes (8 MiB) once per process, and another while a new one loads; its 8 MiB is above Qt
 Quick's 2 MiB cache of unreferenced pixmaps, so a released picture is not kept.
 
 Every body and the Sun are within the 125 MB budget in every view, by 73.8 MB at the least (Saturn
-with all three dummy textures held, 125000000 − 51154696 = 73845304 bytes), and well below the
+with all three dummy textures held, 125000000 − 51162888 = 73837112 bytes), and well below the
 Earth's totals. A switch between the Earth and a body never holds both sets (the two-phase switch of
 [Other bodies](#other-bodies)): its peak is the larger set, the Earth's, whose totals are given above
-(at most 154646968 bytes, 154.6 MB, in a close view with the 4096×2048 live map, the Milky Way and
+(at most 154655176 bytes, 154.7 MB, in a close view with the 4096×2048 live map, the Milky Way and
 Moon maps, the constellations and the Earth's, the bodies' and the Sun's dummy textures held); the
 night-sky items and the held dummy textures stay loaded across the switch and count in both. When the GPU
 memory is actually released is to be confirmed on real hardware ([measurement.md](measurement.md)).
@@ -1786,18 +1801,18 @@ scene-graph synchronisation: 2 × 11184812 bytes (123.0 MB in total) from the bu
 2 × 44739244 bytes (190.1 MB) between two 4096×2048 maps. Against the budgets, 123.0 MB is within the
 125 MB budget of views up to zoom 1.5 by 2.0 MB, 156.6 MB is above both budgets, and 190.1 MB is
 above the 155 MB budget of close views. With the night sky on, each peak is 1.42 MB higher before the
-first dark update, 124.5 MB, 158.0 MB and 191.6 MB, and 5.61 MB higher with the Milky Way map loaded,
-128.6 MB, 162.2 MB and 195.8 MB; the Moon, once drawn, adds 2.86 MB, its map and its dummy texture
+first dark update, 124.5 MB, 158.0 MB and 191.6 MB, and 5.62 MB higher with the Milky Way map loaded,
+128.7 MB, 162.2 MB and 195.8 MB; the Moon, once drawn, adds 2.86 MB, its map and its dummy texture
 (131.5 MB, 165.1 MB and 198.6 MB with the Milky Way map, 127.3 MB, 160.9 MB and 194.4 MB before the
-first dark update) and the constellations 0.57 MB to each. In the Earth & Moon view, which always
+first dark update) and the constellations 0.58 MB to each. In the Earth & Moon view, which always
 holds the Moon map and its Moon's dummy texture, the swap from the bundled to a 2048×1024 live map
 peaks at 125.9 MB with the night sky off (above the 125 MB budget by 0.9 MB), 127.3 MB before the
 first dark update, 131.5 MB with the Milky Way map and 132.1 MB with the constellations too, each
 0.07 MB higher with the night sky on while the night sky's Moon holds its dummy texture too. The swap
 to a 2048×1024 live map stays within the 125 MB budget
 before the first dark update while the Moon map is not loaded and the constellations are off (by
-0.5 MB; 125.02 MB with the constellations' larger measured glyph cache) and is above it with the
-Milky Way map or the Moon map loaded (127.3 MB with the Moon alone, 128.6 MB with the Milky Way
+0.5 MB; 125.03 MB with the constellations' larger measured glyph cache) and is above it with the
+Milky Way map or the Moon map loaded (127.3 MB with the Moon alone, 128.7 MB with the Milky Way
 map, 132.1 MB with both and the constellations); every other peak is above the same budgets as the
 peak it raises. Once the view holds the Earth's dummy texture (above), it
 raises each peak by 0.07 MB: the swap from the bundled to a 2048×1024 live map peaks at 123.1 MB,
@@ -1805,9 +1820,9 @@ within the 125 MB budget by 1.9 MB, and at 124.5 MB before the first dark update
 is not loaded and the constellations are off, within it by 0.5 MB, and in the Earth & Moon view at 126.0 MB with the night sky off, above the budget by 1.0 MB;
 no peak crosses a budget. The bodies' and the Sun's dummy textures, when held (above), raise each
 peak by 0.07 MB each: with all three dummy textures held the swap from the bundled to a 2048×1024
-live map peaks at 123.2 MB (123229532 bytes), within the 125 MB budget by 1.8 MB, and at 124.6 MB
-(124649956 bytes) before the first dark update while the Moon map is not loaded and the
-constellations are off, within it by 0.4 MB, and in the Earth & Moon view at 126.1 MB (126091272
+live map peaks at 123.2 MB (123229532 bytes), within the 125 MB budget by 1.8 MB, and at 124.7 MB
+(124654052 bytes) before the first dark update while the Moon map is not loaded and the
+constellations are off, within it by 0.3 MB, and in the Earth & Moon view at 126.1 MB (126091288
 bytes) with the night sky off, above the budget by 1.1 MB; no peak crosses a budget. When the GPU
 memory is actually released is to be confirmed on real hardware.
 
@@ -1817,57 +1832,68 @@ sampler holds the Earth's dummy texture (above), shared with the cloud sampler i
 
 | Aurora item | Size | Bytes |
 |---|---|---|
-| Grid picture (`aurora.mjs`, `mipmap: false`) | 361×185, RGBA8, 1 level | 267140 (0.27 MB) |
+| Grid picture (`aurora.mjs`, `mipmap: false`) | 4096×19, RGBA8, 1 level | 311296 (0.31 MB) |
 | Without a grid: the Earth's dummy texture | 128×128, RGBA8, 1 level | 65536 (0.07 MB) |
-| Qt Quick's texture atlas, when the grid allocates it (below) | 4096×4096, RGBA8, 1 level | 67108864 (67.1 MB) |
-
-Measured with apitrace traces of a 3840×2160 Whole Earth view on llvmpipe, the grid is one
-`glTexImage2D(GL_RGBA, 361, 185)` of one level. Its picture is small enough for Qt Quick's texture
-atlas (`qquickpixmapcache.cpp` `QQuickDefaultTextureFactory::createTexture`, `TextureCanUseAtlas`;
-`qsgrhiatlastexture.cpp`: the atlas is the next power of two of the window's size, at least 512, and
-takes images up to half of it), so Qt uploads it into the atlas first and the `ShaderEffect` takes
-its own copy (`removedFromAtlas`, a `glCopyTexSubImage2D` out of the atlas). The atlas is one texture,
-4096×4096 RGBA8 for a window larger than 2048 pixels on a side, allocated by the first such image of
-the window and kept until the window is destroyed. The traces show it allocated by the grid in a view
-with the night sky off, by the star table (`star-table.png`) with the night sky on, the grid then
-taking a region of the same atlas, and in the Earth & Moon view by the view's Moon map before the
-grid. No other total in this section counts the atlas.
 
 A committed grid's own texture is kept after a newer grid is committed or the grid is released
 (auroras off, another body shown): the released picture stays in Qt Quick's pixmap cache, whose
 unreferenced entries expire by a 30 s timer that removes a quarter of their cost per tick
 (`qquickpixmapcache.cpp`, `CACHE_EXPIRE_TIME`), and its texture is deleted with the next frame after
-that. Measured, the old grid's texture was deleted 35 to 40 s after the commit; each commit allocates
-the new grid's texture and a new region of the atlas. The commit peak is therefore 2 × 267140 =
-534280 bytes (0.53 MB) for up to about a minute, once per file (every 30 minutes at the most). The
-totals per screen with a grid committed and the Earth's dummy texture held, without and with the
-atlas:
+that. Measured, the old grid's texture was deleted 35 to 40 s after the commit. The commit peak is
+therefore 2 × 311296 = 622592 bytes (0.62 MB) for up to about a minute, once per file (every 30 minutes
+at the most). The totals per screen with a grid committed and the Earth's dummy texture held:
 
-| Case | With the grid | During a commit | With the atlas the grid allocates | During a commit, with the atlas |
-|---|---|---|---|---|
-| Night sky off, cloud mode `off` | 100995976 (101.0 MB) | 101263116 (101.3 MB) | 168104840 (168.1 MB) | 168371980 (168.4 MB) |
-| Night sky off, bundled or 2048×1024 live map | 112180788 (112.2 MB) | 112447928 (112.4 MB) | 179289652 (179.3 MB) | 179556792 (179.6 MB) |
-| Night sky off, close views, 4096×2048 live map | 145735220 (145.7 MB) | 146002360 (146.0 MB) | 212844084 (212.8 MB) | 213111224 (213.1 MB) |
-| Largest total of views up to zoom 1.5 (above: 121092536) | 121359676 (121.4 MB) | 121626816 (121.6 MB) | the star table's atlas, not counted | |
-| Largest total of close views (above: 154646968) | 154914108 (154.9 MB) | 155181248 (155.2 MB) | the star table's atlas, not counted | |
-| Earth & Moon view, largest (above: 121158072) | 121425212 (121.4 MB) | 121692352 (121.7 MB) | the Moon map's atlas, not counted | |
+| Case | With the grid | During a commit |
+|---|---|---|
+| Night sky off, cloud mode `off` | 101040132 (101.0 MB) | 101351428 (101.4 MB) |
+| Night sky off, bundled or 2048×1024 live map | 112224944 (112.2 MB) | 112536240 (112.5 MB) |
+| Night sky off, close views, 4096×2048 live map | 145779376 (145.8 MB) | 146090672 (146.1 MB) |
+| Largest total of views up to zoom 1.5 (above: 121100744) | 121412040 (121.4 MB) | 121723336 (121.7 MB) |
+| Largest total of close views (above: 154655176) | 154966472 (155.0 MB) | 155277768 (155.3 MB) |
+| Earth & Moon view, largest (above: 121166280) | 121477576 (121.5 MB) | 121788872 (121.8 MB) |
 
-Without the atlas every case is within its budget except the commit peak of the largest close-view
-total, 155.2 MB, above the 155 MB budget by 0.18 MB for that minute; the largest totals of views up
-to zoom 1.5 keep 3.6 MB (3.4 MB during a commit) and the close views 0.09 MB. With the atlas the grid
-allocates in a view with the night sky off, the totals are 168.1 to 212.8 MB, above both budgets
-(by 54.3 MB with the bundled map, against 125 MB, and by 57.8 MB in close views, against 155 MB).
-The largest totals above hold the night sky, whose star table has allocated the same atlas already,
-so they are 67.1 MB higher with it counted, with or without the auroras. The cloud swap peaks above
-are 0.27 MB higher while a grid is committed (123.5 MB, 124.9 MB and 126.4 MB for the three peaks with
+Every case is within its budget except the commit peak of the largest close-view total, 155.3 MB, above
+the 155 MB budget by 0.28 MB for that minute. The close views keep 0.03 MB (33528 bytes), the views up to
+zoom 1.5 and the Earth & Moon view at least 3.5 MB (3.2 MB during a commit). The cloud swap peaks above
+are 0.31 MB higher while a grid is committed (123.5 MB, 125.0 MB and 126.4 MB for the three peaks with
 every dummy texture held). In main memory the pixmap cache keeps each committed picture decoded,
-267140 bytes, once per process, and a released one until it expires.
+311296 bytes, once per process, and a released one until it expires.
+
+**The texture atlas.** Qt Quick puts the picture of an `Image` into a texture atlas of the window when
+both of the picture's sides are below half the atlas's longer side, whether or not the `Image` has
+mipmaps (qtdeclarative `src/quick/util/qquickpixmapcache.cpp` `QQuickDefaultTextureFactory::createTexture`,
+`src/quick/scenegraph/util/qsgrhiatlastexture.cpp` `Manager`); a `ShaderEffect` then takes its own copy
+of the picture. The atlas is one RGBA8 texture whose sides are the window's rounded up to powers of
+two, at least 512: 4096×4096, 67108864 bytes (67.1 MB), for a 3840×2160 or 2160×3840 window. The first
+such picture allocates it, and it is kept until the window is destroyed. The wallpaper's pictures
+therefore have a side of at least 2048 pixels, half of a 4K window's atlas:
+
+| Picture | Size | How it gets its long side |
+|---|---|---|
+| Star table, constellation line table | 4096×7, 4096×1 | records laid out in rows of 4096 texels, zero texels after the last record of a row |
+| Aurora grid | 4096×19 | the grid's rows in ten blocks side by side ([Auroras](#auroras)) |
+| Moon map | 2048×256 | the map's halves side by side ([The Moon and the planets](#the-moon-and-the-planets)) |
+| SDO picture | 1024×2048 | empty rows below the picture ([sun-image.md](sun-image.md#the-texture)); a progressive JPEG or one with restart markers stays 1024×1024 and would enter the atlas |
+| All other maps | 2048 to 4096 wide | their own size; the Milky Way map is a compressed texture, which Qt keeps out of the atlas |
+
+Measured with apitrace traces on llvmpipe ([development.md](development.md#texture-census)), at 3840×2160,
+2160×3840 and 1920×1080, in every body, the Earth & Moon view, the cloud modes, with the night sky by
+day and by night, the Moon, the constellations, the auroras, the Sun's picture and the info line: no
+view creates a texture of the atlas's size or copies a picture out of an atlas. Plasma's own items share
+the wallpaper's window and can allocate the atlas without it: on the desktop a desktop icon or a
+widget's background, on the lock screen the user's picture and the buttons of the login form.
+
+Computed from the same sources, not measured: on a window more than 4096 pixels wide or high the atlas
+has a side of 8192 (8192×4096 for 5120×2880, 134.2 MB; 8192×8192 for 7680×4320, 268.4 MB) and takes every
+picture whose sides are both below 4096. There the normal-specular map, the 2048×1024 cloud and body
+maps, Saturn's ring strip, the Moon map and the SDO picture enter it, so the Earth allocates it in
+every view; the star table, the line table, the aurora grid and the 4096×2048 maps stay out of it.
 
 In the process's main memory, Qt Quick's pixmap cache keeps the decoded image of each map an `Image`
 shows (one byte per pixel for a greyscale JPEG: 2 MiB for 2048×1024, 8 MiB for 4096×2048), once per
 process for all views that show the same version. For the Milky Way map it keeps the KTX file's bytes
 as qtbase's KTX reader read them (`QKtxHandler::read`, `src/gui/util/qktxhandler.cpp`, held by
-qtdeclarative's `QSGCompressedTextureFactory`): 4194372 bytes (4.0 MiB) once per process. For the Moon map it keeps the decoded colour JPEG as a 32-bit image: 1024 × 512 × 4 = 2097152
+qtdeclarative's `QSGCompressedTextureFactory`): 4194372 bytes (4.0 MiB) once per process. For the Moon map it keeps the decoded colour JPEG as a 32-bit image: 2048 × 256 × 4 = 2097152
 bytes (2.0 MiB) once per process.
 
 `tools/build-textures.sh` produces the four files from Earth Now's files at commit

@@ -43,9 +43,10 @@ layout(std140, binding = 0) uniform buf {
     float planePerPixel; // tangent-plane size of one device pixel
     float phase;         // granulation phase, simulated seconds (bodylook.mjs sunPhase)
     float hasImage;      // 1: the disc is read from sunImage; 0: the procedural disc
-    vec2 imageCenter;    // the disc's centre in sunImage, uv
-    float imageRadius;   // the disc's radius in sunImage, uv
+    vec2 imageCenter;    // the disc's centre in the picture, uv
+    float imageRadius;   // the disc's radius in the picture, uv
     float imageMaxV;     // the largest v sampled: the centre of the disc's last texel row
+    float imageShare;    // the share of sunImage's height the picture fills from the top (v is the picture's)
 };
 
 // A picture of the Sun's disc (sRGB colour); bound to Qt's empty texture while none is shown.
@@ -98,7 +99,7 @@ vec3 discColour(vec2 vP, float mu, float limb)
         // Never below the disc's last texel row (sunimage.mjs maxV): bilinear filtering then cannot
         // reach the rows under the disc, where SDO burns its caption (rows 995–1005 of the 1024² image,
         // below a disc ending at row 994).
-        uv.y = min(uv.y, imageMaxV);
+        uv.y = min(uv.y, imageMaxV) * imageShare;
         return srgbToLinear(textureLod(sunImage, uv, 0.0).rgb) * 1.08;
     }
     vec2 q = vP / max(mu, 0.15) * 60.0;

@@ -10,7 +10,8 @@
 // quad's left and right edges, column 3 collapses onto the bottom-right corner, so the cells
 // between two quads have no area. A star's record is read from the table in this stage
 // (3 nearest-filtered texel fetches per vertex): RA and Dec (J2000.0 equinox) as 24-bit
-// values, then the V magnitude and the B−V colour index as bytes (data/sky-tables.mjs).
+// values, then the V magnitude and the B−V colour index as bytes (data/sky-tables.mjs); a row holds
+// recordsPerRow records and zero padding.
 //
 // Position: the J2000.0 sky vector latLonToVec(Dec, RA) mapped to the Earth-fixed direction
 // by skyToEarth (sky.mjs skyMatrix: precession to the date, then the rotation by −GMST). The

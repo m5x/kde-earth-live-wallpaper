@@ -10,12 +10,13 @@
 // positions are d3-celestial's J2000.0 values (rounded as labels.py rounds them); they are not
 // moved by proper motion. See docs/development.md "Night-sky data".
 //
-// Segment record = 4 RGB texels, 96 segments per row (384 texels wide), rows padded with zero:
+// Segment record = 4 RGB texels, 1024 segments per row (DATA_TABLE_WIDTH texels, stars.mjs), rows
+// padded with zero:
 // RA and Dec of the first end, then of the second end, 24 bits each as in the star table.
-import { encodeDec, encodeRa, put24 } from "./stars.mjs";
+import { DATA_TABLE_WIDTH, encodeDec, encodeRa, put24 } from "./stars.mjs";
 
-export const LINE_SEGMENTS_PER_ROW = 96;
 export const LINE_TEXELS_PER_SEGMENT = 4;
+export const LINE_SEGMENTS_PER_ROW = Math.floor(DATA_TABLE_WIDTH / LINE_TEXELS_PER_SEGMENT);
 export const CONSTELLATION_COUNT = 89;
 export const TRANSLATION_DOMAIN = "plasma_wallpaper_io.github.m5x.earthlive";
 export const CONSTELLATION_CONTEXT = "@label:sky constellation name (Latin)";
@@ -162,9 +163,9 @@ export function labels({ lines, constellations, messier, dsos, stars }) {
     return { segments, names, dso };
 }
 
-/** The segment table: { w, h, px, count } with px the w·h·3 RGB bytes, w = 96 · 4 texels. */
+/** The segment table: { w, h, px, count } with px the w·h·3 RGB bytes, w = DATA_TABLE_WIDTH. */
 export function linesImage(segments) {
-    const perRow = LINE_SEGMENTS_PER_ROW, w = perRow * LINE_TEXELS_PER_SEGMENT;
+    const perRow = LINE_SEGMENTS_PER_ROW, w = DATA_TABLE_WIDTH;
     const h = Math.ceil(segments.length / perRow), px = new Uint8Array(w * h * 3);
     segments.forEach((s, i) => {
         const o = (Math.floor(i / perRow) * w + (i % perRow) * LINE_TEXELS_PER_SEGMENT) * 3;

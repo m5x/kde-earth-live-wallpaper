@@ -156,7 +156,7 @@ tests load it under llvmpipe only.
    1. Measure the GPU memory rows of `tools/measure.sh` ([measurement.md](measurement.md#the-table))
       with a view in deep night and the night sky on, once the band shows, and the same view with
       `NightSky` false.
-   2. Expected: the difference is about 4.0 MiB plus the star table and star meshes (1.35 MiB) per
+   2. Expected: the difference is about 4.0 MiB plus the star table and star meshes (1.36 MiB) per
       screen; a difference near 32 MiB per screen for the map means the driver decompressed BC1 to
       RGBA8.
 
@@ -439,7 +439,7 @@ above and green below the centre) and the screenshot `build/screenshots/settings
    screen's Defaults restores the switch on and every 30 minutes.
 7. **The Sun stands still:** with the picture shown and the camera still, the frame counter shows
    about one frame per maximum interval, plus one when a new picture arrives.
-8. **The GPU memory:** the `… GPU memory` rows hold about 4.2 MB per screen more than the drawn Sun
+8. **The GPU memory:** the `… GPU memory` rows hold about 8.4 MB per screen more than the drawn Sun
    while the picture is shown, and fall back when another body is selected.
 
 ## 19. City lights at small globe sizes
@@ -507,17 +507,15 @@ log.
 
 ## 21. Auroras: GPU memory and Qt Quick's texture atlas
 
-[renderer.md](renderer.md#textures) counts the grid picture: 361×185 RGBA8, 267140 bytes (0.25 MiB)
-per screen, 534280 bytes (0.51 MiB) for up to about a minute after each new forecast; without a grid
+[renderer.md](renderer.md#textures) counts the grid picture: 4096×19 RGBA8, 311296 bytes (0.30 MiB)
+per screen, 622592 bytes (0.59 MiB) for up to about a minute after each new forecast; without a grid
 the aurora sampler holds the Earth's 128×128 placeholder texture. It also records, from apitrace
-traces under llvmpipe, that the grid passes through Qt Quick's texture atlas: one 4096×4096 RGBA8
-texture, 67108864 bytes (64.00 MiB), for a window larger than 2048 pixels on a side, so on the
-3840×2160 and on the 2160×3840 screen alike. The first image of the window that the atlas takes
-allocates it, and it is kept until the window is destroyed: the grid with the night sky off, the star
-table (`star-table.png`) with the night sky on, the view's Moon map in the Earth & Moon view. Switching
-the auroras off does not free it; a restart of plasmashell does. Left to real hardware: whether a
-real driver holds that texture, and whether another item of the desktop's window (the containment's
-icons and widgets are drawn in the same window) has allocated the atlas already. On an AMD GPU (the
+traces under llvmpipe, that no picture of the wallpaper enters Qt Quick's texture atlas, one 4096×4096
+RGBA8 texture, 67108864 bytes (64.00 MiB), per 3840×2160 or 2160×3840 window. Plasma's own items in the
+same window can allocate it: on the desktop a desktop icon or a widget's background, on the lock screen
+the login form's user picture and buttons. Once allocated it stays until plasmashell restarts, with the
+wallpaper's auroras, night sky and Sun on or off alike. Left to real hardware: that no step of about
+64 MiB per screen follows a switch of the wallpaper's settings. On an AMD GPU (the
 `… GPU memory MiB (AMD)` row, DRM fdinfo) and on an Nvidia GPU (the `… GPU memory (NVIDIA)` row,
 `nvidia-smi`), under the OpenGL RHI and under the Vulkan RHI (the environment switch of
 [section 9](#9-the-milky-way-map)):
@@ -525,21 +523,21 @@ icons and widgets are drawn in the same window) has allocated the atlas already.
 1. Run scenario 13e of [measurement.md](measurement.md#aurora-scenarios): 13b and 13a with the night
    sky off, then `aurora-memory-sky-off` and `aurora-memory-sky` with it on, each after a restart of
    plasmashell. The process's row holds both screens, so every figure below appears twice.
-2. **The grid:** `aurora-memory-sky` against `aurora-memory-sky-off` (the star table has allocated the
-   atlas in both): expected 0.25 MiB per screen more with the auroras on, up to 0.51 MiB when a new
-   forecast was committed in the run's last minute.
-3. **The atlas the grid allocates:** 13a against 13b. Expected one of two results: about 64.25 MiB
-   per screen more with the auroras on (67376004 bytes, the atlas and the grid: renderer.md's totals
-   with the bundled map and the night sky off are 111.9 MB without a grid and 179.3 MB with the atlas
-   the grid allocates), which means the grid allocates the atlas and it is resident; or 0.25 MiB per
-   screen, which means the grid adds no atlas.
-4. **The atlas the star table allocates:** `aurora-memory-sky-off` against 13b (both with the auroras
-   off). Expected: the night sky's own difference of section 9 (1.35 MiB per screen, 4.0 MiB more
-   once the Milky Way map has loaded, and the Moon's 2.86 MB while it has been in frame), plus
-   64.00 MiB per screen if the star table allocates the atlas and it is resident.
-5. Record per GPU and per RHI: "the grid allocates the atlas: resident" or "not added", and the same
-   for the star table. When neither adds it, another item of the window has allocated it before.
-   No decision is asked here: record the outcome next to this item.
+2. **The grid:** 13a against 13b, and `aurora-memory-sky` against `aurora-memory-sky-off`: expected
+   0.30 MiB per screen more with the auroras on, up to 0.59 MiB when a new forecast was committed in the
+   run's last minute.
+3. **The night sky:** `aurora-memory-sky-off` against 13b (both with the auroras off). Expected: the
+   night sky's own difference of section 9 (1.36 MiB per screen, 4.0 MiB more once the Milky Way map has
+   loaded, and the Moon's 2.86 MB while it has been in frame), without 64.00 MiB on top.
+4. **The Sun's picture:** scenario 12d against 12a of measurement.md, each after a restart of
+   plasmashell. Expected: 8.0 MiB per screen more with NASA's picture shown. About 68 MiB more means that
+   the picture entered the atlas, because NASA's file is progressive or has restart markers
+   ([sun-image.md](sun-image.md#the-texture)): record what `file` says of the picture saved from the
+   browser.
+5. Whether Plasma has allocated the atlas shows in no difference of these pairs, because its items are
+   there in both runs. To see it, compare 13b on a desktop with icons or widgets against the same run
+   with neither, each after a restart of plasmashell: about 64 MiB per screen more with them is Plasma's
+   own atlas. No decision is asked here: record the outcome next to this item.
 
 ## 22. Auroras: two screens, one engine, one request
 

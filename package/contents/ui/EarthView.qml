@@ -136,7 +136,7 @@ Item {
     // (on by default; WallpaperView.qml). The grid, live or local, is held only while the Earth's maps
     // are requested with this on, and the globe draws the auroras from it (docs/renderer.md "Auroras").
     property bool auroras: false
-    // Test inputs: the forecast's URL, a local grid picture in place of the forecast (a 361 × 185
+    // Test inputs: the forecast's URL, a local grid picture in place of the forecast (a 4096 × 19
     // picture as aurora.mjs encodes it; its cap bound is read back from it, it has no Observation Time
     // and is never stale), the check offset within each window in ms (NaN = random) and the request
     // time limit in real ms (NaN = the default). The wallpaper leaves them at their defaults.
@@ -227,8 +227,8 @@ Item {
     property bool nightSky: true
     // Test input: the Milky Way map (KTX 1.1, BC1). The wallpaper leaves it at its default.
     property url milkyWayMap: Qt.resolvedUrl("../textures/milkyway.ktx")
-    // Test input: the Moon map of the night sky (docs/renderer.md "The Moon and the planets"). The
-    // wallpaper leaves it at its default.
+    // Test input: the Moon map of the night sky (docs/renderer.md "The Moon and the planets"), its
+    // northern and southern halves side by side. The wallpaper leaves it at its default.
     property url skyMoonMap: Qt.resolvedUrl("../textures/moon-sky.jpg")
     // Constellations (docs/renderer.md "Constellations and deep-sky objects"): the constellation
     // figures, their names and the deep-sky objects, drawn while this and the night sky are on.
@@ -798,7 +798,9 @@ Item {
             viewMoon.u.planeMap.w) : Qt.vector4d(0, 0, 1, 1)
         property real planePerPixel: viewMoon.u ? viewMoon.u.planePerPixel : 1
         property vector3d sunDir: viewMoon.u ? root.vector3(viewMoon.u.sunDir) : Qt.vector3d(1, 0, 0)
-        property vector2d mapTexSize: Qt.vector2d(Math.max(viewMoonImage.sourceSize.width, 1), Math.max(viewMoonImage.sourceSize.height, 1))
+        // The Moon map holds its northern and southern halves side by side (docs/renderer.md "Textures").
+        property vector2d mapTexSize: Qt.vector2d(Math.max(viewMoonImage.sourceSize.width / 2, 1), Math.max(viewMoonImage.sourceSize.height * 2, 1))
+        property real mapHalves: 1
         property vector3d ambient: Qt.vector3d(SkyBodies.MOON_AMBIENT[0], SkyBodies.MOON_AMBIENT[1], SkyBodies.MOON_AMBIENT[2])
         property real rough: SkyBodies.MOON_ROUGH
         property vector3d earthPos: viewMoon.u ? root.vector3(viewMoon.u.earthPos) : Qt.vector3d(0, 0, 0)
@@ -859,6 +861,7 @@ Item {
         property real planePerPixel: root.frame.planePerPixel
         property vector3d sunDir: root.vector3(root.frame.sunDir)
         property vector2d mapTexSize: Qt.vector2d(Math.max(bodyImage.sourceSize.width, 1), Math.max(bodyImage.sourceSize.height, 1))
+        property real mapHalves: 0
         // The night-side ambient (bodylook.mjs nightAmbient): the look's, raised "as seen from the
         // Earth" while the body stands almost exactly between the Earth and the Sun (less than 6 % of
         // its disc lit; Venus and Mercury near inferior conjunction, never the Moon), from the state
@@ -973,7 +976,10 @@ Item {
         property vector2d imageCenter: priv.sunImageDiscShown !== null
             ? Qt.vector2d(priv.sunImageDiscShown.center[0], priv.sunImageDiscShown.center[1]) : Qt.vector2d(0.5, 0.5)
         property real imageRadius: priv.sunImageDiscShown !== null ? priv.sunImageDiscShown.radius : 0
-        property real imageMaxV: priv.sunImageDiscShown !== null ? priv.sunImageDiscShown.maxV : 1
+        // At most the centre of the picture's last row: the texture goes on below it (imageShare).
+        property real imageMaxV: priv.sunImageDiscShown !== null
+            ? Math.min(priv.sunImageDiscShown.maxV, 1 - 0.5 / priv.sunImageDiscShown.height) : 1
+        property real imageShare: sunLayer.pictureShare
         property Image sunImage: sunLayer.front
     }
 }

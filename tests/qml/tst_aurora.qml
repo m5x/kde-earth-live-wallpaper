@@ -33,19 +33,21 @@ Item {
         function test_textureOfTheK7File() {
             const t = Aurora.textureFromText(Fixtures.noaaText(Fixtures.synthJson(7)));
             // Node: 2026-12-22T01:28:00Z and 02:45:00Z, the maximum 100 %, the cap bound and the URL
-            // length of a 200594-byte BMP.
+            // length of a 233526-byte BMP.
             compare(t.observationMs, 1797902880000);
             compare(t.forecastMs, 1797907500000);
             compare(t.max, 100);
             verify(Math.abs(t.capCos - 0.7885038715377816) <= 1e-9, "capCos " + t.capCos);
-            compare(t.url.length, 267482);
+            compare(t.url.length, 311390);
             compare(t.url.indexOf("data:image/bmp;base64,"), 0);
             compare(Object.keys(t).sort().join(","), "capCos,forecastMs,max,observationMs,url");
 
             picture.source = t.url;
             tryCompare(picture, "status", Image.Ready, 10000);
-            compare(picture.sourceSize.width, 361);
-            compare(picture.sourceSize.height, 185);
+            compare(picture.sourceSize.width, Aurora.TEX_W);
+            compare(picture.sourceSize.height, Aurora.TEX_H);
+            // At least half of a 4K window's 4096×4096 texture atlas on one side keeps a picture out of it.
+            verify(picture.sourceSize.width >= 2048);
         }
 
         function test_parseFailures() {

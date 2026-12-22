@@ -28,15 +28,17 @@ for (const [, c] of sky.lines)
     for (let i = 0; i + 3 < c.length; i += 2)
         upstreamSegments.push([c[i], c[i + 1], c[i + 2], c[i + 3]]);
 
-test("the line table is an opaque 8-bit RGB PNG with 96 segments of 4 texels per row", () => {
+const perRow = tables.LINE_SEGMENTS_PER_ROW;
+
+test("the line table is an opaque 8-bit RGB PNG 4096 texels wide with 1024 segments of 4 texels per row", () => {
     assert.equal(png.colourType, 2);
     assert.equal(png.bitDepth, 8);
     assert.equal(png.interlace, 0);
     assert.deepEqual(png.chunks, ["IHDR", "IDAT", "IEND"]);
-    assert.equal(tables.LINE_SEGMENTS_PER_ROW, 96);
+    assert.equal(tables.LINE_SEGMENTS_PER_ROW, 1024);
     assert.equal(tables.LINE_TEXELS_PER_SEGMENT, 4);
-    assert.equal(png.w, 384);
-    assert.equal(png.h, Math.ceil(tables.LINE_SEGMENT_COUNT / 96));
+    assert.equal(png.w, tables.DATA_TABLE_WIDTH);
+    assert.equal(png.h, Math.ceil(tables.LINE_SEGMENT_COUNT / perRow));
 });
 
 test("every segment is upstream's within half a quantisation step", () => {
@@ -44,12 +46,12 @@ test("every segment is upstream's within half a quantisation step", () => {
     const raTolerance = 360 / 2 ** 25 + 1e-9, decTolerance = 180 / (2 * (2 ** 24 - 1)) + 1e-9;
     const raDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
     upstreamSegments.forEach((u, i) => {
-        const o = (Math.floor(i / 96) * png.w + (i % 96) * 4) * 3;
+        const o = (Math.floor(i / perRow) * png.w + (i % perRow) * 4) * 3;
         const s = [raOf(texel24(png.px, o)), decOf(texel24(png.px, o + 3)), raOf(texel24(png.px, o + 6)), decOf(texel24(png.px, o + 9))];
         assert.ok(raDiff(s[0], u[0]) <= raTolerance && raDiff(s[2], u[2]) <= raTolerance, `segment ${i} RA: ${s} vs ${u}`);
         assert.ok(Math.abs(s[1] - u[1]) <= decTolerance && Math.abs(s[3] - u[3]) <= decTolerance, `segment ${i} Dec: ${s} vs ${u}`);
     });
-    const end = (Math.floor(upstreamSegments.length / 96) * png.w + (upstreamSegments.length % 96) * 4) * 3;
+    const end = (Math.floor(upstreamSegments.length / perRow) * png.w + (upstreamSegments.length % perRow) * 4) * 3;
     assert.ok(png.px.subarray(end).every((b) => b === 0), "padding after the last segment is zero");
 });
 

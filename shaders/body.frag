@@ -14,7 +14,9 @@
 // and the rings drawn over what lies below with their coverage, the halo added. With haloAmt and
 // ringOuter 0 (the Moons) nothing of the halo and the rings runs. With flowAmt > 0 (Jupiter and
 // Saturn with the band animation on) the map is read through upstream's band flow with two taps,
-// otherwise with one. See docs/renderer.md "The Moon and
+// otherwise with one. The Moon map of the night sky and of the Earth & Moon view comes as its northern
+// and southern halves side by side (mapHalves), which keeps the picture out of Qt Quick's texture
+// atlas. See docs/renderer.md "The Moon and
 // the planets", "Lunar eclipses" and "Other bodies".
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
@@ -57,7 +59,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 planeMap;       // tangent plane (a, b) at the item's top-left, and its extent
     float planePerPixel; // tangent-plane size of one device pixel
     vec3 sunDir;         // unit direction to the Sun, body frame
-    vec2 mapTexSize;     // body map size in texels
+    vec2 mapTexSize;     // size of the whole body map in texels
+    float mapHalves;     // 1: bodyMap holds the map's northern and southern halves side by side; 0: the map
     vec3 ambient;        // the body's night-side ambient (linear): upstream's, raised for the body shown
                          // instead of the Earth near inferior conjunction (bodylook.mjs nightAmbient)
     float rough;         // upstream's Minnaert exponent
@@ -77,7 +80,7 @@ layout(std140, binding = 0) uniform buf {
     vec3 vortex;         // the vortex: centre u, v (the package's map convention) and radius, map units
 };
 
-layout(binding = 1) uniform sampler2D bodyMap;   // sRGB colour, equirectangular
+layout(binding = 1) uniform sampler2D bodyMap;   // sRGB colour, equirectangular (in halves: mapHalves)
 layout(binding = 2) uniform sampler2D ringMap;   // sRGB colour and opacity along u (inner → outer edge)
 
 const float PI = 3.14159265358979;
@@ -110,10 +113,40 @@ vec2 sphereUv(vec3 N)
     return vec2(atan(-N.z, N.x) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(N.y, -1.0, 1.0)) / PI);
 }
 
-// One tap of the body map at uv with the level of detail lod, linear colour.
+// Level `level` (a whole number) of the map in halves at uv: what bilinear filtering of the whole map
+// gives there. bodyMap holds the northern half on its left and the southern half on its right, in the
+// whole map's texels, so its mip levels hold the whole map's texels too, down to the level with one
+// row per half. Next to the equator the two rows to blend lie in different halves: one tap in each,
+// at the centre of its row, blended with the filter's weight. On the levels whose rows would span the
+// equator the two halves are averaged.
+vec3 halvesLevel(vec2 uv, float level)
+{
+    vec2 size = max(mapTexSize / exp2(level), vec2(1.0));
+    // The columns end at the map's edges, not in the other half.
+    float x = clamp(uv.x, 0.5 / size.x, 1.0 - 0.5 / size.x) * 0.5;
+    float south = size.y < 1.5 ? 0.5 : clamp(uv.y * size.y + 0.5 - 0.5 * size.y, 0.0, 1.0);
+    float halfTexel = 1.0 / max(size.y, 2.0);
+    vec3 c = vec3(0.0);
+    if (south < 1.0)
+        c += (1.0 - south) * textureLod(bodyMap, vec2(x, min(2.0 * uv.y, 1.0 - halfTexel)), level).rgb;
+    if (south > 0.0)
+        c += south * textureLod(bodyMap, vec2(x + 0.5, max(2.0 * uv.y - 1.0, halfTexel)), level).rgb;
+    return c;
+}
+
+// One read of the body map at uv with the level of detail lod, linear colour: one tap, and of a map in
+// halves also one tap where both levels the level of detail blends lie clear of the halves' edges.
 vec3 mapAt(vec2 uv, float lod)
 {
-    return srgbToLinear(textureLod(bodyMap, vec2(fract(uv.x), clamp(uv.y, 0.0, 1.0)), lod).rgb);
+    vec2 p = vec2(fract(uv.x), clamp(uv.y, 0.0, 1.0));
+    if (mapHalves < 0.5)
+        return srgbToLinear(textureLod(bodyMap, p, lod).rgb);
+    float level = min(lod, log2(mapTexSize.x)), fine = floor(level);
+    // The coarser level's texels.
+    vec2 size = mapTexSize / exp2(fine + 1.0);
+    if (size.y > 1.5 && abs(p.y - 0.5) * size.y >= 0.5 && abs(p.x - 0.5) * size.x <= 0.5 * size.x - 0.5)
+        return srgbToLinear(textureLod(bodyMap, p.y < 0.5 ? vec2(0.5 * p.x, 2.0 * p.y) : vec2(0.5 * p.x + 0.5, 2.0 * p.y - 1.0), level).rgb);
+    return srgbToLinear(mix(halvesLevel(p, fine), halvesLevel(p, fine + 1.0), level - fine));
 }
 
 // Upstream's albedoAt: the cloud bands of the gas giants flow against each other along u and the

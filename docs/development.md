@@ -578,7 +578,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `test_skyLabelsEntry`, the translation pass) turn it on, so no other test helper needs to pin it.
 - `milkyWayMap` (default `contents/textures/milkyway.ktx`) replaces the Milky Way map: the render tests
   set fixture maps and a missing file, the pacing tests a missing, a truncated and an uncached map.
-- `skyMoonMap` (default `contents/textures/moon-sky.jpg`) replaces the Moon map of the night sky: the
+- `skyMoonMap` (default `contents/textures/moon-sky.jpg`) replaces the Moon map of the night sky, read as
+  a map whose northern and southern halves lie side by side: the
   render tests set the uniform grey fixture `build/render/fixtures/moon-grey.png`, the pacing tests
   uncached copies and a missing file. Harnesses that grab a view with the night sky on wait until
   `SkyBodies.settled` (the Moon map not requested, failed, or loaded and seen by an update).
@@ -773,7 +774,7 @@ The aurora forecast's module, its worker and its fetch policy are described in
   name keeps it out of the `*.test.mjs` glob.
 - `tests/qml/tst_aurora.qml` (gate step (g)) imports the module and the fixtures in Qt Quick and
   checks that the Kp 7 file gives Node's answers (times, maximum, cap bound, URL length), that the
-  picture's `data:` URL decodes in an `Image` to 361×185, and that a `WorkerScript` running the worker
+  picture's `data:` URL decodes in an `Image` to 4096×19, and that a `WorkerScript` running the worker
   answers a request to `http://127.0.0.1:9/…` (nothing listens there) with status 0 and no texture.
 
 ## Settings page
@@ -1089,8 +1090,9 @@ Its source table pins each source by name, URL (`https://www.solarsystemscope.co
 the Moon and Mars; 4096×2048 for the "8k" Jupiter and Saturn; 8192×500 for the ring; 2048×1024 for
 the 2k files) on every run, and derives:
 
-- `moon-sky.jpg` (1024×512) and `planets/moon.jpg`, `planets/mars.jpg` (4096×2048), resized in linear
-  light with Lanczos;
+- `moon-sky.jpg`, resized to 1024×512 in linear light with Lanczos, its northern and its southern half
+  then placed side by side (2048×256, [renderer.md](renderer.md#the-moon-and-the-planets));
+- `planets/moon.jpg` and `planets/mars.jpg` (4096×2048), resized in linear light with Lanczos;
 - `planets/jupiter.jpg`, `planets/saturn.jpg`, `planets/mercury.jpg`, `planets/venus.jpg` (from the
   atmosphere map), `planets/uranus.jpg` and `planets/neptune.jpg`, re-encoded at the source size;
 - `planets/saturn-ring.png`, the ring averaged (box filter) into a 2048×4 RGBA strip, PNG32 without
@@ -1101,6 +1103,33 @@ and prints each output's bytes, size and SHA-256; two runs print the same values
 included. To regenerate after changing a pin or a derivation, run it and commit the changed outputs
 with their `CREDITS.md` rows; the downloads stay in `.scratch/`. Each output needs its `CREDITS.md` row with the creator, the licence and the modification, and
 a CC BY 4.0 source its credit line in the README and on the settings page's About section.
+
+### Texture census
+
+The GPU memory figures of [renderer.md](renderer.md#textures) and its statements about Qt Quick's
+texture atlas come from OpenGL traces. To repeat them, build apitrace with the flake's nixpkgs:
+
+```sh
+nix build --inputs-from . nixpkgs#apitrace -o .scratch/apitrace
+```
+
+1. Write a `qmltestrunner` test under `.scratch/` that creates one `EarthView` of the assembled package
+   (`build/package`) filling a root item of exactly the window size to measure (3840×2160, 2160×3840 and
+   1920×1080 there), with `motion: "fixed"`, `timeScale: 0` and `clockStart` set, that waits for `ready`
+   and for what the configuration shows (the night sky's `ready`, `SkyBodies.settled`,
+   `auroraGridShown`, `sunImageDisc.plausible`), and then calls `boost(0)` and waits for `frameSwapped`
+   a few times. Forecasts, live clouds and the Sun's picture come from local files or from
+   `tests/clouds/server.mjs`, never from the real servers.
+2. Trace one configuration per process, in the environment of `tools/render-test.sh` (xcb on an Xvfb
+   screen of 3840×3840, `QSG_RHI_BACKEND=opengl`, llvmpipe):
+   `apitrace trace --api gl -o <file> qmltestrunner -input <test>`. An empty window of the same size is
+   the baseline.
+3. Filter `apitrace dump <file>` for `glTexImage2D`, `glTexStorage2D`, `glCompressedTexImage2D`,
+   `glTexSubImage2D`, `glCopyTexSubImage2D`, `glDeleteTextures` and `glBindTexture`: size × bytes per
+   texel summed over the levels is a texture's memory. The atlas is the one-level RGBA texture whose
+   sides are the window's rounded up to powers of two (4096×4096 for a 4K window), filled by
+   `glTexSubImage2D` calls of the pictures' sizes; a `glCopyTexSubImage2D` is a `ShaderEffect` taking its
+   copy of a picture out of it. `glViewport` confirms the window's size.
 
 ## Place data
 
@@ -1130,23 +1159,25 @@ commit. No item in the package loads them.
 
 | File | Bytes | Content |
 |---|---|---|
-| `package/contents/textures/star-table.png` | 76052 | 9096 stars, 384×72 texels |
-| `package/contents/textures/sky-lines.png` | 5370 | 743 figure segments, 384×8 texels |
+| `package/contents/textures/star-table.png` | 76058 | 9096 stars, 4096×7 texels |
+| `package/contents/textures/sky-lines.png` | 5379 | 743 figure segments, 4096×1 texels |
 | `package/contents/textures/milkyway.ktx` | 4194372 | the Milky Way, BC1 4096×2048, KTX 1.1, one mip level |
 | `package/contents/data/sky-labels.mjs` | 21194 | `NAMES` (89 constellation names) and `DSO` (130 deep-sky objects, 43 of them with a common name) |
-| `package/contents/data/sky-tables.mjs` | 1534 | the facts needed to read the three textures |
+| `package/contents/data/sky-tables.mjs` | 1704 | the facts needed to read the three textures |
 | `package/contents/ui/SkyNames.qml` | 11756 | every constellation name and common name as a literal `tr.i18nc(...)` message, 132 messages |
 
 The PNGs are opaque 8-bit RGB: Qt Quick uploads every image that is not 32-bit as RGBA8 and
 premultiplies RGB by alpha (qtdeclarative `qsgplaintexture.cpp`), so a data texture must have no
 alpha channel. Their records:
 
-- **Star record:** 3 texels, 128 records per row (384 texels wide), sorted by V magnitude, then HR
+- Both tables are 4096 texels wide (`DATA_TABLE_WIDTH`), which keeps them out of Qt Quick's texture
+  atlas on windows up to 8192 pixels on their longer side ([renderer.md](renderer.md#textures)).
+- **Star record:** 3 texels, 1365 records per row and one zero texel, sorted by V magnitude, then HR
   (the catalogue order). Texel 0 is RA as 24 bits, `round(RA / 360° · 2^24) mod 2^24`; texel 1 is
   Dec as 24 bits, `round((Dec + 90°) / 180° · (2^24 − 1))` (red = high byte); texel 2 is
   `[round((V + 2) · 25), round((B−V + 0.5) · 100), 0]`, each clamped to 0–255. A star without B−V
   gets 0.6, as upstream does.
-- **Segment record:** 4 texels, 96 segments per row (384 texels wide): RA and Dec of the first end,
+- **Segment record:** 4 texels, 1024 segments per row: RA and Dec of the first end,
   then of the second end, 24 bits each as in the star record.
 - Every texel after the last record is zero.
 
@@ -1155,9 +1186,9 @@ The Milky Way map follows the sky convention `u = RA / 360°` (RA grows to the r
 shader (band, wide map and tint) baked with 2×2 supersampling in linear light, divided by its
 maximum, sRGB-encoded to 8 bits and BC1-compressed (`GL_COMPRESSED_RGB_S3TC_DXT1_EXT`).
 
-`sky-tables.mjs` exports `STAR_EPOCH` (2030), `STAR_EQUINOX` (2000), `STAR_COUNT`,
-`STAR_RECORDS_PER_ROW` (128), `STAR_TEXELS_PER_RECORD` (3), `LINE_SEGMENT_COUNT`,
-`LINE_SEGMENTS_PER_ROW` (96), `LINE_TEXELS_PER_SEGMENT` (4) and `MILKY_WAY_SCALE`, the linear maximum
+`sky-tables.mjs` exports `DATA_TABLE_WIDTH` (4096), `STAR_EPOCH` (2030), `STAR_EQUINOX` (2000), `STAR_COUNT`,
+`STAR_RECORDS_PER_ROW` (1365), `STAR_TEXELS_PER_RECORD` (3), `LINE_SEGMENT_COUNT`,
+`LINE_SEGMENTS_PER_ROW` (1024), `LINE_TEXELS_PER_SEGMENT` (4) and `MILKY_WAY_SCALE`, the linear maximum
 the map was divided by. The renderer multiplies it back.
 
 **Epoch.** The star positions are in the J2000.0 equator and equinox at the epoch J2030.0 (Julian

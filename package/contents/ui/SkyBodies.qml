@@ -17,7 +17,7 @@
 // Lifecycle, driven only by update(), which NightSky calls on each scheduler update:
 // - every update computes the Moon (skybodies.mjs skyMoon), the planets (planetPoints) and the
 //   anchors of their names (bodyLabelAnchors) once; no binding computes geometry;
-// - the Moon map (contents/textures/moon-sky.jpg, mipmapped) is requested in the first update at
+// - the Moon map (contents/textures/moon-sky.jpg, its two halves side by side, mipmapped) is requested in the first update at
 //   which the Moon is in frame and visible, and kept from then on; before that no image is loaded;
 // - the map reaching Image.Ready emits moonMapReady(), for which EarthView asks the scheduler for
 //   one update; the Moon is drawn from the update after it (latched in update(), so the load
@@ -251,7 +251,9 @@ Item {
             moonDisc.u.planeMap.w) : Qt.vector4d(0, 0, 1, 1)
         property real planePerPixel: moonDisc.u ? moonDisc.u.planePerPixel : 1
         property vector3d sunDir: moonDisc.u ? bodies.vector3(moonDisc.u.sunDir) : Qt.vector3d(1, 0, 0)
-        property vector2d mapTexSize: Qt.vector2d(Math.max(moonImage.sourceSize.width, 1), Math.max(moonImage.sourceSize.height, 1))
+        // The Moon map holds its northern and southern halves side by side (docs/renderer.md "Textures").
+        property vector2d mapTexSize: Qt.vector2d(Math.max(moonImage.sourceSize.width / 2, 1), Math.max(moonImage.sourceSize.height * 2, 1))
+        property real mapHalves: 1
         property vector3d ambient: Qt.vector3d(Bodies.MOON_AMBIENT[0], Bodies.MOON_AMBIENT[1], Bodies.MOON_AMBIENT[2])
         property real rough: Bodies.MOON_ROUGH
         property vector3d earthPos: moonDisc.u ? bodies.vector3(moonDisc.u.earthPos) : Qt.vector3d(0, 0, 0)

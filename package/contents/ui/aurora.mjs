@@ -2,7 +2,8 @@
 //
 // The aurora forecast for Earth Live: the fetch policy for NOAA's OVATION aurora forecast, the
 // parsing of its file into a complete 360 × 181 grid, the picture the globe's shader samples (the
-// grid and the ridge of the north and the south oval in one 361 × 185 24-bit BMP, as a data: URL),
+// grid in ten blocks side by side and the ridge of the north and the south oval in one 4096 × 19
+// 24-bit BMP, as a data: URL),
 // the cap bound, the staleness rule, and the agent that decides every request for all views of one
 // QML engine. One conditional GET per 30-minute window (If-None-Match and If-Modified-Since; the
 // server answers 304 without a body when nothing changed), a random offset per process inside each
@@ -61,10 +62,25 @@ export function staleAt(forecastMs) {
 export const GRID_W = 360;
 /** The grid's height: latitudes −90 … 90°, one per degree. */
 export const GRID_H = 181;
-/** The picture's width: the grid's columns and column 0 repeated as column 360. */
-export const TEX_W = 361;
-/** The picture's height: the grid's rows and four ridge rows. */
-export const TEX_H = 185;
+/** The quantised grid's columns: the grid's and column 0 repeated as column 360. */
+export const GRID_COLUMNS = 361;
+/**
+ * The picture holds the quantised grid in GRID_BLOCKS blocks side by side, each GRID_COLUMNS wide and
+ * covering BLOCK_STEPS steps of latitude (BLOCK_STEPS + 1 rows: the last row of a block is the first
+ * of the next one, so that linear filtering inside one block reaches every point of the grid).
+ */
+export const GRID_BLOCKS = 10;
+export const BLOCK_STEPS = 18;
+/** The picture's first ridge column: right of the grid's blocks. */
+export const RIDGE_X = GRID_BLOCKS * GRID_COLUMNS;
+/**
+ * The picture's width. Qt Quick puts an Image into its texture atlas when both of its sides are below
+ * half the atlas (docs/renderer.md "Textures"), so this width keeps the picture out of it for windows
+ * up to 8192 pixels on their longer side.
+ */
+export const TEX_W = 4096;
+/** The picture's height: a block's rows. */
+export const TEX_H = BLOCK_STEPS + 1;
 /** A cell is drawn from this percentage on (upstream's "visible from ~4 %"). */
 export const SPOT_MIN = 4;
 /** The margin added to the cap bound, degrees: one cell diagonal, which bilinear filtering spreads. */
@@ -165,17 +181,17 @@ export function parseOvation(text) {
 }
 
 /**
- * The 8-bit grid in the picture's layout: a Uint8Array(361 · 181), row y = latitude 90 − y (row 0 at
+ * The 8-bit grid: a Uint8Array(361 · 181), row y = latitude 90 − y (row 0 at
  * 90° N), column x = longitude x° E, column 360 = column 0 again (so that linear filtering across
  * 0°/360° needs no wrap mode). Each byte is upstream's round(v · 2.55) of the value clamped to 0 … 100.
  */
 export function quantise(values) {
-    const grid = new Uint8Array(TEX_W * GRID_H);
+    const grid = new Uint8Array(GRID_COLUMNS * GRID_H);
     for (let y = 0; y < GRID_H; y++) {
         const la = GRID_H - 1 - y;
         for (let x = 0; x < GRID_W; x++)
-            grid[y * TEX_W + x] = Math.round(clampPercent(values[la * GRID_W + x]) * 2.55);
-        grid[y * TEX_W + GRID_W] = grid[y * TEX_W];
+            grid[y * GRID_COLUMNS + x] = Math.round(clampPercent(values[la * GRID_W + x]) * 2.55);
+        grid[y * GRID_COLUMNS + GRID_W] = grid[y * GRID_COLUMNS];
     }
     return grid;
 }
@@ -266,12 +282,12 @@ export const SPOT_MIN_BYTE = Math.round(SPOT_MIN * 2.55);
 
 /**
  * capCos of a quantised grid in quantise's layout (361 · 181 bytes, row 0 at 90° N, column 360
- * ignored), as read back from rows 0 … 180 of a grid picture: a cell counts from SPOT_MIN_BYTE on.
+ * ignored), as gridOfPicture reads it back from a grid picture: a cell counts from SPOT_MIN_BYTE on.
  * For a grid quantised from integer percentages, as NOAA sends them, this is the percentage grid's
  * own bound: 3 % quantises to 8 and 4 % to 10.
  */
 export function capCosOfGrid(grid) {
-    return capBound(function (la, lo) { return grid[(GRID_H - 1 - la) * TEX_W + lo] >= SPOT_MIN_BYTE; });
+    return capBound(function (la, lo) { return grid[(GRID_H - 1 - la) * GRID_COLUMNS + lo] >= SPOT_MIN_BYTE; });
 }
 
 // The cap bound over the cells for which spot(la, lo) holds (la = latitude + 90, lo = longitude).
@@ -292,37 +308,49 @@ function capBound(spot) {
 }
 
 /**
- * The picture's pixels, { rgba (Uint8Array, 4 bytes per pixel, alpha 255), width 361, height 185 },
+ * The place [x, y] in the picture of column x (0 … 360) of row y (0 … 180) of the quantised grid, in
+ * the block that holds the row's step towards the south (row 180: the last block's last row).
+ */
+export function gridTexel(x, y) {
+    const block = Math.min(GRID_BLOCKS - 1, Math.floor(y / BLOCK_STEPS));
+    return [block * GRID_COLUMNS + x, y - block * BLOCK_STEPS];
+}
+
+/**
+ * The picture's pixels, { rgba (Uint8Array, 4 bytes per pixel, alpha 255), width 4096, height 19 },
  * from the quantised grid (quantise) and the ridge rows ([north, south] of ridge):
- * - rows 0 … 180: the grid, R = G = B;
- * - rows 181 / 182: the ridge of the north / south oval. Columns 1 … 256 hold the magnetic longitudes
- *   0 … 255, column 0 holds 255 and column 257 holds 0 (their wrapped neighbours); the mid colatitude
- *   as 16 bits over RIDGE_MID_SCALE in R (high byte) and G (low byte), the width as 8 bits over
- *   RIDGE_WIDTH_SCALE in B. Columns 258 … 360 are 0;
- * - rows 183 / 184: the smoothed peak of the north / south oval, round(peak · 255) in R = G = B, in
- *   the same columns.
+ * - columns 0 … 3609: the grid, R = G = B, in GRID_BLOCKS blocks of GRID_COLUMNS columns; row j of
+ *   block b is the grid's row b · BLOCK_STEPS + j;
+ * - columns 3610 … 3867 (RIDGE_X on), rows 0 / 1: the ridge of the north / south oval. The columns
+ *   RIDGE_X + 1 … RIDGE_X + 256 hold the magnetic longitudes 0 … 255, RIDGE_X holds 255 and
+ *   RIDGE_X + 257 holds 0 (their wrapped neighbours); the mid colatitude as 16 bits over
+ *   RIDGE_MID_SCALE in R (high byte) and G (low byte), the width as 8 bits over RIDGE_WIDTH_SCALE in B;
+ * - the same columns, rows 2 / 3: the smoothed peak of the north / south oval, round(peak · 255) in
+ *   R = G = B.
+ * Every other pixel is black.
  */
 export function combinedRgba(grid, rows) {
     const out = new Uint8Array(TEX_W * TEX_H * 4);
-    for (let i = 0; i < TEX_W * GRID_H; i++) {
-        const g = grid[i];
-        out[i * 4] = g;
-        out[i * 4 + 1] = g;
-        out[i * 4 + 2] = g;
+    for (let i = 0; i < TEX_W * TEX_H; i++)
         out[i * 4 + 3] = 255;
-    }
-    for (let i = TEX_W * GRID_H; i < TEX_W * TEX_H; i++)
-        out[i * 4 + 3] = 255;
+    for (let b = 0; b < GRID_BLOCKS; b++)
+        for (let j = 0; j < TEX_H; j++)
+            for (let x = 0; x < GRID_COLUMNS; x++) {
+                const g = grid[(b * BLOCK_STEPS + j) * GRID_COLUMNS + x], o = (j * TEX_W + b * GRID_COLUMNS + x) * 4;
+                out[o] = g;
+                out[o + 1] = g;
+                out[o + 2] = g;
+            }
     for (let r = 0; r < 2; r++) {
         const row = rows[r];
         for (let x = 0; x < RIDGE_N + 2; x++) {
             const i = (x - 1 + RIDGE_N) % RIDGE_N;
             const m = Math.round(Math.max(0, Math.min(1, row.mid[i] / RIDGE_MID_SCALE)) * 65535);
-            let o = ((GRID_H + r) * TEX_W + x) * 4;
+            let o = (r * TEX_W + RIDGE_X + x) * 4;
             out[o] = m >> 8;
             out[o + 1] = m & 255;
             out[o + 2] = Math.round(Math.max(0, Math.min(1, row.width[i] / RIDGE_WIDTH_SCALE)) * 255);
-            o = ((GRID_H + 2 + r) * TEX_W + x) * 4;
+            o = ((2 + r) * TEX_W + RIDGE_X + x) * 4;
             const pk = Math.round(Math.max(0, Math.min(1, row.peak[i])) * 255);
             out[o] = pk;
             out[o + 1] = pk;
@@ -330,6 +358,17 @@ export function combinedRgba(grid, rows) {
         }
     }
     return { rgba: out, width: TEX_W, height: TEX_H };
+}
+
+/** The quantised grid (quantise's layout) read back from the RGBA pixels of a grid picture (TEX_W × TEX_H). */
+export function gridOfPicture(rgba) {
+    const grid = new Uint8Array(GRID_COLUMNS * GRID_H);
+    for (let y = 0; y < GRID_H; y++) {
+        const at = gridTexel(0, y);
+        for (let x = 0; x < GRID_COLUMNS; x++)
+            grid[y * GRID_COLUMNS + x] = rgba[(at[1] * TEX_W + at[0] + x) * 4];
+    }
+    return grid;
 }
 
 /**

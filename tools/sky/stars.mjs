@@ -12,7 +12,11 @@
 // equinox and epoch), 103-107 V, 110-114 B-V, 149-154 pmRA, 155-160 pmDE (arcsec per year,
 // J2000; pmRA is the projected motion cos(Dec)·dRA/dt).
 //
-// Star record = 3 RGB texels, 128 records per row (384 texels wide), rows padded with zero:
+// The table is a strip DATA_TABLE_WIDTH texels wide: Qt Quick puts an Image into its texture atlas
+// when both of its sides are below half the atlas (docs/renderer.md "Textures", "The texture atlas"),
+// so the width keeps the picture out of it for windows up to 8192 pixels on their longer side.
+//
+// Star record = 3 RGB texels, 1365 records per row, rows padded with zero:
 //   texel 0: RA as 24 bits, round(RA / 360° · 2^24) mod 2^24 (R = high byte);
 //   texel 1: Dec as 24 bits, round((Dec + 90°) / 180° · (2^24 − 1));
 //   texel 2: [round((V + 2) · 25), round((B−V + 0.5) · 100), 0], each clamped to 0..255.
@@ -20,8 +24,10 @@
 export const CATALOGUE_EPOCH = 2000;
 export const STAR_EPOCH = 2030;
 export const STAR_EQUINOX = 2000;
-export const STAR_RECORDS_PER_ROW = 128;
+/** Width of the star table and of the line table (labels.mjs), texels. */
+export const DATA_TABLE_WIDTH = 4096;
 export const STAR_TEXELS_PER_RECORD = 3;
+export const STAR_RECORDS_PER_ROW = Math.floor(DATA_TABLE_WIDTH / STAR_TEXELS_PER_RECORD);
 /** B−V of a star the catalogue gives none for, as Earth Now's build.py uses. */
 export const DEFAULT_BV = 0.6;
 
@@ -109,10 +115,10 @@ const byte = (v) => Math.max(0, Math.min(255, Math.round(v)));
 
 /**
  * The star table of parsed stars (in their order) at STAR_EPOCH: { w, h, px, count } with px
- * the w·h·3 RGB bytes, w = 128 records · 3 texels, h = ceil(count / 128).
+ * the w·h·3 RGB bytes, w = DATA_TABLE_WIDTH, h = ceil(count / STAR_RECORDS_PER_ROW).
  */
 export function starTable(stars) {
-    const perRow = STAR_RECORDS_PER_ROW, w = perRow * STAR_TEXELS_PER_RECORD;
+    const perRow = STAR_RECORDS_PER_ROW, w = DATA_TABLE_WIDTH;
     const h = Math.ceil(stars.length / perRow), px = new Uint8Array(w * h * 3);
     stars.forEach((star, i) => {
         const s = propagate(star, STAR_EPOCH - CATALOGUE_EPOCH);

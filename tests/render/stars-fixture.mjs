@@ -21,7 +21,7 @@ const png = readPng(readFileSync(tablePath));
 if (!png.px)
     throw new Error(tablePath + " is not an 8-bit RGB PNG");
 const perRow = tables.STAR_RECORDS_PER_ROW, texels = tables.STAR_TEXELS_PER_RECORD;
-if (png.w !== perRow * texels || png.h !== Math.ceil(tables.STAR_COUNT / perRow))
+if (png.w !== tables.DATA_TABLE_WIDTH || png.h !== Math.ceil(tables.STAR_COUNT / perRow))
     throw new Error("unexpected star table size " + png.w + "x" + png.h);
 
 const rows = [];

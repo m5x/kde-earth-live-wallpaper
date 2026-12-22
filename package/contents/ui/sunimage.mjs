@@ -222,6 +222,172 @@ export function dataUrl(bytes, mime) {
     return "data:" + mime + ";base64," + base64(bytes);
 }
 
+// --- The texture -------------------------------------------------------------------------------
+
+/**
+ * The least length of one side of the picture's texture. Qt Quick puts an Image into its texture atlas
+ * when both of its sides are below half the atlas (docs/renderer.md "Textures"); half of a 4K window's
+ * atlas is 2048.
+ */
+export const TEXTURE_MIN_SIDE = 2048;
+
+/**
+ * The height of the texture of a picture width × height: the picture's own when one of its sides
+ * reaches TEXTURE_MIN_SIDE, otherwise TEXTURE_MIN_SIDE; the rows below the picture are never sampled
+ * (disc maxV).
+ */
+export function textureHeight(width, height) {
+    return width >= TEXTURE_MIN_SIDE || height >= TEXTURE_MIN_SIDE ? height : TEXTURE_MIN_SIDE;
+}
+
+/**
+ * The URL to load the picture at url with a texture height rows high. A colour or grey baseline JPEG
+ * of one scan without restart markers, as a base64 data: URL, comes back as a complete JPEG of that
+ * height: the header states it and the picture's own number of blocks as the restart interval, the
+ * coded picture follows unchanged, and after a restart marker, which aligns the bits and resets the
+ * predictors, come grey blocks (difference 0, end of block) for the rows below. The picture's rows
+ * decode as before (of a picture with halved chroma rows all but the last one, whose chroma is
+ * interpolated with the row below). Every other URL and picture comes back unchanged; an Image pads
+ * other formats itself (its sourceClipRect, which Qt's JPEG reader limits to the picture).
+ */
+export function tallPictureUrl(url, height) {
+    const prefix = "data:" + IMAGE_MIME + ";base64,";
+    if (url.slice(0, prefix.length) !== prefix || url.length % 4 !== prefix.length % 4)
+        return url;
+    const size = (url.length - prefix.length) / 4 * 3 - (url.slice(-2) === "==" ? 2 : url.slice(-1) === "=" ? 1 : 0);
+    // Byte i of the picture; NaN outside it.
+    function byte(i) {
+        if (!(i >= 0 && i < size))
+            return NaN;
+        const o = prefix.length + Math.floor(i / 3) * 4, k = i % 3;
+        const a = ALPHABET.indexOf(url.charAt(o + k)), b = ALPHABET.indexOf(url.charAt(o + k + 1));
+        return ((a << (2 + 2 * k)) | (b >> (4 - 2 * k))) & 255;
+    }
+    function bytes(from, to) {
+        const out = [];
+        for (let i = from; i < to; i++)
+            out.push(byte(i));
+        return out;
+    }
+    const layout = jpegLayout(byte, size);
+    if (layout === null || layout.height >= height)
+        return url;
+    // The picture's blocks in units of its scan (MCUs), and those of the higher one.
+    const across = Math.ceil(layout.width / layout.unitWidth), units = across * Math.ceil(layout.height / layout.unitHeight);
+    const missing = across * Math.ceil(height / layout.unitHeight) - units;
+    if (units > 0xffff)
+        return url;
+    // The header up to the scan's data, cut at a multiple of 3 bytes so that the base64 text of the
+    // coded picture stays as it is; the restart interval's segment (6 bytes) goes before the frame's.
+    const cut = Math.ceil(layout.scan / 3) * 3, end = Math.floor((size - 2) / 3) * 3;
+    if (cut > end)
+        return url;
+    const head = bytes(0, layout.frame).concat([0xff, 0xdd, 0, 4, units >> 8, units & 255], bytes(layout.frame, cut));
+    head[layout.frame + 6 + 5] = height >> 8;
+    head[layout.frame + 6 + 6] = height & 255;
+    const tail = bytes(end, size - 2);
+    for (let done = 0, n = 0; done < missing; done += units, n++) {
+        tail.push(0xff, 0xd0 + n % 8);
+        emptyUnits(tail, layout.emptyUnit, Math.min(units, missing - done));
+    }
+    tail.push(0xff, 0xd9);
+    return prefix + base64(head) + url.slice(prefix.length + cut / 3 * 4, prefix.length + end / 3 * 4) + base64(tail);
+}
+
+// Appends count times the bits of unit (an array of 0 and 1) to out as entropy-coded bytes: the last
+// one filled up with 1 bits, a 0 byte after every FF. Eight units fill whole bytes, so their bytes are
+// packed once and repeated.
+function emptyUnits(out, unit, count) {
+    function pack(units) {
+        const packed = [];
+        let value = 0, bits = 0;
+        function put(bit) {
+            value = value << 1 | bit;
+            if (++bits < 8)
+                return;
+            packed.push(value);
+            if (value === 0xff)
+                packed.push(0);
+            value = 0;
+            bits = 0;
+        }
+        for (let i = 0; i < units; i++)
+            for (let k = 0; k < unit.length; k++)
+                put(unit[k]);
+        while (bits > 0)
+            put(1);
+        return packed;
+    }
+    const eight = pack(8), rest = pack(count % 8);
+    for (let i = Math.floor(count / 8); i > 0; i--)
+        for (let k = 0; k < eight.length; k++)
+            out.push(eight[k]);
+    for (let k = 0; k < rest.length; k++)
+        out.push(rest[k]);
+}
+
+// What tallPictureUrl needs of the JPEG whose byte i is byte(i): { width, height, unitWidth, unitHeight
+// (the pixels one unit of the scan covers), frame (the offset of the frame header's marker), scan (the
+// offset of the scan's data), emptyUnit (the bits of a unit of blocks without a coefficient) }; null
+// unless it is baseline or extended Huffman coded with 8 bits, one scan of all components, no restart
+// interval, and its tables have the codes an empty block needs, and it ends in an end marker.
+function jpegLayout(byte, size) {
+    if (byte(0) !== 0xff || byte(1) !== 0xd8 || byte(size - 2) !== 0xff || byte(size - 1) !== 0xd9)
+        return null;
+    const word = i => byte(i) * 256 + byte(i + 1);
+    // The code of symbol 0 per table, "class/id" → bits: a DC difference of 0, an end of block.
+    const zero = {};
+    let frame = -1, at = 2;
+    while (byte(at) === 0xff && byte(at + 1) !== 0xda) {
+        const marker = byte(at + 1), length = word(at + 2), next = at + 2 + length;
+        if (!(length >= 2 && next < size))
+            return null;
+        if (marker === 0xc0 || marker === 0xc1) {
+            frame = at;
+        } else if (marker === 0xc4) {
+            for (let t = at + 4; t < next;) {
+                let code = 0, symbol = t + 17;
+                for (let bits = 1; bits <= 16; bits++, code <<= 1)
+                    for (let k = byte(t + bits); k > 0; k--, code++, symbol++)
+                        if (byte(symbol) === 0) {
+                            const list = [];
+                            for (let b = bits - 1; b >= 0; b--)
+                                list.push(code >> b & 1);
+                            zero[(byte(t) >> 4) + "/" + (byte(t) & 15)] = list;
+                        }
+                t = symbol;
+            }
+        } else if ((marker > 0xc1 && marker < 0xd0 && marker !== 0xc8 && marker !== 0xcc) || (marker === 0xdd && word(at + 4) !== 0)) {
+            return null;
+        }
+        at = next;
+    }
+    if (byte(at) !== 0xff || frame < 0 || byte(frame + 4) !== 8)
+        return null;
+    const height = word(frame + 5), width = word(frame + 7), count = byte(frame + 9);
+    if (!(height > 0 && width > 0) || byte(at + 4) !== count)
+        return null;
+    let h = 1, v = 1, emptyUnit = [];
+    for (let c = 0; c < count; c++) {
+        const factors = byte(frame + 11 + 3 * c), tables = byte(at + 6 + 2 * c);
+        const dc = zero["0/" + (tables >> 4)], ac = zero["1/" + (tables & 15)];
+        if (byte(at + 5 + 2 * c) !== byte(frame + 10 + 3 * c) || dc === undefined || ac === undefined)
+            return null;
+        // A scan of one component has one block per unit.
+        const blocks = count === 1 ? 1 : (factors >> 4) * (factors & 15);
+        for (let k = 0; k < blocks; k++)
+            emptyUnit = emptyUnit.concat(dc, ac);
+        if (count > 1) {
+            h = Math.max(h, factors >> 4);
+            v = Math.max(v, factors & 15);
+        }
+    }
+    return {
+        width: width, height: height, unitWidth: 8 * h, unitHeight: 8 * v,
+        frame: frame, scan: at + 2 + word(at + 2), emptyUnit: emptyUnit
+    };
+}
+
 // --- Agent -----------------------------------------------------------------------------------
 
 /**

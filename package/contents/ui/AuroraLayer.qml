@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The aurora forecast for one EarthView: the picture of NOAA's OVATION grid (aurora.mjs: the grid and
-// the ridge of both ovals in one 361 × 185 picture) held in two hidden Images used as a double buffer.
+// the ridge of both ovals in one 4096 × 19 picture, wide enough to stay out of Qt Quick's texture
+// atlas) held in two hidden Images used as a double buffer.
 // A new picture loads into the image not shown; once it is Image.Ready the view is asked for one
 // update, and that update commits it (commit()): it becomes the shown picture and the old one is
 // released. So what the shader is to sample changes only with the scheduler's updates, never while
@@ -14,7 +15,7 @@
 // joins the agent once it is ready, so no request reaches a worker that cannot answer it. A request nobody active wants any more (pause, leave, destruction) is
 // aborted. Network failures and time-outs are silent: no grid is shown (on the lock screen, whose
 // greeter refuses non-local requests, and without a network). A local picture (localImage, a test
-// input) replaces the agent: its cap bound is read back from its grid rows with a hidden Canvas, it
+// input) replaces the agent: its cap bound is read back from its grid with a hidden Canvas, it
 // has no Observation or Forecast Time and is never stale. Nothing is held while nothing is wanted.
 // The view's globe shader samples the committed picture (docs/renderer.md "Auroras"). Time comes only
 // from the scheduler's now(). See docs/aurora-data.md.
@@ -111,7 +112,7 @@ Item {
         }
     }
 
-    // Decodes a local picture once and hands its grid rows to the cap bound (createImageData of the
+    // Decodes a local picture once and hands its grid to the cap bound (createImageData of the
     // loaded URL); holds the picture only for that. Never drawn.
     Canvas {
         id: readback
@@ -319,7 +320,7 @@ Item {
     // --- Readback of a local picture ---
 
     // Reads the grid rows of the picture at url with the canvas; done(ok, capCos) follows, ok false
-    // when the picture does not decode, is not 361 × 185 or cannot be read (no window).
+    // when the picture does not decode, is not 4096 × 19 or cannot be read (no window).
     function readGrid(url, done) {
         root.cancelRead();
         priv.reading = { url: url, done: done, loading: false };
@@ -351,12 +352,7 @@ Item {
                 root.finishRead(r, false, NaN);
                 return;
             }
-            // Rows 0 … 180 hold the quantised grid (R = G = B).
-            const grid = new Uint8Array(Aurora.TEX_W * Aurora.GRID_H);
-            const pixels = data.data;
-            for (let i = 0; i < grid.length; i++)
-                grid[i] = pixels[i * 4];
-            root.finishRead(r, true, Aurora.capCosOfGrid(grid));
+            root.finishRead(r, true, Aurora.capCosOfGrid(Aurora.gridOfPicture(data.data)));
         }
     }
 

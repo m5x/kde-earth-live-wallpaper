@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Checks of package/contents/ui/sunimage.mjs: the check intervals, the windows and the offset, when
-// a check is due, the conditional headers, the limb rule, the caption-safe sample limit, base64, and
-// the agent's fetch policy with fake views on a simulated clock: one GET per window at the offset
-// (conditional once validators are held), 304 handling, a new image, an implausible image, the
-// backoff sequence and recovery, two views sharing one request, different intervals, pause and
+// a check is due, the conditional headers, the limb rule, the caption-safe sample limit, base64, the
+// texture's height and the JPEG completed to it, and the agent's fetch policy with fake views on a
+// simulated clock: one GET per window at the offset (conditional once validators are held), 304
+// handling, a new image, an implausible image, the backoff sequence and recovery, two views sharing one request, different intervals, pause and
 // resume, aborts on leaving, the release and the return, backwards clock jumps, no clock read, and
 // the requests and bytes per day per interval under adversarial server behaviour. Expected values are
 // derived here from the policy constants.
@@ -217,6 +217,68 @@ test("base64 equals Node's for every padding case and the image's size", () => {
 });
 
 // --- The agent --------------------------------------------------------------------------------
+
+test("the texture is 2048 rows high unless the picture reaches 2048 on a side", () => {
+    assert.equal(sun.textureHeight(1024, 1024), 2048);
+    assert.equal(sun.textureHeight(64, 64), 2048);
+    assert.equal(sun.textureHeight(2048, 1024), 1024);
+    assert.equal(sun.textureHeight(1024, 4096), 4096);
+});
+
+// A baseline JPEG 32 × height pixels, three components with halved chroma (units of 16 × 16 pixels:
+// four luma blocks, one of each chroma), as bytes. Table 0 codes a DC difference of 0 as 00 and an end
+// of block as 10, table 1 as 0 and 0000. o changes it: comment (bytes of a comment that move the rest
+// against base64's groups of three), sof (the frame's marker), interval (segments before the scan),
+// coded (the scan's data), end (the last bytes), restart (a restart interval's segment).
+function jpeg(height, o) {
+    o = Object.assign({ comment: 0, sof: 0xc0, restart: [], coded: [0x12, 0x34, 0x56, 0xff, 0x00, 0x78, 0x9a], end: [0xff, 0xd9] }, o || {});
+    const counts = lengths => Array.from({ length: 16 }, (_, i) => lengths[i + 1] || 0);
+    const table = (id, lengths, symbols) => [id, ...counts(lengths), ...symbols];
+    const tables = [...table(0x00, { 2: 2 }, [0, 5]), ...table(0x10, { 1: 1, 2: 1 }, [1, 0]),
+        ...table(0x01, { 1: 1 }, [0]), ...table(0x11, { 4: 2 }, [0, 0x11])];
+    return [0xff, 0xd8, 0xff, 0xfe, 0, 2 + o.comment, ...new Array(o.comment).fill(0x20),
+        0xff, 0xc4, 0, 2 + tables.length, ...tables, ...o.restart,
+        0xff, o.sof, 0, 17, 8, height >> 8, height & 255, 0, 32, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1,
+        0xff, 0xda, 0, 12, 3, 1, 0x00, 2, 0x11, 3, 0x11, 0, 63, 0, ...o.coded, ...o.end];
+}
+
+test("tallPictureUrl completes a baseline JPEG: the height, a restart interval of the picture's units, empty units", () => {
+    // 32 × 16 pixels are 2 units, 48 rows 6: two more intervals of 2 units of the 26 bits
+    // 4 × (00 10) 2 × (0 0000), filled up with 1 bits.
+    const empty = [0x22, 0x22, 0x00, 0x08, 0x88, 0x80, 0x0f];
+    const coded = [0x12, 0x34, 0x56, 0xff, 0x00, 0x78, 0x9a];
+    for (let comment = 0; comment < 3; comment++)
+        for (let extra = 0; extra < 3; extra++) {
+            const scan = coded.concat(new Array(extra).fill(0x55));
+            const url = sun.dataUrl(jpeg(16, { comment: comment, coded: scan }), sun.IMAGE_MIME);
+            const expected = jpeg(48, { comment: comment, restart: [0xff, 0xdd, 0, 4, 0, 2],
+                coded: scan.concat([0xff, 0xd0], empty, [0xff, 0xd1], empty) });
+            assert.equal(sun.tallPictureUrl(url, 48), sun.dataUrl(expected, sun.IMAGE_MIME), comment + ", " + extra);
+        }
+});
+
+test("tallPictureUrl: a grey picture, a 0 byte after every FF, a shorter last interval", () => {
+    // 24 × height pixels, one component (one block per unit whatever its factors); the DC difference 0
+    // is 11 and the end of block 111. 16 rows are 6 units, 40 rows 15: intervals of 6 and 3 empty units.
+    const grey = (height, restart, coded) => [0xff, 0xd8,
+        0xff, 0xc4, 0, 43, 0x00, 1, 2, ...new Array(14).fill(0), 1, 2, 0, 0x10, 1, 1, 2, ...new Array(13).fill(0), 1, 2, 3, 0, ...restart,
+        0xff, 0xc1, 0, 11, 8, 0, height, 0, 24, 1, 1, 0x22, 0, 0xff, 0xda, 0, 8, 1, 1, 0x00, 0, 63, 0, ...coded, 0xff, 0xd9];
+    const ones = n => new Array(n).fill([0xff, 0x00]).flat();
+    assert.equal(sun.tallPictureUrl(sun.dataUrl(grey(16, [], [0x5a, 1, 2, 3]), sun.IMAGE_MIME), 40),
+        sun.dataUrl(grey(40, [0xff, 0xdd, 0, 4, 0, 6], [0x5a, 1, 2, 3, 0xff, 0xd0, ...ones(4), 0xff, 0xd1, ...ones(2)]), sun.IMAGE_MIME));
+});
+
+test("tallPictureUrl leaves other URLs, other pictures and high enough pictures unchanged", () => {
+    const picture = bytes => sun.dataUrl(bytes, sun.IMAGE_MIME);
+    for (const [what, url] of [
+        ["no URL", ""], ["a file", "file:///sun.jpg"], ["another type", sun.dataUrl(jpeg(16), "image/png")],
+        ["a PNG", picture([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], ["a stub", picture(BYTES)], ["no bytes", picture([])],
+        ["progressive", picture(jpeg(16, { sof: 0xc2 }))], ["high enough", picture(jpeg(48))], ["no height", picture(jpeg(0))],
+        ["with restart markers", picture(jpeg(16, { restart: [0xff, 0xdd, 0, 4, 0, 1] }))],
+        ["cut off", picture(jpeg(16, { end: [] }))], ["cut in the header", picture(jpeg(16).slice(0, 100))]
+    ])
+        assert.equal(sun.tallPictureUrl(url, 48), url, what);
+});
 
 test("start-up: one unconditional GET at once; the image is shown; then one conditional GET per window at the offset", () => {
     const agent = sun.createAgent({ random: () => 0.37 });

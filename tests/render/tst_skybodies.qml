@@ -419,6 +419,7 @@ Item {
                 property real planePerPixel
                 property vector3d sunDir
                 property vector2d mapTexSize
+                property real mapHalves
                 property vector3d ambient
                 property real rough
                 property vector3d earthPos
@@ -462,6 +463,9 @@ Item {
         // loaded map, and OpenGL keeps the sampling with the texture.)
         function test_moonMapFilteringAfterAnotherUse(data) {
             const view = shippedMoonView(data.size);
+            // The shipped map: its halves side by side, on one side at least half of a 4K window's
+            // 4096×4096 texture atlas, which keeps it out of the atlas.
+            compare(findChild(view, "skyMoonImage").sourceSize, Qt.size(2048, 256));
             const before = grab(view);
             view.visible = false;
             const effect = createTemporaryObject(unfilteredRingEffect, root, { width: 64, height: 64, other: greyMoon,

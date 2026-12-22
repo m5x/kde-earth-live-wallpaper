@@ -8,7 +8,7 @@
 //                                  ovation1 observed 2026-12-22T01:28:00Z, forecast 02:45:00Z;
 //                                  ovation2 observed 01:58:00Z, forecast 03:15:00Z
 //   ovation-garbage.json           the first half of ovation1.json, as from a broken transfer
-//   grid-a.bmp, grid-b.bmp,        local 361 × 185 grid pictures as aurora.mjs encodes them (its
+//   grid-a.bmp, grid-b.bmp,        local 4096 × 19 grid pictures as aurora.mjs encodes them (its
 //   grid-empty.bmp                 data: URL decoded to bytes), of ovation1, ovation2 and an
 //                                  all-zero grid
 //   aurora-fixtures.mjs            a module exporting each fixture's expected cap bound (capCos) and

@@ -88,8 +88,12 @@ tmp="$cache/out"
 rm -rf "$tmp"
 mkdir -p "$tmp/planets"
 
-# The Moon of the night sky: 8192x4096 -> 1024x512.
-jpg "$cache/8k_moon.jpg" 1024x512 "$tmp/moon-sky.jpg"
+# The Moon of the night sky: 8192x4096 -> 1024x512, resized as jpg() does, then its northern half (rows
+# 0-255) and its southern half (rows 256-511) side by side: 2048 pixels wide the map stays out of Qt
+# Quick's texture atlas with the same texels (docs/renderer.md "Textures"). The halves' edges lie on
+# JPEG block boundaries (16 pixels with 4:2:0).
+magick "$cache/8k_moon.jpg" -colorspace RGB -filter Lanczos -resize '1024x512!' -colorspace sRGB -strip \
+    -crop 1024x256 +repage +append -sampling-factor 4:2:0 -quality 86 "$tmp/moon-sky.jpg"
 
 # The bodies shown instead of the Earth (docs/decisions.md "Planets and Moon"): the Moon and Mars
 # resized to 4096x2048, Jupiter and Saturn re-encoded at 4096x2048, Mercury, Venus (its atmosphere,
@@ -110,7 +114,7 @@ magick "$cache/8k_saturn_ring_alpha.png" -filter Box -resize '2048x4!' -strip \
 
 # Check the outputs' pixel sizes.
 declare -A output_size=(
-    [moon-sky.jpg]=1024x512 [planets/moon.jpg]=4096x2048 [planets/mars.jpg]=4096x2048
+    [moon-sky.jpg]=2048x256 [planets/moon.jpg]=4096x2048 [planets/mars.jpg]=4096x2048
     [planets/jupiter.jpg]=4096x2048 [planets/saturn.jpg]=4096x2048 [planets/mercury.jpg]=2048x1024
     [planets/venus.jpg]=2048x1024 [planets/uranus.jpg]=2048x1024 [planets/neptune.jpg]=2048x1024
     [planets/saturn-ring.png]=2048x4

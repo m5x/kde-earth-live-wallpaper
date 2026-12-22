@@ -20,7 +20,7 @@ const png = readPng(readFileSync(tablePath));
 if (!png.px)
     throw new Error(tablePath + " is not an 8-bit RGB PNG");
 const perRow = tables.LINE_SEGMENTS_PER_ROW, texels = tables.LINE_TEXELS_PER_SEGMENT;
-if (png.w !== perRow * texels || png.h !== Math.ceil(tables.LINE_SEGMENT_COUNT / perRow))
+if (png.w !== tables.DATA_TABLE_WIDTH || png.h !== Math.ceil(tables.LINE_SEGMENT_COUNT / perRow))
     throw new Error("unexpected line table size " + png.w + "x" + png.h);
 
 const rows = [];

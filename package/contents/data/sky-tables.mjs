@@ -8,15 +8,17 @@
 // years), sorted by V magnitude; 3 RGB texels each: RA round(RA / 360° · 2^24) mod 2^24, Dec
 // round((Dec + 90°) / 180° · (2^24 − 1)) (24 bits, R = high byte), then [round((V + 2) · 25),
 // round((B−V + 0.5) · 100), 0]. Line segments: 4 RGB texels each, RA and Dec of both ends
-// (J2000.0) as in the star records. Rows are padded with zero texels.
+// (J2000.0) as in the star records. Both tables are DATA_TABLE_WIDTH texels wide, which keeps them
+// out of Qt Quick's texture atlas (docs/renderer.md "Textures"); rows are padded with zero texels.
 // Milky Way: BC1 4096x2048, u = RA / 360°, v = 0.5 − Dec / 180° (north at the top); the texels
 // are sRGB-encoded linear colour divided by MILKY_WAY_SCALE.
+export const DATA_TABLE_WIDTH = 4096;
 export const STAR_EPOCH = 2030;
 export const STAR_EQUINOX = 2000;
 export const STAR_COUNT = 9096;
-export const STAR_RECORDS_PER_ROW = 128;
+export const STAR_RECORDS_PER_ROW = 1365;
 export const STAR_TEXELS_PER_RECORD = 3;
 export const LINE_SEGMENT_COUNT = 743;
-export const LINE_SEGMENTS_PER_ROW = 96;
+export const LINE_SEGMENTS_PER_ROW = 1024;
 export const LINE_TEXELS_PER_SEGMENT = 4;
 export const MILKY_WAY_SCALE = 0.09953846037387848;

@@ -168,6 +168,27 @@ disc, `(⌊(0.5 + radius · width / height) · height − 0.5⌋ + 0.5) / height
 SDO's picture. `shaders/sun.frag` clamps every sample's v to it (`imageMaxV`), so bilinear filtering
 never reaches the rows below the disc, where the caption is burned in.
 
+## The texture
+
+SDO's picture has 1024 × 1024 pixels, below half of a 4K window's texture atlas on both sides, so Qt
+Quick would put it into the atlas and allocate 67.1 MB for it ([renderer.md](renderer.md#textures)). Its
+texture is therefore 2048 rows high (`sunimage.mjs` `textureHeight`; a picture with a side of at least
+2048 pixels keeps its size), with the picture in the upper rows. `maxV` keeps every sample inside the
+picture, and `SunImageLayer.pictureShare` gives the shader the picture's share of the height.
+
+- **The live picture** (`tallPictureUrl`): Qt's JPEG reader cannot pad a picture, so the JPEG itself is
+  completed. The frame header gets the greater height, a restart interval of exactly the picture's number
+  of coded units goes before it, the coded picture stays as received, and after a restart marker follow
+  units of empty blocks: 23220 more characters in the `data:` URL of a 203245-byte JPEG with halved
+  chroma. The result is a valid JPEG, and Qt logs nothing. Rows 0 to 1022 decode to the same bytes; row
+  1023 does too without vertical chroma subsampling, and otherwise only its chroma differs, far below the
+  disc.
+- **A local picture** (`sunImage`) of another format gets the empty rows from the `Image`'s
+  `sourceClipRect`.
+
+A JPEG that is progressive, has restart markers of its own or is not coded in one scan is loaded as it is;
+it is drawn the same, but it enters the atlas.
+
 ## Requests and bytes per day
 
 Per process and day, with one interval I, against SDO's 30-minute cadence (each check finds a new
@@ -199,22 +220,24 @@ undecodable.
 
 **GUI thread per new picture**, measured on the development machine (AMD Ryzen 9 5900X, Mesa llvmpipe
 under Xvfb, Qt 6.12.0), seven runs with a 1024×1024 JPEG of 203245 bytes: base64 and the `data:` URL
-(271019 characters) 9–19 ms, the middle-row readback 2–4 ms. Decoding runs on Qt Quick's pixmap
+(271019 characters) 9 ms (7–18), completing it to 2048 rows (294239 characters) 13 ms (11–17), the
+middle-row readback 2 ms (2–3). Decoding runs on Qt Quick's pixmap
 reader thread, twice per new picture (the readback and the shown `Image`). At one picture per interval
 this is accepted.
 
-**Memory:** the picture on the GPU is 1024×1024 RGBA8 without mipmaps, 4194304 bytes per screen,
-only while the Sun is shown with it; at a commit the old and the new picture exist together
-(8388608 bytes) ([renderer.md](renderer.md#textures)). In main memory the decoded picture is 4 MiB in
-Qt Quick's pixmap cache (shared between views), another 4 MiB while a new one loads and a transient
+**Memory:** the texture is 1024×2048 RGBA8 without mipmaps, 8388608 bytes per screen,
+only while the Sun is shown with a picture; at a commit the old and the new one exist together
+(16777216 bytes) ([renderer.md](renderer.md#textures)). In main memory the decoded texture is 8 MiB in
+Qt Quick's pixmap cache (shared between views), another 8 MiB while a new one loads and a transient
 4 MiB for the readback; the `data:` URL is 271019 characters (542038 bytes as UTF-16) in the agent and
-in each `Image`'s source.
+294239 characters (588478 bytes) in each `Image`'s source.
 
 ## Tests
 
 - `tests/node/sunimage.test.mjs` (gate step (f)): the intervals, windows and offset, the due times,
-  the conditional headers, the limb rule on SDO's measured row, `maxV`, base64 against Node's, and the
-  agent with fake views on a simulated clock, including the per-day bounds above.
+  the conditional headers, the limb rule on SDO's measured row, `maxV`, base64 against Node's, the
+  completed JPEG byte for byte, and the agent with fake views on a simulated clock, including the
+  per-day bounds above.
 - `tools/clouds-test.sh` (gate step (i)) runs `tests/clouds/tst_sunimage.qml` against the loopback
   server (`tests/clouds/server.mjs`, SDO's path under a per-case prefix) with SDO-like fixtures; see
   [development.md](development.md#live-sun-image-tests).

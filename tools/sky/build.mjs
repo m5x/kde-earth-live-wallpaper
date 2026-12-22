@@ -13,7 +13,7 @@ import { join } from "node:path";
 import zlib from "node:zlib";
 
 import { encodePng } from "./png.mjs";
-import { STAR_EPOCH, STAR_EQUINOX, STAR_RECORDS_PER_ROW, STAR_TEXELS_PER_RECORD, parseBsc5, starTable } from "./stars.mjs";
+import { DATA_TABLE_WIDTH, STAR_EPOCH, STAR_EQUINOX, STAR_RECORDS_PER_ROW, STAR_TEXELS_PER_RECORD, parseBsc5, starTable } from "./stars.mjs";
 import { LINE_SEGMENTS_PER_ROW, LINE_TEXELS_PER_SEGMENT, labels, labelsModule, linesImage, skyNamesQml } from "./labels.mjs";
 import { decodeJpeg, milkyWay } from "./milkyway.mjs";
 
@@ -39,9 +39,11 @@ export function tablesModule(t, source) {
         "// years), sorted by V magnitude; 3 RGB texels each: RA round(RA / 360° · 2^24) mod 2^24, Dec",
         "// round((Dec + 90°) / 180° · (2^24 − 1)) (24 bits, R = high byte), then [round((V + 2) · 25),",
         "// round((B−V + 0.5) · 100), 0]. Line segments: 4 RGB texels each, RA and Dec of both ends",
-        "// (J2000.0) as in the star records. Rows are padded with zero texels.",
+        "// (J2000.0) as in the star records. Both tables are DATA_TABLE_WIDTH texels wide, which keeps them",
+        "// out of Qt Quick's texture atlas (docs/renderer.md \"Textures\"); rows are padded with zero texels.",
         "// Milky Way: BC1 4096x2048, u = RA / 360°, v = 0.5 − Dec / 180° (north at the top); the texels",
         "// are sRGB-encoded linear colour divided by MILKY_WAY_SCALE.",
+        `export const DATA_TABLE_WIDTH = ${String(t.dataTableWidth)};`,
         `export const STAR_EPOCH = ${String(t.starEpoch)};`,
         `export const STAR_EQUINOX = ${String(t.starEquinox)};`,
         `export const STAR_COUNT = ${String(t.starCount)};`,
@@ -90,7 +92,7 @@ function main(cache, root) {
         "package/contents/textures/milkyway.ktx": mw.ktx,
         "package/contents/data/sky-labels.mjs": labelsModule(sky.names, sky.dso, source),
         "package/contents/data/sky-tables.mjs": tablesModule({
-            starEpoch: STAR_EPOCH, starEquinox: STAR_EQUINOX, starCount: table.count,
+            dataTableWidth: DATA_TABLE_WIDTH, starEpoch: STAR_EPOCH, starEquinox: STAR_EQUINOX, starCount: table.count,
             starRecordsPerRow: STAR_RECORDS_PER_ROW, starTexelsPerRecord: STAR_TEXELS_PER_RECORD,
             lineSegmentCount: lines.count, lineSegmentsPerRow: LINE_SEGMENTS_PER_ROW,
             lineTexelsPerSegment: LINE_TEXELS_PER_SEGMENT, milkyWayScale: mw.scale,

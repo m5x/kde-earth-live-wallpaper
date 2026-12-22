@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Checks of package/contents/ui/aurora.mjs: parsing NOAA's OVATION format into a complete grid (and
 // the failures for a missing cell, a duplicate cell and garbage), upstream's quantisation, the
-// 361 × 185 picture layout read back by a BMP decoder written here, the ridge against an independent
+// 4096 × 19 picture layout read back by a BMP decoder written here, the ridge against an independent
 // computation from the analytic oval, the cap bound against the spherical law of cosines, the
 // staleness rule, the shader's uniforms (when the term is on, the cap, the phase, the poles), the
 // agent's fetch policy with fake views on a simulated clock, and the requests and
@@ -103,7 +103,7 @@ test("quantisation is upstream's round(v · 2.55) of the value clamped to 0 … 
     values[2] = 250;
     values[3] = -7;
     const g = aurora.quantise(values);
-    // Cell la 0 (latitude −90) is row 180 of the picture.
+    // Cell la 0 (latitude −90) is row 180 of the grid.
     const base = 180 * 361;
     assert.deepEqual([g[base], g[base + 1], g[base + 2], g[base + 3]], [0, 255, 255, 0]);
 });
@@ -144,24 +144,29 @@ function decodeBmpUrl(url) {
     return { header: header, stride: stride, padding: padding, rgb: rgb };
 }
 
-test("the picture: a 361 × 185 24-bit BMP with the grid, the repeated column and the ridge rows", () => {
+test("the picture: a 4096 × 19 24-bit BMP with the grid's blocks, the repeated column and the ridge", () => {
     // Distinct values per cell (a function of longitude and latitude).
     const valueAt = (lo, la) => (lo * 7 + la * 13) % 101;
     const json = fx.synthJson(valueAt);
     const text = fx.noaaText(json);
     const t = aurora.textureFromText(text);
     assert.deepEqual(Object.keys(t).sort(), ["capCos", "forecastMs", "max", "observationMs", "url"]);
-    const bmpSize = 54 + 1084 * 185;
-    assert.equal(bmpSize, 200594);
+    const bmpSize = 54 + 12288 * 19;
+    assert.equal(bmpSize, 233526);
     assert.equal(t.url.length, "data:image/bmp;base64,".length + 4 * Math.ceil(bmpSize / 3));
     const d = decodeBmpUrl(t.url);
     assert.deepEqual(d.header, {
-        magic: "BM", fileSize: bmpSize, offset: 54, infoSize: 40, width: 361, height: 185, planes: 1, bpp: 24,
+        magic: "BM", fileSize: bmpSize, offset: 54, infoSize: 40, width: 4096, height: 19, planes: 1, bpp: 24,
         compression: 0, length: bmpSize
     });
-    assert.equal(d.stride, 1084);
+    assert.equal(d.stride, 12288);
     assert.equal(d.padding, 0, "padding bytes are zero");
-    const px = (x, y, c) => d.rgb[(y * 361 + x) * 3 + c];
+    const texel = (x, y, c) => d.rgb[(y * 4096 + x) * 3 + c];
+    // Row y of the grid lies in block floor(y / 18), 361 columns per block; row 180 ends the tenth block.
+    const px = (x, y, c) => {
+        const block = Math.min(9, Math.floor(y / 18));
+        return texel(361 * block + x, y - 18 * block, c);
+    };
     for (let y = 0; y <= 180; y++) {
         const la = 180 - y; // latitude 90 − y
         for (let x = 0; x < 360; x++) {
@@ -171,25 +176,30 @@ test("the picture: a 361 × 185 24-bit BMP with the grid, the repeated column an
         for (let c = 0; c < 3; c++)
             assert.equal(px(360, y, c), px(0, y, c), "column 360 repeats column 0 on row " + y);
     }
-    // The ridge rows hold the encoding of ridge()'s output.
-    const rows = aurora.ridge(aurora.parseOvation(text).values);
+    // A block's last row is the next block's first, so filtering inside one block reaches every point.
+    for (let block = 0; block < 9; block++)
+        for (let x = 0; x < 361; x++)
+            assert.equal(texel(361 * block + x, 18, 0), texel(361 * (block + 1) + x, 0, 0), "block " + block + " column " + x);
+    // The grid read back from the pixels is the quantised grid.
+    const values = aurora.parseOvation(text).values;
+    const pixels = aurora.combinedRgba(aurora.quantise(values), aurora.ridge(values));
+    assert.deepEqual(aurora.gridOfPicture(pixels.rgba), aurora.quantise(values));
+    // The ridge columns hold the encoding of ridge()'s output; the rest is black.
+    const rows = aurora.ridge(values);
+    for (let y = 0; y < 19; y++)
+        for (let x = y < 4 ? 3868 : 3610; x < 4096; x++)
+            for (let c = 0; c < 3; c++)
+                assert.equal(texel(x, y, c), 0);
     for (let r = 0; r < 2; r++) {
-        for (let x = 0; x < 361; x++) {
-            const at = (y, c) => px(x, y, c);
-            if (x >= 258) {
-                for (let c = 0; c < 3; c++) {
-                    assert.equal(at(181 + r, c), 0);
-                    assert.equal(at(183 + r, c), 0);
-                }
-                continue;
-            }
+        for (let x = 0; x < 258; x++) {
+            const at = (y, c) => texel(3610 + x, y, c);
             const i = x === 0 ? 255 : x === 257 ? 0 : x - 1;
             const m = Math.round(Math.min(1, rows[r].mid[i] / (60 * DEG)) * 65535);
-            assert.equal(at(181 + r, 0) * 256 + at(181 + r, 1), m, "mid, row " + (181 + r) + " column " + x);
-            assert.equal(at(181 + r, 2), Math.round(Math.min(1, rows[r].width[i] / (12 * DEG)) * 255), "width");
+            assert.equal(at(r, 0) * 256 + at(r, 1), m, "mid, row " + r + " column " + x);
+            assert.equal(at(r, 2), Math.round(Math.min(1, rows[r].width[i] / (12 * DEG)) * 255), "width");
             const pk = Math.round(rows[r].peak[i] * 255);
             for (let c = 0; c < 3; c++)
-                assert.equal(at(183 + r, c), pk, "peak, row " + (183 + r) + " column " + x);
+                assert.equal(at(2 + r, c), pk, "peak, row " + (2 + r) + " column " + x);
         }
     }
 });
@@ -403,7 +413,7 @@ test("the constants", () => {
     assert.equal(aurora.CHECK_INTERVAL_MIN, 30);
     assert.equal(aurora.REQUEST_TIMEOUT_MS, 120 * 1000);
     assert.equal(aurora.IMAGE_MIME, "image/bmp");
-    assert.deepEqual([aurora.GRID_W, aurora.GRID_H, aurora.TEX_W, aurora.TEX_H], [360, 181, 361, 185]);
+    assert.deepEqual([aurora.GRID_W, aurora.GRID_H, aurora.TEX_W, aurora.TEX_H], [360, 181, 4096, 19]);
     assert.deepEqual(Array.from(aurora.POLE_N), [80.8, -72.6]);
     assert.deepEqual(Array.from(aurora.POLE_S), [-80.8, 107.4]);
 });

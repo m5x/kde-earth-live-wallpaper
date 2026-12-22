@@ -79,10 +79,11 @@ layout(binding = 1) uniform sampler2D dayMap;             // sRGB colour
 layout(binding = 2) uniform sampler2D nightMap;           // linear light, city lights
 layout(binding = 3) uniform sampler2D normalSpecularMap;  // linear: R, G = normal x, y; B = ocean
 layout(binding = 4) uniform sampler2D cloudMap;           // linear: grey (R) = cloud coverage
-// The aurora picture of aurora.mjs, 361 × 185: rows 0 … 180 the OVATION grid (row y = latitude
-// 90° − y, column x = longitude x° E, column 360 = column 0), R = round(% · 2.55); rows 181 / 182
-// the ridge of the north / south oval (columns 1 … 256 the magnetic longitudes, columns 0 and 257
-// their wrapped neighbours; mid colatitude 16 bits in R, G, width 8 bits in B).
+// The aurora picture of aurora.mjs, 4096 × 19: ten blocks side by side with the OVATION grid's rows
+// (row y = latitude 90° − y, column x = longitude x° E, column 360 = column 0), R = round(% · 2.55),
+// block b holding the rows 18 b … 18 b + 18; from column 3610 on, in rows 0 / 1, the ridge of the
+// north / south oval (columns 1 … 256 from there the magnetic longitudes, columns 0 and 257 their
+// wrapped neighbours; mid colatitude 16 bits in R, G, width 8 bits in B).
 layout(binding = 5) uniform sampler2D auroraMap;
 
 const float PI = 3.14159265358979;
@@ -374,7 +375,12 @@ vec3 composite(vec3 color, float coverage, vec4 cloud, vec3 glow)
 
 // Radius of the aurora shell, Earth radii: upstream's SphereGeometry(1.010, …) of layer 0.
 const float AURORA_RADIUS = 1.010;
-const vec2 AURORA_TEX_SIZE = vec2(361.0, 185.0);
+// The grid picture (aurora.mjs combinedRgba): the grid's rows in blocks side by side, each 361 columns
+// wide and 18 steps of latitude high (19 rows: neighbours share a row), and right of them the ridge.
+const vec2 AURORA_TEX_SIZE = vec2(4096.0, 19.0);
+const float AURORA_COLUMNS = 361.0;
+const float AURORA_BLOCKS = 10.0;
+const float AURORA_BLOCK_STEPS = 18.0;
 const float AURORA_RIDGE_N = 256.0;
 const float RIDGE_MID_SCALE = 60.0 * PI / 180.0;    // aurora.mjs RIDGE_MID_SCALE
 const float RIDGE_WIDTH_SCALE = 12.0 * PI / 180.0;  // aurora.mjs RIDGE_WIDTH_SCALE
@@ -409,9 +415,9 @@ vec2 auroraRidge(float phi, bool north)
 {
     float x = fract(phi / (2.0 * PI)) * AURORA_RIDGE_N - 0.5;
     float i0 = floor(x), f = x - i0;
-    float v = (north ? 181.5 : 182.5) / AURORA_TEX_SIZE.y;
-    vec3 a = textureLod(auroraMap, vec2((i0 + 1.5) / AURORA_TEX_SIZE.x, v), 0.0).rgb;
-    vec3 b = textureLod(auroraMap, vec2((i0 + 2.5) / AURORA_TEX_SIZE.x, v), 0.0).rgb;
+    float u = AURORA_BLOCKS * AURORA_COLUMNS + i0, v = (north ? 0.5 : 1.5) / AURORA_TEX_SIZE.y;
+    vec3 a = textureLod(auroraMap, vec2((u + 1.5) / AURORA_TEX_SIZE.x, v), 0.0).rgb;
+    vec3 b = textureLod(auroraMap, vec2((u + 2.5) / AURORA_TEX_SIZE.x, v), 0.0).rgb;
     float ma = (floor(a.r * 255.0 + 0.5) * 256.0 + floor(a.g * 255.0 + 0.5)) / 65535.0;
     float mb = (floor(b.r * 255.0 + 0.5) * 256.0 + floor(b.g * 255.0 + 0.5)) / 65535.0;
     return vec2(mix(ma, mb, f) * RIDGE_MID_SCALE, mix(a.b, b.b, f) * RIDGE_WIDTH_SCALE);
@@ -437,12 +443,15 @@ vec3 auroraFlat(vec3 d, float tca, float m)
     if (max(cN, cS) < auroraCapCos)
         return vec3(0.0);
 
-    // The grid, bilinear, at texel centres: column 360 repeats column 0 (no wrap mode), and v
-    // stays inside rows 0 … 180.
+    // The grid, bilinear, at texel centres, in the block that holds the point's latitude: column 360
+    // repeats column 0 (no wrap mode), and a block's last row is the next one's first, so the four
+    // texels lie in one block.
     float lat = degrees(asin(clamp(P.y, -1.0, 1.0)));
     float lon = degrees(atan(-P.z, P.x));
     lon = lon < 0.0 ? lon + 360.0 : lon;
-    vec2 uv = vec2((lon + 0.5) / AURORA_TEX_SIZE.x, clamp(90.0 - lat + 0.5, 0.5, 180.5) / AURORA_TEX_SIZE.y);
+    float row = clamp(90.0 - lat, 0.0, 180.0);
+    float block = min(floor(row / AURORA_BLOCK_STEPS), AURORA_BLOCKS - 1.0);
+    vec2 uv = vec2(AURORA_COLUMNS * block + lon + 0.5, row - AURORA_BLOCK_STEPS * block + 0.5) / AURORA_TEX_SIZE;
     float I = smoothstep(0.04, 0.45, textureLod(auroraMap, uv, 0.0).r);
     if (I < 0.002)
         return vec3(0.0);

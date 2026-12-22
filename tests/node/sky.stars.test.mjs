@@ -23,8 +23,7 @@ const png = readPng(readFileSync(join(root, "package/contents/textures/star-tabl
 const YEARS = tables.STAR_EPOCH - 2000;
 
 function record(i) {
-    const w = tables.STAR_RECORDS_PER_ROW * tables.STAR_TEXELS_PER_RECORD;
-    const o = (Math.floor(i / tables.STAR_RECORDS_PER_ROW) * w + (i % tables.STAR_RECORDS_PER_ROW) * tables.STAR_TEXELS_PER_RECORD) * 3;
+    const o = (Math.floor(i / tables.STAR_RECORDS_PER_ROW) * png.w + (i % tables.STAR_RECORDS_PER_ROW) * tables.STAR_TEXELS_PER_RECORD) * 3;
     return {
         ra: raOf(texel24(png.px, o)),
         dec: decOf(texel24(png.px, o + 3)),
@@ -34,15 +33,16 @@ function record(i) {
     };
 }
 
-test("the star table is an opaque 8-bit RGB PNG with 128 records of 3 texels per row", () => {
+test("the star table is an opaque 8-bit RGB PNG 4096 texels wide with 1365 records of 3 texels per row", () => {
     assert.equal(png.colourType, 2);
     assert.equal(png.bitDepth, 8);
     assert.equal(png.interlace, 0);
     assert.deepEqual(png.chunks, ["IHDR", "IDAT", "IEND"]);
-    assert.equal(tables.STAR_RECORDS_PER_ROW, 128);
+    assert.equal(tables.DATA_TABLE_WIDTH, 4096);
+    assert.equal(tables.STAR_RECORDS_PER_ROW, 1365);
     assert.equal(tables.STAR_TEXELS_PER_RECORD, 3);
-    assert.equal(png.w, 384);
-    assert.equal(png.h, Math.ceil(tables.STAR_COUNT / 128));
+    assert.equal(png.w, tables.DATA_TABLE_WIDTH);
+    assert.equal(png.h, Math.ceil(tables.STAR_COUNT / tables.STAR_RECORDS_PER_ROW));
 });
 
 test("the table holds upstream's stars at epoch J2030.0 in the J2000.0 equinox", () => {
@@ -71,8 +71,12 @@ test("magnitudes do not decrease in table order", () => {
         assert.ok(record(i).mag >= record(i - 1).mag, `record ${i}`);
 });
 
-test("every texel after the last record is zero", () => {
-    const start = (Math.floor(tables.STAR_COUNT / 128) * png.w + (tables.STAR_COUNT % 128) * 3) * 3;
+test("the padding of every row and every texel after the last record is zero", () => {
+    const perRow = tables.STAR_RECORDS_PER_ROW;
+    for (let y = 0; y < png.h; y++)
+        for (let o = (y * png.w + perRow * 3) * 3; o < (y + 1) * png.w * 3; o++)
+            assert.equal(png.px[o], 0, `byte ${o} of row ${y}'s padding`);
+    const start = (Math.floor(tables.STAR_COUNT / perRow) * png.w + (tables.STAR_COUNT % perRow) * 3) * 3;
     assert.ok(start < png.px.length, "the last row has padding");
     for (let o = start; o < png.px.length; o++)
         assert.equal(png.px[o], 0, `byte ${o}`);

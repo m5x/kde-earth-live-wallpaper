@@ -455,6 +455,7 @@ Item {
                 property real planePerPixel
                 property vector3d sunDir
                 property vector2d mapTexSize
+                property real mapHalves
                 property vector3d ambient
                 property real rough
                 property vector3d earthPos

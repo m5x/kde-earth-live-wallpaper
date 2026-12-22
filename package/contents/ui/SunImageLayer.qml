@@ -50,6 +50,10 @@ Item {
     readonly property var disc: priv.shown >= 0 && priv.shownDisc !== null ? priv.shownDisc : SunImage.NO_DISC
     // An image with a plausible disc is shown (live or local).
     readonly property bool imageShown: priv.shown >= 0 && layer.disc.plausible === true
+    // The share of the shown picture's texture that the picture fills from the top: the texture is higher
+    // than the picture (sunimage.mjs textureHeight), which keeps it out of Qt Quick's texture atlas.
+    readonly property real pictureShare: priv.shown >= 0 && layer.front.sourceSize.height > 0
+        ? layer.disc.height / layer.front.sourceSize.height : 1
     // A live image (not the local picture) is shown.
     readonly property bool liveShown: layer.imageShown && priv.shownKind === "live"
     // The local picture is set, no picture is shown yet, and it is neither loaded nor found unusable
@@ -105,8 +109,8 @@ Item {
         }
     }
 
-    // Decodes a new image once and hands its pixels to the limb rule (createImageData of the loaded
-    // URL); holds the image only for that. Never drawn.
+    // Decodes a new image and hands its pixels to the limb rule (createImageData of the loaded URL);
+    // holds the image only for that. Never drawn.
     Canvas {
         id: readback
         objectName: "sunImageReadback"
@@ -204,13 +208,17 @@ Item {
         }
     }
 
-    // Loads source into the image not shown; the next update after it is Ready commits it.
+    // Loads the picture at source into the image not shown, padded below to the height of its texture
+    // (sunimage.mjs textureHeight): a JPEG data: URL by its header (tallPictureUrl), other formats by a
+    // clip rectangle higher than the picture. The next update after it is Ready commits it.
     function loadPending(load, source) {
         load.index = priv.shown === 0 ? 1 : 0;
         load.ready = false;
         priv.pending = load;
         const image = layer.imageAt(load.index);
-        image.source = source;
+        const height = SunImage.textureHeight(load.disc.width, load.disc.height);
+        image.sourceClipRect = Qt.rect(0, 0, load.disc.width, height);
+        image.source = SunImage.tallPictureUrl(source, height);
         // A cached image can be Ready at once.
         if (priv.pending === load && image.status === Image.Ready)
             layer.imageStatusChanged(image);

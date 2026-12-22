@@ -204,6 +204,10 @@ Item {
             verifyDisc(r);
             compare(r.view.sunLiveImageLastCheckMs, start);
             verify(r.layer.front.source.toString().indexOf("data:image/jpeg;base64,") === 0, "the image comes from the GET's bytes");
+            // The texture goes on below the picture: 2048 rows, half of a 4K window's 4096×4096 texture
+            // atlas, keep it out of the atlas.
+            compare(r.layer.front.sourceSize, Qt.size(1024, 2048));
+            compare(r.effect.imageShare, 0.5);
             compare(r.layer.back.status, Image.Null, "the back image is empty");
 
             setTime(r, t0 + 25 * minute);

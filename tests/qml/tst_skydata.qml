@@ -44,7 +44,9 @@ TestCase {
 
     function test_starTableImage() {
         tryCompare(starTable, "status", Image.Ready, 5000);
-        compare(starTable.sourceSize.width, SkyTables.STAR_RECORDS_PER_ROW * SkyTables.STAR_TEXELS_PER_RECORD);
+        // At least half of a 4K window's 4096×4096 texture atlas on one side keeps a picture out of it.
+        compare(starTable.sourceSize.width, SkyTables.DATA_TABLE_WIDTH);
+        verify(starTable.sourceSize.width >= 2048);
         compare(starTable.sourceSize.height, Math.ceil(SkyTables.STAR_COUNT / SkyTables.STAR_RECORDS_PER_ROW));
     }
 }

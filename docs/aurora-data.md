@@ -1,0 +1,263 @@
+# The aurora forecast
+
+The Earth's auroras ([decisions.md](decisions.md#auroras)) are drawn from NOAA's OVATION aurora
+forecast. This document covers the file, the policy by which it is fetched, how it becomes the picture
+the globe's shader samples, when a forecast stops being shown, and what it costs. The policy is part
+of the product: the file comes from NOAA's Space Weather Prediction Center (SWPC), the package's third
+network host next to the live cloud server ([clouds.md](clouds.md)) and SDO ([sun-image.md](sun-image.md)),
+and every install must stay polite to it.
+
+Two files implement it:
+
+- `package/contents/ui/aurora.mjs`: the file's URL, the fetch policy (built from `sunimage.mjs`'s
+  window, offset, due-time and conditional-header functions), the parsing of NOAA's file into a
+  complete grid, upstream's quantisation and ridge, the cap bound, the picture as a BMP `data:` URL,
+  the staleness rule, and the agent, a state machine that decides every request for all views of one
+  QML engine (`sharedAgent`). It reads no clock and does no I/O.
+- `package/contents/ui/aurora-worker.mjs`: the `WorkerScript` module that performs the request the
+  agent decided on, parses the file and encodes the picture, so that none of that work runs on the
+  GUI thread.
+
+No view loads either module: the package requests nothing from NOAA.
+
+## The file
+
+`https://services.swpc.noaa.gov/json/ovation_aurora_latest.json`. Measured for the milestone's design
+(three requests; nothing in this repository contacts NOAA):
+
+- A JSON object with `Observation Time` and `Forecast Time` (ISO 8601 UTC, for example
+  `2026-12-22T01:28:00Z`), `Data Format` `"[Longitude, Latitude, Aurora]"`, `coordinates` and `type`
+  `"MultiPoint"`. `coordinates` holds 65160 triples `[lon, lat, %]`, one per cell of the 360×181 grid
+  (longitude 0 … 359, latitude −90 … 90), each cell exactly once, ordered longitude-major
+  (`[0, -90, …], [0, -89, …], …, [1, -90, …]`), with integer percentages.
+- 152857 bytes on the wire (gzip), 919710 decoded.
+- A new file about every 4 to 4.5 minutes. The Forecast Time is the Observation Time plus 77 minutes;
+  `Last-Modified` follows the Observation Time by about 7 minutes.
+- Apache behind CloudFront: `Content-Encoding: gzip`, a weak `ETag`, `Last-Modified`,
+  `Cache-Control: max-age=60`, chunked without `Content-Length`. A GET with `If-None-Match` and
+  `If-Modified-Since` of the current file is answered **304 Not Modified** without a body (641 bytes of
+  response headers, against 761 for the 200).
+
+**Terms.** SWPC is part of the National Weather Service, whose disclaimer (weather.gov/disclaimer) puts
+its information in the public domain, usable for any lawful purpose as long as one does not claim it
+as one's own, imply an endorsement by or affiliation with NOAA/NWS, or modify it and present it as
+official government material. Its guidelines ask for request cycles that match the data's update
+interval and, when a service is unavailable, for retries no more often than once a minute. SWPC's
+product page describes OVATION as "a 30 to 90 minute forecast of the location and intensity of the
+aurora" and notes that "the aurora is not visible during daylight hours".
+
+## The grid picture
+
+**Parsing** (`parseOvation`). A triple `[lon, lat, v]` belongs to the cell
+`lo = ((round(lon) % 360) + 360) % 360`, `la = round(lat) + 90`, upstream's mapping; its value is
+clamped to 0 … 100, as upstream's `setOvation` does. The file is accepted only as a complete grid; each
+of these is a failure:
+
+- text `JSON.parse` rejects, or a root that is not an object;
+- `coordinates` that is not an array of exactly 65160 entries;
+- an entry that is not an array of three finite numbers;
+- a latitude outside −90 … 90;
+- a cell given twice or never;
+- an `Observation Time` or `Forecast Time` that is missing, not a string, or not a date `Date.parse`
+  reads.
+
+`Data Format` and `type` are not checked.
+
+**Quantisation** (`quantise`): each cell becomes one byte, upstream's `round(v · 2.55)`.
+
+**Ridge** (`ridge`, upstream's `computeRidge`): for the north and the south oval, around the
+geomagnetic poles 80.8° N 72.6° W and 80.8° S 107.4° E (upstream's), and for each of 256 magnetic
+longitudes φ = (i + 0.5) / 256 · 2π, the grid is sampled bilinearly along the magnetic meridian at the
+colatitudes 4° … 50° in steps of 0.5° and weighted by v²: the mid colatitude is the weighted mean (22°
+when every sample is 0), the width the weighted standard deviation (3° when empty), the peak the
+largest sample. The three are then smoothed along the oval over ±8 columns with the weights
+exp(−j² / 24) · (peak + 1) (the peak with exp(−j² / 24) alone); the width is limited to 10° and the
+peak, divided by 100, to 1.
+
+**Cap bound** (`capCos`): the cosine of the largest angular distance from the nearer geomagnetic pole of
+any cell of at least 4 %, plus 1.5° (one cell diagonal, which bilinear filtering spreads), the angle
+capped at 180°. A point farther from both poles has nothing to draw. Without any cell of at least 4 %
+it is −2: nothing to draw anywhere. For upstream's synthetic oval with Kp 7 the bound is 37.954°.
+
+**The picture** (`combinedRgba`, `bmp24`): one 361×185 opaque 24-bit BMP (BITMAPINFOHEADER, bottom-up
+BGR rows padded to 4 bytes, 200594 bytes), as a `data:image/bmp;base64,…` URL of 267482 characters:
+
+| Rows | Content |
+|---|---|
+| 0 … 180 | The grid, R = G = B: row y is latitude 90° − y, column x longitude x° E, and column 360 repeats column 0, so that linear filtering across 0°/360° needs no wrap mode (an `Image` texture clamps). |
+| 181, 182 | The ridge of the north and the south oval: columns 1 … 256 hold the magnetic longitudes 0 … 255, column 0 holds 255 and column 257 holds 0 (their wrapped neighbours). The mid colatitude is 16 bits over 0 … 60° in R (high byte) and G (low byte), the width 8 bits over 0 … 12° in B. Columns 258 … 360 are 0. |
+| 183, 184 | The smoothed peak of the north and the south oval, round(peak · 255) in R = G = B, in the same columns. |
+
+Opaque 24-bit pixels reach the GPU unchanged (no premultiplication).
+
+`textureFromText` runs the whole path and returns `{ url, observationMs, forecastMs, capCos, max }`,
+a small plain object a `WorkerScript` message carries; `max` is the largest cell value.
+
+## Fetch policy
+
+All times except the request time limit are on the view's scheduler clock (`RedrawScheduler.now()`,
+[pacing.md](pacing.md#clock)), the real time in the wallpaper.
+
+### Windows and offset
+
+Time is divided into windows of 30 minutes (`CHECK_INTERVAL_MIN`), aligned to UTC. Each process draws
+one fraction f uniform in [0, 1) (`Math.random()`) when the forecast is first wanted; the check
+offset is ⌊f · 30 min⌋, so the installs are spread evenly over each window. The interval is fixed;
+there is no setting for it.
+
+### When a check is due
+
+For the file's URL, while at least one active view wants it (a view joins while the Earth is shown
+with the auroras on, and is active while joined and not paused), the due rules of `sunimage.mjs`
+`dueTime`:
+
+1. after `n > 0` consecutive failures: at the failure time plus min(60, 2^(n−1)) minutes;
+2. otherwise, while nothing is held (no forecast and no validators: at start-up, after the last view
+   left): at once, an unconditional GET;
+3. otherwise: at the offset into the window after the last checked one (the window of the last
+   successful check). A window the clock has moved back into counts as unchecked.
+
+### A check
+
+One **GET**, never a HEAD, sent by the worker's `XMLHttpRequest`: with the validators of the forecast
+held, `If-None-Match` (its `ETag`) and `If-Modified-Since` (its `Last-Modified`), each only when the
+server sent it. The worker parses the answer and encodes the picture and replies
+`{ seq, status, etag, lastModified, texture }` (`texture` null unless a 200 parsed).
+
+- **304** while a forecast is held: a successful check; nothing shown changes.
+- **200 with a forecast:** the one GET is both the check and the download, and nothing is written to
+  disk. Its validators are kept, and the forecast becomes the version every joined view is shown while
+  it is fresh ([Staleness](#staleness)).
+- **Failure:** any other status, a refused or failed connection (status 0), the time limit, a 200
+  that does not parse into a complete grid, and a 304 while nothing is held. The failure count rises by
+  one and rule 1 schedules the retry: 1, 2, 4, 8, 16, 32, 60, 60 … minutes. The forecast held and its
+  validators are kept, so it stays shown until it is stale, and the retry is conditional.
+
+### Requests in flight, pause and abort
+
+- At most one request is in flight per agent; every dispatch carries a sequence id, and an answer or
+  a time-out with a stale id is ignored.
+- The time limit is 120 s of real time (`REQUEST_TIMEOUT_MS`, the live clouds' GET limit), from the
+  dispatch to the worker's reply; the owning view runs the timer.
+- While every view that wants the forecast is paused, no request is sent and no timer runs. A
+  request nobody active wants any more (pause, auroras off, another body, destruction) is aborted
+  (the message `{ abort: seq }`; the worker aborts its `XMLHttpRequest` and sends no reply); an aborted
+  attempt is neither a check nor a failure.
+- When the owner pauses or leaves while another active view wants the forecast, the GET is aborted
+  and sent again for that view at once.
+- On resume, a check happens only when one is due.
+
+### Release and return
+
+When the last joined view leaves, the forecast and its validators are released. The failure count,
+the retry time and the last check stay. Joining again costs one unconditional GET at once (rule 2), or
+waits for the retry time while a backoff runs. A paused view stays joined and keeps the forecast.
+
+### Sharing between views
+
+One agent per QML engine (`sharedAgent`): all views of the engine share one check per window and one
+forecast, and a view that joins while a forecast is held is shown it at once, with no request.
+
+### The lock screen and no network
+
+A `WorkerScript`'s `XMLHttpRequest` uses the network access manager factory of the engine that
+created it, so the lock screen greeter's refusal of non-local requests applies to it as well: there,
+as without a network, every GET ends with status 0 and backs off silently.
+
+### No disk cache
+
+Nothing is written to disk. A plasmashell restart starts with one unconditional GET.
+
+### Clock rules
+
+- A window counts as checked only if it is the current one, so after the clock moves back into an
+  earlier window that window counts as unchecked.
+- A retry time more than 60 minutes ahead (after the clock moved back) is reset to now plus the
+  current backoff.
+- Every firing of the check timer re-evaluates against the scheduler's clock.
+
+## Staleness
+
+A forecast is shown only while the scheduler's clock is at most 30 minutes past the file's Forecast
+Time (`fresh`, `STALE_AFTER_FORECAST_MS`). The file's own time is used, not the time of the last
+check, because a stalled NOAA pipeline would answer 304 for ever. In the design's measurement the
+Forecast Time lay about 69 minutes after the fetch, so a forecast is shown for about 1 h 39 min after
+its fetch: that rides out the failed checks of three windows with backoff, and a forecast is never
+shown more than half an hour past the instant it forecasts.
+
+While a view is shown a forecast, its check timer is armed for the earlier of the next due check and
+1 ms after the staleness instant; that evaluation removes the forecast, one `show(null)`. A stale
+forecast stays held with its validators, so the next check is conditional, but it is not shown again;
+a 200 with a fresh Forecast Time is shown. A forecast that is already stale when it arrives is held
+and never shown. The rule is evaluated against the scheduler's clock at each evaluation, so a clock
+moved back before the staleness instant shows a held forecast again.
+
+## Requests and bytes per day
+
+Per process and day, against NOAA's cadence (each check finds a new file), with NOAA's sizes above and
+the request headers as Qt 6.12's `XMLHttpRequest` sends them over HTTP/1.1 (193 bytes, 283 with
+NOAA-length validators; measured against a loopback server with NOAA's host name substituted):
+
+| | GETs a day | Downloads a day | Bytes a day |
+|---|---|---|---|
+| Typical | 48 | 48 | 7387158 (7.39 MB) |
+
+A check that finds the file unchanged is a 304: 924 bytes of HTTP headers (283 request, 641 response),
+plus the TLS connection; TLS bytes and HTTP/2 header compression are not measured here.
+
+**Worst case.** Attempts follow each other at the backoff delays until one succeeds, and a success
+marks its window as checked, so a window holds at most the attempts at the backoff offsets 0, 1, 3, 7
+and 15 minutes: **5**. A 24-hour span touches at most 24 h / 30 min + 1 = 49 windows, so at most
+**245** GETs a day, plus at most 5 per return to the Earth. `tests/node/aurora.test.mjs` simulates 24
+hours against servers that always send a new file, always answer 304, always fail (status 0 and 503),
+always send an unparsable file, and fail k times per window before succeeding, at three start times,
+two latencies, one and two views, with and without a return every 13 minutes, and checks every count
+against that bound. Without returns the largest simulated total was 240 GETs and the most bytes
+7542191 (7.54 MB, from a server that fails four times per window); two views make the same 48 GETs as
+one; a return every 13 minutes (110 returns) gave 115 GETs.
+
+## Costs
+
+Measured on the development machine (AMD Ryzen 9 5900X, Qt 6.12.0, QML V4, `offscreen` platform),
+seven runs each, with synthetic files in NOAA's format served gzip-compressed from 127.0.0.1: a weak
+grid (upstream's synthetic oval for Kp 1, largest value 20 %) and a strong one (Kp 7, 100 %). Medians,
+with the range:
+
+| Step (ms) | Kp 1 | Kp 7 |
+|---|---|---|
+| `parseOvation` (`JSON.parse` and the grid) | 68 (68–88) | 70 (67–74) |
+| `quantise` | 5 (4–8) | 5 (4–8) |
+| `ridge` | 40 (37–49) | 38 (38–41) |
+| BMP and base64 | 18 (17–41) | 17 (16–19) |
+| `textureFromText` | 149 (142–184) | 152 (134–158) |
+| Worker round trip (request, parse, encode, reply) | 162 (151–203) | 151 (142–162) |
+| GUI event loop's largest gap, idle | 11 (11–11) | 11 (11–11) |
+| … with `textureFromText` on the GUI thread | 154 (151–205) | 162 (152–174) |
+| … with the work in the worker | 11 (11–11) | 11 (11–26) |
+
+The gap is that of a 1-ms `Timer`, whose granularity there is 11 ms. On the GUI thread the work would
+stall the event loop by about 150 ms per new file; in the worker the loop's largest gap stays that of
+idle. So the request, the parsing and the encoding run in the worker, and the GUI thread receives only
+the reply.
+
+**Memory:** the `data:` URL is 267482 characters (534964 bytes as UTF-16), held by the agent while a
+forecast is held. The decoded picture is 361 × 185 × 4 = 267140 bytes. The parsed JSON exists only
+inside the worker, while it parses.
+
+## Tests
+
+- `tests/node/aurora.test.mjs` (gate step (f)): parsing complete synthetic files and the failures,
+  the quantisation, the picture's layout read back by a BMP decoder in the test, the ridge against the
+  analytic oval, the cap bound against the spherical law of cosines, staleness, the agent with fake
+  views on a simulated clock, and the requests and bytes per day above.
+- `tests/node/aurora-worker.test.mjs` (gate step (f)): the worker's message protocol, with a fake
+  `WorkerScript` and a fake `XMLHttpRequest`.
+- `tests/qml/tst_aurora.qml` (gate step (g)): Qt Quick evaluates the module to Node's answers, the
+  picture's URL decodes in an `Image` to 361×185, and the worker loads in a `WorkerScript` and answers a
+  request to a refused loopback port.
+- `tests/node/aurora-fixtures.mjs`: the synthetic files in NOAA's format (upstream's `synthOvation`,
+  any per-cell function, and broken variants), imported by all three.
+
+No test contacts `services.swpc.noaa.gov`: the agent tests use 127.0.0.1 URLs and answer them
+themselves, the worker test fakes `XMLHttpRequest`, and the QML test asks only `127.0.0.1:9`, where
+nothing listens.

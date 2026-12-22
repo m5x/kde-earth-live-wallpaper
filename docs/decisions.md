@@ -28,10 +28,11 @@ portrait. Plasma runs one wallpaper instance per screen, so memory budgets are p
 ## Rendering
 
 The globe is one fragment shader on a `ShaderEffect` sized to its bounding box: it intersects the
-view ray with the sphere and composes surface, clouds and atmosphere in a single pass. The night sky
-(the stars, the Milky Way and the constellation figures) is drawn by additional `ShaderEffect` items
-over the whole view; the stars are mesh quads placed from a data texture and added over the globe.
-The constellation names and the deep-sky objects' symbols are Qt Quick `Text` and `Shape` items.
+view ray with the sphere and composes surface, clouds, atmosphere and the auroras in a single pass,
+with no `ShaderEffectSource` or render target for the auroras. The night sky (the stars, the Milky
+Way and the constellation figures) is drawn by additional `ShaderEffect` items over the whole view;
+the stars are mesh quads placed from a data texture and added over the globe. The constellation names
+and the deep-sky objects' symbols are Qt Quick `Text` and `Shape` items.
 Another body (the Moon, a planet or the Sun) is drawn by a body shader next to the globe's, one
 `ShaderEffect` per shown body sized to its bounding box, with Saturn's rings and the halo in the same
 pass ([Planets and Moon](#planets-and-moon)). Whether a mesh renderer is used for the 3D ISS model is
@@ -67,6 +68,7 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 - 8K and Ultra belong to the last milestone.
 - The Milky Way map is a BC1-compressed texture (KTX 1.1, no mipmaps); the other textures are
   uncompressed.
+- The aurora texture counts toward both budgets.
 
 ## Live clouds
 
@@ -80,6 +82,11 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 - A second host, NASA's Solar Dynamics Observatory (`sdo.gsfc.nasa.gov`), serves the Sun's live
   image. It follows these rules except where [Planets and Moon](#planets-and-moon) sets its own: one
   conditional GET instead of HEAD and GET, and its own check interval.
+- A third host, NOAA's Space Weather Prediction Center (`services.swpc.noaa.gov`), serves the aurora
+  forecast (`/json/ovation_aurora_latest.json`). It follows these rules except where
+  [Auroras](#auroras) sets its own: one conditional GET per 30-minute window instead of HEAD and GET,
+  the request and its parsing in a `WorkerScript`, and the auroras removed 30 minutes after the
+  forecast's time.
 
 ## Bundled clouds
 
@@ -111,8 +118,10 @@ moves one pixel, computed from wall-clock time. The night sky's motion enters th
 only while the view is dark (upstream's `dark > 0.01`); this choice is to be confirmed by measurement
 on real hardware. The motions of [Planets and Moon](#planets-and-moon) enter the same rule: the solar
 eclipse shadow's motion while an eclipse is in progress, the Moon's motion while the Moon is in frame
-by day, and the bands of Jupiter and Saturn while their animation is on. A vsync-driven animation
-runs only during camera flights and setting changes.
+by day, and the bands of Jupiter and Saturn while their animation is on. The auroras do not move
+between data updates and are no term of the rule: each new aurora forecast is shown by one redraw,
+and its removal for staleness by one more. A vsync-driven animation runs only during camera flights
+and setting changes.
 
 ## Pause
 
@@ -178,6 +187,7 @@ A fresh install starts with:
 - Info line: off.
 - Night sky (stars, Milky Way, Moon and planets): on.
 - Constellations and deep-sky objects: off.
+- Auroras: on (live from NOAA).
 
 ## Languages
 
@@ -190,7 +200,7 @@ In order:
 
 1. Night sky and constellations
 2. [Planets and Moon](#planets-and-moon)
-3. Auroras
+3. [Auroras](#auroras)
 4. ISS
 5. 8K/Ultra detail
 
@@ -270,6 +280,33 @@ The decisions of the Planets and Moon milestone. Upstream is Earth Now.
   loads only while the Sun is shown. The image is the 1024×1024 one, checked with one conditional
   GET per check interval; the interval is a setting with the default 30 minutes; the other rules
   are those of [Live clouds](#live-clouds). The lock screen shows the procedural Sun.
+
+## Auroras
+
+The decisions of the Auroras milestone. Upstream is Earth Now.
+
+- **Scope:** the Earth's auroras from NOAA's OVATION forecast, drawn flat. The 3D curtains, the Kp
+  text in the info line, and Jupiter's and Saturn's auroras are not part of it.
+- **Rendering:** one more term of the globe shader (`earth.frag`); no `ShaderEffectSource`, no render
+  target and no extra item.
+- **Pacing:** the auroras stand still between data updates. Each committed forecast costs one redraw,
+  and its removal for staleness one more; they add no term to the scheduler.
+- **Data:** NOAA's Space Weather Prediction Center is the third network host
+  ([Live clouds](#live-clouds)), with the file
+  `https://services.swpc.noaa.gov/json/ovation_aurora_latest.json`. One conditional GET
+  (`If-None-Match` and `If-Modified-Since`, each only when the server sent it; never a HEAD) per
+  30-minute window aligned to UTC, at an offset drawn once per process; failures back off from 1 to
+  60 minutes; a 120 s time limit; no disk cache. One agent per QML engine is shared by its views.
+  Requests are made only while the Earth is shown with the auroras on and the view is not paused, and
+  the request and its parsing run in a `WorkerScript` ([aurora-data.md](aurora-data.md)).
+- **GPU memory:** the aurora texture counts toward both budgets of
+  [Textures in v1](#textures-in-v1); the peak while a new forecast is committed is reported with the
+  other transient peaks. The budgets do not change.
+- **Default:** auroras on.
+- **Look:** upstream's flat look, with three deviations: the pattern noise is periodic in magnetic
+  longitude, longitudes are looked up at texel centres, and the pattern is frozen per file.
+- **Staleness:** a forecast is drawn only while the scheduler's clock is at most 30 minutes past the
+  file's `Forecast Time`.
 
 ## Distribution
 

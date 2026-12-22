@@ -122,7 +122,9 @@ view in `live` mode starts paused and points its live maps at 127.0.0.1 before i
 other view in the tests has its cloud mode set to `off` or `bundled`, so no test can reach the real
 cloud server. A bare `EarthView` has the Sun's live image off; every test that creates a
 `WallpaperView` pins `SunLiveImage: false` in its configuration or points `WallpaperView.sunImageUrl`
-at 127.0.0.1, so no test can reach `sdo.gsfc.nasa.gov` either.
+at 127.0.0.1, so no test can reach `sdo.gsfc.nasa.gov` either. No test reaches `services.swpc.noaa.gov`: the
+aurora agent's tests use 127.0.0.1 URLs and answer them themselves, the aurora worker's test fakes
+`XMLHttpRequest`, and the QML test of the aurora module asks only a refused loopback port.
 
 `nix flake check` runs the same `tools/verify.sh` in the Nix build sandbox (`checks.gate`, whose
 output holds the gate log) and also builds the package (`checks.package`). Unlike the dev shell
@@ -645,6 +647,30 @@ The Sun's live image and its fetch policy are described in [sun-image.md](sun-im
   aborted request open, so aborts are checked on the client side: the agent has nothing in flight,
   no failure is counted, and a late answer is ignored. `cleanupTestCase` checks that every request of
   the agent went to 127.0.0.1, and every case fails on any warning.
+
+## Aurora data tests
+
+The aurora forecast's module, its worker and its fetch policy are described in
+[aurora-data.md](aurora-data.md). Their tests:
+
+- `tests/node/aurora.test.mjs` tests `package/contents/ui/aurora.mjs` in Node (gate step (f)):
+  parsing NOAA's format and its failures, the quantisation, the picture's layout read back by a BMP
+  decoder in the test, the ridge against the analytic oval, the cap bound, staleness, the agent with
+  fake views on a simulated clock (URLs on `127.0.0.1:1`, answered by the test), and the requests and
+  bytes per day, whose figures it logs.
+- `tests/node/aurora-worker.test.mjs` tests `package/contents/ui/aurora-worker.mjs` in Node (gate step
+  (f)): it installs a fake `WorkerScript` and a fake `XMLHttpRequest` as globals before it imports the
+  worker, and checks the message protocol (the GET and its headers, the replies for a 200, a 304,
+  garbage and status 0, and the abort). It is a file of its own because the worker assigns process
+  globals.
+- `tests/node/aurora-fixtures.mjs` builds synthetic files in NOAA's format: upstream's `synthOvation`
+  oval for a Kp, any per-cell function, and variants with a triple removed, duplicated, appended or
+  replaced, or the text cut short. It imports no Node built-in, so the QML test imports it too; its
+  name keeps it out of the `*.test.mjs` glob.
+- `tests/qml/tst_aurora.qml` (gate step (g)) imports the module and the fixtures in Qt Quick and
+  checks that the Kp 7 file gives Node's answers (times, maximum, cap bound, URL length), that the
+  picture's `data:` URL decodes in an `Image` to 361×185, and that a `WorkerScript` running the worker
+  answers a request to `http://127.0.0.1:9/…` (nothing listens there) with status 0 and no texture.
 
 ## Settings page
 

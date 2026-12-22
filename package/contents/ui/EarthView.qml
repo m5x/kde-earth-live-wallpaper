@@ -49,7 +49,7 @@
 // Earth-only parts are off as for another body, the night sky is always "day" (bright stars only,
 // no Milky Way) and, while the procedural disc is drawn, the granulation enters the redraw interval
 // (docs/renderer.md "The Sun").
-// With the auroras on (auroras; off here, and the wallpaper does not set it), the AuroraLayer child
+// With the auroras on (auroras; off here, the wallpaper passes its Auroras entry), the AuroraLayer child
 // fetches NOAA's OVATION aurora forecast while the Earth's maps are requested and holds its grid
 // picture, committed only by the scheduler's updates (docs/aurora-data.md). The globe's effect draws
 // the auroras from the committed grid while the auroras are on, a fresh grid with a cell of at least
@@ -132,9 +132,9 @@ Item {
 
     // NOAA's aurora forecast (docs/aurora-data.md): with the Earth shown and this on, the OVATION grid
     // is fetched (one conditional GET per 30-minute window) and its picture held for the shader. Off
-    // by default, so that a bare EarthView never contacts NOAA; the wallpaper does not set it. The
-    // grid, live or local, is held only while the Earth's maps are requested with this on, and the
-    // globe draws the auroras from it (docs/renderer.md "Auroras").
+    // by default, so that a bare EarthView never contacts NOAA; the wallpaper passes its Auroras entry
+    // (on by default; WallpaperView.qml). The grid, live or local, is held only while the Earth's maps
+    // are requested with this on, and the globe draws the auroras from it (docs/renderer.md "Auroras").
     property bool auroras: false
     // Test inputs: the forecast's URL, a local grid picture in place of the forecast (a 361 × 185
     // picture as aurora.mjs encodes it; its cap bound is read back from it, it has no Observation Time

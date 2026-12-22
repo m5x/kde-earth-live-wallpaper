@@ -21,15 +21,28 @@ Three files implement it:
   view wants to the agent, runs the worker and the agent's timers, and holds the grid picture in a
   double buffer that the scheduler's updates commit ([Swap and redraw](#swap-and-redraw)).
 
-`EarthView`'s `auroras` is off by default and the wallpaper does not set it, so the installed
-wallpaper requests nothing from NOAA. The globe's shader draws the auroras from the committed grid
-([renderer.md](renderer.md#auroras)); the picture's GPU memory is counted in
+The wallpaper passes its `Auroras` entry (on by default, [The setting](#the-setting)) to
+`EarthView`'s `auroras`; a bare `EarthView` has it off. The globe's shader draws the auroras from the
+committed grid ([renderer.md](renderer.md#auroras)); the picture's GPU memory is counted in
 [renderer.md](renderer.md#textures).
+
+## The setting
+
+| Entry | Type | Default | Settings page |
+|---|---|---|---|
+| `Auroras` | Bool | `true` | Display, "Auroras:" switch ("Show auroras (live from NOAA)"), shown only for the Earth, in both the desktop's and the lock screen's settings |
+
+`config.mjs` reads `Auroras` as off only for `false`; any other value, a missing one included, keeps
+the auroras on ([settings.md](settings.md#auroras)). It is read whatever the body and kept while
+another body is shown. `WallpaperView.qml` passes it to `EarthView.auroras`, and forwards a non-empty
+`WallpaperView.auroraUrl` (a test input, default `""`) to `EarthView.auroraUrl`, whose default is
+NOAA's URL ([The file](#the-file)). With the auroras off or another body shown no view joins the agent: nothing is requested
+and no forecast is held.
 
 ## The file
 
 `https://services.swpc.noaa.gov/json/ovation_aurora_latest.json`. Measured for the milestone's design
-(three requests; nothing in this repository contacts NOAA):
+(three requests; no test, gate step or tool of this repository contacts NOAA):
 
 - A JSON object with `Observation Time` and `Forecast Time` (ISO 8601 UTC, for example
   `2026-12-22T01:28:00Z`), `Data Format` `"[Longitude, Latitude, Aurora]"`, `coordinates` and `type`
@@ -331,13 +344,28 @@ inside the worker, while it parses.
   NaN for 120 s) and `auroraGridImage` (a local grid picture in place of the forecast: its cap bound
   read back from its grid rows with `capCosOfGrid`, no Observation or Forecast Time, never stale, no
   request); the read-only `auroraGridShown`, `auroraCapBound` (NaN while no grid is committed),
-  `auroraObservationMs` and `auroraGridSource`. `auroras` is off for a bare `EarthView` and the
-  wallpaper does not set it (`tests/pacing/tst_wallpaperview.qml` checks that its aurora layer is
-  inactive).
+  `auroraObservationMs` and `auroraGridSource`. `auroras` is off for a bare `EarthView`; the
+  wallpaper passes its `Auroras` entry, and `WallpaperView.auroraUrl` (default `""`) forwards a
+  non-empty URL.
+- `tests/pacing/tst_wallpaperview.qml` (gate step (h)): the `Auroras` entry reaches the view (only
+  `false` is off), the shown Earth with the auroras on makes exactly one request to a closed loopback
+  port, the entry switched off and another body make none, and the default is on with NOAA's URL.
+- `tests/clouds/tst_aurorawallpaper.qml` (gate step (i)): the assembled `WallpaperView` against the
+  loopback stand-in: with `Auroras` at its default, nothing while paused, then exactly one GET and the
+  grid committed with the shader's term on; with the auroras off, another body (Mars, the Sun, the
+  Moon) or paused, no request; switched on or back to the Earth, exactly one GET; switched off, the
+  grid released.
+- `tests/settings/tst_settingspage.qml` (gate step (j)): the switch for the Earth only in both
+  settings hosts, its writes, Defaults and the keyboard, and the wallpaper's view honouring it.
 - `tests/node/aurora-fixtures.mjs`: the synthetic files in NOAA's format (upstream's `synthOvation`,
   any per-cell function, and broken variants), imported by all three.
 
-No test contacts `services.swpc.noaa.gov`: the agent tests use 127.0.0.1 URLs and answer them
-themselves, the worker test fakes `XMLHttpRequest`, the QML test asks only `127.0.0.1:9`, where
-nothing listens, and the layer's tests set `auroraUrl` to the loopback server or to `127.0.0.1:9`, or
-use `auroraGridImage`.
+No test and no gate step contacts `services.swpc.noaa.gov`: a bare `EarthView` has the auroras off;
+the agent tests use 127.0.0.1 URLs and answer them themselves, the worker test fakes
+`XMLHttpRequest`, the QML test asks only `127.0.0.1:9`, where nothing listens, and the layer's tests
+set `auroraUrl` to the loopback server or to `127.0.0.1:9`, or use `auroraGridImage`; every test that
+creates a `WallpaperView` pins `Auroras: false` or points `WallpaperView.auroraUrl` at 127.0.0.1
+([development.md](development.md#pacing-tests)). `tests/clouds/tst_aurora.qml`,
+`tests/clouds/tst_aurorawallpaper.qml`, `tests/pacing/tst_wallpaperview.qml` and
+`tests/settings/tst_settingspage.qml` check that every request of the agent went to 127.0.0.1, and the
+other test files that create a `WallpaperView` check that the agent made none.

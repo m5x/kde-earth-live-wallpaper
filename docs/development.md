@@ -127,8 +127,11 @@ aurora agent's tests use 127.0.0.1 URLs and answer them themselves, the aurora w
 `XMLHttpRequest`, the QML test of the aurora module asks only a refused loopback port, and the
 aurora layer's tests (the live aurora tests and the pacing run's `tests/pacing/tst_aurora.qml`) talk
 only to a loopback server on 127.0.0.1 that their script starts, or set a local grid picture with a
-refused loopback port as `auroraUrl`; a bare `EarthView` has the auroras off and the wallpaper does
-not turn them on.
+refused loopback port as `auroraUrl`; a bare `EarthView` has the auroras off, and every test that
+creates a `WallpaperView` pins `Auroras: false` in its configuration or points
+`WallpaperView.auroraUrl` at 127.0.0.1 (`tests/pacing/tst_wallpaperview.qml` and
+`tests/settings/tst_settingspage.qml` use the refused port `http://127.0.0.1:9/…`,
+`tests/clouds/tst_aurorawallpaper.qml` the loopback server).
 
 `nix flake check` runs the same `tools/verify.sh` in the Nix build sandbox (`checks.gate`, whose
 output holds the gate log) and also builds the package (`checks.package`). Unlike the dev shell
@@ -599,8 +602,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `sunCheckIntervalMin`, `sunImageUrl`, `sunImageCheckOffsetMs` and `sunImageRequestTimeoutMs` are the
   Sun's live image and its test inputs ([sun-image.md](sun-image.md#tests)); every test view leaves the
   live image off or points `sunImageUrl` at 127.0.0.1 (below).
-- `auroras` (default false; the wallpaper does not set it) fetches NOAA's aurora forecast while the
-  Earth is shown; `auroraUrl` (NOAA's URL by default), `auroraCheckOffsetMs` and
+- `auroras` (default false here; the wallpaper passes `Auroras`, default true) fetches NOAA's aurora
+  forecast while the Earth is shown; `auroraUrl` (NOAA's URL by default), `auroraCheckOffsetMs` and
   `auroraRequestTimeoutMs` (NaN: the agent's random offset and its 120 s limit) are its test inputs,
   and `auroraGridImage` (default `""`) gives the view a local grid picture in place of the forecast:
   its cap bound read back from its grid rows, no Observation Time, never stale, no request. The
@@ -609,6 +612,11 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   turns `auroras` on points `auroraUrl` at 127.0.0.1 or sets `auroraGridImage` (below):
   `tests/pacing/tst_aurora.qml` sets `auroraGridImage` with `auroraUrl` at the refused port
   `http://127.0.0.1:9/…`, and its stale case points `auroraUrl` at the pacing run's loopback server.
+  Every configuration helper of a pacing file that creates a `WallpaperView` pins `Auroras: false`
+  (`tst_wallpaperview.qml` `config()`, `tst_infoline.qml` `config()`, `tst_maxquality.qml` `config()`,
+  `tst_eclipse.qml` and `tst_earthmoon.qml` `wallpaperConfig()`); the aurora cases of
+  `tst_wallpaperview.qml` turn it on with `WallpaperView.auroraUrl` at `http://127.0.0.1:9/…`. Those
+  files check in `cleanupTestCase` that the aurora agent made no request, or only to 127.0.0.1.
 - `bandAnimation` (default false) lets the bands of Jupiter and Saturn flow; only the band cases of
   the body tests set it. The flow's phase follows the scheduler's simulated instant, so a pinned
   `clockStart` with `timeScale: 0` pins it.
@@ -734,6 +742,12 @@ server as the live-cloud and Sun image tests:
   except one: Qt 6.12 logs `QObject::connect(QJSEngine, QtObject): invalid nullptr parameter` once for
   every `WorkerScript` it creates (also for an empty worker script), so each case expects it once per
   worker its views create.
+- `tests/clouds/tst_aurorawallpaper.qml` runs the assembled `WallpaperView` against the same server,
+  with `WallpaperView.auroraUrl` on its case's prefix and the inner view's clock stopped at
+  2026-12-22T02:00Z (inside `ovation1.json`'s freshness) before it is shown: with `Auroras` at its
+  default nothing while paused, then exactly one GET and the grid committed with the file's cap bound
+  and the shader's term on; with `Auroras` off, with Mars, the Sun or the Moon, and while paused no
+  request; switched on or back to the Earth exactly one GET; switched off the grid released.
 
 ## Aurora data tests
 
@@ -809,7 +823,7 @@ nix develop --command tools/settings-test.sh
 
 `tools/settings-test.sh` (gate step (j)) runs `qmltestrunner` on its own `xvfb-run --auto-display`
 display (screen 1280×3500, so the whole page fits and every control can be clicked; the harness window
-is 3400 px high, as the page reaches 2922 px right after it loads in the Earth & Moon view) with the xcb
+is 3400 px high, as the page reaches 3164 px right after it loads in the Earth & Moon view) with the xcb
 platform, the OpenGL RHI and Mesa llvmpipe, `TZ=UTC`, `QML_XHR_ALLOW_FILE_READ=1` (the harness and the
 shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable unset. Two passes:
 
@@ -826,7 +840,8 @@ shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable un
    its controls, the night sky on and the constellations off included; the place search finds
    Prague (Down, Return), `praha` chooses Prague (Return), `münchen` finds Munich, `lodz` and `łódź` find Łódź, a nonsense query says so, Escape clears; quick
    places and manual coordinates (`91`, `abc`, empty and `50,5` rejected); the EUMETSAT notice, the
-   Earth Now credit, the sky data credit, the SDO credit, the "not affiliated" paragraph of `CREDITS.md` and `clouds.matteason.co.uk` are
+   Earth Now credit, the sky data credit, the SDO credit, the aurora forecast credit ("Aurora forecast:
+   NOAA SWPC"), the "not affiliated" paragraph of `CREDITS.md` and `clouds.matteason.co.uk` are
    visible in every cloud mode; nothing extends beyond the page at 30 grid units (the desktop dialog's
    minimum) and at 640 px; for each of the ten bodies at both widths the sections show what applies
    (no Earth-only item or form label left for another body, the body's places in upstream's order,
@@ -838,7 +853,13 @@ shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable un
    the Sun's live-image switch and check interval are shown for the Sun only, write `SunLiveImage` and
    `SunCheckInterval` in both protocols (the interval chosen with the keyboard), the interval stays
    shown but disabled with the switch off, a stored interval of 45 shows "Every 30 minutes" and is
-   kept on Apply, Defaults restores them, and Tab reaches both; the body radios, a body's
+   kept on Apply, Defaults restores them, and Tab reaches both; the auroras switch and its help are
+   shown for the Earth only (no form label left for another body), the switch writes `Auroras` in both
+   protocols, a body change neither shows nor writes it and the stored value is kept while hidden,
+   Defaults restores it on, Tab from the night-sky switch reaches it and Space toggles it, and a
+   `WallpaperView` fed with the applied configuration has the auroras on by default and off after the
+   switch is clicked (its `auroraUrl` on the refused port `http://127.0.0.1:9/no-noaa`; every aurora
+   request of the file went to 127.0.0.1); the body radios, a body's
    place buttons and the band switch work through both protocols and from the keyboard (Tab, Space),
    selecting a body writes `Body` only, each body keeps its last place across switches, and a
    `WallpaperView` fed with an applied Jupiter configuration shows Jupiter over its sub-Earth point
@@ -966,7 +987,8 @@ first in `XDG_DATA_DIRS` and `LOCALE_ARCHIVE` set to `EARTHLIVE_TEST_LOCALE_ARCH
 `de_DE.UTF-8` locale). It checks that every visible text of the page except bare numbers contains
 `⟦`, that the info line's separator, Sun and live-clouds parts are translated, that coordinates and
 the date use the German formats (`50,09° N`, `20.03.26 14:05`) and that the latitude field accepts
-`50,5`. The page is also checked with Jupiter and with the Moon shown: every visible text, the body
+`50,5`. With the Earth it checks the auroras switch, its form label `⟦Auroras:⟧`, its help and the
+About section's aurora credit. The page is also checked with Jupiter and with the Moon shown: every visible text, the body
 radios, the body's place buttons, "Whole Globe", "Globe position:", "As seen from the Earth", the
 clouds note and the band switch are translated, and the info line for Jupiter and for the Moon (at a
 lunar eclipse) has its name, Sun and distance parts translated with the German number format
@@ -978,7 +1000,8 @@ joins). With the Sun shown (in `fixed` and in `orbit`) every visible text is
 translated, the Sun's name, the Place note, the two Motion help texts and the info line's help among
 them, the live-image switch, its interval's label and three choices, its help and the SDO credit
 too, and the info line for the Sun reads `⟦Sun⟧⟦  ·  ⟧14.03.25 06:58⟦  ·  ⟧⟦0,99 AU from the Earth⟧`,
-with the live image shown `⟦Sun (live image: NASA SDO)⟧⟦  ·  ⟧…`.
+with the live image shown `⟦Sun (live image: NASA SDO)⟧⟦  ·  ⟧…`. With Jupiter, the Moon and the Sun
+the auroras switch is hidden.
 With the night sky off it checks that the two night-sky switches (the unavailable
 constellations switch included), their explanations, their form labels and the sky data credit are
 translated, and so is the About section's Moon map credit. For the night sky it checks that every

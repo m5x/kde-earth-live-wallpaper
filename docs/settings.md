@@ -45,6 +45,7 @@ change the cost:
 | Clouds | Live clouds make a few small requests a day ([clouds.md](clouds.md#requests-and-bytes-per-day)); no redraw unless a new map arrives. |
 | Info line | At most one extra redraw per minute ([below](#info-line)). |
 | Night sky | On by default. While the view is dark, the turning stars make the default view redraw 9.30 instead of 1.46 times a minute on 1920×1080 and 18.60 instead of 2.92 on 3840×2160; over a day at Prague Castle that averages 4.92 and 9.83. An orbit in Whole Earth redraws about 30 times per second (1799.62 per minute on 3840×2160, just under the cap of 1800) while the camera is over the dark side, so a full orbit on 3840×2160 averages 972.53 instead of 280.48 per minute. Follow the Sun and Horizon are unchanged. In deep night the Milky Way adds one more pass over the visible sky to each redraw; the graphics memory of the stars and the Milky Way is listed in [renderer.md](renderer.md#textures). By day, while the Moon is in view, its motion sets the pace instead: the default view redraws 13.69 to 20.15 instead of 2.92 times a minute on 3840×2160 (15.79 at 2026-01-06 14:20 UTC over 0° N 0° E), for 2.2 to 4.6 % of the time in January 2026 at 0° N 0° E and Sydney, which adds 0.30 and 0.57 redraws a minute on average; Horizon is unchanged and an orbit by day redraws 1564.27 instead of 280.48 times a minute while the Moon is in view. The Moon's map and a small placeholder texture add 2.86 MB of graphics memory once the Moon has been in view. Switched off, the wallpaper redraws as without it ([below](#night-sky)). |
+| Auroras | On by default, only while the Earth is shown. No extra redraws of their own: they stand still and change only with a new forecast, one redraw per new forecast (at most 48 a day) and one when a forecast older than half an hour past its time is removed ([pacing.md](pacing.md#auroras)). One request per 30-minute window to NOAA's server: NOAA publishes a new forecast every few minutes, so typically each check downloads about 0.15 MB, 48 requests and 7.39 MB a day; with a failing server at most 245 requests a day plus 5 per return to the Earth, and the largest simulated day 7.54 MB ([aurora-data.md](aurora-data.md#requests-and-bytes-per-day)). The grid picture holds 0.27 MB of graphics memory per screen, 0.53 MB for up to about a minute after each new forecast; with the night sky off on a screen larger than 2048 pixels on a side it also allocates Qt Quick's 67.1 MB texture atlas, which the night sky's stars allocate anyway when it is on ([renderer.md](renderer.md#textures)). The download, parsing and encoding (about 0.15 s per new forecast on the development computer) run off the GUI thread ([aurora-data.md](aurora-data.md#costs)). |
 | Constellations & deep-sky objects | Off by default. No extra redraws: they are laid out in the redraws the night sky makes anyway, at about 2 ms of processor time each (1.75 and 1.80 ms on average, measured on the development computer in night Horizon at 1920×1080); their graphics memory is listed in [renderer.md](renderer.md#textures) ([below](#constellations-and-deep-sky-objects)). |
 | Maximum quality | Raises the cap from 30 to 60 redraws per second during camera flights and fast motion; a still camera is unaffected ([below](#maximum-quality)). |
 | Body | Only the shown body's maps are held ([renderer.md](renderer.md#textures)). The Moon, Mercury and Venus turn slowly: a still camera redraws once a minute on 3840×2160 in every view but Horizon. The giant planets turn in about 10 to 17 hours, so a still camera redraws more often than over the Earth: Jupiter in Whole Globe 7.1 times a minute and in Close-up 42.2 on 3840×2160, against 2.92 and 17.46 for the Earth ([pacing.md](pacing.md#other-bodies)). |
@@ -309,6 +310,27 @@ moving Moon makes a still camera redraw more often too: the default view 13.69 t
 view by day it costs no extra redraw. Switched off, nothing of the night sky is loaded and the
 wallpaper draws and redraws exactly as without it.
 
+### Auroras
+
+| Control | Entry | Default |
+|---|---|---|
+| Auroras: Show auroras (live from NOAA) (the Earth only) | `Auroras` | on |
+
+Northern and southern lights on the Earth's night side, where NOAA's OVATION 30-minute aurora
+forecast expects them, and none where NOAA sees none; they stand still and change only with a new
+forecast ([renderer.md](renderer.md#auroras)). The wallpaper loads the forecast from NOAA's Space
+Weather Prediction Center (`services.swpc.noaa.gov`) once per 30-minute window while the Earth is
+shown, the Earth & Moon view included. The switch is shown only while the Earth is selected in the
+[Body](#body) section; for every other body and the Sun it is hidden, nothing is requested and no
+forecast is held, and it keeps its value while hidden. Without a network and on the lock screen (which
+refuses such requests) no auroras are shown, with no error message; a forecast older than half an
+hour past its Forecast Time is removed, so no auroras are shown until a newer one has loaded. What is
+sent, when and how often: [README](../README.md#network-and-privacy),
+[aurora-data.md](aurora-data.md).
+
+Cost: see [Costs at a glance](#costs-at-a-glance). Off, or with another body shown, nothing is
+requested, no forecast is held and the wallpaper draws and redraws as without them.
+
 ### Constellations and deep-sky objects
 
 | Control | Entry | Default |
@@ -379,8 +401,9 @@ requested and no picture is held.
 
 The credits (Earth Now by Henning Sobota, NASA imagery, three.js textures, the night sky's data: the
 Yale Bright Star Catalogue, the NASA/Goddard Milky Way map with Gaia DR2 and d3-celestial, GeoNames,
-the Moon map from Solar System Scope under CC BY 4.0, and NASA's live image of the Sun: "Sun: Courtesy
-of NASA/SDO and the AIA, EVE, and HMI science teams."), the "not affiliated" statement and the
+the Moon map from Solar System Scope under CC BY 4.0, NASA's live image of the Sun: "Sun: Courtesy
+of NASA/SDO and the AIA, EVE, and HMI science teams.", and NOAA's aurora forecast: "Aurora forecast:
+NOAA SWPC (NOAA Space Weather Prediction Center), public domain."), the "not affiliated" statement and the
 licence, as in [`CREDITS.md`](../CREDITS.md), with links that open in the browser when clicked.
 
 | Control | Entry | Default |

@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import * as logic from "../../package/contents/ui/settingslogic.mjs";
-import { settingsFromValues, RANGES } from "../../package/contents/ui/config.mjs";
+import { settingsFromValues, RANGES, CONFIG_BODIES } from "../../package/contents/ui/config.mjs";
 import { VIEWS } from "../../package/contents/ui/camera.mjs";
 import { QUICK_PLACES } from "../../package/contents/ui/place.mjs";
 
@@ -316,4 +316,22 @@ test("the Sun's live-image controls: shown only for the Sun; the switch and the 
     assert.deepEqual(logic.selectSunCheckInterval(180), { SunCheckInterval: 180 });
     for (const bad of [45, 0, "60", null, undefined, NaN])
         assert.deepEqual(logic.selectSunCheckInterval(bad), {}, String(bad));
+});
+
+// --- The auroras ----------------------------------------------------------------------------------
+
+test("the auroras switch: shown only for the Earth; on unless exactly false, kept while hidden", () => {
+    for (const id of CONFIG_BODIES)
+        assert.equal(logic.aurorasAvailable({ Body: id }), id === "earth", id);
+    assert.equal(logic.aurorasAvailable({}), true, "the default body is the Earth");
+    assert.equal(logic.aurorasAvailable({ Body: "Mars" }), true, "a wrongly cased body shows the Earth");
+    assert.equal(logic.aurorasAvailable({ Body: "earth", View: "earthMoon" }), true, "the Earth & Moon view");
+
+    assert.equal(logic.aurorasOn({}), true);
+    assert.equal(logic.aurorasOn({ Auroras: true }), true);
+    assert.equal(logic.aurorasOn({ Auroras: false }), false);
+    for (const kept of ["false", 0, null, "", 1])
+        assert.equal(logic.aurorasOn({ Auroras: kept }), true, JSON.stringify(kept));
+    assert.equal(logic.aurorasOn({ Body: "mars", Auroras: false }), false, "kept while hidden");
+    assert.equal(logic.aurorasOn({ Body: "sun", Auroras: false }), false, "kept while hidden");
 });

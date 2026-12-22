@@ -12,6 +12,7 @@ import QtQuick.Window
 import QtTest
 import "../../build/package/contents/ui/pacing.mjs" as Pacing
 import "../../build/package/contents/ui/camera.mjs" as Camera
+import "../../build/package/contents/ui/aurora.mjs" as Aurora
 
 Item {
     id: root
@@ -38,9 +39,11 @@ Item {
 
         // --- Helpers ------------------------------------------------------------------
 
+        // The live clouds, the Sun's live image and the auroras off: no view may reach the live cloud
+        // server, NASA's SDO server or NOAA's SWPC server.
         function config(entries) {
-            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, PlaceChosen: true, PlaceName: "Null Island", PlaceLatitude: 0,
-                PlaceLongitude: 0 }, entries);
+            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, Auroras: false,
+                PlaceChosen: true, PlaceName: "Null Island", PlaceLatitude: 0, PlaceLongitude: 0 }, entries);
         }
 
         function create(configuration) {
@@ -210,6 +213,11 @@ Item {
             r.wallpaper.configuration = config({ MaximumQuality: false });
             compare(r.view.maxFps, 30);
             verify(!r.view.flying);
+        }
+
+        // No view of this test made an aurora request.
+        function cleanupTestCase() {
+            compare(JSON.stringify(Aurora.sharedAgent.requestLog), "[]", "aurora requests were made");
         }
     }
 }

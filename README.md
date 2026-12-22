@@ -35,6 +35,10 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   made from EUMETSAT satellite data and refreshed every three hours, with cloud shadows. A built-in
   cloud map stands in until a live map has loaded; you can also choose the built-in map only, or no
   clouds.
+- **Auroras:** northern and southern lights on the night side, where NOAA's live 30-minute aurora
+  forecast expects them, and none where NOAA sees none. They stand still and change only with a new
+  forecast. On by default, with a switch to turn them off; shown on the Earth only, and not on the
+  lock screen or without a network.
 - **The night sky:** 9096 stars of the Yale Bright Star Catalogue around the Earth, at their true
   places for the date and each in its colour; few show by day and all of them by night, and they
   glide smoothly as the sky turns with the real sky. In deep night the Milky Way shows behind them.
@@ -237,7 +241,8 @@ release's ([docs/release.md](docs/release.md)).
 
 **Lock screen:** **System Settings → Screen Locking → Configure Appearance…** → Wallpaper type
 **Earth Live**, then **Apply**. The lock screen keeps its own settings. Its process refuses network
-requests to other machines, so live clouds cannot load there and the built-in clouds are shown.
+requests to other machines, so live clouds cannot load there and the built-in clouds are shown, and
+no auroras are shown.
 
 These paths and the lock screen's network block are taken from the Plasma 6.8 sources
 (plasma-desktop, kscreenlocker); they are not yet confirmed on a real desktop.
@@ -257,7 +262,8 @@ setting, its default and its cost.
 - **Clouds:** Live, Built-in or Off, with the notice the live maps require; for another body the
   choice is disabled, as clouds are shown on the Earth only.
 - **Display:** the info line, **Night sky** (the stars, the Milky Way, the Moon and the planets, on
-  by default), **Show constellations & deep-sky objects** (with the names of the Moon and the
+  by default), **Auroras** (live from NOAA, on by default, the Earth only), **Show constellations &
+  deep-sky objects** (with the names of the Moon and the
   planets; off by default; available while the night sky is on) and the "maximum quality" switch;
   for Jupiter and Saturn also **Let the cloud bands flow** (off by default).
 - **About:** credits, licence, and a frame counter for measuring the cost.
@@ -273,7 +279,9 @@ frames per minute, so that they glide instead of jumping. Over a day at Prague C
 [docs/pacing.md](docs/pacing.md#rates-with-the-sky)). By day, while the Moon is in view, its motion
 sets the pace instead: 13.69 to 20.15 frames per minute on a 3840×2160 screen in the default view, for
 a few percent of the time ([docs/pacing.md](docs/pacing.md#the-moons-day-term)). Switching the night
-sky off keeps the rate of the day without the Moon; the constellations add no redraws. During a solar eclipse, while the Moon's shadow is in
+sky off keeps the rate of the day without the Moon; the constellations add no redraws. Each new
+aurora forecast adds one frame, at most 48 a day, and so does a forecast's removal when it has become
+older than half an hour past its time ([docs/pacing.md](docs/pacing.md#auroras)). During a solar eclipse, while the Moon's shadow is in
 frame, its motion sets the pace too, so that it glides: 5.67 instead of 2.922 frames per minute on a
 3840×2160 screen at the greatest eclipse of 2024-04-08, for a few hours a year
 ([docs/pacing.md](docs/pacing.md#rates-with-the-eclipse)). An orbit or a close
@@ -303,8 +311,8 @@ exists for Earth Live. The procedure for measuring it on a Plasma desktop is in
 
 ## Network and privacy
 
-Earth Live makes network requests to two servers: for **live clouds**, the default cloud mode, and
-for **the Sun's live image**, while the Sun is shown.
+Earth Live makes network requests to three servers: for **live clouds**, the default cloud mode, for
+**the Sun's live image**, while the Sun is shown, and for **auroras**, while the Earth is shown.
 
 **Live clouds:**
 
@@ -353,12 +361,36 @@ for **the Sun's live image**, while the Sun is shown.
 - **To switch it off:** in the settings, with the Sun selected, **Display → Live image** off, or show
   another body; the drawn Sun is then shown.
 
-Nothing else contacts the network: not the settings page, not the city search (the city list is
-built in), not the default place (no location service). The links on the settings page open in your
-browser only when you click them. On the lock screen, the lock screen's process refuses network
-requests to other machines (from the Plasma sources; to be confirmed on real hardware), so neither
-live clouds nor the Sun's live image leave the machine there. Desktop and lock screen have separate
-settings.
+**Auroras:**
+
+- **To whom:** `services.swpc.noaa.gov`, the data service of NOAA's Space Weather Prediction Center.
+- **What:** a conditional `GET` of `https://services.swpc.noaa.gov/json/ovation_aurora_latest.json`
+  (NOAA's OVATION 30-minute aurora forecast), never a `HEAD`: it carries the version of the forecast
+  already held (`If-None-Match` and `If-Modified-Since`, each only when the server sent it), and the
+  server answers "unchanged" without a body, or sends the new forecast (about 0.15 MB). The request
+  carries no settings, place or other data of yours, only what Qt sends with every request, as for
+  the Sun's live image. The server sees your IP address and the time of the request.
+- **When:** only while the Earth is the body shown (the Earth & Moon view included) and **Auroras** is
+  on (its default); never while the Moon, a planet or the Sun is shown, and never while the wallpaper
+  is paused. On the lock screen the request is refused.
+- **How often:** once per 30-minute window, at a random time into the window chosen once per process,
+  plus once when the Earth is shown with auroras on (at start-up, or when you select the Earth or
+  switch the auroras on). NOAA publishes a new forecast every few minutes, so typically each check
+  downloads one: 48 checks and about 7.4 MB a day. A check that finds the forecast unchanged costs
+  under a kilobyte of HTTP plus a TLS handshake. After a failure the retries wait 1, 2, 4 … up to 60
+  minutes; the worst case with a failing server is 245 requests a day, plus at most 5 per return to the
+  Earth. The counts cover all screens together when Plasma runs their wallpapers in one QML engine,
+  otherwise each screen. Nothing is stored on disk. Details:
+  [docs/aurora-data.md](docs/aurora-data.md).
+- **To switch them off:** in the settings, **Display → Auroras** off, or show another body.
+
+Nothing else contacts the network: the wallpaper talks only to these three servers, the live cloud
+server, NASA's SDO server and NOAA's Space Weather Prediction Center, and the settings page, the city
+search (the city list is built in) and the default place (no location service) make no request. The links on the settings
+page open in your browser only when you click them. On the lock screen, the lock screen's process
+refuses network requests to other machines (from the Plasma sources; to be confirmed on real
+hardware), so neither live clouds, nor the Sun's live image, nor the aurora forecast leave the
+machine there. Desktop and lock screen have separate settings.
 
 ## Credits and notices
 
@@ -380,6 +412,9 @@ Thank you, Henning, for making it and for publishing it under a licence that all
 - Sun: Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams. The Sun's live image is NASA's
   latest picture from the [Solar Dynamics Observatory](https://sdo.gsfc.nasa.gov), loaded while the
   Sun is shown.
+- Auroras: Aurora forecast: NOAA SWPC. The OVATION aurora forecast of NOAA's
+  [Space Weather Prediction Center](https://www.swpc.noaa.gov) (public domain), loaded while the Earth
+  is shown with auroras on.
 
 Earth Live is an independent open-source project. It is not affiliated with, endorsed or sponsored
 by NASA, EUMETSAT, NOAA, CelesTrak, Solar System Scope, GeoNames, KDE or the Earth Now project.

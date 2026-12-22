@@ -19,12 +19,17 @@
 //   as fixed with the Earth, and BandAnimation reaching the view for Jupiter and Saturn only;
 // - the Sun: over its single place (0, 0) in Whole Earth without a flight, a stored "sun" or
 //   "fromEarth" motion acting as fixed, Earth & Moon acting as Whole Earth, and another body's
-//   remembered place surviving a switch to the Sun and back.
+//   remembered place surviving a switch to the Sun and back;
+// - the Auroras entry: only false is off, the aurora URL test input reaches the view, the shown Earth
+//   with the auroras on makes exactly one request (to a closed loopback port), the entry switched off
+//   and another body make none, the default is on with NOAA's URL; every aurora request of this test
+//   went to 127.0.0.1.
 import QtQuick
 import QtQuick.Window
 import QtTest
 import "../../build/package/contents/ui/earthmoon.mjs" as EarthMoon
 import "../../build/package/contents/ui/clouds.mjs" as Clouds
+import "../../build/package/contents/ui/aurora.mjs" as Aurora
 
 Item {
     id: root
@@ -50,10 +55,10 @@ Item {
 
         // --- Helpers ------------------------------------------------------------------
 
-        // Clouds and the Sun's live image off in every configuration: no view may reach the live cloud
-        // server or NASA's SDO server.
+        // Clouds, the Sun's live image and the auroras off in every configuration: no view may reach the
+        // live cloud server, NASA's SDO server or NOAA's SWPC server.
         function config(entries) {
-            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false }, entries);
+            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, Auroras: false }, entries);
         }
 
         function create(configuration, props) {
@@ -120,7 +125,7 @@ Item {
             compare(r.wallpaper.placeName, "New York");
             waitShown(r);
             compare(r.view.flightDurationMs, 0, "no flight at start-up");
-            // The wallpaper does not turn the auroras on: no request to NOAA.
+            // The pinned configuration (Auroras false) reaches the view: no request to NOAA.
             compare(r.view.auroras, false);
             compare(findChild(r.view, "auroraLayer").active, false);
         }
@@ -557,10 +562,79 @@ Item {
 
         // The default configuration: the live image on, every 30 minutes, NASA's URL.
         function test_sunLiveImageDefaults() {
-            const r = create({ Clouds: "off", NightSky: false, Body: "earth" });
+            const r = create({ Clouds: "off", NightSky: false, Auroras: false, Body: "earth" });
             verify(r.view.sunLiveImage, "on by default");
             compare(r.view.sunCheckIntervalMin, 30);
             compare(r.view.sunImageUrl, "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_HMIIC.jpg");
+        }
+
+        // Qt 6.12 logs this once for every WorkerScript it creates; a view showing the Earth with the
+        // auroras on creates the aurora layer's worker (AuroraLayer.qml).
+        function expectAuroraWorker() {
+            ignoreWarning("QObject::connect(QJSEngine, QtObject): invalid nullptr parameter");
+        }
+
+        // The Auroras entry reaches the EarthView (only false is off), and so does the aurora URL test
+        // input; here it points at a closed loopback port (one per row, so that each row's URL has no
+        // earlier failure), so the request is refused and no grid is shown. With the auroras on, the
+        // shown Earth makes exactly one request; the entry switched off reaches the view.
+        function test_aurorasEntries_data() {
+            return [{ tag: "true", value: true, expected: true }, { tag: "missing", value: undefined, expected: true },
+                { tag: "string false", value: "false", expected: true }, { tag: "false", value: false, expected: false }];
+        }
+
+        function test_aurorasEntries(data) {
+            const url = "http://127.0.0.1:9/no-noaa-" + data.tag.replace(" ", "-");
+            const entries = {};
+            if (data.value !== undefined)
+                entries.Auroras = data.value;
+            const configuration = config(entries);
+            if (data.value === undefined)
+                delete configuration.Auroras;
+            if (data.expected)
+                expectAuroraWorker();
+            const r = create(configuration, { auroraUrl: url });
+            compare(r.view.auroras, data.expected);
+            compare(r.view.auroraUrl, url);
+            const layer = findChild(r.view, "auroraLayer");
+            const requests = () => Aurora.sharedAgent.requestLog.filter((e) => e.url === url).length;
+            waitShown(r);
+            if (data.expected) {
+                tryVerify(() => layer.active, 10000, "the aurora layer takes part in the checks");
+                tryVerify(() => requests() >= 1, 5000, "the forecast is requested");
+                wait(500);
+                compare(requests(), 1, "exactly one request");
+                verify(!r.view.auroraGridShown, "nothing from a closed port");
+                r.wallpaper.configuration = config({});
+                verify(!r.view.auroras, "the switch reaches the view");
+                tryVerify(() => !layer.active, 5000, "the aurora layer leaves the checks");
+            } else {
+                wait(500);
+                verify(!layer.active);
+                compare(requests(), 0, "no request with the auroras off");
+            }
+        }
+
+        // Another body with the auroras on: no aurora request.
+        function test_aurorasOtherBody() {
+            const url = "http://127.0.0.1:9/no-noaa-mars";
+            const r = create(config({ Body: "mars", Auroras: true }), { auroraUrl: url });
+            verify(r.view.auroras, "the entry is read whatever the body");
+            waitBodyShown(r);
+            wait(500);
+            verify(!findChild(r.view, "auroraLayer").active, "the aurora layer takes no part with Mars");
+            compare(Aurora.sharedAgent.requestLog.filter((e) => e.url === url).length, 0, "no request with Mars");
+        }
+
+        // The default configuration: the auroras on. The default URL is NOAA's (read with the auroras
+        // pinned off, so that no request is made).
+        function test_aurorasDefaults() {
+            expectAuroraWorker();
+            const r = create({ Clouds: "off", NightSky: false }, { auroraUrl: "http://127.0.0.1:9/no-noaa-defaults" });
+            verify(r.view.auroras, "on by default");
+            const pinned = create(config({}));
+            compare(pinned.view.auroraUrl, Aurora.OVATION_URL);
+            compare(pinned.view.auroraUrl, "https://services.swpc.noaa.gov/json/ovation_aurora_latest.json");
         }
 
         // Mars over a remembered place → the Sun → Mars: Mars's place returns, each switch a cut.
@@ -605,9 +679,11 @@ Item {
             compare(off.view.bandAnimation, false);
         }
 
-        // No view of this test made a live-cloud request.
+        // No view of this test made a live-cloud request, and every aurora request went to 127.0.0.1.
         function cleanupTestCase() {
             compare(JSON.stringify(Clouds.sharedHub.requestLog), "[]", "live-cloud requests were made");
+            for (const e of Aurora.sharedAgent.requestLog)
+                verify(e.url.indexOf("http://127.0.0.1") === 0, "an aurora request left the loopback interface: " + JSON.stringify(e));
         }
     }
 }

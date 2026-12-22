@@ -33,6 +33,7 @@ import "../../build/package/contents/ui/earthmoon.mjs" as EarthMoon
 import "../../build/package/contents/ui/sky.mjs" as Sky
 import "../../build/package/contents/ui/clouds.mjs" as Clouds
 import "../../build/package/contents/ui/shadow.mjs" as Shadow
+import "../../build/package/contents/ui/aurora.mjs" as Aurora
 
 Item {
     id: root
@@ -255,9 +256,10 @@ Item {
             verify(Pacing.skyEntersPacing(Sky.exposureAt(camera.lat, camera.lon, crescent).dark), "the crescent's camera is dark");
         }
 
-        // No view of this test made a live-cloud request.
+        // No view of this test made a live-cloud or an aurora request.
         function cleanupTestCase() {
             compare(JSON.stringify(Clouds.sharedHub.requestLog), "[]", "live-cloud requests were made");
+            compare(JSON.stringify(Aurora.sharedAgent.requestLog), "[]", "aurora requests were made");
         }
 
         // --- The rate -----------------------------------------------------------------------
@@ -570,9 +572,11 @@ Item {
         // How late after its boundary a text change may come, real milliseconds (tst_infoline.qml).
         readonly property real lateToleranceMs: 150
 
+        // The live clouds, the Sun's live image and the auroras off: no view may reach the live cloud
+        // server, NASA's SDO server or NOAA's SWPC server.
         function wallpaperConfig(entries) {
-            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09,
-                PlaceLongitude: 14.42, Motion: "fixed" }, entries);
+            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, Auroras: false,
+                PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09, PlaceLongitude: 14.42, Motion: "fixed" }, entries);
         }
 
         function createWallpaper(configuration) {

@@ -143,11 +143,13 @@ function parseBodyPlaces(raw) {
  * The validated settings of the raw configuration entries
  * { Body, BodyPlaces, View, SideViewLeft, FineTuned, Zoom, Pitch, Heading, Tilt, Fov, ShiftX,
  *   ShiftY, PlaceChosen, PlaceName, PlaceLatitude, PlaceLongitude, OrbitSpeed, Motion,
- *   MaximumQuality, InfoLine, NightSky, SkyLabels, BandAnimation, SunLiveImage, SunCheckInterval }:
+ *   MaximumQuality, InfoLine, NightSky, SkyLabels, BandAnimation, SunLiveImage, SunCheckInterval,
+ *   Auroras }:
  * { body, bodyPlace, view, viewId, camera: { zoom, pitch, heading, tilt, fov, shiftX, shiftY },
  *   fineTuned, place: { chosen, name, lat, lon }, orbitSpeed, motion, maxFps, infoLine, nightSky,
- *   skyLabels, bandAnimation, sunLiveImage, sunCheckIntervalMin }. Every number is finite. An entry that does not apply to the body
- * shown has no effect, and is kept for when it applies again.
+ *   skyLabels, bandAnimation, sunLiveImage, sunCheckIntervalMin, auroras }. Every number is finite.
+ * An entry that does not apply to the body shown has no effect, and is kept for when it applies
+ * again.
  *
  * - body is Body when it is one of CONFIG_BODIES exactly (case-sensitive), otherwise earth.
  * - View outside CONFIG_VIEWS → wholeEarth; viewId is sideViewMirrored for sideView with
@@ -188,6 +190,9 @@ function parseBodyPlaces(raw) {
  *   sunCheckIntervalMin is SunCheckInterval as a finite number when it is exactly 30, 60 or 180
  *   (sunimage.mjs CHECK_INTERVALS_MIN), otherwise 30. Both act only while the Sun is shown (the
  *   wallpaper requests the image only then).
+ * - auroras (NOAA's aurora forecast, docs/aurora-data.md) is false only for Auroras === false; any
+ *   other value (missing included) keeps them on, their default. It is read whatever the body and
+ *   acts only while the Earth is shown (the view requests the forecast only then).
  */
 export function settingsFromValues(values) {
     const rawBody = entry(values, "Body");
@@ -243,6 +248,7 @@ export function settingsFromValues(values) {
         bandAnimation: entry(values, "BandAnimation") === true && look !== null && look.flow !== null,
         sunLiveImage: entry(values, "SunLiveImage") !== false,
         sunCheckIntervalMin: effectiveCheckIntervalMin(toFiniteNumber(entry(values, "SunCheckInterval"))),
+        auroras: entry(values, "Auroras") !== false,
     };
 }
 

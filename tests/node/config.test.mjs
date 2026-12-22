@@ -429,6 +429,25 @@ test("SunLiveImage: on unless exactly false; SunCheckInterval: 30, 60 or 180, an
     }
 });
 
+test("Auroras: on unless exactly false, read whatever the body", () => {
+    for (const values of [{}, undefined, null])
+        assert.equal(config.settingsFromValues(values).auroras, true, String(values));
+    assert.equal(config.settingsFromValues({ Auroras: true }).auroras, true);
+    assert.equal(config.settingsFromValues({ Auroras: false }).auroras, false);
+    for (const kept of ["false", 0, null, undefined, "", 1, {}])
+        assert.equal(config.settingsFromValues({ Auroras: kept }).auroras, true, JSON.stringify(kept));
+
+    // Read whatever the body (only the Earth uses it), kept for when the Earth is shown again; no
+    // other setting changes.
+    for (const body of config.CONFIG_BODIES) {
+        const plain = config.settingsFromValues({ Body: body });
+        const off = config.settingsFromValues({ Body: body, Auroras: false });
+        assert.equal(off.auroras, false, body);
+        assert.deepEqual(Object.assign({}, off, { auroras: true }), plain, body);
+    }
+    assert.equal(config.settingsFromValues({ Body: "mars", Auroras: false }).auroras, false, "kept with another body");
+});
+
 test("BodyPlaces: every stored state", () => {
     const first = (body) => Object.assign({}, BODY_PLACES[body][0]);
     const mars = (raw) => config.settingsFromValues({ Body: "mars", BodyPlaces: raw }).bodyPlace;

@@ -27,6 +27,7 @@ import "../../build/package/contents/ui/pacing.mjs" as Pacing
 import "../../build/package/contents/ui/camera.mjs" as Camera
 import "../../build/package/contents/ui/astronomy.mjs" as Astronomy
 import "../../build/package/contents/ui/shadow.mjs" as Shadow
+import "../../build/package/contents/ui/aurora.mjs" as Aurora
 
 Item {
     id: root
@@ -215,9 +216,11 @@ Item {
         // How late after its boundary a text change may come, real milliseconds (tst_infoline.qml).
         readonly property real lateToleranceMs: 150
 
+        // The live clouds, the Sun's live image and the auroras off: no view may reach the live cloud
+        // server, NASA's SDO server or NOAA's SWPC server.
         function wallpaperConfig(entries) {
-            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09,
-                PlaceLongitude: 14.42, Motion: "fixed" }, entries);
+            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, Auroras: false,
+                PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09, PlaceLongitude: 14.42, Motion: "fixed" }, entries);
         }
 
         function createWallpaper(configuration) {
@@ -317,6 +320,11 @@ Item {
             compare(r.scheduler.updateCount, updates, "no update while paused");
             verify(!r.scheduler.timerRunning, "timer stopped");
             verify(!r.scheduler.boosting, "no boost");
+        }
+
+        // No view of this test made an aurora request.
+        function cleanupTestCase() {
+            compare(JSON.stringify(Aurora.sharedAgent.requestLog), "[]", "aurora requests were made");
         }
     }
 }

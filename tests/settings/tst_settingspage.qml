@@ -19,8 +19,12 @@
 // - the Sun's live image: the switch and the interval for the Sun only, their writes in both
 //   protocols, the disabled interval with the switch off, a stored invalid interval, Defaults and
 //   the keyboard;
+// - the auroras: the switch and its help for the Earth only (no form label left for another body),
+//   their writes in both protocols, the stored choice kept while hidden, Defaults, the keyboard, and
+//   the wallpaper's view honouring the switch (its aurora URL on a closed loopback port; every aurora
+//   request of this test went to 127.0.0.1);
 // - shipped copy: the EUMETSAT notice, the Earth Now credit, the sky data credit, the SDO credit,
-//   the "not affiliated" statement of CREDITS.md and the live-cloud server, in every cloud mode;
+//   the aurora forecast credit, the "not affiliated" statement of CREDITS.md and the live-cloud server, in every cloud mode;
 // - no horizontal overflow at the desktop dialog's minimum width;
 // - screenshots of each section in build/screenshots/.
 import QtQuick
@@ -30,6 +34,7 @@ import org.kde.kirigami as Kirigami
 import "../../build/package/contents/ui/camera.mjs" as Camera
 import "../../build/package/contents/ui/citysearch.mjs" as CitySearch
 import "../../build/package/contents/ui/clouds.mjs" as Clouds
+import "../../build/package/contents/ui/aurora.mjs" as Aurora
 import "../../build/package/contents/ui/settingslogic.mjs" as Logic
 import "../../build/package/contents/ui/bodylook.mjs" as BodyLook
 import "../../build/package/contents/ui/pacing.mjs" as Pacing
@@ -60,6 +65,12 @@ Item {
 
         function init() {
             failOnWarning(/.*/);
+        }
+
+        // Qt 6.12 logs this once for every WorkerScript it creates; a wallpaper view showing the Earth
+        // with the auroras on creates the aurora layer's worker (AuroraLayer.qml).
+        function expectAuroraWorker() {
+            ignoreWarning("QObject::connect(QJSEngine, QtObject): invalid nullptr parameter");
         }
 
         // --- Helpers ------------------------------------------------------------------
@@ -244,6 +255,8 @@ Item {
                 { tag: "maximum quality", click: "maximumQualitySwitch", expect: { MaximumQuality: true } },
                 { tag: "night sky off", click: "nightSkySwitch", expect: { NightSky: false } },
                 { tag: "night sky on", initial: { NightSky: false }, click: "nightSkySwitch", expect: { NightSky: true } },
+                { tag: "auroras off", click: "aurorasSwitch", expect: { Auroras: false }, only: true },
+                { tag: "auroras on", initial: { Auroras: false }, click: "aurorasSwitch", expect: { Auroras: true }, only: true },
                 { tag: "sky labels on", click: "skyLabelsSwitch", expect: { SkyLabels: true } },
                 { tag: "sky labels off", initial: { SkyLabels: true }, click: "skyLabelsSwitch", expect: { SkyLabels: false } },
                 { tag: "frame counter", click: "frameCounterSwitch", expect: { DebugFrameCounter: true } },
@@ -393,14 +406,16 @@ Item {
             verify(!host.unsavedChanges);
             const values = host.values();
             compare(values.Clouds, "live");
+            compare(values.Auroras, true, "the page's default keeps the auroras on");
 
             // The view starts hidden (paused: no live-cloud request) until its live maps point at a
-            // loopback address where nothing listens.
+            // loopback address where nothing listens; its aurora URL is a closed loopback port.
+            expectAuroraWorker();
             const holder = Qt.createQmlObject("import QtQuick; Item { visible: false; width: 192; height: 108 }", root, "holder");
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
             compare(component.status, Component.Ready, component.errorString());
             const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values,
-                sunImageUrl: "http://127.0.0.1:9/no-sdo" });
+                sunImageUrl: "http://127.0.0.1:9/no-sdo", auroraUrl: "http://127.0.0.1:9/no-noaa" });
             const view = findChild(wallpaper, "earthView");
             verify(view);
             verify(view.paused);
@@ -421,6 +436,8 @@ Item {
             verify(view.debugFrameCounter);
             verify(view.nightSky, "the page's default keeps the night sky on");
             verify(view.skyLabels, "the constellations switch reaches the view");
+            verify(view.auroras, "the page's default reaches the view");
+            compare(view.auroraUrl, "http://127.0.0.1:9/no-noaa");
             verify(findChild(wallpaper, "infoLineLoader").active);
             wait(300);
             holder.visible = false;
@@ -442,11 +459,13 @@ Item {
             compare(values.NightSky, data.nightSky);
             compare(values.SkyLabels, data.skyLabels);
 
+            if (values.Auroras)
+                expectAuroraWorker();
             const holder = Qt.createQmlObject("import QtQuick; Item { visible: false; width: 192; height: 108 }", root, "holder");
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
             compare(component.status, Component.Ready, component.errorString());
             const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values,
-                sunImageUrl: "http://127.0.0.1:9/no-sdo" });
+                sunImageUrl: "http://127.0.0.1:9/no-sdo", auroraUrl: "http://127.0.0.1:9/no-noaa" });
             const view = findChild(wallpaper, "earthView");
             verify(view);
             compare(view.nightSky, data.nightSky);
@@ -465,6 +484,37 @@ Item {
                 compare(findChild(view, "skyLabels"), null, "no SkyLabels item");
             }
             wait(300);
+            holder.visible = false;
+            holder.destroy();
+        }
+
+        // The auroras switched off on the page reach the wallpaper's view: its aurora layer takes no part
+        // in the checks and makes no request.
+        function test_runtimeHonoursTheAurorasSwitch() {
+            // Clouds off: nothing contacts the live-cloud server.
+            const host = createHost("desktop", { Clouds: "off" });
+            click(host, "aurorasSwitch");
+            host.saveConfig();
+            verify(!host.unsavedChanges);
+            const values = host.values();
+            compare(values.Auroras, false);
+
+            const requests = Aurora.sharedAgent.requestLog.length;
+            const holder = Qt.createQmlObject("import QtQuick; Item { visible: false; width: 192; height: 108 }", root, "holder");
+            const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
+            compare(component.status, Component.Ready, component.errorString());
+            const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values,
+                sunImageUrl: "http://127.0.0.1:9/no-sdo", auroraUrl: "http://127.0.0.1:9/no-noaa" });
+            const view = findChild(wallpaper, "earthView");
+            verify(view);
+            verify(!view.auroras, "the switch reaches the view");
+            holder.visible = true;
+            tryVerify(() => !view.paused, 2000);
+            const scheduler = findChild(view, "redrawScheduler");
+            tryVerify(() => scheduler.updateCount >= 2 && view.texturesReady, 30000, "the view has updated twice with its textures");
+            wait(300);
+            verify(!findChild(view, "auroraLayer").active, "the aurora layer takes no part");
+            compare(Aurora.sharedAgent.requestLog.length, requests, "no aurora request");
             holder.visible = false;
             holder.destroy();
         }
@@ -554,7 +604,7 @@ Item {
         function test_defaults() {
             const host = createHost("kcm", { Body: "jupiter", BandAnimation: true,
                 BodyPlaces: '{"jupiter":{"id":"equator","lat":0,"lon":0}}', View: "horizon", Motion: "sun", Clouds: "off", InfoLine: true, PlaceChosen: true,
-                PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03, NightSky: false, SkyLabels: true });
+                PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03, NightSky: false, SkyLabels: true, Auroras: false });
             slide(host, "pitchSlider", 0.3);
             click(host, "maximumQualitySwitch");
             click(host, "frameCounterSwitch");
@@ -570,6 +620,7 @@ Item {
             compare(cfg(host, "InfoLine"), false);
             compare(cfg(host, "NightSky"), true);
             compare(cfg(host, "SkyLabels"), false);
+            compare(cfg(host, "Auroras"), true);
             verify(find(host, "viewWholeEarth").checked);
             verify(find(host, "motionFixed").checked);
             verify(find(host, "cloudsLive").checked);
@@ -587,6 +638,7 @@ Item {
             verify(find(host, "nightSkySwitch").checked);
             verify(!find(host, "skyLabelsSwitch").checked);
             verify(find(host, "skyLabelsSwitch").enabled);
+            verify(find(host, "aurorasSwitch").visible && find(host, "aurorasSwitch").checked, "the auroras on, with the Earth");
             verify(!find(host, "resetToView").enabled);
             verify(!find(host, "useDefaultPlace").visible);
             compare(cfg(host, "Body"), "earth");
@@ -697,9 +749,15 @@ Item {
             compare(has("Check for a new picture:"), sun, "the interval's form label");
             compare(has("Show NASA's latest picture of the Sun"), sun);
 
+            // The auroras: the switch and its help for the Earth only, with its form label.
+            for (const name of ["aurorasSwitch", "aurorasHelp"])
+                compare(find(host, name).visible, earth, name);
+            compare(has("Auroras:"), earth, "the auroras switch's form label");
+            compare(has("Show auroras (live from NOAA)"), earth);
+
             // About: the credit lines for every body.
-            for (const name of ["earthNowCredit", "imageryCredit", "skyCredit", "citiesCredit", "moonCredit", "sdoCredit", "notAffiliated",
-                    "licence"])
+            for (const name of ["earthNowCredit", "imageryCredit", "skyCredit", "citiesCredit", "moonCredit", "sdoCredit", "auroraCredit",
+                    "notAffiliated", "licence"])
                 verify(find(host, name).visible, name);
 
             compare(host.page.width, width);
@@ -840,6 +898,72 @@ Item {
             verify(find(host, "sunCheckIntervalCombo").activeFocus, "Tab reaches the interval");
         }
 
+        // --- The auroras ----------------------------------------------------------------------
+
+        function test_auroras_data() {
+            return [{ tag: "desktop" }, { tag: "kcm" }];
+        }
+
+        // The switch and its help with the Earth (on by default, the help names NOAA's server); a click
+        // writes Auroras; another body hides the switch, its help and its form label and keeps the
+        // stored value without writing it; back with the Earth the switch shows the stored choice.
+        function test_auroras(data) {
+            const host = createHost(data.tag);
+            const toggle = find(host, "aurorasSwitch");
+            const help = find(host, "aurorasHelp");
+            verify(toggle.visible && toggle.checked, "on by default with the Earth");
+            verify(help.visible);
+            verify(help.text.indexOf("services.swpc.noaa.gov") >= 0, "the help names the server: " + help.text);
+            click(host, "aurorasSwitch");
+            compare(cfg(host, "Auroras"), false);
+            verify(!toggle.checked);
+            if (data.tag === "kcm") {
+                compare(host.map.value("Auroras"), false, "written at once");
+            } else {
+                verify(host.unsavedChanges);
+                host.saveConfig();
+                compare(host.map.value("Auroras"), false, "written on Apply");
+            }
+            const writes = host.mapWrites.length;
+            click(host, "body_mars");
+            verify(!toggle.visible && !help.visible, "hidden for another body");
+            compare(visibleTexts(host.page).map(t => t.text).indexOf("Auroras:"), -1, "no form label left");
+            compare(cfg(host, "Auroras"), false, "kept while hidden");
+            if (data.tag === "kcm")
+                verify(host.mapWrites.slice(writes).indexOf("Auroras") < 0, "the body change does not write Auroras");
+            else
+                host.saveConfig();
+            compare(host.map.value("Auroras"), false, "kept in the configuration");
+            click(host, "body_earth");
+            verify(toggle.visible && !toggle.checked, "back with the Earth, off as stored");
+            verify(help.visible);
+        }
+
+        // Defaults in the lock-screen host restore the auroras.
+        function test_aurorasDefaults() {
+            const host = createHost("kcm", { Auroras: false });
+            verify(!find(host, "aurorasSwitch").checked);
+            host.defaults(11);
+            compare(cfg(host, "Auroras"), true);
+            verify(find(host, "aurorasSwitch").checked);
+        }
+
+        // The keyboard reaches the auroras switch from the night sky switch; Space toggles it.
+        function test_keyboardAuroras() {
+            const host = createHost("kcm");
+            const start = find(host, "nightSkySwitch");
+            start.forceActiveFocus();
+            verify(start.activeFocus);
+            const toggle = find(host, "aurorasSwitch");
+            for (let i = 0; i < 4 && !toggle.activeFocus; ++i)
+                keyClick(Qt.Key_Tab);
+            verify(toggle.activeFocus, "Tab reaches the auroras switch");
+            keyClick(Qt.Key_Space);
+            compare(host.map.value("Auroras"), false);
+            keyClick(Qt.Key_Space);
+            compare(host.map.value("Auroras"), true);
+        }
+
         // Defaults in the lock-screen host restore the Earth from the Sun.
         function test_sunDefaults() {
             const host = createHost("kcm", { Body: "sun", Motion: "orbit" });
@@ -971,7 +1095,7 @@ Item {
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
             compare(component.status, Component.Ready, component.errorString());
             const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values,
-                sunImageUrl: "http://127.0.0.1:9/no-sdo" });
+                sunImageUrl: "http://127.0.0.1:9/no-sdo", auroraUrl: "http://127.0.0.1:9/no-noaa" });
             const view = findChild(wallpaper, "earthView");
             verify(view);
             holder.visible = true;
@@ -1135,6 +1259,9 @@ Item {
             verify(all.indexOf("Sun: Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams.") >= 0, "the SDO image is credited");
             const sdo = find(host, "sdoCredit");
             verify(sdo.visible && sdo.height > 0, "the SDO credit is visible in mode " + data.mode);
+            verify(all.indexOf("Aurora forecast: NOAA SWPC") >= 0, "the aurora forecast is credited");
+            const aurora = find(host, "auroraCredit");
+            verify(aurora.visible && aurora.height > 0, "the aurora credit is visible in mode " + data.mode);
         }
 
         // --- Layout ---------------------------------------------------------------------------
@@ -1191,6 +1318,12 @@ Item {
                 const item = findChild(sunHost.page, s.objectName);
                 grabImage(item).save(localPath("../../build/screenshots/settings-" + s.file + "-sun.png"));
             }
+        }
+
+        // Every aurora request of the wallpaper views of this test went to 127.0.0.1.
+        function cleanupTestCase() {
+            for (const e of Aurora.sharedAgent.requestLog)
+                verify(e.url.indexOf("http://127.0.0.1") === 0, "an aurora request left the loopback interface: " + JSON.stringify(e));
         }
     }
 }

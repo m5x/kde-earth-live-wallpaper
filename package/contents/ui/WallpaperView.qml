@@ -11,13 +11,16 @@
 // of the Earth (Body), the camera stands over that body's place (config.mjs bodyPlace: its last place
 // in BodyPlaces, else its first place; the Sun's single place (0, 0)), no default place is resolved,
 // and a change of the body is a cut; the Earth's place stays in its own entries for when the Earth is
-// shown again.
+// shown again. With the Auroras entry on (its default) the view loads NOAA's aurora forecast while the
+// Earth is shown (docs/aurora-data.md), as it loads NASA's live picture of the Sun while the Sun is
+// shown (docs/sun-image.md).
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import "config.mjs" as Config
 import "place.mjs" as Place
 import "sunimage.mjs" as SunImage
+import "aurora.mjs" as Aurora
 
 Item {
     id: root
@@ -29,6 +32,9 @@ Item {
     // Test input: the URL of the Sun's live image ("" = EarthView's default, NASA's server). Tests
     // point it at a closed loopback port; the wallpaper leaves it empty.
     property string sunImageUrl: ""
+    // Test input: the URL of the aurora forecast ("" = EarthView's default, NOAA's server). Tests point
+    // it at 127.0.0.1; the wallpaper leaves it empty.
+    property string auroraUrl: ""
 
     // The validated settings (config.mjs settingsFromValues).
     readonly property var settings: {
@@ -58,7 +64,8 @@ Item {
             SkyLabels: c.SkyLabels,
             BandAnimation: c.BandAnimation,
             SunLiveImage: c.SunLiveImage,
-            SunCheckInterval: c.SunCheckInterval
+            SunCheckInterval: c.SunCheckInterval,
+            Auroras: c.Auroras
         } : null);
     }
 
@@ -170,6 +177,8 @@ Item {
             sunLiveImage: root.settings.sunLiveImage
             sunCheckIntervalMin: root.settings.sunCheckIntervalMin
             sunImageUrl: root.sunImageUrl !== "" ? root.sunImageUrl : SunImage.IMAGE_URL
+            auroras: root.settings.auroras
+            auroraUrl: root.auroraUrl !== "" ? root.auroraUrl : Aurora.OVATION_URL
             debugFrameCounter: root.configuration ? root.configuration.DebugFrameCounter === true : false
         }
     }

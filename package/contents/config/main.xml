@@ -110,6 +110,10 @@
       <label>Minutes between checks for a new live image of the Sun: 30, 60 or 180 (docs/sun-image.md).</label>
       <default>30</default>
     </entry>
+    <entry name="Auroras" type="Bool">
+      <label>With the Earth shown, show the auroras on its night side from NOAA's 30-minute aurora forecast (services.swpc.noaa.gov), loaded only while the Earth is shown (docs/aurora-data.md).</label>
+      <default>true</default>
+    </entry>
     <entry name="DebugFrameCounter" type="Bool">
       <label>Log frames per minute to the journal (docs/pacing.md).</label>
       <default>false</default>

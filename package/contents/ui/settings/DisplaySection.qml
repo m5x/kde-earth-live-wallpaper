@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // The Display section of the settings page: the info line on the wallpaper, the night sky (the
-// stars, the Milky Way, the Moon and the planets), the constellations and deep-sky objects over it
-// with the names of the Moon and the planets, and the "maximum
-// quality" switch (60 frames per second during camera motion instead of 30), each with what it
-// costs. The night sky is on by default, the others are off (docs/decisions.md "Defaults"). The
+// stars, the Milky Way, the Moon and the planets), the auroras from NOAA's live forecast, the
+// constellations and deep-sky objects over the night sky with the names of the Moon and the planets,
+// and the "maximum quality" switch (60 frames per second during camera motion instead of 30), each
+// with what it costs. The night sky and the auroras are on by default, the others are off
+// (docs/decisions.md "Defaults"). The auroras switch (Auroras) is shown only with the Earth (the Earth
+// & Moon view included); it is hidden for every other body and keeps its stored value while hidden. The
 // constellations switch can be used only while the night sky is on; turning the night sky off
 // keeps the constellations choice. With Jupiter or Saturn shown (Body section) a band animation
 // switch lets their cloud bands flow (BandAnimation, off by default); it is hidden for every other
@@ -82,6 +84,28 @@ Kirigami.FormLayout {
         font: Kirigami.Theme.smallFont
         text: tr.i18nc("@info",
             "Draws the stars, the Moon and the planets at their true places, turning with the real sky, and the Milky Way when the view is dark. The Moon shows by day too. While the view is dark, the moving stars make a still camera redraw more often; by day, so does the Moon while it is in view.")
+    }
+
+    // The auroras, only for the Earth (the wallpaper requests NOAA's aurora forecast only then).
+    QQC2.Switch {
+        id: aurorasSwitch
+        objectName: "aurorasSwitch"
+        visible: Logic.aurorasAvailable(section.values)
+        Kirigami.FormData.label: tr.i18nc("@label", "Auroras:")
+        text: tr.i18nc("@option:check", "Show auroras (live from NOAA)")
+        checked: Logic.aurorasOn(section.values)
+        onToggled: section.writeRequested({ Auroras: checked })
+    }
+
+    QQC2.Label {
+        objectName: "aurorasHelp"
+        visible: Logic.aurorasAvailable(section.values)
+        Layout.fillWidth: true
+        Layout.maximumWidth: section.textWidth
+        wrapMode: Text.WordWrap
+        font: Kirigami.Theme.smallFont
+        text: tr.i18nc("@info",
+            "Northern and southern lights on the night side, where NOAA's 30-minute aurora forecast expects them. Loads the forecast from NOAA's Space Weather Prediction Center (services.swpc.noaa.gov) every 30 minutes while the Earth is shown: one small request, and about 0.15 MB when the forecast has changed. Without a network, on the lock screen and when the forecast is older than half an hour past its time, no auroras are shown.")
     }
 
     // A single "&" before a space: the Plasma style (Kirigami MnemonicData) shows it as a plain "&"

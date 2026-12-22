@@ -86,7 +86,14 @@ Item {
                 verify(active.indexOf("50,09° N") >= 0 && active.indexOf("14,42° E") >= 0,
                     "coordinates in the German number format: " + active);
                 compare(findChild(host.page, "viewWholeEarth").text, "⟦Whole Earth⟧");
+                // The auroras: the switch, its form label and its help.
+                compare(findChild(host.page, "aurorasSwitch").text, "⟦Show auroras (live from NOAA)⟧");
+                const aurorasHelp = findChild(host.page, "aurorasHelp").text;
+                verify(aurorasHelp.indexOf("⟦Northern and southern lights") === 0 && aurorasHelp.endsWith("no auroras are shown.⟧"),
+                    aurorasHelp);
+                verify(texts.some(t => t.text === "⟦Auroras:⟧"), "the form label Auroras: is translated");
             } else {
+                verify(!findChild(host.page, "aurorasSwitch").visible, "the auroras switch only with the Earth");
                 compare(findChild(host.page, "viewWholeEarth").text, "⟦Whole Globe⟧");
                 compare(findChild(host.page, "motionFromEarth").text, "⟦As seen from the Earth⟧");
                 compare(findChild(host.page, "cloudsEarthOnly").text, "⟦Clouds are shown on the Earth only.⟧");
@@ -113,6 +120,8 @@ Item {
                     verify(visibleTexts(host.page).some(t => t.text === "⟦" + label + "⟧"), "the form label " + label + " is translated");
             }
             compare(findChild(host.page, "sdoCredit").text, "⟦Sun: Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams.⟧");
+            compare(findChild(host.page, "auroraCredit").text,
+                "⟦Aurora forecast: NOAA SWPC (NOAA Space Weather Prediction Center), public domain.⟧");
             if (data.tag === "jupiter") {
                 compare(findChild(host.page, "bodyPlace_greatRedSpot").text, "⟦Great Red Spot⟧");
                 compare(findChild(host.page, "bandAnimationSwitch").text, "⟦Let the cloud bands flow⟧");

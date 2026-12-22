@@ -44,7 +44,9 @@ finds the user-installed package is to be confirmed on real hardware.
 ## Configure the desktop
 
 Plasma's desktop scripting sets the wallpaper of every desktop (one per screen). Earth Live with a
-motion mode (`fixed`, `orbit` or `sun`) and the frame counter on:
+motion mode (`fixed`, `orbit` or `sun`), the frame counter on and the auroras off (they are on by
+default; the scenarios below price the Earth without NOAA's aurora forecast, whose costs are in
+[settings.md](settings.md#costs-at-a-glance)):
 
 ```sh
 busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
@@ -55,6 +57,7 @@ for (var i = 0; i < all.length; i++) {
     d.currentConfigGroup = ["Wallpaper", "io.github.m5x.earthlive", "General"];
     d.writeConfig("Motion", "fixed");
     d.writeConfig("DebugFrameCounter", true);
+    d.writeConfig("Auroras", false);
 }'
 ```
 

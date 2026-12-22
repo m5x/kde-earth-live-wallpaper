@@ -56,6 +56,7 @@ ColumnLayout {
     property bool cfg_BandAnimation: false
     property bool cfg_SunLiveImage: true
     property int cfg_SunCheckInterval: 30
+    property bool cfg_Auroras: true
     property bool cfg_DebugFrameCounter: false
 
     // The current values under their entry names, as the sections and settingslogic.mjs read them.
@@ -86,6 +87,7 @@ ColumnLayout {
             BandAnimation: page.cfg_BandAnimation,
             SunLiveImage: page.cfg_SunLiveImage,
             SunCheckInterval: page.cfg_SunCheckInterval,
+            Auroras: page.cfg_Auroras,
             DebugFrameCounter: page.cfg_DebugFrameCounter
         })
 

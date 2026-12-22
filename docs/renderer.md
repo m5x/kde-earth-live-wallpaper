@@ -1613,8 +1613,10 @@ Earth without a cloud map or without a committed grid and, computed from the sou
 until the Earth's item has an empty rectangle or the view is destroyed. Measured, the traces keep it
 after a change from `off` to `bundled`, after a change from `bundled` to `off` and back, while Mars
 and then the Sun are shown after the Earth was drawn with `off`, and after a grid is committed; a
-grid released by switching the auroras off creates it with the next frame. The wallpaper does not
-set the auroras, so every view that has drawn the Earth holds it. Once the view holds the Earth's
+grid released by switching the auroras off creates it with the next frame. With the auroras off,
+without a network and until the first forecast is committed, the Earth is drawn without a grid, so a
+view that has drawn the Earth holds it unless a grid and a cloud map were both there for its first globe
+frame. Once the view holds the Earth's
 dummy texture, every total below that holds a cloud map, and every total of another body and of the
 Sun, is 65536 bytes (0.07 MB) higher. The dummy textures of the other bodies' and of the Sun's `ShaderEffect` are likewise kept
 after their body is left (below): once the view has drawn a body without rings, and once it has

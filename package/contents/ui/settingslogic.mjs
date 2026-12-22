@@ -312,3 +312,20 @@ export function sunCheckIntervalOf(values) {
 export function selectSunCheckInterval(min) {
     return CHECK_INTERVALS_MIN.indexOf(min) >= 0 ? { SunCheckInterval: min } : {};
 }
+
+/**
+ * Whether the auroras switch applies: the Earth is the body shown, the Earth & Moon view included
+ * (the wallpaper requests NOAA's aurora forecast only then; docs/aurora-data.md).
+ */
+export function aurorasAvailable(values) {
+    return earthShown(values);
+}
+
+/**
+ * Whether the auroras switch shows on: the wallpaper's own rule (config.mjs), so only Auroras false
+ * is off and a missing or other value keeps them on. The stored choice is kept while the switch is
+ * hidden.
+ */
+export function aurorasOn(values) {
+    return settingsFromValues(values).auroras;
+}

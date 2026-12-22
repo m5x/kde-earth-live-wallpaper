@@ -139,6 +139,7 @@ Tables of coefficients in the package's code, transcribed from pinned sources
 |---|---|---|
 | Live clouds (loaded at runtime): the greyscale JPEG cloud maps `https://clouds.matteason.co.uk/images/2048x1024/clouds.jpg` and `https://clouds.matteason.co.uk/images/4096x2048/clouds.jpg` | [matteason/live-cloud-maps](https://github.com/matteason/live-cloud-maps), images CC0 1.0 | **Required notice:** *Contains modified EUMETSAT data* ([EUMETSAT data licensing](https://www.eumetsat.int/eumetsat-data-licensing)) |
 | The Sun's live image (loaded at runtime while the Sun is shown with the live image on): `https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_HMIIC.jpg`, NASA's latest HMI continuum picture of the Sun, 1024×1024 JPEG | NASA's [Solar Dynamics Observatory](https://sdo.gsfc.nasa.gov) (NASA/SDO), not copyrighted unless noted, per SDO's data rules | **Requested credit:** *Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams.* |
+| The aurora forecast (loaded at runtime while the Earth is shown with auroras on): `https://services.swpc.noaa.gov/json/ovation_aurora_latest.json`, NOAA SWPC's OVATION 30-minute aurora forecast, a JSON grid of 360×181 cells | NOAA [Space Weather Prediction Center](https://www.swpc.noaa.gov) | Public domain (US government work; [NWS disclaimer](https://www.weather.gov/disclaimer)). **Credit:** *Aurora forecast: NOAA SWPC* |
 
 ### README pictures
 

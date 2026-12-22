@@ -57,7 +57,7 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `earthMoon` | — | Read-only: `view` is `earthMoon`, the [Earth & Moon view](#the-earth--moon-view), which places its own camera and paces at its own image speed. |
 | `body` | `"earth"` | The body shown: `earth` or one of `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, `uranus`, `neptune`, `sun` (any other value acts as `earth`); another body's rotation and sub-solar point drive the motion and the redraw interval ([below](#other-bodies)), and its zoom is multiplied by its fit; the Sun's granulation drives its interval ([below](#the-sun)). A change is a cut ([camera.md](camera.md#when-there-is-no-flight)). |
 | `sunImage`, `sunImageDisc` | `""`, radius 0 | Test inputs (the next task's): a picture of the Sun's disc and the disc in it ([renderer.md](renderer.md#the-sun)); while it is drawn the granulation's term is off. The wallpaper leaves them empty. |
-| `auroras` | false | NOAA's aurora forecast ([aurora-data.md](aurora-data.md)): with the Earth shown, the grid is fetched and its picture committed by the scheduler's updates, and the globe draws the auroras from it ([renderer.md](renderer.md#auroras)). A new grid and its removal for staleness cost one update each; the forecast adds no term to the redraw interval. The wallpaper does not set it. |
+| `auroras` | false | NOAA's aurora forecast ([aurora-data.md](aurora-data.md)): with the Earth shown, the grid is fetched and its picture committed by the scheduler's updates, and the globe draws the auroras from it ([renderer.md](renderer.md#auroras)). A new grid and its removal for staleness cost one update each; the forecast adds no term to the redraw interval. The wallpaper passes its `Auroras` entry (on by default). |
 | `auroraUrl`, `auroraGridImage`, `auroraCheckOffsetMs`, `auroraRequestTimeoutMs` | NOAA's URL, `""`, NaN, NaN | Test inputs: the forecast's URL, a local grid picture in place of the forecast, the check offset within each window and the request time limit ([aurora-data.md](aurora-data.md#tests)); the wallpaper leaves them at their defaults. |
 | `auroraGridShown`, `auroraCapBound`, `auroraObservationMs`, `auroraGridSource` | — | Read-only, changed only by the scheduler's updates: whether a grid is committed, its cap bound, its Observation Time and the committed picture's URL. |
 | `effectiveBody`, `shownBody`, `bodySwitchPending` | — | Read-only: the body the input names (unknown → `earth`), the body drawn as of the last scheduler update, and whether a [body switch](renderer.md#other-bodies) is waiting for its frame without a globe. |
@@ -73,7 +73,8 @@ configuration (`contents/config/main.xml`, group `General`) to `WallpaperView.qm
 body (with `Body`), the view, the camera parameters, the place (for another body its place of
 `BodyPlaces`, else its first place), `motion`, `bandAnimation` (with `BandAnimation`), `orbitSpeed`,
 `cloudMode`, `maxFps` (60 with `MaximumQuality`, otherwise 30), `minuteTicks` (with `InfoLine`),
-`nightSky` (with `NightSky`), `skyLabels` (with `SkyLabels`) and `debugFrameCounter` from it
+`nightSky` (with `NightSky`), `skyLabels` (with `SkyLabels`), `sunLiveImage` and `sunCheckIntervalMin`
+(with `SunLiveImage` and `SunCheckInterval`), `auroras` (with `Auroras`) and `debugFrameCounter` from it
 ([camera.md](camera.md#configuration-entries)); the settings page writes these entries
 ([settings.md](settings.md)).
 
@@ -1145,8 +1146,11 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   another body, a wrongly cased body acting as the Earth, the info line with the body's items (Venus
   in `fromEarth` at its inferior conjunction of 2026-10-24 14:00 UTC with the night-side note), the
   last place per body across switches, `fromEarth` acting as `fixed` with the Earth,
-  `BandAnimation` per body, and `SunLiveImage` and `SunCheckInterval` reaching the view, an invalid
-  interval acting as 30 minutes, with the image URL on a closed loopback port).
+  `BandAnimation` per body, `SunLiveImage` and `SunCheckInterval` reaching the view, an invalid
+  interval acting as 30 minutes, with the image URL on a closed loopback port, and the `Auroras`
+  entry: only `false` is off, the default is on with NOAA's URL, the shown Earth with the auroras on
+  makes exactly one request to a closed loopback port, the entry switched off and another body make
+  none; every other case pins `Auroras: false`).
 - `tests/node/pacing.bodies.test.mjs`: the [bodies section](#other-bodies). The sub-solar rate of
   every body at 2026-01-15 12:00, 2032-07-01 00:00 and 2025-05-15 00:00 UTC against an independent
   ±1 min difference of `bodyState` (within 0.5 %), within 1 % of the rotation for Mars and the giant

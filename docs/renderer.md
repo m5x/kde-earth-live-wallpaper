@@ -688,7 +688,7 @@ colour = albedo · (light · (1 − hidden) + night + glow)
 - **Flag:** `lunarEclipseOn` is 1 while `lunarShadowGeometry(t).penumbral` holds: the Moon on the
   anti-solar side with its centre less than the penumbra's radius, the Moon's radius and 0.01 Earth
   radii (`LUNAR_FLAG_MARGIN`) from the shadow's axis. The Node test finds no shaded point outside the
-  flag (the farthest lies 0.0002 Earth radii beyond penumbra plus Moon radius). Outside it the term
+  flag (the farthest lies 0.0001 Earth radii beyond penumbra plus Moon radius). Outside it the term
   does not run and the colour is exactly the one without it: every Moon reference image stays
   byte-identical.
 - **Where the disc is and where the shadow is:** the disc's place, size and orientation come from
@@ -704,9 +704,9 @@ alike, and no texture fetch. The compiled `body.frag.qsb`, with the halo and the
 [other bodies](#other-bodies) too, is 10783 bytes.
 
 **Measured** by `tests/render/tst_earthmoon.qml` on a grey Moon map at the greatest eclipse of
-2025-03-14: the mean linear luminance of the view's Moon in totality is 0.0446 (landscape) and 0.0459
-(portrait) of the same Moon without the term, reddish (linear R, G, B 0.0234, 0.0068, 0.0026), the
-night sky's Moon 0.0420; at the full Moon of 2025-04-13 the term changes no pixel.
+2025-03-14: the mean linear luminance of the view's Moon in totality is 0.0434 (landscape) and 0.0445
+(portrait) of the same Moon without the term, reddish (linear R, G, B in portrait 0.0234, 0.0068,
+0.0025), the night sky's Moon 0.0419; at the full Moon of 2025-04-13 the term changes no pixel.
 
 ## Clouds
 
@@ -2034,10 +2034,11 @@ eclipse and again on the same view with the `solarEclipse` input off:
   light (the pixels within 15 % of the lowest ratio, within 150 pixels of the published point). The
   ratio is taken of the light the eclipse term scales: the rim haze, which the shader adds after that
   term and which grows towards the horizon, is computed per pixel as `earth.frag` computes it and
-  removed from both grabs (blue channel). The umbra's centroid lies within 1.3 pixels of the
-  published point projected with `camera.mjs` in Whole Earth and within 5.4 pixels in Close-up (the
-  measured 1.22 and 5.36 pixels, the same in both orientations, rounded up at 0.1 pixel). The bounds
-  include the shadow module's own along-track error against NASA's path
+  removed from both grabs (blue channel). The umbra's centroid lies within 0.9 pixels of the
+  published point projected with `camera.mjs` in Whole Earth and within 3.5 pixels in Close-up (the
+  measured 0.85 and 3.42 pixels, the same in both orientations, rounded up at 0.1 pixel). The bounds
+  include the difference between NASA's predicted ΔT and the observed one (1.4 s of the shadow's
+  motion) and the shadow module's own error against NASA's path
   ([development.md](development.md#shadow-module)), not only the renderer's placement.
 - **Outside the penumbra nothing changes:** every fourth pixel in each direction whose shaded point
   lies more than 0.01 Earth radii outside the penumbral cone (the cone touching the Sun and the Moon
@@ -2256,11 +2257,11 @@ the names of the Moon and Jupiter; Mars' name loses the overlap to the Moon's), 
   more than half of the sky pixels around it do.
 - **(c) The lunar eclipse on the view's Moon** (both orientations, the greatest eclipse of
   2025-03-14, `lunarEclipse` on against off): the disc's mean linear luminance ratio is at most 0.05
-  (measured 0.0446 and 0.0459), its mean is reddish (R > G > B in linear light), no pixel outside the
+  (measured 0.0434 and 0.0445), its mean is reddish (R > G > B in linear light), no pixel outside the
   Moon's rectangle changes; at the full Moon of 2025-04-13 both grabs are identical.
 - **(d) The lunar eclipse on the night sky's Moon** (a camera 6 Earth radii above the sub-lunar point
   looking away from the Earth at 2025-03-14 07:05, inside the totality): the same bounds (measured
-  0.0420), no pixel outside the Moon's rectangle changes.
+  0.0419), no pixel outside the Moon's rectangle changes.
 - **(e) The view's Moon map only in the body sampler** (both orientations, the gibbous Moon, the
   shipped Moon map, clouds and night sky off): the view's Moon's body sampler reads `viewMoonImage`
   and its ring sampler `viewMoonRingImage`, a different `Image` without a source (`Image.Null`); the

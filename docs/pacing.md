@@ -377,8 +377,8 @@ redraw interval is the one without the eclipse.
 
 **In progress** (`shadow.mjs` `solarEclipseInProgress`, [development.md](development.md#shadow-module)):
 the Moon's centre lies on the Sun's side of the Earth within `1 + l1` Earth radii of the Earth–Sun
-axis, `l1` the penumbra's radius in the fundamental plane. This holds from 15 to 40 s before the first
-penumbral contact P1 to 11 to 30 s after the last, P4, for the eclipses of 2023-10-14, 2024-04-08 and
+axis, `l1` the penumbra's radius in the fundamental plane. This holds from 23 to 31 s before the first
+penumbral contact P1 to 24 to 28 s after the last, P4, for the eclipses of 2023-10-14, 2024-04-08 and
 2026-08-12 (NASA's contacts converted to the observed ΔT, [development.md](development.md#shadow-module)).
 The same rule switches the shader's flag and the info line's notice.
 
@@ -407,36 +407,39 @@ camera `stepMs` later. Outside an eclipse and with the shadow out of frame the e
 it starts at most one interval late (in Whole Earth at 3840×2160 in `fixed` the globe's 20.5 s). A
 change of `solarEclipse` calls `boost(0)`. While paused no update runs, so the eclipse makes no frame.
 
-Cost per update, measured in Node (v24.22.3 on an AMD Ryzen 9 5900X, median of five runs of 20 000):
-outside an eclipse the view's shadow geometry and uniforms and the scheduler's term take 10.2 µs;
-during the 2024 eclipse with the shadow in frame 34.3 µs.
+Cost per update, measured in Node (v24.22.3 on an AMD Ryzen 9 5900X, median of five runs of 20 000,
+on a loaded host, load average 5 on 24 threads): outside an eclipse the view's shadow geometry and
+uniforms and the scheduler's term take 25.5 µs; during the 2024 eclipse with the shadow in frame
+57.9 µs. Qt Quick's own JavaScript engine, which runs them in the wallpaper, takes 146 and 618 µs
+(offscreen `qmltestrunner`, median of seven runs of 1000, the same load).
 
 ### Rates with the eclipse
 
 Frames per minute at the greatest eclipse of 2024-04-08 (18:17:18.3 UTC) with the camera over its
-point, today → with the eclipse (`pacing.mjs` at real time):
+point (in `sun` at its latitude with the default sun offset), today → with the eclipse (`pacing.mjs`
+at real time):
 
 | View | `fixed` 3840×2160 | `fixed` 2160×3840 | `orbit` 3840×2160 | `sun` 3840×2160 |
 |---|---|---|---|---|
-| Whole Earth | 2.92 → 5.67 | 2.92 → 5.67 | 280.48 → 320.70 | 2.93 → 7.29 |
-| Close-up | 17.46 → 28.29 | 17.46 → 30.40 | 1676.05 (unchanged) | 17.51 → 21.42 |
-| Horizon | 55.95 → 61.91 | 55.95 (unchanged) | 1800.00 (unchanged) | 56.11 (unchanged) |
-| Side View | 5.89 → 13.28 | 5.89 → 13.28 | 565.49 → 753.48 | 5.91 → 16.45 |
-| Side View mirrored | 5.89 → 13.28 | 5.89 → 13.11 | 565.49 → 753.48 | 5.91 → 16.45 |
-| Far Out | 1.41 → 2.54 | 1.41 → 2.54 | 135.72 → 143.14 | 1.42 → 3.32 |
+| Whole Earth | 2.92 → 5.67 | 2.92 → 5.67 | 280.48 → 320.71 | 2.93 → 7.29 |
+| Close-up | 17.46 → 28.29 | 17.46 → 30.39 | 1676.05 (unchanged) | 17.51 → 21.40 |
+| Horizon | 55.95 → 61.85 | 55.95 (unchanged) | 1800.00 (unchanged) | 56.11 (unchanged) |
+| Side View | 5.89 → 13.28 | 5.89 → 13.28 | 565.49 → 753.50 | 5.91 → 16.44 |
+| Side View mirrored | 5.89 → 13.28 | 5.89 → 13.11 | 565.49 → 753.50 | 5.91 → 16.44 |
+| Far Out | 1.41 → 2.54 | 1.41 → 2.54 | 135.72 → 143.14 | 1.42 → 3.31 |
 
-Over whole eclipses, in one-minute steps from P1 to P4 with the camera over the greatest-eclipse
-point in `fixed` at 3840×2160: the minutes the shadow is in frame, the peak and the mean frames per
-minute while it is (today's rate in brackets):
+Over whole eclipses, in one-minute steps from NASA's published P1 to P4 with the camera over the
+greatest-eclipse point in `fixed` at 3840×2160: the minutes the shadow is in frame, the peak and the
+mean frames per minute while it is (today's rate in brackets):
 
 | View | 2024-04-08 (total) | 2026-08-12 (total) | 2023-10-14 (annular) |
 |---|---|---|---|
-| Whole Earth (2.92) | 253 min, peak 76.0, mean 12.8 | 191 min, peak 120.8, mean 19.4 | 280 min, peak 70.0, mean 11.9 |
-| Close-up (17.46) | 149 min, peak 29.7, mean 27.5 | 108 min, peak 397.7, mean 64.7 | 170 min, peak 44.5, mean 23.9 |
-| Horizon (55.95) | 127 min, peak 117.6, mean 66.7 | 96 min, peak 108.9, mean 63.7 | 153 min, peak 87.6, mean 59.6 |
-| Side View (5.89) | 252 min, peak 126.6, mean 20.3 | 191 min, peak 240.1, mean 40.2 | 268 min, peak 80.2, mean 15.3 |
-| Side View mirrored (5.89) | 239 min, peak 67.5, mean 16.0 | 185 min, peak 228.2, mean 36.3 | 279 min, peak 131.8, mean 20.7 |
-| Far Out (1.41) | 253 min, peak 39.4, mean 6.5 | 191 min, peak 57.0, mean 9.0 | 280 min, peak 35.9, mean 5.9 |
+| Whole Earth (2.92) | 253 min, peak 64.9, mean 12.1 | 191 min, peak 113.9, mean 18.7 | 280 min, peak 87.2, mean 12.0 |
+| Close-up (17.46) | 149 min, peak 29.7, mean 27.5 | 108 min, peak 378.4, mean 63.6 | 170 min, peak 42.6, mean 23.9 |
+| Horizon (55.95) | 127 min, peak 117.5, mean 66.7 | 96 min, peak 107.1, mean 63.3 | 152 min, peak 86.3, mean 59.4 |
+| Side View (5.89) | 251 min, peak 104.3, mean 19.5 | 191 min, peak 241.5, mean 38.8 | 268 min, peak 66.5, mean 15.1 |
+| Side View mirrored (5.89) | 240 min, peak 37.1, mean 15.8 | 185 min, peak 241.5, mean 36.4 | 279 min, peak 163.7, mean 21.1 |
+| Far Out (1.41) | 253 min, peak 31.8, mean 6.1 | 191 min, peak 53.1, mean 8.6 | 280 min, peak 43.2, mean 6.0 |
 
 The peaks are brief: they come where a contour point runs along the limb. Measured as the pacing
 tests measure (`tests/pacing/tst_eclipse.qml`, the time warp making each interval 100 ms), every

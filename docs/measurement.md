@@ -244,10 +244,10 @@ times at which `package/contents/ui/shadow.mjs` holds an eclipse in progress any
 
 | Eclipse | In progress |
 |---|---|
-| 2027-02-06, annular | 12:56:53 to 19:02:05 |
-| 2027-08-02, total | 07:29:37 to 12:43:25 |
-| 2028-01-26, annular | 12:06:07 to 18:09:26 |
-| 2028-07-22, total | 00:27:08 to 05:23:42 |
+| 2027-02-06, annular | 12:57:02 to 19:02:12 |
+| 2027-08-02, total | 07:29:47 to 12:43:34 |
+| 2028-01-26, annular | 12:06:14 to 18:09:30 |
+| 2028-07-22, total | 00:27:10 to 05:23:44 |
 
 This prints whether an eclipse is in progress now, where the shadow's axis meets the globe, and the
 frames per minute the pacing model expects for Whole Earth in `fixed` above the place `LAT`, `LON`

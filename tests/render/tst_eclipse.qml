@@ -45,10 +45,11 @@ Item {
         readonly property real geLat: 25 + 17.2 / 60
         readonly property real geLon: -(104 + 8.3 / 60)
         // Bounds of the umbra centroid's distance from the published point: the distances measured
-        // on llvmpipe (Whole Earth 1.22 px, Close-up 5.36 px, the same in both orientations)
-        // rounded up at 0.1 px. They include the shadow module's own error against NASA's path
+        // on llvmpipe (Whole Earth 0.85 px, Close-up 3.42 px, the same in both orientations)
+        // rounded up at 0.1 px. They include the difference between NASA's predicted ΔT and the
+        // observed one (1.4 s of the shadow's motion) and the shadow module's own error
         // (docs/development.md "Shadow module"), not only the renderer's placement.
-        readonly property var maxPx: ({ wholeEarth: 1.3, closeUp: 5.4 })
+        readonly property var maxPx: ({ wholeEarth: 0.9, closeUp: 3.5 })
         // Ground points farther than this from the penumbral cone (Earth radii, about 64 km) count
         // as outside the penumbra; it covers the WGS 84 lift and the shader's float precision.
         readonly property real penumbraMargin: 0.01

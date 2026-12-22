@@ -35,19 +35,15 @@ const DATES = ["2024-04-08", "2026-08-12", "2023-10-14"];
 
 // Largest distance of the shadow's centre from the published central line converted to the
 // observed ΔT, km, over every row.
-const CENTRE_BOUND_KM = { "2024-04-08": 34.5, "2026-08-12": 46.3, "2023-10-14": 38.0 };
-// Central-line rows where the axis passes beside the limb (UT as published): the first row of
-// 2024-04-08, at sunrise, and the last row of 2026-08-12, at sunset, where the published point
-// lies on the limb.
-const MISSES = { "2024-04-08": ["16:40"], "2026-08-12": ["18:32"], "2023-10-14": [] };
+const CENTRE_BOUND_KM = { "2024-04-08": 8.2, "2026-08-12": 35.6, "2023-10-14": 6.5 };
 // The rule's first and last instants against the derived P1 and P4 converted to the observed ΔT,
-// seconds (negative: before): it turns on at most 40 s before P1 and never after it, and off never
-// before P4 and at most 35 s after it.
-const RULE_START_BOUND_S = [-40, 0];
-const RULE_END_BOUND_S = [0, 35];
+// seconds (negative: before): it turns on at most 30 s before P1 and never after it, and off never
+// before P4 and at most 30 s after it.
+const RULE_START_BOUND_S = [-30, 0];
+const RULE_END_BOUND_S = [0, 30];
 // The shadow Moon against astronomy.mjs moonPositionEarthFixed, Earth radii; the shadow Sun's
 // direction against subsolarOfDate, arcseconds.
-const MOON_FRAME_BOUND = 0.0224;
+const MOON_FRAME_BOUND = 0.0233;
 const SUN_FRAME_BOUND_ARCSEC = 29.6;
 
 // The design's 7 instants per eclipse (UT): three before, the greatest eclipse, three after.
@@ -116,7 +112,7 @@ function surfaceKm(a, b) {
 
 /**
  * The shadow's centre: where the axis from the Sun's centre through the Moon's meets the
- * ellipsoid; null where the axis passes beside the limb (the central line's end at sunset).
+ * ellipsoid; null where the axis passes beside the limb.
  */
 function shadowCentre(ms) {
     const g = shadow.shadowGeometry(ms);
@@ -169,7 +165,7 @@ for (const date of DATES) {
         console.log(`${date}: shadow centre vs NASA at the observed ΔT, ${errors.length} rows: max ${all.max.toFixed(3)} km, mean ${all.mean.toFixed(2)} km; `
             + `7 instants: max ${seven.max.toFixed(2)} km, mean ${seven.mean.toFixed(2)} km; axis beside the limb at [${misses.join(", ")}]`);
         assert.ok(all.max <= CENTRE_BOUND_KM[date], `max ${all.max} km > ${CENTRE_BOUND_KM[date]} km`);
-        assert.deepEqual(misses, MISSES[date]);
+        assert.deepEqual(misses, []);
     });
 }
 

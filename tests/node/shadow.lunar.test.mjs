@@ -33,11 +33,11 @@ const DEG = Math.PI / 180;
 // --- Bounds (measured, rounded up) ------------------------------------------------------------
 
 /** Largest |module − NASA| of the six contacts at the observed ΔT, minutes, per eclipse. */
-const CONTACT_BOUND_MIN = { "2025-03-14": 0.5, "2025-09-07": 0.5 };
+const CONTACT_BOUND_MIN = { "2025-03-14": 0.4, "2025-09-07": 0.3 };
 /** Largest time between the module's U1/U4 and the shading formula's umbra edge at the point nearest the axis, seconds. */
 const SHADING_EDGE_BOUND_S = 5;
 /** The shadow Moon against astronomy.mjs moonPositionEarthFixed, Earth radii (as tests/node/shadow.test.mjs). */
-const MOON_FRAME_BOUND = 0.0224;
+const MOON_FRAME_BOUND = 0.0233;
 
 // --- Vectors -----------------------------------------------------------------------------------
 

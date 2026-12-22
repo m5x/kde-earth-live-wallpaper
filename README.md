@@ -53,10 +53,10 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
 - **Solar eclipses:** during a solar eclipse the Moon's shadow falls on the globe where it really
   falls, a soft half-shadow with a dark core on the ground and on the clouds. The Earth's rotation
   comes from its measured values. For the eclipses of 2023 and 2024 the centre of the shadow is
-  about 6 km from NASA's central line on average (adjusted to the measured rotation) and about 10 km
-  at most in the middle of the path. It is further off where the shadow grazes the Earth at sunrise
-  or sunset or crosses the polar regions, as in 2026 (17 km on average). The info line says "Solar
-  eclipse in progress" while the eclipse lasts anywhere on the Earth.
+  about 1 km from NASA's central line on average (adjusted to the measured rotation) and 2 km at
+  most in the middle of the path; for the polar eclipse of 2026 it is 4 km on average. It is further
+  off where the shadow grazes the Earth at sunrise or sunset (up to 36 km in 2026). The info line
+  says "Solar eclipse in progress" while the eclipse lasts anywhere on the Earth.
 - **Lunar eclipses:** during a lunar eclipse the Earth's shadow darkens the Moon and makes it glow
   red, wherever the Moon shows; the info line says "Lunar eclipse in progress" while the Earth's dark
   shadow touches the Moon.

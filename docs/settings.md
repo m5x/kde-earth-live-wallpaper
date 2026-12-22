@@ -30,7 +30,7 @@ redraws per minute (from 6.92 at midsummer to 12.49 at midwinter on 3840×2160),
 dark for 44 % of the day on average ([pacing.md](pacing.md#rates-with-the-sky)). During a solar
 eclipse, for the few hours a year the Moon's shadow is in frame, the default view on 3840×2160 redraws
 5.67 times a minute at the greatest eclipse of 2024-04-08 instead of 2.92, and 12.1 on average while
-the shadow of that eclipse was in frame (19.6 for the eclipse of 2026-08-12), so that the shadow
+the shadow of that eclipse was in frame (18.7 for the eclipse of 2026-08-12), so that the shadow
 glides by one pixel at a time; at every other time the rates are unchanged
 ([pacing.md](pacing.md#rates-with-the-eclipse)). The Earth & Moon view redraws about once a minute
 (1.22 to 1.39 times on 3840×2160, once on 2160×3840), and 7.9 to 9.6 times while its camera is over

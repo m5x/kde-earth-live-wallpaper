@@ -62,10 +62,10 @@ Every change must pass the gate. Its steps:
   Earth & Moon, body-look, camera, pacing, clouds, Sun-image, config, flight, place, city-search,
   settings-logic and info-line modules, the
   generated sky names (`contents/ui/SkyNames.qml`), the
-  four data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
-  `contents/data/sky-labels.mjs`, `contents/data/sky-tables.mjs`), the day map, the night map, the
-  normal-specular map, the bundled cloud map, the night-sky textures (`contents/textures/star-table.png`,
-  `contents/textures/sky-lines.png`, `contents/textures/milkyway.ktx`), the Moon map
+  five data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
+  `contents/data/sky-labels.mjs`, `contents/data/sky-tables.mjs`, `contents/data/moon-series.mjs`), the
+  day map, the night map, the normal-specular map, the bundled cloud map, the night-sky textures
+  (`contents/textures/star-table.png`, `contents/textures/sky-lines.png`, `contents/textures/milkyway.ktx`), the Moon map
   (`contents/textures/moon-sky.jpg`), the maps of the other bodies (`contents/textures/planets/`:
   `moon.jpg`, `mercury.jpg`, `venus.jpg`, `mars.jpg`, `jupiter.jpg`, `saturn.jpg`, `uranus.jpg`,
   `neptune.jpg` and `saturn-ring.png`) and one `.qsb` per shader source.
@@ -1514,11 +1514,12 @@ Steps (f) and (g) run them:
 stand for the Moon's shadow on the Earth, whether a solar eclipse is in progress anywhere on the
 Earth, the shader's eclipse uniforms ([renderer.md](renderer.md#solar-eclipse)) and the ground points
 the redraw scheduler follows ([pacing.md](pacing.md#solar-eclipse)). It has the [module
-form](#module-form) of the astronomy module, imports `./astronomy.mjs` and `./sky.mjs`
-(`precessionMatrixOfCenturies`), and takes its time arguments as the astronomy module does
-([Time argument](#time-argument)): a `Date` or a finite number of milliseconds (UT), anything else
-throws `TypeError`; it never reads the clock. Lighting the Earth stays with `subsolarOfDate`; this
-model serves the shadow only ([decisions.md](decisions.md#planets-and-moon)).
+form](#module-form) of the astronomy module, imports `./astronomy.mjs`, `./sky.mjs`
+(`precessionMatrixOfCenturies`) and `../data/moon-series.mjs` (the Moon's series), and takes its time
+arguments as the astronomy module does ([Time argument](#time-argument)): a `Date` or a finite number
+of milliseconds (UT), anything else throws `TypeError`; it never reads the clock. Lighting the Earth
+stays with `subsolarOfDate`; this model serves the shadow only
+([decisions.md](decisions.md#planets-and-moon)).
 
 **Frame and units:** the Earth-fixed `latLonToVec` frame ([Earth-fixed frame](#earth-fixed-frame)),
 lengths in Earth equatorial radii (WGS 84 `a` = 6378.137 km), angles in radians. The Moon and the Sun
@@ -1532,9 +1533,11 @@ are taken in the mean equator and equinox of date and turned to the Earth with `
   linear in UT, before 2000 it is the 2000 value, and after the last observed day it continues at
   the rate of the last observed year (the last day's value minus the value one year earlier, per
   Julian year). The table, its source and its accuracy: [ΔT reference](#δt-reference) below.
-- `shadowMoonCentre(time)`: the Moon's centre, `{ x, y, z }`: Meeus, *Astronomical Algorithms*,
-  chapter 47, all 60 terms of table 47.A (longitude, distance) and of table 47.B (latitude) with the
-  additive terms and the eccentricity factor, turned to the equator by the mean obliquity of date.
+- `shadowMoonCentre(time)`: the Moon's centre, `{ x, y, z }`: the lunar theory ELP/MPP02 (Chapront &
+  Francou, constants fitted to DE405) cut to its 785 rows of at least 0.02″, the direction taken one
+  light time (the distance over the speed of light, about 1.3 s) before the instant because the
+  theory gives the geometric Moon, moved to the equinox of date by the precession in longitude and
+  turned to the equator by the mean obliquity of date. [The Moon's series](#the-moons-series) below.
 - `shadowSunCentre(time)`: the Sun's centre, `{ x, y, z }`: the heliocentric Earth of VSOP87 truncated
   to 51 terms, turned from the J2000 ecliptic to the J2000 equator, reversed, shifted by the annual
   aberration (20.49552″ along the Earth's velocity) and precessed to the date.
@@ -1574,9 +1577,11 @@ are taken in the mean equator and equinox of date and turned to the Earth with `
 computed with the ΔT NASA predicted (greatest eclipse TD − UT: 74.5 s on 2025-03-14 and 74.8 s on
 2025-09-07), the eclipses happened at the observed ΔT (69.141 and 69.095 s), so each contact is
 compared at UT + (ΔT_NASA − ΔT_obs). The six contacts P1, U1, U2, U3, U4 and P4 of the total lunar
-eclipses of 2025-03-14 and 2025-09-07, found in 5 s steps and bisection, lie within 0.41 and 0.35
-minutes of NASA's so converted (bound 0.5 minutes each); the shadow's radii at the greatest eclipses
-are 0.6554° and 1.1914° (NASA 0.6537° and 1.1899°) and 0.7382° and 1.2671° (0.7364° and 1.2655°).
+eclipses of 2025-03-14 and 2025-09-07, found in 5 s steps and bisection, lie within 0.35 and 0.26
+minutes of NASA's so converted (bounds 0.4 and 0.3 minutes): the module's shadow is a little larger,
+so P1, U1 and U2 come 14 to 21 s early and U3, U4 and P4 14 to 20 s late. The shadow's
+radii at the greatest eclipses are 0.6554° and 1.1914° (NASA 0.6537° and 1.1899°) and 0.7382° and
+1.2671° (0.7364° and 1.2655°).
 
 **Lunar fixture:** `tests/node/fixtures/lunar-eclipses.json` holds NASA's figures for the total lunar
 eclipses of 2025-03-14 and 2025-09-07 and the penumbral eclipse of 2024-03-25 (Fred Espenak, NASA's
@@ -1586,11 +1591,13 @@ PDFs, so the values are transcribed by hand from the figures fetched from `eclip
 checked once against them; a re-transcription is a new measurement: run the test and set its bounds
 from the values it prints.
 
-**Coefficient tables** (their text equals the sources' tokens; credits in `CREDITS.md`):
+**Coefficient tables** (credits in `CREDITS.md`; the VSOP87 table's text equals the source's tokens, the
+Moon's rows are generated):
 
 | Table | Source | Commit | SHA-256 of the file |
 |---|---|---|---|
-| Meeus 47.A and 47.B | [soniakeys/meeus](https://github.com/soniakeys/meeus) `v3/moonposition/moonposition.go`, MIT | `bfbd9ac2c7f709c94f1dee190c633d24a723f628` | `3dfcb327899e796aff9c8c713e7de0bd14e44e1a2dc097057d58d72ec9265f30` |
+| ELP/MPP02 (DE405 constants), 4862 rows | [commenthol/astronomia](https://github.com/commenthol/astronomia) `data/elpMppDe.js`, MIT | `ff66c5c39e64e3e39d87a4db4b7f496d8627c4e6` | `5a4b02da73f365edaf7018e07681edd0851e20df4835d4e29e585c4823ab4b20` |
+| The precession in longitude and the evaluation of ELP/MPP02 | the same repository, `src/elp.js`, MIT | `ff66c5c39e64e3e39d87a4db4b7f496d8627c4e6` | `54c5e725a85b6a4018b0692f48b6ec073cd07426ad3901f2fb39202ae344bfe7` |
 | VSOP87 Earth, 51 terms, and the ecliptic-to-equator rotation | [cosinekitty/astronomy](https://github.com/cosinekitty/astronomy) (Astronomy Engine) `source/js/astronomy.js`, MIT | `865d3da7d8112bbc7911238052c6af4aaf877181` | `ef52423af0e61e555e1f5321a0576ffabf55ea5080daf84940d9d1f60394d779` |
 
 The raw files are at `https://raw.githubusercontent.com/<repository>/<commit>/<path>`.
@@ -1602,25 +1609,104 @@ the ΔT the IERS observed (69.201, 69.173 and 69.170 s). The test therefore conv
 to the observed ΔT: a shadow or contact at a fixed TT occurs at UT' = UT + (ΔT_NASA − ΔT_obs), and a
 ground point moves west by the Earth's sidereal rotation over that shift, lon' = lon − 0.00417807° ×
 (ΔT_NASA − ΔT_obs) / s (0.00417807 = 360.98564736629 / 86400); the latitude is unchanged. Against
-the lines so converted, over every two-minute row, the centre lies at most 34.5 km (mean 5.7 km) away
-for 2024-04-08, 46.3 km (mean 17.1 km) for 2026-08-12 and 38.0 km (mean 6.4 km) for 2023-10-14; at
+the lines so converted, over every two-minute row, the centre lies at most 8.1 km (mean 1.3 km) away
+for 2024-04-08, 35.5 km (mean 3.8 km) for 2026-08-12 and 6.4 km (mean 0.9 km) for 2023-10-14; at
 seven instants along each path (three before the greatest eclipse, the greatest eclipse, three after)
-at most 9.2, 33.1 and 10.7 km. The largest errors lie at the ends of the paths, where the shadow
-grazes the Earth at sunrise or sunset, and along the polar path of 2026. The first row of 2024
-(16:40 UT) and the last row of 2026 (18:32 UT) lie on the limb and are not met by the axis.
+at most 2.0, 6.3 and 1.9 km. The largest errors lie at the ends of the paths, where the shadow
+grazes the Earth at sunrise or sunset. The axis meets the Earth at every row.
 
-The remaining error runs along the track and comes from the module's own Moon and Sun, not from ΔT:
-evaluated at NASA's converted instants plus a constant time, the centre comes closest when that time
-is 4.1 s (2024), 5.7 s (2023) and −13.0 s (2026), that is, the module's shadow runs 4.1 and 5.7 s
-behind NASA's in 2024 and 2023 and 13.0 s ahead of it in 2026 (mean error then 2.0, 2.4 and 4.3 km).
-The Espenak & Meeus polynomial for 2005–2050 gives 73.8, 74.0 and 75.5 s at these eclipses, 4.6 to
-6.3 s more than observed, with an excess that grows every year; that excess would move the shadow
-ahead by the same time, hiding most of the 2023 and 2024 lag and lengthening the 2026 lead. The
-observed ΔT keeps the comparison to the real path, and the lag and lead remain the module's own.
+**The Moon and the Sun against JPL Horizons** (`tests/node/shadow.horizons.test.mjs`, the largest
+difference in the module's frame):
 
-The rule "in progress" turns on 15 to 40 s before P1 and off 11 to 30 s after P4 (both converted). The
-shadow's Moon lies within 0.0224 Earth radii of `moonPositionEarthFixed` and the shadow's Sun within
-29.6″ of `subsolarOfDate`'s direction over 2000–2050.
+| Instants | Moon, direction | Moon, distance | Sun, direction |
+|---|---|---|---|
+| 260 of the three solar eclipses (every row, the greatest eclipse, P1, P4) | 0.46″ | 0.3 km | 1.65″ |
+| 17 of the lunar eclipses of 2025-03-14, 2025-09-07 and 2024-03-25 | 0.14″ | 0.3 km | 0.61″ |
+| 26 over 2000–2050 | 0.25″ | 0.5 km | 1.39″ |
+
+**What the remaining error consists of.** With the Moon or the Sun of the module replaced by
+Horizons' (the largest and the mean distance in km):
+
+| Moon | Sun | 2024-04-08 | 2026-08-12 | 2023-10-14 |
+|---|---|---|---|---|
+| module | module | 8.1 / 1.34 | 35.5 / 3.79 | 6.4 / 0.94 |
+| Horizons | module | 8.2 / 0.61 | 41.5 / 4.01 | 5.8 / 0.89 |
+| module | Horizons | 49.4 / 2.08 | 12.2 / 1.41 | 3.7 / 0.76 |
+| Horizons | Horizons | 30.0 / 1.10 | 7.4 / 1.07 | 4.4 / 0.89 |
+
+- **The Sun** makes most of the 2026 error: the module's Sun lies 1.58″ west and 0.44″ north of
+  Horizons' at the greatest eclipse (0.52″ and 0.61″ west in 2024 and 2023). Evaluated at NASA's
+  converted instants plus a constant time, the shadow comes closest with −2.3 s in 2026 (mean then
+  1.0 km), 0.4 s in 2024 and −0.5 s in 2023: it runs 2.3 s ahead of NASA's in 2026.
+- **About 1 km stays** with both of Horizons' bodies: a shadow 0.6 to 0.7 s behind NASA's. The
+  module's mean equator, without the nutation, changes the mean by at most 0.23 km; the rest is not
+  split between NASA's own ephemeris and the 0.1′ its lines are published to.
+- **The largest distances** come from the grazing rows, where an error of a fraction of an arcsecond
+  moves the point on the ground by tens of kilometres; they do not fall steadily with a better Moon or
+  Sun.
+
+The observed ΔT keeps the comparison to the real path: the Espenak & Meeus polynomial for 2005–2050
+gives 73.8, 74.0 and 75.5 s at these eclipses, 4.6 to 6.3 s more than observed, with an excess that
+grows every year, and would move the shadow ahead by the same time.
+
+The rule "in progress" turns on 23 to 31 s before P1 and off 24 to 28 s after P4 (both converted). The
+shadow's Moon lies within 0.0233 Earth radii of `moonPositionEarthFixed` over 2000–2050, which is the
+error of that simpler Moon (the whole ELP/MPP02 series differs from it by 0.0231), and the shadow's
+Sun within 29.6″ of `subsolarOfDate`'s direction.
+
+### The Moon's series
+
+`package/contents/data/moon-series.mjs` (27435 bytes) is generated from the two pinned files of the
+table above:
+
+```sh
+nix develop --command node tools/moon-series.mjs
+```
+
+The tool makes 2 requests to `raw.githubusercontent.com`, keeps the files in `.scratch/moon-series/`,
+stops without writing when a SHA-256 differs, keeps every row whose amplitude is at least 0.02″
+(distance rows: 0.0372 km, the length of 0.02″ at the Moon) and rounds the numbers; it prints the rows,
+the size, the SHA-256 and the largest change the rounding makes over 2000 to 2050 (0.00017″ and
+0.29 m). Two runs write identical bytes. The file holds the mean longitude, the precession in
+longitude and, per power of T, the rows `[A, p0, p1, …]` of `A · sin(p0 + p1 · T + …)` for longitude,
+latitude and distance. Changing the cut is a new measurement: re-run the shadow, pacing and render
+tests and reset their bounds.
+
+**The candidates.** The shadow centre's largest and mean distance (km) from NASA's lines at the observed
+ΔT, the largest difference in direction from the whole ELP/MPP02 series over 2000–2050, the size of the
+data file, and the cost per update as in [pacing.md](pacing.md#the-schedulers-eclipse-term) (Node, on a
+loaded host, load average 5 to 9 on 24 threads; outside / during an eclipse):
+
+| Moon | Rows | 2024-04-08 | 2026-08-12 | 2023-10-14 | Direction | Bytes | Cost, µs |
+|---|---|---|---|---|---|---|---|
+| Meeus, chapter 47 | 120 | 34.5 / 5.70 | 46.3 / 17.13 | 38.0 / 6.43 | 10.60″ | 3292 | 10.4 / 34.8 |
+| ELP/MPP02, ≥ 0.5″ | 194 | 64.6 / 10.86 | 38.0 / 14.73 | 12.1 / 2.33 | 8.76″ | 9611 | 11.1 / 38.5 |
+| ≥ 0.2″ | 292 | 54.3 / 8.55 | 27.7 / 5.37 | 11.0 / 2.66 | 3.84″ | 13092 | 13.5 / 39.8 |
+| ≥ 0.1″ | 375 | 27.9 / 3.79 | 43.0 / 5.61 | 8.6 / 2.00 | 2.34″ | 15823 | 15.8 / 45.6 |
+| ≥ 0.07″ | 438 | 43.6 / 2.68 | 37.9 / 4.75 | 3.1 / 0.95 | 1.75″ | 17783 | 17.2 / 48.0 |
+| ≥ 0.05″ | 532 | 24.2 / 2.07 | 35.8 / 4.49 | 8.6 / 1.42 | 1.12″ | 20516 | 20.7 / 50.4 |
+| ≥ 0.04″ | 571 | 12.8 / 1.66 | 33.6 / 4.27 | 7.3 / 1.22 | 0.95″ | 21624 | 21.2 / 50.6 |
+| ≥ 0.03″ | 654 | 19.9 / 1.77 | 31.6 / 3.69 | 7.4 / 1.20 | 0.71″ | 23909 | 22.8 / 52.4 |
+| **≥ 0.02″ (shipped)** | 785 | 8.1 / 1.34 | 35.5 / 3.79 | 6.4 / 0.94 | 0.54″ | 27435 | 24.9 / 56.5 |
+| ≥ 0.01″ | 1043 | 6.7 / 0.93 | 40.7 / 3.98 | 6.7 / 1.01 | 0.38″ | 34219 | 32.5 / 68.7 |
+| ≥ 0.005″ | 1441 | 11.0 / 0.93 | 41.5 / 4.15 | 5.4 / 0.88 | 0.20″ | 44497 | 43.3 / 84.6 |
+| all rows | 4862 | 8.4 / 0.66 | 41.9 / 3.94 | 5.4 / 0.84 | 0 | – | – |
+| Astronomy Engine's `CalcMoon` with the light time | 104 | 54.6 / 8.40 | 14.5 / 3.90 | 19.6 / 3.37 | 4.28″ | 13951 | 18.4 / 47.1 |
+| Meeus and the missing ELP/MPP02 rows ≥ 0.5″ | 143 | 60.5 / 9.80 | 39.0 / 14.69 | 11.7 / 2.00 | 8.75″ | about 800 | 10.9 / 36.8 |
+| Meeus and the missing ELP/MPP02 rows ≥ 0.2″ | 229 | 50.7 / 7.99 | 38.4 / 5.83 | 9.6 / 2.51 | 3.72″ | about 3900 | 14.9 / 41.6 |
+| Meeus and the missing ELP/MPP02 rows ≥ 0.1″ | 310 | 101.1 / 4.25 | 54.8 / 6.24 | 7.2 / 1.80 | 1.88″ | about 6800 | 19.8 / 50.2 |
+| Meeus and the missing ELP/MPP02 rows ≥ 0.05″ | 462 | 9.7 / 1.57 | 48.2 / 5.27 | 10.9 / 1.73 | 1.06″ | about 12300 | 22.8 / 51.6 |
+
+With Meeus' tables (also with the missing rows down to 0.2″), the cuts down to 0.1″ and `CalcMoon` the
+axis passes beside the Earth at the first row of 2024 (16:40 UT), with Meeus' tables (also with the
+missing rows of 0.5″) and the 0.5″ cut also at the last row of 2026 (18:32 UT); those rows are left out
+of their figures. From 0.05″ on every cut lowers the mean of Meeus' tables for all three eclipses and
+raises no maximum; from 0.02″ on the mean stays within 1 km of the whole series' for each eclipse. A
+constant or linear correction of the longitude cannot replace the rows: the error of Meeus' tables in
+right ascension (arc on the sky) is −2.3″ and −2.5″ at the greatest eclipses of 2024 and 2023 and
++5.3″ in 2026.
+
+### Eclipse fixtures
 
 **Fixture:** `tests/node/fixtures/solar-eclipses.json` holds, per eclipse, the URLs, retrieval
 times and SHA-256 of NASA's path table and Besselian-element page, the published polynomial
@@ -1634,6 +1720,23 @@ nix develop --command node tools/eclipse-reference.mjs
 
 Nothing is written unless every page loads and parses. A refresh that changes the data is a new
 measurement: run `tests/node/shadow.test.mjs` and set its bounds from the values it prints.
+
+**Horizons fixture:** `tests/node/fixtures/shadow-horizons.json` holds JPL Horizons' apparent
+vectors of the Moon and the Sun from the Earth's centre (light time and stellar aberration, ICRF
+equator, km) and the Moon's geometric distance at 303 instants of TT: every central-line row, the
+greatest eclipse, P1 and P4 of the three solar eclipses and the greatest eclipse and contacts of the
+three lunar ones (the published UT plus NASA's ΔT), and 26 instants from 2000 to 2050; with each
+request's URL, retrieval time and SHA-256. The distance is asked for separately because the length of
+the apparent vector is the light's path, which the Earth's motion during the light time makes up to
+38 km longer or shorter. Refresh it in the dev shell with network access (12 requests to
+`ssd.jpl.nasa.gov`, no other host):
+
+```sh
+nix develop --command node tools/shadow-horizons-reference.mjs
+```
+
+Nothing is written unless every request returns the expected rows. A refresh is a new measurement: run
+`tests/node/shadow.horizons.test.mjs` and set its bounds from the values it prints.
 
 ### ΔT reference
 
@@ -1675,8 +1778,8 @@ value at the six fixture eclipses (bound 0.05 s).
 Steps (f) and (g) run them:
 
 - `tests/node/shadow.test.mjs`: the shadow's centre against every central-line row of the three
-  eclipses converted to the observed ΔT (bounds as above, rounded up at 0.1 km, and the 2024 and 2026
-  rows on the limb); the rule's first and last instants in 5 s steps within 40 s before P1 and 35 s
+  eclipses converted to the observed ΔT (bounds as above, rounded up at 0.1 km), each of which the
+  axis meets; the rule's first and last instants in 5 s steps within 30 s before P1 and 30 s
   after P4 (converted), never after P1 or before P4, and the notice's first and last minute (the info
   line's minute ticks) within 60 s of P1 and P4; no eclipse in progress within two days of every
   instant the other tests pin, at a new Moon without a solar eclipse and at a full Moon; wherever the
@@ -1685,6 +1788,10 @@ Steps (f) and (g) run them:
   the 10 minutes around P1 and P4 and at the greatest eclipse, the flag is on and the pre-test passes;
   the frame against `astronomy.mjs`; the uniforms and the contour; input handling and that no function
   reads the clock.
+- `tests/node/shadow.horizons.test.mjs`: the Moon's direction and distance and the Sun's direction
+  against `tests/node/fixtures/shadow-horizons.json` at the solar-eclipse, lunar-eclipse and general
+  instants (bounds as above, rounded up at 0.1″ and 0.1 km), with the differences at each greatest
+  eclipse in its report.
 - `tests/node/shadow.deltat.test.mjs`: `deltaTSeconds` against `tests/node/fixtures/delta-t.json`:
   the fixture's value at every node (1e-9 s); within the interpolation and eclipse bounds above of
   the observed monthly and eclipse values; the rate after the last node (0.5, 1, 5 and 25 years); the

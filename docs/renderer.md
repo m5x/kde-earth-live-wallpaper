@@ -29,7 +29,7 @@ body on its own item ([Other bodies](#other-bodies)).
 - a black opaque `Rectangle` filling the item (the background);
 - three invisible `Image`s, the texture sources, each with `mipmap: true` and
   `asynchronous: true`: `objectName: "dayMapImage"` (`contents/textures/day.jpg`),
-  `"nightMapImage"` (`contents/textures/night.jpg`) and `"normalSpecularImage"`
+  `"nightMapImage"` (`contents/textures/night-linear.png`) and `"normalSpecularImage"`
   (`contents/textures/normal-specular.png`);
 - `CloudLayer { objectName: "cloudLayer" }` ([clouds.md](clouds.md)), with two invisible cloud
   `Image`s, `"cloudMapImageA"` and `"cloudMapImageB"` (`mipmap: true`, `asynchronous: true`); the
@@ -382,8 +382,12 @@ linear light and encodes the output to sRGB. Qt Quick uploads image textures as 
 does no colour conversion for a `ShaderEffect`, so the shader does both conversions itself, with
 the exact piecewise sRGB curves:
 
-- each filtered texel of the day and night maps is decoded from sRGB to linear light, and the taps
-  are averaged in linear light;
+- each filtered texel of the day map is decoded from sRGB to linear light, and the taps are
+  averaged in linear light;
+- the night map is stored in linear light (8-bit, `night-linear.png`, converted from upstream's
+  sRGB map by `tools/build-textures.sh`) and its taps are used as they are: Qt's mip chain and the
+  GPU's filtering average its stored values, which are linear light, as upstream's sRGB texture's
+  mip chain and filtering do;
 - the normal-specular map holds linear data (normal x and y, ocean mask), as upstream's normal and
   specular textures do; its taps are averaged as they are;
 - the cloud map holds coverage as data (upstream loads its cloud textures without sRGB decoding):
@@ -397,13 +401,34 @@ the exact piecewise sRGB curves:
   framebuffer); for a fully covered globe pixel, which gets no glow, the result is upstream's blend
   exactly. Without cloud at a pixel the output is exactly that of the cloud mode `off`.
 
-Two small differences from upstream: Qt filters (bilinearly, between mip levels) and
-generates the mip chain on the encoded values, while hardware sRGB textures decode before filtering.
-Both affect only averages of differently coloured texels. For the night map this matters more than
-for the day map: averaging encoded values darkens a small bright light against a dark surround
-compared with averaging linear light, and the light threshold is applied after filtering, so at
-small globe sizes and grazing angles (coarse mip levels) fewer sparse lights pass the threshold
-than with upstream's sRGB textures.
+One small difference from upstream remains in the day map: Qt filters it (bilinearly, between mip
+levels) and generates its mip chain on the encoded values, while hardware sRGB textures decode
+before filtering. This affects only averages of differently coloured texels.
+
+The night map would show the same difference much more strongly if it were stored in sRGB:
+averaging encoded values darkens a small bright light against a dark surround (one white texel in a
+2×2 block averages to encoded 0.25, which decodes to 0.051, against upstream's linear 0.25), and the
+city-lights threshold (`smoothstep(0.12, 0.45, nl)` in `cityLights()`) runs after filtering, so at
+small globe sizes and grazing angles (coarse mip levels) sparse lights would drop out. On a
+3840×2160 screen the Far Out view samples about level 1 at the globe's centre (one texel spans
+about 0.54 px) and coarser levels towards the limb; the Earth & Moon view's Earth and the ground
+towards the Horizon view's horizon use coarser levels still. `tools/night-lights-model.mjs` models
+the light that passes the threshold at each mip level (2×2 box levels rounded to 8 bits;
+[development.md](development.md#textures)); passing energy (Σ nl · smoothstep(0.12, 0.45, nl) · 4^L,
+thousands) / passing count (texels with nl > 0.12) of the shipped maps:
+
+| Model | L0 | L1 | L2 | L3 | L4 | L5 |
+|---|---|---|---|---|---|---|
+| upstream (sRGB8 texture, mip chain averaged in linear light) | 7.02 / 25918 | 5.68 / 6765 | 3.82 / 1688 | 1.91 / 359 | 0.46 / 65 | 0.00 / 5 |
+| sRGB map, mip chain averaged on encoded bytes | 7.02 / 25918 | 4.77 / 5390 | 2.37 / 990 | 0.72 / 151 | 0.06 / 13 | 0.00 / 0 |
+| linear map (`night-linear.png`), sampled raw | 7.02 / 25900 | 5.70 / 6771 | 3.84 / 1691 | 1.92 / 361 | 0.47 / 66 | 0.00 / 5 |
+
+The linear map stays within 2.3 % of upstream's passing energy at levels 0 to 4, where an sRGB map
+keeps 37.8 % (level 3) and 12.1 % (level 4); at level 0 it passes 18 fewer texels (of 25918) because
+8-bit linear storage rounds values next to the threshold in steps of 1/255. A pre-thresholded map
+(each texel multiplied by its smoothstep, no threshold in the shader) departs from upstream the
+other way: it keeps 3.75 times upstream's passing energy at level 3 and 15.8 times at level 4. Drivers
+may round a generated mip level differently by one step (llvmpipe truncates).
 
 ## Shading
 
@@ -1357,7 +1382,7 @@ the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](c
 | File | Bytes | Pixels | Channels | Source (Earth Now `web/textures/`) |
 |---|---|---|---|---|
 | `day.jpg` | 1518696 | 4096×2048 | RGB (sRGB) | `day.jpg`, 8192×4096, resized in linear light (Lanczos), JPEG quality 90 |
-| `night.jpg` | 845027 | 4096×2048 | RGB (sRGB) | `night.jpg`, copied byte for byte |
+| `night-linear.png` | 1746305 | 4096×2048 | RGB (linear light) | `night.jpg`, converted from sRGB to linear light (8-bit), lossless PNG without colour chunks |
 | `normal-specular.png` | 1731890 | 2048×1024 | R = normal x, G = normal y, B = ocean mask | `normal.jpg` (red, green) and `specular.jpg` (red), lossless PNG |
 | `clouds.jpg` | 671893 | 2048×1024 | grey = cloud coverage | the alpha channel of `clouds.png`, greyscale JPEG quality 90 |
 | `moon-sky.jpg` | 160614 | 1024×512 | RGB (sRGB) | Solar System Scope's `8k_moon.jpg` (CC BY 4.0, not Earth Now's), 8192×4096, resized in linear light (Lanczos), JPEG quality 86 |
@@ -1395,7 +1420,7 @@ copy:
 | Texture | Pixels | Mip levels | Bytes (RGBA8, full mip chain) |
 |---|---|---|---|
 | `day.jpg` | 4096×2048 | 13 | 44739244 (42.7 MiB) |
-| `night.jpg` | 4096×2048 | 13 | 44739244 (42.7 MiB) |
+| `night-linear.png` | 4096×2048 | 13 | 44739244 (42.7 MiB) |
 | `normal-specular.png` | 2048×1024 | 12 | 11184812 (10.7 MiB) |
 | The three maps, per screen | | | 100663300 (96.0 MiB, 100.7 MB) |
 
@@ -1768,6 +1793,12 @@ them. Assertions on rendered pixels, in both orientations:
   30 in its maximum channel than with the black night map, and warm (red above blue); at local noon
   the two differ by at most 2 per channel there; at a night point in the Sahara (lat 23, lon 12),
   where the night map holds only faint terrain, they differ by at most 2.
+  Sparse lights at small sizes (`test_sparseLights`): where one night-map texel spans under 0.35 px
+  along both axes (Far Out and Whole Earth over the antisolar point, Horizon from 50° N towards its
+  horizon, and Far Out under full bundled cloud cover, at 2024-03-20 00:00), a map with one #FCFCFC
+  texel in every 2×2 block (`night-sparse.png`) gives the same pixel within 3 per channel as its
+  uniform linear average #3F3F3F (`night-quarter.png`), and both are brighter by at least 30 in the
+  maximum channel than the black night map: the minified pattern shines as its average light.
 - **Ocean glint:** in Whole Earth over the sub-solar point, 1.5° from it, the real normal-specular
   map is brighter by at least 40 in the maximum channel than the same map with its ocean mask
   cleared (`no-ocean.png`) over the Pacific (2024-03-20 22:00), and differs by at most 2 per channel

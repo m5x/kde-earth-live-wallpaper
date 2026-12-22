@@ -1,10 +1,10 @@
-# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies, the Sun and its live image
+# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies, the Sun and its live image, city lights at small globe sizes
 
 The settings page, the info line, the "maximum quality" setting, the translations, the night sky
 (its switches, the star image, the Milky Way map and the constellation labels), the solar eclipse
 (the shadow's look and its notice), the Moon and the planets in the night sky (their look, the
-Moon's day rate and their names), the Earth & Moon view with the lunar eclipse, the other bodies and
-the Sun with its live image are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
+Moon's day rate and their names), the Earth & Moon view with the lunar eclipse, the other bodies,
+the Sun with its live image and the city lights at small globe sizes are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
 `tools/render-test.sh`; [development.md](development.md)). The development host has no Plasma session
 and renders with Mesa llvmpipe only, so the items below have not been exercised in Plasma's own hosts
 or on a real GPU. Each item lists its steps and the expected result; record the outcome next to it.
@@ -441,3 +441,35 @@ above and green below the centre) and the screenshot `build/screenshots/settings
    about one frame per maximum interval, plus one when a new picture arrives.
 8. **The GPU memory:** the `… GPU memory` rows hold about 4.2 MB per screen more than the drawn Sun
    while the picture is shown, and fall back when another body is selected.
+
+## 19. City lights at small globe sizes
+
+The night map is stored in linear light, so its mip levels average light as upstream's sRGB
+texture's do ([renderer.md](renderer.md#colour)); the headless test `test_sparseLights` checks this
+under llvmpipe only. Compare Earth Live with upstream side by side:
+
+1. Fetch upstream at the pinned commit with its textures into the git-ignored scratch directory and
+   serve its web page locally:
+
+   ```sh
+   git init -q .scratch/earth-now-full
+   git -C .scratch/earth-now-full fetch --depth 1 https://github.com/Hensobo/earth-now.git 3688d667ab5c31df7db08966ccb49c839b381006
+   git -C .scratch/earth-now-full checkout -q FETCH_HEAD
+   python3 -m http.server -d .scratch/earth-now-full/web --bind 127.0.0.1 8765
+   ```
+
+2. Pick a place in deep night over a lit region (India or the eastern United States, depending on
+   the hour) and set Earth Live to View **Far Out**, Motion **Stay above your place**, Clouds **Off**,
+   with `PlaceChosen` true and `PlaceLatitude`, `PlaceLongitude` set to that place
+   ([camera.md](camera.md#configuration-entries)).
+3. Open
+   `http://127.0.0.1:8765/index.html?motion=fixed&lat=<lat>&lon=<lon>&zoom=0.3&pitch=0&tilt=18&fov=30&clouds=off&fx=0&iss=0&issPath=0&dpr=<screen scale>`
+   full screen on the 3840×2160 screen, next to the wallpaper, then on the 2160×3840 screen.
+4. Repeat with View **Whole Earth** (`zoom=0.62`) and View **Horizon**
+   (`zoom=4.2&pitch=66&tilt=0&fov=50`).
+5. Repeat on an AMD and on an Nvidia GPU, under the OpenGL and the Vulkan RHI (the environment
+   switch of section 9).
+6. Expected, on each screen, GPU and RHI: the sparse small lights (towns, highways) at Far Out and
+   towards the Horizon view's horizon show in Earth Live with the density and brightness of
+   upstream's; the close lights look the same in both. Record the outcome (and screenshots, if taken)
+   next to this item.

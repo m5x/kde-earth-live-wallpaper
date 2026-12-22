@@ -27,10 +27,13 @@
 // camera.mjs shaderUniforms(); the view ray of a pixel is
 //     camForward + a·camRight + b·camUp,  (a, b) = planeMap.xy + qt_TexCoord0 · planeMap.zw.
 //
-// Colour: the day and night maps are sRGB-encoded and Qt Quick samples them as plain
-// RGBA8, so the shader decodes each filtered texel to linear light, shades in linear light
-// and encodes the result to sRGB, as upstream's sRGB textures and sRGB output do. The
-// normal-specular map and the cloud map hold linear data and are used raw. The cloud shell
+// Colour: the day map is sRGB-encoded and Qt Quick samples it as plain RGBA8, so the shader
+// decodes each filtered tap to linear light, shades in linear light and encodes the result
+// to sRGB, as upstream's sRGB textures and sRGB output do. The night map is stored in linear
+// light (tools/build-textures.sh) and used raw, so Qt's mip chain and the GPU's filtering
+// average linear light, as upstream's sRGB night texture does; sparse city lights at small
+// globe sizes keep their light. The normal-specular map and the cloud map hold linear data
+// and are used raw too. The cloud shell
 // is blended over the encoded surface colour, as upstream's blending in its sRGB-encoded
 // framebuffer does; the glow is added in linear light.
 #version 440
@@ -62,7 +65,7 @@ layout(std140, binding = 0) uniform buf {
 };
 
 layout(binding = 1) uniform sampler2D dayMap;             // sRGB colour
-layout(binding = 2) uniform sampler2D nightMap;           // sRGB colour, city lights
+layout(binding = 2) uniform sampler2D nightMap;           // linear light, city lights
 layout(binding = 3) uniform sampler2D normalSpecularMap;  // linear: R, G = normal x, y; B = ocean
 layout(binding = 4) uniform sampler2D cloudMap;           // linear: grey (R) = cloud coverage
 
@@ -180,8 +183,10 @@ vec3 oceanGlint(vec3 N, vec3 V, float ocean, float dayAmt, float cloud)
     return vec3(1.0, 0.92, 0.78) * spec * 0.55 * dayAmt;
 }
 
-// City lights from the night map (linear light), dimmed under clouds. The night map holds
-// faint terrain too; only texels whose weighted brightness passes 0.12..0.45 shine.
+// City lights from the night map, dimmed under clouds. The night map is stored in linear
+// light, so its mip levels and filtered taps are averages of linear light and the threshold
+// sees a minified sparse light at its true average, as upstream's. The night map holds faint
+// terrain too; only texels whose weighted brightness passes 0.12..0.45 shine.
 vec3 cityLights(vec3 night, float cloud)
 {
     float nl = dot(night, vec3(0.3, 0.5, 0.2));
@@ -220,8 +225,8 @@ vec3 atmosphereGlow(vec3 d, float tca)
 // A texture at uv, filtered over the pixel footprint given by the texture-coordinate
 // derivatives along the two device-pixel axes (duvX, duvY, already capped towards the
 // poles, see main()). texSize is the texture's size in texels; srgb decodes each tap from
-// sRGB to linear light before averaging (colour maps), otherwise taps are averaged raw
-// (data maps). The LOD is explicit (no implicit derivatives, so no seam at the ±180°
+// sRGB to linear light before averaging (sRGB-encoded maps), otherwise taps are averaged
+// raw (maps stored in linear light and data maps). The LOD is explicit (no implicit derivatives, so no seam at the ±180°
 // meridian); 1 to MAX_TAPS taps along the footprint's major axis approximate anisotropic
 // filtering. A footprint up to ISOTROPIC_RATIO : 1 takes a single tap. textureLod with an
 // explicit LOD is valid in non-uniform control flow, so callers sample only where the
@@ -426,7 +431,7 @@ void main()
     }
     vec3 night = vec3(0.0);
     if (dayAmt < 1.0)
-        night = sampleFootprint(nightMap, nightTexSize, true, uv, duvX, duvY);
+        night = sampleFootprint(nightMap, nightTexSize, false, uv, duvX, duvY);
 
     float lit = dot(Nb, sunDir);
     vec3 day = pow(dayLinear, vec3(1.12)) * 0.92;

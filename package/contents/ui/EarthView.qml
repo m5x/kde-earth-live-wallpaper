@@ -5,7 +5,8 @@
 // and its atmosphere (shaders/earth.frag); it covers only the screen bounding box of the
 // atmosphere shell over a black background. Three textures feed it, each loaded
 // asynchronously from contents/textures/: the day map (day.jpg), the night map with the
-// city lights (night.jpg) and the packed relief and ocean map (normal-specular.png). The
+// city lights in linear light (night-linear.png) and the packed relief and ocean map
+// (normal-specular.png). The
 // globe appears only once all three are loaded and the clouds of the cloud mode are shown, at the
 // start and again on each return from another body; each texture reaching Image.Ready asks the scheduler for a redraw. The cloud map (live,
 // bundled or none) comes from the CloudLayer child (docs/clouds.md). With the night sky on, a
@@ -94,7 +95,7 @@ Item {
     // Test inputs: the Earth's maps and the base URL of the body maps (a directory URL ending in
     // "/", holding <body>.jpg and saturn-ring.png). The wallpaper leaves them at their defaults.
     property url dayMap: Qt.resolvedUrl("../textures/day.jpg")
-    property url nightMap: Qt.resolvedUrl("../textures/night.jpg")
+    property url nightMap: Qt.resolvedUrl("../textures/night-linear.png")
     property url normalSpecularMap: Qt.resolvedUrl("../textures/normal-specular.png")
     property url bodyMapBase: Qt.resolvedUrl("../textures/planets/")
     // A local picture of the Sun's disc for sunEffect (a test input; the wallpaper leaves it empty):

@@ -74,8 +74,12 @@ mkdir -p "$tmp"
 magick "$src/day.jpg" -colorspace RGB -filter Lanczos -resize '4096x2048!' -colorspace sRGB \
     -strip -sampling-factor 4:2:0 -quality 90 "$tmp/day.jpg"
 
-# Night lights: the source is already 4096x2048 and is shipped byte for byte.
-cp "$src/night.jpg" "$tmp/night.jpg"
+# Night lights: the source is already 4096x2048 and sRGB-encoded; it is converted to linear
+# light (8-bit) and stored as a lossless PNG, so the mip chain Qt builds on the stored values
+# and the GPU's filtering average linear light (docs/renderer.md "Colour"). The PNG has no
+# colour chunks, so no decoder re-applies a gamma.
+magick "$src/night.jpg" -colorspace RGB -depth 8 -strip -define png:exclude-chunks=date,time \
+    -define png:compression-level=9 "PNG24:$tmp/night-linear.png"
 
 # Normal + specular: R = normal R (tangent x), G = normal G (tangent y),
 # B = specular R (ocean mask). Lossless PNG keeps the channels independent.
@@ -90,7 +94,7 @@ magick "$tmp/normal-0.png" "$tmp/normal-1.png" "$tmp/specular-r.png" \
 magick "$src/clouds.png" -alpha extract -colorspace Gray -type Grayscale -depth 8 -strip \
     -quality 90 "$tmp/clouds.jpg"
 
-for file in day.jpg night.jpg normal-specular.png clouds.jpg; do
+for file in day.jpg night-linear.png normal-specular.png clouds.jpg; do
     cp "$tmp/$file" "$out/$file"
     printf 'build-textures: %-40s %10s bytes  %s\n' "$out/$file" "$(stat -c %s "$out/$file")" \
         "$(magick identify -format '%wx%h %[channels]' "$out/$file")"

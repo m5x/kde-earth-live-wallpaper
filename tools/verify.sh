@@ -74,7 +74,7 @@ step_d() {
         contents/ui/NightSky.qml contents/ui/StarField.qml contents/ui/MilkyWay.qml contents/ui/SkyLabels.qml \
         contents/ui/skylayout.mjs contents/ui/shadow.mjs contents/ui/earthmoon.mjs contents/ui/SkyBodies.qml contents/ui/skybodies.mjs contents/ui/SkyBodyNames.qml contents/ui/bodylook.mjs contents/ui/BodyNames.qml \
         contents/data/cities.mjs contents/data/default-places.mjs contents/data/sky-labels.mjs \
-        contents/data/sky-tables.mjs contents/textures/day.jpg contents/textures/night.jpg \
+        contents/data/sky-tables.mjs contents/textures/day.jpg contents/textures/night-linear.png \
         contents/textures/normal-specular.png contents/textures/clouds.jpg contents/textures/star-table.png \
         contents/textures/sky-lines.png contents/textures/milkyway.ktx contents/textures/moon-sky.jpg \
         contents/textures/planets/moon.jpg contents/textures/planets/mercury.jpg contents/textures/planets/venus.jpg \

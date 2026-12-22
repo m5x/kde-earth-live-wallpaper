@@ -214,8 +214,11 @@ references, and only the PNGs directly in `build/render/` are. The fixture maps 
 
 - day maps: `grey.png`, uniform mid-grey; `quadrants.png`, red north-west, green north-east, blue
   south-west, yellow south-east; `polar.png`, a red band north of 78.75° over blue;
-- night maps: `night-black.png`, uniform black (no city lights); `night-grey.png`, a uniform grey
-  that passes the lights threshold, so the whole night side is lit;
+- night maps, in linear light as the shipped `night-linear.png`: `night-black.png`, uniform black (no
+  city lights); `night-grey.png`, uniform `#4D4D4D` (the linear value of sRGB `#959595`), which
+  passes the lights threshold, so the whole night side is lit; `night-sparse.png` (4096×2048), one
+  `#FCFCFC` texel at every even x and even y on black, whose average over any 2×2 block or larger is
+  exactly 63; `night-quarter.png`, uniform `#3F3F3F`, that average (`test_sparseLights`);
 - normal-specular maps: `flat.png` (normal x and y at 0.5, no ocean); `ocean.png`, the same flat
   map all ocean; `no-ocean.png`, the shipped map with its ocean mask (blue channel) cleared;
 - cloud maps: `clouds-none.png` (no cover), `clouds-full.png` (full cover) and `clouds-patch.png`
@@ -917,6 +920,21 @@ The script needs network access (git comes from the host). It downloads into the
 `.scratch/textures/`, verifies the sources' SHA-256 values and writes the outputs; running it again
 must give byte-identical files. Commit the outputs, never the downloads. A new file in the texture
 directory needs its row in `CREDITS.md`, or gate step (b) fails.
+
+The night map `night-linear.png` is upstream's sRGB `night.jpg` converted to linear light
+(`magick … -colorspace RGB -depth 8`) and stored as a lossless 8-bit PNG without colour chunks
+(`-strip`), so the shader samples it raw and Qt's mip chain averages linear light
+([renderer.md](renderer.md#colour)). `tools/night-lights-model.mjs` prints, per mip level, the light
+that passes the city-lights threshold for upstream, for the night map stored in sRGB, for the shipped
+linear map and for a pre-thresholded map; it reads the source fetched by `tools/build-textures.sh`:
+
+```sh
+nix develop --command tools/build-textures.sh
+nix develop --command node tools/night-lights-model.mjs [source.jpg] [linear.png]
+```
+
+The arguments default to `.scratch/textures/src/night.jpg` and
+`package/contents/textures/night-linear.png`; the table in renderer.md comes from this output.
 
 The maps of the Moon and the planets come from Solar System Scope's textures (CC BY 4.0) by:
 

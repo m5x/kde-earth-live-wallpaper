@@ -87,12 +87,20 @@ magick -size 64x32 xc:black \
     -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/quadrants.png"
 magick -size 256x128 xc:'#0000ff' -fill '#ff0000' -draw 'rectangle 0,0 255,7' \
     -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/polar.png"
-# Night maps: uniform black (no city lights) and a uniform grey that passes the lights
-# threshold, so the whole night side glows. Normal-specular maps: flat (normal x, y at
-# 0.5, no ocean), the same flat map all ocean, and the shipped map with its ocean mask
-# (blue) cleared.
+# Night maps, in linear light as the shipped night-linear.png: uniform black (no city
+# lights); a uniform grey #4D4D4D (77/255 = 0.302, the linear value of sRGB #959595, 0.3005)
+# that passes the lights threshold, so the whole night side glows; a sparse pattern
+# (4096x2048, one #FCFCFC texel at every even x and even y on black) whose average over any
+# 2x2 block or larger is exactly 63 (252 / 4, so no driver rounds a mip level differently);
+# and night-quarter.png, uniform #3F3F3F (63/255 = 0.247), that average. On a map decoded
+# from sRGB after filtering, the pattern's minified average 63 decodes to 0.0497, below the
+# lights threshold. Normal-specular maps: flat (normal x, y at 0.5, no ocean), the same flat
+# map all ocean, and the shipped map with its ocean mask (blue) cleared.
 magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-black.png"
-magick -size 64x32 xc:'#959595' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-grey.png"
+magick -size 64x32 xc:'#4D4D4D' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-grey.png"
+magick -size 2x2 xc:black -fill '#FCFCFC' -draw 'point 0,0' -write mpr:sparse +delete \
+    -size 4096x2048 tile:mpr:sparse -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-sparse.png"
+magick -size 64x32 xc:'#3F3F3F' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-quarter.png"
 magick -size 64x32 xc:'#808000' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/flat.png"
 magick build/package/contents/textures/normal-specular.png -channel B -evaluate set 0 +channel \
     -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/no-ocean.png"

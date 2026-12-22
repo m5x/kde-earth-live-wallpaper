@@ -129,6 +129,7 @@ Tables of coefficients in the package's code, transcribed from pinned sources
 |---|---|---|---|
 | `contents/ui/shadow.mjs` | The Moon's tables 47.A and 47.B of Meeus, *Astronomical Algorithms*, chapter 47, as transcribed in [soniakeys/meeus](https://github.com/soniakeys/meeus) (commit `bfbd9ac2c7f709c94f1dee190c633d24a723f628`, `v3/moonposition/moonposition.go`) | MIT License, Copyright 2013 Sonia Keys (the file; the repository's licence reads Copyright 2018 Sonia Keys). The permission notice is the same text as in [`LICENSE`](LICENSE) ([soniakeys/meeus licence](https://github.com/soniakeys/meeus/blob/master/LICENSE)) | The 60 + 60 rows rewritten as JavaScript arrays with the same numbers |
 | `contents/ui/shadow.mjs` | VSOP87 (Bretagnon & Francou) for the Earth, truncated to 51 terms, and the ecliptic-to-equator rotation, from [Astronomy Engine](https://github.com/cosinekitty/astronomy) by Don Cross (commit `865d3da7d8112bbc7911238052c6af4aaf877181`, `source/js/astronomy.js`) | MIT License, Copyright (c) 2019-2025 Don Cross <cosinekitty@gmail.com>. The permission notice is the same text as in [`LICENSE`](LICENSE) ([Astronomy Engine licence](https://github.com/cosinekitty/astronomy/blob/master/LICENSE)) | The Earth's series copied with the same numbers; the evaluation rewritten in the module |
+| `contents/ui/shadow.mjs` | The observed ΔT table (ΔT = 32.184 s + (TAI−UTC) − (UT1−UTC) at 0h UTC on 1 January of every year from 2000 and on the last observed day, and the last year's rate), computed by [`tools/deltat-reference.mjs`](tools/deltat-reference.mjs) from the IERS EOP 20 C04 series (`eopc04.1962-now`) and the IERS leap-second table (`Leap_Second.dat`) of the [IERS Earth Orientation Centre](https://hpiers.obspm.fr/eop-pc/) (Earth Orientation Parameter Product Center, Paris Observatory, International Earth Rotation and Reference Systems Service) | Credit: "IERS Earth Orientation Centre (Paris Observatory), IERS EOP 20 C04 series and leap-second table". The IERS pages and files state no conditions of use or required acknowledgement wording; the credit names the producer as the files' headers name it | Values computed from the series and rounded to 0.001 s (the rate to 0.0001 s per year), written as JavaScript constants |
 | `contents/ui/skybodies.mjs` | The visual magnitude models of the Moon and the planets of [Astronomy Engine](https://github.com/cosinekitty/astronomy) by Don Cross (commit `865d3da7d8112bbc7911238052c6af4aaf877181`, `source/js/astronomy.js`, `MoonMagnitude`, `VisualMagnitude` and `SaturnMagnitude`: the polynomials after Hilton 2005 and the Astronomical Almanac, Saturn's ring term after Schlyter) | MIT License, Copyright (c) 2019-2025 Don Cross <cosinekitty@gmail.com>. The permission notice is the same text as in [`LICENSE`](LICENSE) ([Astronomy Engine licence](https://github.com/cosinekitty/astronomy/blob/master/LICENSE)) | The coefficients copied with the same numbers; the evaluation rewritten in the module with the astronomy module's distances and phase angle |
 
 ### Loaded at runtime
@@ -170,6 +171,14 @@ eclipses, ΔT and the polynomial Besselian elements of the solar eclipses of 202
 and 2026-08-12 from the [NASA Eclipse Web Site](https://eclipse.gsfc.nasa.gov/) by Fred Espenak,
 written by [`tools/eclipse-reference.mjs`](tools/eclipse-reference.mjs). The pages grant permission to
 reproduce the data with this acknowledgment: "Eclipse Predictions by Fred Espenak, NASA's GSFC".
+
+The file `tests/node/fixtures/delta-t.json` in the repository (not part of the package) holds the
+observed ΔT that the shadow module's ΔT table comes from and that the eclipse tests convert NASA's
+predictions to: values computed from the IERS EOP 20 C04 series (UT1−UTC) and the IERS leap-second
+table (TAI−UTC) of the [IERS Earth Orientation Centre](https://hpiers.obspm.fr/eop-pc/) (Paris
+Observatory), written by [`tools/deltat-reference.mjs`](tools/deltat-reference.mjs) with the files'
+URLs, retrieval times and SHA-256. Credit: "IERS Earth Orientation Centre (Paris Observatory), IERS
+EOP 20 C04 series and leap-second table".
 
 The file `tests/node/fixtures/lunar-eclipses.json` in the repository (not part of the package) is the
 reference the lunar-eclipse tests compare the shadow module with: the contact times, the greatest

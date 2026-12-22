@@ -11,8 +11,14 @@
 // geodetic WGS 84), the greatest eclipse, and P1 and P4 derived from the published polynomial
 // Besselian elements.
 //
-// Bounds: each is the measured value rounded up (0.1 km, 5 s, 1e-4 Earth radii, 0.1″, 0.1 s); the module and the fixture
-// are deterministic, so a bound fails only when the model or the fixture changes
+// NASA computed these with the ΔT it predicted (deltaT_s); the eclipses happened at the ΔT the IERS
+// observed (tests/node/fixtures/delta-t.json, eclipses[date].deltaT_s). Every reference is
+// converted to the observed ΔT before it is compared: an event at a fixed TT occurs at
+// UT + (ΔT_NASA − ΔT_obs), and a ground point moves west by the Earth's sidereal rotation over
+// that shift, 360.98564736629° / 86400 s per second of it; the latitude is unchanged.
+//
+// Bounds: each is the measured value rounded up (0.1 km, 5 s, 1e-4 Earth radii, 0.1″); the module
+// and the fixtures are deterministic, so a bound fails only when the model or a fixture changes
 // (docs/development.md "Shadow module").
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -24,24 +30,25 @@ import { minuteFloor, MINUTE_MS } from "../../package/contents/ui/pacing.mjs";
 
 const FIXTURE = JSON.parse(readFileSync(new URL("fixtures/solar-eclipses.json", import.meta.url), "utf8"));
 const ECLIPSES = FIXTURE.eclipses;
+const OBSERVED = JSON.parse(readFileSync(new URL("fixtures/delta-t.json", import.meta.url), "utf8")).eclipses;
 const DATES = ["2024-04-08", "2026-08-12", "2023-10-14"];
 
-// Largest distance of the shadow's centre from the published central line, km, over every row.
-const CENTRE_BOUND_KM = { "2024-04-08": 24.0, "2026-08-12": 60.5, "2023-10-14": 14.5 };
-// Central-line rows where the axis passes beside the limb (UT): the last row of 2026-08-12,
-// at sunset, where the published point lies on the limb.
-const MISSES = { "2024-04-08": [], "2026-08-12": ["18:32"], "2023-10-14": [] };
-// The rule's first and last instants against the derived P1 and P4, seconds (negative: before):
-// it turns on at most 40 s before P1 and never after it, and off never before P4 and at most
-// 35 s after it.
+// Largest distance of the shadow's centre from the published central line converted to the
+// observed ΔT, km, over every row.
+const CENTRE_BOUND_KM = { "2024-04-08": 34.5, "2026-08-12": 46.3, "2023-10-14": 38.0 };
+// Central-line rows where the axis passes beside the limb (UT as published): the first row of
+// 2024-04-08, at sunrise, and the last row of 2026-08-12, at sunset, where the published point
+// lies on the limb.
+const MISSES = { "2024-04-08": ["16:40"], "2026-08-12": ["18:32"], "2023-10-14": [] };
+// The rule's first and last instants against the derived P1 and P4 converted to the observed ΔT,
+// seconds (negative: before): it turns on at most 40 s before P1 and never after it, and off never
+// before P4 and at most 35 s after it.
 const RULE_START_BOUND_S = [-40, 0];
 const RULE_END_BOUND_S = [0, 35];
 // The shadow Moon against astronomy.mjs moonPositionEarthFixed, Earth radii; the shadow Sun's
 // direction against subsolarOfDate, arcseconds.
-const MOON_FRAME_BOUND = 0.0244;
-// The ΔT polynomial against the ΔT of NASA's predictions, seconds.
-const DELTA_T_BOUND_S = 4.1;
-const SUN_FRAME_BOUND_ARCSEC = 29.4;
+const MOON_FRAME_BOUND = 0.0224;
+const SUN_FRAME_BOUND_ARCSEC = 29.6;
 
 // The design's 7 instants per eclipse (UT): three before, the greatest eclipse, three after.
 const DESIGN_INSTANTS = {
@@ -52,6 +59,23 @@ const DESIGN_INSTANTS = {
 
 const DEG = Math.PI / 180;
 const F = 1 / 298.257223563;
+// The Earth's sidereal rotation, degrees per second.
+const SIDEREAL_DEG_PER_S = 360.98564736629 / 86400;
+
+/**
+ * A NASA reference of the eclipse on date converted to the observed ΔT: { ms, lat, lon } with ms
+ * the UT instant shifted by ΔT_NASA − ΔT_obs and lon (when the reference has a point) moved west by
+ * the Earth's rotation over that shift.
+ */
+function observed(date, ref) {
+    const shift = ECLIPSES[date].deltaT_s - OBSERVED[date].deltaT_s;
+    const out = { ms: Date.parse(ref.ut) + shift * 1000 };
+    if (ref.lon !== undefined) {
+        out.lat = ref.lat;
+        out.lon = (((ref.lon - SIDEREAL_DEG_PER_S * shift) % 360) + 540) % 360 - 180;
+    }
+    return out;
+}
 
 // --- Geometry written for the test (independent of shadowContour) --------------------
 
@@ -129,19 +153,20 @@ for (const date of DATES) {
         const e = ECLIPSES[date];
         const errors = [], misses = [];
         for (const row of e.central) {
-            const c = shadowCentre(Date.parse(row.ut));
+            const ref = observed(date, row);
+            const c = shadowCentre(ref.ms);
             if (c === null)
                 misses.push(row.ut.slice(11, 16));
             else
-                errors.push(surfaceKm(c, row));
+                errors.push(surfaceKm(c, ref));
         }
         const all = stats(errors);
         const design = DESIGN_INSTANTS[date].map((hm) => {
-            const pt = hm === "GE" ? e.greatest : e.central.find((row) => row.ut === `${date}T${hm}:00Z`);
-            return surfaceKm(shadowCentre(Date.parse(pt.ut)), pt);
+            const ref = observed(date, hm === "GE" ? e.greatest : e.central.find((row) => row.ut === `${date}T${hm}:00Z`));
+            return surfaceKm(shadowCentre(ref.ms), ref);
         });
         const seven = stats(design);
-        console.log(`${date}: shadow centre vs NASA, ${errors.length} rows: max ${all.max.toFixed(3)} km, mean ${all.mean.toFixed(2)} km; `
+        console.log(`${date}: shadow centre vs NASA at the observed ΔT, ${errors.length} rows: max ${all.max.toFixed(3)} km, mean ${all.mean.toFixed(2)} km; `
             + `7 instants: max ${seven.max.toFixed(2)} km, mean ${seven.mean.toFixed(2)} km; axis beside the limb at [${misses.join(", ")}]`);
         assert.ok(all.max <= CENTRE_BOUND_KM[date], `max ${all.max} km > ${CENTRE_BOUND_KM[date]} km`);
         assert.deepEqual(misses, MISSES[date]);
@@ -153,7 +178,7 @@ for (const date of DATES) {
 test("the rule turns on at P1 and off at P4, and the minute ticks follow within a minute", () => {
     const report = [];
     for (const date of DATES) {
-        const p1 = Date.parse(ECLIPSES[date].P1.ut), p4 = Date.parse(ECLIPSES[date].P4.ut);
+        const p1 = observed(date, ECLIPSES[date].P1).ms, p4 = observed(date, ECLIPSES[date].P4).ms;
         let first = null, last = null;
         for (let ms = p1 - 3600000; ms <= p4 + 3600000; ms += 5000) {
             if (shadow.solarEclipseInProgress(ms)) {
@@ -179,7 +204,7 @@ test("the rule turns on at P1 and off at P4, and the minute ticks follow within 
         assert.ok(Math.abs(shownLast - p4) <= MINUTE_MS, `${date}: notice last shown ${new Date(shownLast).toISOString()}`);
         report.push(`${date} start − P1 ${start} s, end − P4 ${end} s; notice first ${new Date(shownFirst).toISOString().slice(11, 16)}, last ${new Date(shownLast).toISOString().slice(11, 16)}`);
     }
-    console.log("rule vs derived P1/P4: " + report.join("; "));
+    console.log("rule vs derived P1/P4 at the observed ΔT: " + report.join("; "));
 });
 
 // --- Nothing outside an eclipse -----------------------------------------------------
@@ -327,16 +352,6 @@ test("shadowContour: the axis and two rings on the ground during an eclipse, not
     assert.deepEqual(shadow.shadowContour(null), []);
     assert.deepEqual(shadow.shadowContour(shadow.shadowGeometry(Date.parse("2024-03-20T12:00:00Z"))), []);
     assert.throws(() => shadow.shadowContour(42), TypeError);
-});
-
-test("deltaTSeconds lies within the measured bound of the ΔT NASA published for each eclipse", () => {
-    const report = [];
-    for (const date of DATES) {
-        const dt = shadow.deltaTSeconds(Date.parse(ECLIPSES[date].greatest.ut));
-        report.push(`${date} ${dt.toFixed(2)} s (published ${ECLIPSES[date].deltaT_s} s)`);
-        assert.ok(Math.abs(dt - ECLIPSES[date].deltaT_s) <= DELTA_T_BOUND_S, `${date}: ${dt} s`);
-    }
-    console.log("ΔT: " + report.join("; "));
 });
 
 // --- Input handling and the clock ---------------------------------------------------

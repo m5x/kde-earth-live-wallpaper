@@ -34,9 +34,14 @@
 //   as in LICENSE. The J2000 direction is precessed to the date with sky.mjs
 //   precessionMatrixOfCenturies and shifted by the annual aberration (the constant of
 //   aberration 20.49552″ along the Earth's velocity).
-// - ΔT = TT − UT: the polynomial of Espenak & Meeus (NASA, "Polynomial expressions for Delta
-//   T"), 62.92 + 0.32217 u + 0.005589 u² seconds with u = y − 2000 and y the decimal year,
-//   valid for 2005–2050 and used unchanged outside that range.
+// - ΔT = TT − UT: observed, from the IERS Earth Orientation Centre (Paris Observatory,
+//   hpiers.obspm.fr): the IERS EOP 20 C04 series (UT1−UTC, sampled at 0h UTC) and the IERS
+//   leap-second table (TAI−UTC), ΔT = 32.184 s + (TAI−UTC) − (UT1−UTC). The table below holds the
+//   value at 0h UTC on 1 January of every year from 2000 and on the last observed day, linear in
+//   UT between them; before 2000 it holds the 2000 value; after the last observed day it continues
+//   at the rate of the last observed year. tools/deltat-reference.mjs fetches the series, writes
+//   tests/node/fixtures/delta-t.json and prints the table; docs/development.md "Shadow module"
+//   gives the refresh and the measured accuracy of the extrapolation.
 // - The rule "an eclipse is in progress": the Moon's centre within 1 + l1 Earth radii of the
 //   Earth–Sun axis, on the Sun's side of the Earth, with l1 the radius of the penumbra in the
 //   fundamental plane of the Besselian elements.
@@ -80,7 +85,7 @@ export const LUNAR_FLAG_MARGIN = 0.01;
 const AU_EARTH_RADII = AU_KM / WGS84_A_KM;
 const SUN_RADIUS_EARTH_RADII = SUN_RADIUS_KM / WGS84_A_KM;
 const ABERRATION = 20.49552 / 3600 * DEG;
-const DAYS_PER_YEAR = 365.2425;
+const DAYS_PER_JULIAN_YEAR = 365.25;
 const SECONDS_PER_DAY = 86400;
 const DAYS_PER_JULIAN_MILLENNIUM = 365250;
 
@@ -182,13 +187,43 @@ const VSOP_EARTH = [
 
 // --- Time ---------------------------------------------------------------------------
 
+// Observed ΔT (IERS EOP 20 C04 and the leap-second table), seconds, printed by
+// tools/deltat-reference.mjs and equal to the nodes of tests/node/fixtures/delta-t.json: the value
+// at 0h UTC on 1 January of each year from DELTA_T_FIRST_YEAR, the last observed day (0h UTC) and
+// its value, and the rate of the last observed year in seconds per Julian year.
+const DELTA_T_FIRST_YEAR = 2000;
+const DELTA_T_YEARLY = [
+    63.829, 64.091, 64.300, 64.473, 64.574, 64.688, 64.845, 65.146, 65.457, 65.777,
+    66.070, 66.325, 66.603, 66.907, 67.281, 67.644, 68.102, 68.593, 68.968, 69.220,
+    69.361, 69.359, 69.295, 69.204, 69.175, 69.138, 69.110,
+];
+const DELTA_T_FINAL_MS = Date.UTC(2026, 10, 21);
+const DELTA_T_FINAL = 69.262;
+const DELTA_T_RATE = 0.1621;
+
+// The table's nodes in days since J2000.0 (UT) and their values, in order.
+const DELTA_T_NODE_DAYS = DELTA_T_YEARLY.map((v, i) => daysSinceJ2000(Date.UTC(DELTA_T_FIRST_YEAR + i, 0, 1)))
+    .concat([daysSinceJ2000(DELTA_T_FINAL_MS)]);
+const DELTA_T_NODE_VALUES = DELTA_T_YEARLY.concat([DELTA_T_FINAL]);
+
 /**
- * ΔT = TT − UT in seconds at the instant (Espenak & Meeus, 2005–2050 polynomial, used
- * unchanged outside that range).
+ * ΔT = TT − UT in seconds at the instant: the observed value of the IERS table above at its nodes
+ * (0h UTC on 1 January of each year from 2000 and on the last observed day), linear in UT between
+ * them, the first node's value before it, and after the last node that value plus DELTA_T_RATE
+ * seconds per Julian year.
  */
 export function deltaTSeconds(time) {
-    const u = (daysSinceJ2000(time) + 0.5) / DAYS_PER_YEAR;
-    return 62.92 + 0.32217 * u + 0.005589 * u * u;
+    const d = daysSinceJ2000(time);
+    const last = DELTA_T_NODE_DAYS.length - 1;
+    if (d <= DELTA_T_NODE_DAYS[0])
+        return DELTA_T_NODE_VALUES[0];
+    if (d >= DELTA_T_NODE_DAYS[last])
+        return DELTA_T_FINAL + DELTA_T_RATE * (d - DELTA_T_NODE_DAYS[last]) / DAYS_PER_JULIAN_YEAR;
+    let i = last - 1;
+    while (DELTA_T_NODE_DAYS[i] > d)
+        i--;
+    const f = (d - DELTA_T_NODE_DAYS[i]) / (DELTA_T_NODE_DAYS[i + 1] - DELTA_T_NODE_DAYS[i]);
+    return DELTA_T_NODE_VALUES[i] + (DELTA_T_NODE_VALUES[i + 1] - DELTA_T_NODE_VALUES[i]) * f;
 }
 
 /** Days of TT since J2000.0 at the UT instant. */

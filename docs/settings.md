@@ -259,7 +259,7 @@ progress" while the Earth's dark shadow touches the Moon, for example
 `Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.0° N, 29.4° W`. The solar notice shows from the
 first partial eclipse anywhere on the Earth to the last, also when the shadow is on the far side of
 the globe; the lunar notice from the umbra's first contact with the Moon to its last (for the total
-lunar eclipse of 2025-03-14 from 05:10 to 08:48 UT; NASA gives 05:09:33 and 08:47:48), in every view,
+lunar eclipse of 2025-03-14 from 05:10 to 08:49 UT; NASA gives 05:09:33 and 08:47:48), in every view,
 also when the Moon is not in view. Both appear and disappear on the minute. Dates and numbers follow your
 system's formats. On a narrow screen the line wraps upwards instead of being cut off.
 

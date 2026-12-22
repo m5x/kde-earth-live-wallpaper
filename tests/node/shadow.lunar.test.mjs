@@ -6,6 +6,11 @@
 // shader's flag against the shading formula of shaders/body.frag (written here in double
 // precision), the shading against the notice, frame consistency, invalid times and no clock read.
 //
+// NASA computed the contacts with the ΔT it predicted (greatestTD − greatestUT, else deltaT_s); the
+// eclipses happened at the ΔT the IERS observed (tests/node/fixtures/delta-t.json,
+// eclipses[date].deltaT_s). Each contact is compared at the observed ΔT: an event at a fixed TT
+// occurs at UT + (ΔT_NASA − ΔT_obs).
+//
 // Bounds: each is the measured worst case of this file's report lines rounded up (contacts to
 // 0.1 min, times to whole seconds). The module and the fixture are deterministic, so a bound fails
 // only when one of them changes.
@@ -20,18 +25,19 @@ import { MINUTE_MS, minuteFloor } from "../../package/contents/ui/pacing.mjs";
 
 const FIXTURE = JSON.parse(readFileSync(new URL("fixtures/lunar-eclipses.json", import.meta.url), "utf8"));
 const ECLIPSES = FIXTURE.eclipses;
+const OBSERVED = JSON.parse(readFileSync(new URL("fixtures/delta-t.json", import.meta.url), "utf8")).eclipses;
 const TOTAL = ["2025-03-14", "2025-09-07"];
 const CONTACTS = ["P1", "U1", "U2", "U3", "U4", "P4"];
 const DEG = Math.PI / 180;
 
 // --- Bounds (measured, rounded up) ------------------------------------------------------------
 
-/** Largest |module − NASA| of the six contacts, minutes, per eclipse. */
+/** Largest |module − NASA| of the six contacts at the observed ΔT, minutes, per eclipse. */
 const CONTACT_BOUND_MIN = { "2025-03-14": 0.5, "2025-09-07": 0.5 };
 /** Largest time between the module's U1/U4 and the shading formula's umbra edge at the point nearest the axis, seconds. */
 const SHADING_EDGE_BOUND_S = 5;
 /** The shadow Moon against astronomy.mjs moonPositionEarthFixed, Earth radii (as tests/node/shadow.test.mjs). */
-const MOON_FRAME_BOUND = 0.0244;
+const MOON_FRAME_BOUND = 0.0224;
 
 // --- Vectors -----------------------------------------------------------------------------------
 
@@ -44,6 +50,13 @@ const unit = (a) => scale(a, 1 / len(a));
 const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
 
 // --- Contacts ----------------------------------------------------------------------------------
+
+/** NASA's contact (an ISO UT string) of the eclipse on date at the observed ΔT, ms. */
+function observedContact(date, iso) {
+    const e = ECLIPSES[date];
+    const nasa = e.greatestTD && e.greatestUT ? (Date.parse(e.greatestTD) - Date.parse(e.greatestUT)) / 1000 : e.deltaT_s;
+    return Date.parse(iso) + (nasa - OBSERVED[date].deltaT_s) * 1000;
+}
 
 /** The six contact conditions: negative inside. */
 const CONDITIONS = {
@@ -94,14 +107,14 @@ test("the contacts of both total lunar eclipses match NASA's figures", () => {
         let worst = 0;
         for (const name of CONTACTS) {
             assert.ok(c[name] !== undefined, `${date}: no ${name}`);
-            const d = (c[name] - Date.parse(e.contacts[name])) / 60000;
+            const d = (c[name] - observedContact(date, e.contacts[name])) / 60000;
             worst = Math.max(worst, Math.abs(d));
             deltas.push(`${name} ${d >= 0 ? "+" : ""}${d.toFixed(2)}`);
         }
         const g = shadow.lunarShadowGeometry(Date.parse(e.greatestUT));
         const dist = len(g.moon);
         const umbraDeg = Math.atan(g.umbraRadius / dist) / DEG, penumbraDeg = Math.atan(g.penumbraRadius / dist) / DEG;
-        console.log(`# ${date} module − NASA (min): ${deltas.join(", ")}; worst ${worst.toFixed(2)} min; radii at greatest umbra `
+        console.log(`# ${date} module − NASA at the observed ΔT (min): ${deltas.join(", ")}; worst ${worst.toFixed(2)} min; radii at greatest umbra `
             + `${umbraDeg.toFixed(4)}° (NASA ${e.umbralRadiusDeg}°), penumbra ${penumbraDeg.toFixed(4)}° (NASA ${e.penumbralRadiusDeg}°)`);
         assert.ok(worst <= CONTACT_BOUND_MIN[date], `${date}: worst contact ${worst} min`);
     }
@@ -110,7 +123,7 @@ test("the contacts of both total lunar eclipses match NASA's figures", () => {
 test("the notice turns on within a minute of U1 and off within a minute of U4 on the minute ticks", () => {
     for (const date of TOTAL) {
         const e = ECLIPSES[date];
-        const u1 = Date.parse(e.contacts.U1), u4 = Date.parse(e.contacts.U4);
+        const u1 = observedContact(date, e.contacts.U1), u4 = observedContact(date, e.contacts.U4);
         let first = null, last = null;
         for (let minute = minuteFloor(u1 - 3600000); minute <= u4 + 3600000; minute += MINUTE_MS) {
             if (shadow.lunarEclipseInProgress(minute)) {
@@ -123,7 +136,8 @@ test("the notice turns on within a minute of U1 and off within a minute of U4 on
         assert.ok(Math.abs(first - u1) <= MINUTE_MS, `${date}: first ${new Date(first).toISOString()}`);
         assert.ok(Math.abs(last - u4) <= MINUTE_MS, `${date}: last ${new Date(last).toISOString()}`);
         console.log(`# ${date} notice from ${new Date(first).toISOString().slice(11, 16)} to ${new Date(last).toISOString().slice(11, 16)} UT `
-            + `(NASA U1 ${e.contacts.U1.slice(11, 19)}, U4 ${e.contacts.U4.slice(11, 19)})`);
+            + `(NASA U1 ${e.contacts.U1.slice(11, 19)}, U4 ${e.contacts.U4.slice(11, 19)}; at the observed ΔT `
+            + `${new Date(u1).toISOString().slice(11, 21)}, ${new Date(u4).toISOString().slice(11, 21)})`);
     }
 });
 

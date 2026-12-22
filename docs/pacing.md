@@ -372,9 +372,10 @@ redraw interval is the one without the eclipse.
 
 **In progress** (`shadow.mjs` `solarEclipseInProgress`, [development.md](development.md#shadow-module)):
 the Moon's centre lies on the Sun's side of the Earth within `1 + l1` Earth radii of the Earth–Sun
-axis, `l1` the penumbra's radius in the fundamental plane. This holds from 20 to 40 s before the first
+axis, `l1` the penumbra's radius in the fundamental plane. This holds from 15 to 40 s before the first
 penumbral contact P1 to 11 to 30 s after the last, P4, for the eclipses of 2023-10-14, 2024-04-08 and
-2026-08-12. The same rule switches the shader's flag and the info line's notice.
+2026-08-12 (NASA's contacts converted to the observed ΔT, [development.md](development.md#shadow-module)).
+The same rule switches the shader's flag and the info line's notice.
 
 **Contour:** the points of the shadow that carry contrast (`shadow.mjs` `shadowContour`): the axis
 (the line from the Sun's centre through the Moon's), the half-overlap line (the Sun–Moon separation
@@ -413,11 +414,11 @@ point, today → with the eclipse (`pacing.mjs` at real time):
 | View | `fixed` 3840×2160 | `fixed` 2160×3840 | `orbit` 3840×2160 | `sun` 3840×2160 |
 |---|---|---|---|---|
 | Whole Earth | 2.92 → 5.67 | 2.92 → 5.67 | 280.48 → 320.70 | 2.93 → 7.29 |
-| Close-up | 17.46 → 28.28 | 17.46 → 30.39 | 1676.05 (unchanged) | 17.51 → 21.38 |
-| Horizon | 55.95 → 61.73 | 55.95 (unchanged) | 1800.00 (unchanged) | 56.11 (unchanged) |
-| Side View | 5.89 → 13.28 | 5.89 → 13.28 | 565.49 → 753.49 | 5.91 → 16.44 |
-| Side View mirrored | 5.89 → 13.28 | 5.89 → 13.11 | 565.49 → 753.49 | 5.91 → 16.44 |
-| Far Out | 1.41 → 2.54 | 1.41 → 2.54 | 135.72 → 143.13 | 1.42 → 3.31 |
+| Close-up | 17.46 → 28.29 | 17.46 → 30.40 | 1676.05 (unchanged) | 17.51 → 21.42 |
+| Horizon | 55.95 → 61.91 | 55.95 (unchanged) | 1800.00 (unchanged) | 56.11 (unchanged) |
+| Side View | 5.89 → 13.28 | 5.89 → 13.28 | 565.49 → 753.48 | 5.91 → 16.45 |
+| Side View mirrored | 5.89 → 13.28 | 5.89 → 13.11 | 565.49 → 753.48 | 5.91 → 16.45 |
+| Far Out | 1.41 → 2.54 | 1.41 → 2.54 | 135.72 → 143.14 | 1.42 → 3.32 |
 
 Over whole eclipses, in one-minute steps from P1 to P4 with the camera over the greatest-eclipse
 point in `fixed` at 3840×2160: the minutes the shadow is in frame, the peak and the mean frames per
@@ -425,12 +426,12 @@ minute while it is (today's rate in brackets):
 
 | View | 2024-04-08 (total) | 2026-08-12 (total) | 2023-10-14 (annular) |
 |---|---|---|---|
-| Whole Earth (2.92) | 253 min, peak 61.6, mean 12.1 | 190 min, peak 135.2, mean 19.6 | 280 min, peak 107.7, mean 12.1 |
-| Close-up (17.46) | 149 min, peak 29.7, mean 27.5 | 108 min, peak 437.7, mean 67.0 | 170 min, peak 42.4, mean 23.9 |
-| Horizon (55.95) | 127 min, peak 117.1, mean 66.6 | 96 min, peak 106.9, mean 63.5 | 153 min, peak 87.9, mean 59.6 |
-| Side View (5.89) | 251 min, peak 100.2, mean 19.4 | 190 min, peak 278.8, mean 41.4 | 268 min, peak 73.2, mean 15.1 |
-| Side View mirrored (5.89) | 240 min, peak 37.9, mean 15.8 | 184 min, peak 244.4, mean 36.9 | 279 min, peak 201.9, mean 21.3 |
-| Far Out (1.41) | 253 min, peak 30.2, mean 6.1 | 190 min, peak 64.1, mean 9.0 | 280 min, peak 53.3, mean 6.0 |
+| Whole Earth (2.92) | 253 min, peak 76.0, mean 12.8 | 191 min, peak 120.8, mean 19.4 | 280 min, peak 70.0, mean 11.9 |
+| Close-up (17.46) | 149 min, peak 29.7, mean 27.5 | 108 min, peak 397.7, mean 64.7 | 170 min, peak 44.5, mean 23.9 |
+| Horizon (55.95) | 127 min, peak 117.6, mean 66.7 | 96 min, peak 108.9, mean 63.7 | 153 min, peak 87.6, mean 59.6 |
+| Side View (5.89) | 252 min, peak 126.6, mean 20.3 | 191 min, peak 240.1, mean 40.2 | 268 min, peak 80.2, mean 15.3 |
+| Side View mirrored (5.89) | 239 min, peak 67.5, mean 16.0 | 185 min, peak 228.2, mean 36.3 | 279 min, peak 131.8, mean 20.7 |
+| Far Out (1.41) | 253 min, peak 39.4, mean 6.5 | 191 min, peak 57.0, mean 9.0 | 280 min, peak 35.9, mean 5.9 |
 
 The peaks are brief: they come where a contour point runs along the limb. Measured as the pacing
 tests measure (`tests/pacing/tst_eclipse.qml`, the time warp making each interval 100 ms), every
@@ -825,7 +826,7 @@ progress", in every view, at the solar notice's place (the two never coincide). 
 minute ticks in the same way, adds no timer and no update; measured through `WallpaperView` in Whole
 Earth and in the Earth & Moon view with the clock warped across U1 and U4 of 2025-03-14
 (`tests/pacing/tst_earthmoon.qml`), the notice appears at 05:10 UT (NASA's U1 05:09:33) and
-disappears at 08:48 UT (U4 08:47:48), with 3 and 2 updates per simulated minute, the views' rates with
+disappears at 08:49 UT (U4 08:47:48), with 3 and 2 updates per simulated minute, the views' rates with
 the minute ticks.
 
 **Night-side note.** With another body in "As seen from the Earth", while less than 6 % of its disc is
@@ -1289,7 +1290,7 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     draws nothing until the update on resume; a missing map logs one warning and costs no update.
   - **Notice:** through `WallpaperView` with the info line on (Prague, `fixed`, 3840×2160) in Whole
     Earth and in the Earth & Moon view, one simulated minute per 2 s across U1 and U4 of 2025-03-14:
-    the lunar-eclipse notice appears at 05:10:00 and disappears at 08:48:00 UT, at most 150 ms real
+    the lunar-eclipse notice appears at 05:10:00 and disappears at 08:49:00 UT, at most 150 ms real
     late, and the updates per simulated minute are `framesPerMinuteWithMinuteTicks` of the view's
     interval (3 in Whole Earth, 2 in the Earth & Moon view).
 - `tests/clouds/tst_liveclouds.qml` ([clouds.md](clouds.md#tests)) checks the cloud layer's share:

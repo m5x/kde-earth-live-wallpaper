@@ -1812,9 +1812,11 @@ eclipse and again on the same view with the `solarEclipse` input off:
   light (the pixels within 15 % of the lowest ratio, within 150 pixels of the published point). The
   ratio is taken of the light the eclipse term scales: the rim haze, which the shader adds after that
   term and which grows towards the horizon, is computed per pixel as `earth.frag` computes it and
-  removed from both grabs (blue channel). The umbra's centroid lies within 1.1 pixels of the
-  published point projected with `camera.mjs` in Whole Earth and within 2.8 pixels in Close-up (the
-  measured 1.07 and 2.71 pixels, the same in both orientations, rounded up at 0.1 pixel).
+  removed from both grabs (blue channel). The umbra's centroid lies within 1.3 pixels of the
+  published point projected with `camera.mjs` in Whole Earth and within 5.4 pixels in Close-up (the
+  measured 1.22 and 5.36 pixels, the same in both orientations, rounded up at 0.1 pixel). The bounds
+  include the shadow module's own along-track error against NASA's path
+  ([development.md](development.md#shadow-module)), not only the renderer's placement.
 - **Outside the penumbra nothing changes:** every fourth pixel in each direction whose shaded point
   lies more than 0.01 Earth radii outside the penumbral cone (the cone touching the Sun and the Moon
   externally) is identical in both grabs.

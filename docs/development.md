@@ -1216,9 +1216,13 @@ The Moon's position is `skyMatrix(t)ᵀ · moonPositionEarthFixed(t)` against th
 position; a planet's direction is `planetGeocentricJ2000` against the astrometric ICRF direction;
 the sub-Earth longitude is `bodyState(name, t, { lightTime: true }).earth.lon` against Horizons'
 observer sub-longitude, east-positive. The errors come from the instant taken as UT instead of TT
-(no ΔT), the Moon's truncated series, the Standish elements of table 1 without the outer planets'
-perturbation terms, the dropped periodic terms of the planets' rotation elements, and, with the
-light-time, the light-time computed from the model's own distance.
+(no ΔT), the Moon's truncated series, the Standish elements of table 1, the dropped periodic terms
+of the planets' rotation elements, and, with the light-time, the light-time computed from the
+model's own distance. Standish's table 2 (fitted to 3000 BC–3000 AD), with its b, c, s, f terms for
+Jupiter to Neptune, is further off at the same instants: Jupiter 8.95′, Saturn 20.79′, Uranus 8.52′,
+Neptune 2.06′ at most, with the Earth–Moon barycentre from either table. The light-time and ΔT
+change Jupiter's and Saturn's maxima by less than 0.16′, so their errors are those of the elements
+(one pixel at the largest focal length, 4030.6 px, is 0.85′).
 
 ### Horizons reference rows
 

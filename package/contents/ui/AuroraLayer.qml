@@ -16,8 +16,8 @@
 // greeter refuses non-local requests, and without a network). A local picture (localImage, a test
 // input) replaces the agent: its cap bound is read back from its grid rows with a hidden Canvas, it
 // has no Observation or Forecast Time and is never stale. Nothing is held while nothing is wanted.
-// Nothing is drawn from the picture yet. Time comes only from the scheduler's now(). See
-// docs/aurora-data.md.
+// The view's globe shader samples the committed picture (docs/renderer.md "Auroras"). Time comes only
+// from the scheduler's now(). See docs/aurora-data.md.
 pragma ComponentBehavior: Bound
 
 import QtQuick

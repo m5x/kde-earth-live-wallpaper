@@ -17,7 +17,9 @@ shadows, the sun glint on the oceans, the soft day/night transition with the twi
 night side with the city lights, the atmospheric rim haze on the lit side, the
 [cloud layer](#clouds) over the surface, and the [atmosphere glow](#atmosphere) around the globe.
 During a solar eclipse the Moon's umbra and penumbra darken the surface and the cloud shell
-([Solar eclipse](#solar-eclipse)); outside one a uniform flag skips the term. Where the cloud map comes from (live, bundled or none) is described in
+([Solar eclipse](#solar-eclipse)); outside one a uniform flag skips the term. With the auroras on
+and a fresh forecast committed, NOAA's aurora forecast lights the night side around the geomagnetic
+poles ([Auroras](#auroras)); otherwise a uniform flag skips that term too. Where the cloud map comes from (live, bundled or none) is described in
 [clouds.md](clouds.md). With another body shown instead of the Earth (the Moon or a planet,
 `EarthView.body`), `earth.frag`'s item is hidden and the body shader `shaders/body.frag` draws that
 body on its own item ([Other bodies](#other-bodies)).
@@ -34,8 +36,12 @@ body on its own item ([Other bodies](#other-bodies)).
 - `CloudLayer { objectName: "cloudLayer" }` ([clouds.md](clouds.md)), with two invisible cloud
   `Image`s, `"cloudMapImageA"` and `"cloudMapImageB"` (`mipmap: true`, `asynchronous: true`); the
   front one is the cloud map, a new map loads into the other and they swap once it is ready;
+- `AuroraLayer { objectName: "auroraLayer" }` ([aurora-data.md](aurora-data.md)), with two invisible
+  grid `Image`s, `"auroraImageA"` and `"auroraImageB"` (`mipmap: false`, `asynchronous: true`), outside
+  the window until one is committed, and the never-loaded `"auroraImageNone"`: the committed grid
+  picture, or that one while none is committed, is the aurora sampler's source;
 - `ShaderEffect { objectName: "earthEffect" }` with `blending: false`, which draws the globe, its
-  clouds and the atmosphere glow;
+  clouds, the atmosphere glow and the [auroras](#auroras);
 - two invisible `Image`s for [another body](#other-bodies), `"bodyMapImage"` (`mipmap: true`) and
   `"ringMapImage"` (`mipmap: false`, Saturn only), both `asynchronous: true` and with an empty source
   while the Earth is shown;
@@ -279,6 +285,8 @@ view, at the poles, at ±180° and for an empty rect or an item without area.
    is zero for fully covered pixels), and encoded to sRGB. With cloud, the encoded surface
    `encode(color · coverage)` is blended with the encoded cloud colour by the cloud alpha (see
    [Colour](#colour)), and the glow, for the uncovered part of the pixel, is added in linear light;
+   With `auroraOn` 1 the [aurora term](#auroras) is then added to the encoded colour, at both
+   output sites (globe pixels and glow-only pixels), clamped to 1;
    `fragColor = vec4(encoded, 1) · qt_Opacity`.
 
 ## Filtering
@@ -353,7 +361,11 @@ taps (1 wherever the footprint is within 1.25 : 1):
 | Background outside the effect rect | — | none (not drawn by the effect) | 0 |
 
 This is also the work with the cloud mode `off` (`cloudsOn` 0: no cloud sample anywhere). The
-[solar eclipse](#solar-eclipse) term samples no texture, during an eclipse or outside one.
+[solar eclipse](#solar-eclipse) term samples no texture, during an eclipse or outside one. The
+[aurora](#auroras) term, with `auroraOn` 1, adds to every region whose ray meets the aurora shell
+(globe, limb and glow-only pixels): no fetch on the day side (`sP ≥ 0.06`) and outside the cap, one
+fetch of the aurora picture on the night side inside the cap, and three where the grid's brightness
+is above the floor; with `auroraOn` 0 it adds none.
 
 With clouds (`cloudsOn` 1) the cloud map is sampled up to three times per pixel, each time only where
 it contributes:
@@ -531,7 +543,117 @@ eclipseCloud = 1 − 0.985 · hidden                             // at the cloud
 4. Outside an eclipse each term costs one uniform comparison and branch. During an eclipse, outside
 the penumbra the pre-test stops each term after 10 operations and 3 calls; inside the penumbra a
 globe pixel with the cloud shell does 68 operations and 25 calls for both terms. No texture is
-sampled. The compiled `earth.frag.qsb` is 15725 bytes.
+sampled. The compiled `earth.frag.qsb` is 21615 bytes.
+
+## Auroras
+
+Upstream's flat aurora on the Earth (`auroraMat` as `applyAurora` sets it up for the Earth: one shell,
+its front faces, additive blending, the colour `colorLow` of layer 0), drawn by `earth.frag`
+`auroraFlat()` from NOAA's OVATION grid ([aurora-data.md](aurora-data.md)). The grid and the ridge of
+both ovals come in one 361×185 picture of `aurora.mjs`, bound to the sampler `auroraMap` (binding 5).
+`d`, `tca` and `m` are the pixel's ray and its closest approach ([Per-pixel work](#per-pixel-work)),
+`t` in the noise arguments is `auroraTime`, and `noiseₙ` is upstream's value noise with its lattice
+wrapped in x after `n` cells:
+
+```
+R       = AURORA_RADIUS = 1.010                      // upstream's SphereGeometry(1.010, …)
+X       = camPos + (tca − sqrt(R² − m²)) · d          // the ray's near intersection with the shell
+P       = X / R,  sP = P · sunDir
+grid    = auroraMap at u = (lon + 0.5) / 361, v = (clamp(90 − lat, 0, 180) + 0.5) / 185   // bilinear
+I       = smoothstep(0.04, 0.45, grid)
+pole    = P · poleN > 0 ? poleN : poleS
+c       = acos(P · pole),  q1 = normalize(pole × (|pole.y| < 0.99 ? ŷ : x̂))
+φ       = atan(P · (pole × q1), P · q1)               // magnetic longitude
+mid, w  = ridge(φ), max(width, 0.012)                // two fetches of the ridge row, 16-bit mid
+s       = (φ + 0.004 t) / 2π                          // magnetic longitude in revolutions
+fold    = (noise₂₅(25 s + 0.04 t, 3.1) − 0.5) · 0.08 + (noise₆₉(69 s − 0.10 t, 7.7) − 0.5) · 0.014
+x       = c + fold − mid
+g1      = smoothstep(0.15, 0.45, noise₁₆(16 s + 1.7, 0.03 t))
+k1      = 0.45 + 1.2 · noise₁₂₆(126 s − 0.25 t, 0.4 t)²
+g2      = smoothstep(0.55, 0.8, noise₁₃(13 s + 5.3, 0.025 t))
+arc     = exp(−((x + 0.25 w) / 0.0016)²) · g1 · k1 + exp(−((x + w) / 0.0016)²) · g2 · 0.7
+diffuse = exp(−((x − 0.2 w) / (1.1 w))²)
+a       = I^0.7 · (0.12 · diffuse + 1.7 · arc) · (1 − smoothstep(−0.24, 0.06, sP))
+            · (1 + 0.8 · (1 − max(P · normalize(camPos − X), 0))³)   // night only, grazing boost
+aurora  = encode((0.08, 1.0, 0.32) · a · 0.55)        // upstream's colour and strength
+out     = min(encoded composite + aurora, 1)
+```
+
+- **Composition:** the term is added to the encoded output after the surface, the cloud shell and the
+  glow are composed, as upstream's additive blending adds the shell's sRGB-encoded colour to the
+  framebuffer. Both output sites carry it: globe pixels, antialiased limb pixels and glow-only pixels
+  (rays passing the Earth inside the shell), so the auroras cover the limb at full strength as
+  upstream's depth-tested front faces do. The shell lies inside `ATMOSPHERE_RADIUS`, so the globe's
+  item rectangle and the black early exit are those without auroras.
+- **Uniforms:** `auroraOn`, `poleN`, `poleS`, `auroraCapCos` and `auroraTime` come from `aurora.mjs`
+  `auroraUniforms`, evaluated by `EarthView` for the auroras input and the body as latched by the last
+  scheduler update, the committed grid (`AuroraLayer`, changed only by `commit()` in an update) and
+  the scheduler's instant, so no uniform changes outside a scheduler update. `auroraOn` is 1 only with
+  the auroras on, the Earth shown, a grid committed whose cap bound is not −2 (it has a cell of at
+  least 4 %) and which is fresh (the scheduler's clock at most 30 minutes past its Forecast Time; a
+  local test picture, without a Forecast Time, counts as fresh). Otherwise the term is skipped by one
+  uniform comparison at each output site: the instruction stream of every other pixel is the one
+  without auroras, so the picture is identical. `poleN` and `poleS` are `aurora.mjs`'s `POLE_N` and
+  `POLE_S` (upstream's geomagnetic poles, 80.8° N 72.6° W and 80.8° S 107.4° E), the poles the ridge is
+  computed around. `auroraCapCos` is the grid's cap bound while on, −2 while off.
+- **Early exits,** each before any fetch and each exact (the term is 0 there in upstream's shader
+  too): the ray misses the shell (`tca ≤ 0` or `m ≥ R`) or the camera is inside it (`|camPos| ≤ R`;
+  upstream draws the shell's front faces only, and `MIN_DISTANCE` 1.004 lets a camera come that close,
+  at `zoom · tan(fov / 2)` above 7.04); the day side, `sP ≥ 0.06`, where `dark` is exactly 0
+  (smoothstep's upper edge; upstream discards there); outside the cap, `max(P · poleN, P · poleS) <
+  auroraCapCos`: the cap bound includes `CAP_MARGIN_DEG` = 1.5°, one cell diagonal, so no bilinear
+  lookup outside it reaches a cell of at least 4 %, and below that byte (10) `I` is exactly 0. After
+  the grid fetch, `I < 0.002` returns 0, upstream's discard floor.
+- **Per pixel:** with the term off, one uniform comparison and no fetch. Rays that miss the shell, a
+  camera inside it, the day side and points outside the cap: no fetch. Below the floor: one fetch.
+  Above it: three fetches (the grid and the two ridge texels) and five noise calls of four hashes
+  each. Every fetch is a `textureLod` at level 0 (the picture has no mip chain).
+- **Deviations from upstream** ([decisions.md](decisions.md#auroras)): the pattern's noise is
+  periodic in magnetic longitude: each noise takes `n · s`, with `n` the integer nearest to upstream's
+  frequency per revolution (4, 11, 2.5, 20 and 2 per radian give 25, 69, 16, 126 and 13; the shader's
+  `AURORA_FOLD1_N`, `AURORA_FOLD2_N`, `AURORA_GAP1_N`, `AURORA_KNOT_N`, `AURORA_GAP2_N`), and its lattice
+  wraps after `n` cells, so magnetic longitude −180° and +180° give the same value; upstream's
+  `phi · 4` jumps there. Longitudes are looked up at texel centres, so cell L is sampled at longitude
+  L and column 360 (column 0 repeated) closes the 0°/360° seam; upstream's `fract(lon / 2π)` is half
+  a texel off. The phase `auroraTime` is the file's Observation Time modulo 3600 s (0 for a local
+  test picture), so the pattern stands still between two files and each file shows a new
+  arrangement; upstream advances it with the clock. Upstream draws the Earth's flat auroras on one
+  shell too (`applyAurora` shows only layer 0).
+- **Other views:** the Earth & Moon view draws the same term on its Earth with the same uniforms.
+  With another body or the Sun shown, the globe's effect is hidden, `auroraOn` is 0 and the layer holds
+  no grid; nothing is drawn.
+- **Precision:** the term is `highp` in every compiled target, as the whole shader is ([Shader
+  variants](#shader-variants)); the hash's `sin` takes arguments up to about 5·10⁵ (with `auroraTime`
+  up to 3600), which a `mediump` `sin` would destroy.
+
+**Cost per redraw.** Pixels and fetches of the term for one redraw, at 2026-12-22 01:30 UTC, from
+rays cast every fourth pixel in each direction over the globe's item and scaled up (a scratch model
+of the shader's exits, lookup and floor on `camera.mjs` and `aurora.mjs`; the counts are estimates at
+that resolution). The strong grid is upstream's `synthOvation(7)`, the weak one `synthOvation(2)`
+(peak 40 %). Landscape is 3840×2160, portrait 2160×3840; where one figure is given both orientations
+agree. Fetches per item pixel = (one-fetch pixels + 3 × pattern pixels) / item pixels:
+
+| View | Globe item | Shell pixels | One fetch, k = 7 | Fetches and pattern, k = 7 | Fetches per item pixel, k = 7 | k = 2 |
+|---|---|---|---|---|---|---|
+| Whole Earth over 52° N 75° W | 1386×1386 | 1437552 | 364720 | 195184 | 0.495 | 0.272 |
+| Whole Earth over Prague | 1386×1386 | 1437552 | 294960 | 162144 | 0.407 | 0.218 |
+| Horizon at Prague, landscape | 3840×1104 | 3391168 | 578256 | 2812912 | 2.127 | 0.265 |
+| Horizon at Prague, portrait | 2160×1944 | 3895072 | 1224576 | 2670496 | 2.200 | 0.186 |
+| Horizon at Tromsø (69.65° N 18.96° E), landscape | 3840×1104 | 3391168 | 3391168 | 0 | 0.800 | 0.897 |
+| Horizon at Tromsø, portrait | 2160×1944 | 3895072 | 3895072 | 0 | 0.928 | 0.928 |
+| Close-up at Tromsø, landscape | 3840×1527 | 4589120 | 3573968 | 647136 | 0.941 | 0.819 |
+| Close-up at Tromsø, portrait | 2160×2367 | 4823648 | 4445648 | 305568 | 1.049 | 1.259 |
+| Side View at Prague, landscape | 2262×2160 | 4463872 | 1109024 | 642768 | 0.622 | 0.316 |
+| Side View at Prague, portrait | 1422×2796 | 2987408 | 1142304 | 441040 | 0.620 | 0.415 |
+| Far Out at Prague | 672×672 | 336768 | 65216 | 36144 | 0.385 | 0.207 |
+| Earth & Moon, landscape | 678×678 | 341376 | 656 | 1888 | 0.014 | 0.000 |
+| Earth & Moon, portrait | 383×383 | 107984 | 192 | 576 | 0.013 | 0.000 |
+
+The worst case is Horizon looking at the lit oval: 2.2 fetches per item pixel and the pattern on up
+to 2.8 million pixels; from Tromsø, inside the strong oval's polar cap, the view looks into the cap,
+where the grid is below the floor, so every night-side pixel takes its one fetch and none the
+pattern. The compiled `earth.frag.qsb` is 21615 bytes, 15724 bytes measured the same way without
+the term.
 
 ## Lunar eclipse
 
@@ -1144,6 +1266,17 @@ full-resolution level only. The two Moons' map `Image`s load the same file and s
 with any other `Image` of it, so another effect's sampling of that texture must not reach them
 ([Render tests](#render-tests)).
 
+`earth.frag`'s aurora sampler binds only the aurora layer's own `Image`s (`AuroraLayer.front`): the
+committed grid picture, which no other sampler binds and whose textures all have the same filtering
+(`smooth: true`, `mipmap: false`), or, while no grid is committed, the never-loaded
+`auroraImageNone`, for which Qt binds its dummy texture. Qt creates that dummy once per material
+(`qsgrhishadereffectnode.cpp` `updateSampledImage`, `m_dummyTexture`) and gives it to every sampler of
+the material without a texture, so in the cloud mode `off` the aurora and the cloud sampler hold the
+same dummy. That cannot set a wrong filtering: its filtering (nearest, repeat) is set once, both
+bindings ask for it, and it is freed only with the material, so no freed texture's memory can come
+back under another filtering in one of the two bindings. A grid picture released by a commit or by
+leaving is no longer bound by any sampler when its texture is freed ([Textures](#textures)).
+
 ### The band flow
 
 With the band animation on (`EarthView.bandAnimation`, configuration entry `BandAnimation`,
@@ -1307,18 +1440,21 @@ while 2534 pixels around it gain light.
 
 ## Extension points
 
-Functions in `shaders/earth.frag` that carry an upstream term and return 1 outside it; they read no
-textures.
+Functions in `shaders/earth.frag` that carry an upstream term and return a neutral value outside it:
+the eclipse terms scale the light and return 1 and read no textures; the aurora term is added to the
+output, returns 0 and reads only the aurora sampler.
 
-| Function | Value outside an eclipse | Upstream term it carries |
+| Function | Value outside the term | Upstream term it carries |
 |---|---|---|
-| `eclipse(P)` | 1 | `moonShadow(vPos)`, the Moon's umbra and penumbra at the surface (scales the lit colour and the glint) |
-| `eclipseCloud(N)` | 1 | upstream's `occult()` term in the clouds' light, at the cloud shell |
+| `eclipse(P)` | 1 (no eclipse) | `moonShadow(vPos)`, the Moon's umbra and penumbra at the surface (scales the lit colour and the glint) |
+| `eclipseCloud(N)` | 1 (no eclipse) | upstream's `occult()` term in the clouds' light, at the cloud shell |
+| `auroraFlat(d, tca, m)` | `vec3(0)` (day side, outside the cap, below the floor, ray off the shell; not called with `auroraOn` 0) | `auroraMat` on the Earth's shell of radius 1.010, as `applyAurora` sets it up ([Auroras](#auroras)), added to the encoded output |
 
 ## Shader variants
 
 `shaders/earth.frag` is one shader: the [solar eclipse](#solar-eclipse) is switched by the uniform
-`eclipseOn`, not by a compiled variant, so no pipeline is compiled when an eclipse starts or ends.
+`eclipseOn` and the [auroras](#auroras) by the uniform `auroraOn`, not by compiled variants, so no
+pipeline is compiled when an eclipse starts or ends or a forecast is shown or removed.
 
 `shaders/body.frag`, next to it, is the body shader: it draws [the Moon of the night
 sky](#the-moon-and-the-planets), [the Earth & Moon view's Moon](#the-earth--moon-views-moon) and
@@ -1353,7 +1489,7 @@ ray–plane intersections all run at full precision; it carries `GL_EXT_shader_t
 `highp` in the same way: its GLSL 100 es variant declares `precision highp float` and `highp int`, so
 the granulation's phase (up to 1e5 s) and the arguments of the hash's `sin` keep full precision (a
 `mediump` `sin` of such arguments would destroy the hash); it carries `GL_EXT_shader_texture_lod`
-(`texture2DLodEXT` for the picture of the disc), its GLSL 120 variant `GL_ARB_shader_texture_lod`. The eclipse term is `highp` in every target of `earth.frag.qsb`: the GLSL 100 es variant declares
+(`texture2DLodEXT` for the picture of the disc), its GLSL 120 variant `GL_ARB_shader_texture_lod`. The eclipse and aurora terms are `highp` in every target of `earth.frag.qsb`: the GLSL 100 es variant declares
 `precision highp float` (and `highp int`), the GLSL 120 and 150 variants carry no precision
 qualifiers (their floats are full precision), and the SPIR-V has no `RelaxedPrecision` decoration.
 To repeat the check after `tools/build.sh`:
@@ -1464,22 +1600,23 @@ the frame, the night sky is switched off or another body is shown; its map stays
 apitrace trace on llvmpipe shows the night sky's Moon uploading its dummy texture with its first frame
 and keeping it in the Earth & Moon view (below).
 
-With the cloud mode `off` the Earth's `ShaderEffect` (`earthEffect`) binds its cloud sampler to a
-cloud `Image` without a source, so it holds Qt's 128×128 dummy texture there, one level of RGBA8,
-65536 bytes (0.07 MB). Measured with apitrace traces of a Whole Earth view on llvmpipe: in the cloud
-mode `off` the view uploads the three maps and, right after the normal-specular map, one 128×128
-texture with its first globe frame; in `bundled` it uploads the three maps and the cloud map and no
-128×128 texture. The Earth's dummy texture is created with the first frame that draws the Earth
-without a cloud map and, computed from the sources above, kept until the Earth's item has an empty
-rectangle or the view is destroyed. Measured, the traces keep it after a change from `off` to
-`bundled`, after a change from `bundled` to `off` and back, and while Mars and then the Sun are
-shown after the Earth was drawn with `off`. A return from another body to the Earth with a cloud map
-created none in three traced runs, which uploaded the three maps and the cloud map with the same
-frame; the view waits for a cloud map only before its first globe (`EarthView.texturesReady`), so a
-return whose cloud map loads after the three maps would draw the Earth without it until it is ready
-and create the dummy texture. Once the view has drawn the Earth with the cloud mode `off`, every total below
-that holds a cloud map, and every total of another body and of the Sun, is 65536 bytes (0.07 MB)
-higher. The dummy textures of the other bodies' and of the Sun's `ShaderEffect` are likewise kept
+The Earth's `ShaderEffect` (`earthEffect`) has two samplers that can be without a texture: the cloud
+sampler, bound to a cloud `Image` without a source in the cloud mode `off`, and the aurora sampler,
+bound to the never-loaded `auroraImageNone` while no aurora grid is committed (always with the
+auroras off, [Auroras](#auroras)). Qt gives both the material's one 128×128 dummy texture, one level
+of RGBA8, 65536 bytes (0.07 MB). Measured with apitrace traces of a 3840×2160 Whole Earth view on
+llvmpipe: with the auroras off, in the cloud mode `off` the view uploads the three maps and one
+128×128 texture with its first globe frame, shared by both samplers, and in `bundled` the three maps,
+the cloud map and one 128×128 texture; in `bundled` with a grid committed by the first globe frame it
+uploads no 128×128 texture. The Earth's dummy texture is created with the first frame that draws the
+Earth without a cloud map or without a committed grid and, computed from the sources above, kept
+until the Earth's item has an empty rectangle or the view is destroyed. Measured, the traces keep it
+after a change from `off` to `bundled`, after a change from `bundled` to `off` and back, while Mars
+and then the Sun are shown after the Earth was drawn with `off`, and after a grid is committed; a
+grid released by switching the auroras off creates it with the next frame. The wallpaper does not
+set the auroras, so every view that has drawn the Earth holds it. Once the view holds the Earth's
+dummy texture, every total below that holds a cloud map, and every total of another body and of the
+Sun, is 65536 bytes (0.07 MB) higher. The dummy textures of the other bodies' and of the Sun's `ShaderEffect` are likewise kept
 after their body is left (below): once the view has drawn a body without rings, and once it has
 drawn the Sun without a picture, every total below that holds the Earth's maps is 65536 bytes
 (0.07 MB) higher for each, 131072 bytes (0.13 MB) with both.
@@ -1532,8 +1669,8 @@ The view's totals per screen, with one Moon dummy texture:
 After a switch from a view whose night-sky Moon was drawn, both Moons' dummy textures are held with
 the night sky on, 65536 bytes more: at most 120961464 bytes (121.0 MB) with the bundled or a
 2048×1024 live map, the Milky Way map and the constellations. All are within the 125 MB budget, by
-4.1 MB at the least with one dummy texture and 4.0 MB with both; the Earth's dummy texture, when the
-view has drawn the Earth with the cloud mode `off`, adds 0.07 MB more, at most 121027000 bytes
+4.1 MB at the least with one dummy texture and 4.0 MB with both; the Earth's dummy texture, when
+held (above), adds 0.07 MB more, at most 121027000 bytes
 (121.0 MB), within the budget by 4.0 MB, and the bodies' and the Sun's, when held (above), 0.13 MB
 more, at most 121158072 bytes (121.2 MB), within the budget by 3.8 MB. Leaving the view clears its
 map's source and releases its Moon's dummy texture; back in a close view the totals are those above:
@@ -1579,8 +1716,8 @@ keeps it until its item has an empty rectangle or the view is destroyed. Measure
 of a Whole Earth view on llvmpipe: Mars uploads one 128×128 texture right after its map with its
 first frame; Saturn shown first uploads none; Jupiter after Mars uploads no second one; Saturn after
 Mars holds the dummy texture next to its ring strip; the Sun and the Earth shown afterwards keep it,
-and the view's destruction deletes it. Once the view has drawn the Earth with the cloud mode `off` it also
-keeps the Earth's dummy texture, and once it has drawn the Sun without a picture the Sun's (below),
+and the view's destruction deletes it. Once the view has drawn the Earth without a cloud map or without an
+aurora grid it also keeps the Earth's dummy texture, and once it has drawn the Sun without a picture the Sun's (below),
 each 65536 bytes (0.07 MB) more than each total below; Saturn's totals are 65536 bytes higher too
 once a body without rings has been drawn. With all of them held, the totals with the Milky Way map
 and the constellations are at most 51121928 bytes (51.1 MB) for the Moon, Mars and Jupiter,
@@ -1601,8 +1738,8 @@ the night sky on before the first dark update 1485960 bytes (1.49 MB), with the 
 picture and, computed from the sources above, keeps it until its item has an empty rectangle or the
 view is destroyed. Measured with apitrace traces of a Whole Earth view on llvmpipe: the Sun uploads
 one 128×128 texture with its first frame, shown first or after Mars; Mars and the Earth shown
-afterwards keep it, and the view's destruction deletes it. Once the view has drawn the Earth with the
-cloud mode `off`, the Earth's dummy texture, and once it has drawn a body without rings, the
+afterwards keep it, and the view's destruction deletes it. Once the view has drawn the Earth without a
+cloud map or without an aurora grid, the Earth's dummy texture, and once it has drawn a body without rings, the
 bodies' (above), each add 65536 bytes (0.07 MB) to each of the Sun's totals: with both, at most
 196608 bytes (0.20 MB) with the night sky off, 1617032 bytes (1.62 MB) before the first dark update
 and 2188380 bytes (2.19 MB) with the constellations. [The live image](sun-image.md) is not waited
@@ -1660,7 +1797,7 @@ before the first dark update while the Moon map is not loaded and the constellat
 0.5 MB; 125.02 MB with the constellations' larger measured glyph cache) and is above it with the
 Milky Way map or the Moon map loaded (127.3 MB with the Moon alone, 128.6 MB with the Milky Way
 map, 132.1 MB with both and the constellations); every other peak is above the same budgets as the
-peak it raises. Once the view has drawn the Earth with the cloud mode `off`, the Earth's dummy texture
+peak it raises. Once the view holds the Earth's dummy texture (above), it
 raises each peak by 0.07 MB: the swap from the bundled to a 2048×1024 live map peaks at 123.1 MB,
 within the 125 MB budget by 1.9 MB, and at 124.5 MB before the first dark update while the Moon map
 is not loaded and the constellations are off, within it by 0.5 MB, and in the Earth & Moon view at 126.0 MB with the night sky off, above the budget by 1.0 MB;
@@ -1671,6 +1808,58 @@ live map peaks at 123.2 MB (123229532 bytes), within the 125 MB budget by 1.8 MB
 constellations are off, within it by 0.4 MB, and in the Earth & Moon view at 126.1 MB (126091272
 bytes) with the night sky off, above the budget by 1.1 MB; no peak crosses a budget. When the GPU
 memory is actually released is to be confirmed on real hardware.
+
+The [auroras](#auroras) add, while a grid is committed, its picture; without a grid the aurora
+sampler holds the Earth's dummy texture (above), shared with the cloud sampler in the cloud mode
+`off`:
+
+| Aurora item | Size | Bytes |
+|---|---|---|
+| Grid picture (`aurora.mjs`, `mipmap: false`) | 361×185, RGBA8, 1 level | 267140 (0.27 MB) |
+| Without a grid: the Earth's dummy texture | 128×128, RGBA8, 1 level | 65536 (0.07 MB) |
+| Qt Quick's texture atlas, when the grid allocates it (below) | 4096×4096, RGBA8, 1 level | 67108864 (67.1 MB) |
+
+Measured with apitrace traces of a 3840×2160 Whole Earth view on llvmpipe, the grid is one
+`glTexImage2D(GL_RGBA, 361, 185)` of one level. Its picture is small enough for Qt Quick's texture
+atlas (`qquickpixmapcache.cpp` `QQuickDefaultTextureFactory::createTexture`, `TextureCanUseAtlas`;
+`qsgrhiatlastexture.cpp`: the atlas is the next power of two of the window's size, at least 512, and
+takes images up to half of it), so Qt uploads it into the atlas first and the `ShaderEffect` takes
+its own copy (`removedFromAtlas`, a `glCopyTexSubImage2D` out of the atlas). The atlas is one texture,
+4096×4096 RGBA8 for a window larger than 2048 pixels on a side, allocated by the first such image of
+the window and kept until the window is destroyed. The traces show it allocated by the grid in a view
+with the night sky off, by the star table (`star-table.png`) with the night sky on, the grid then
+taking a region of the same atlas, and in the Earth & Moon view by the view's Moon map before the
+grid. No other total in this section counts the atlas.
+
+A committed grid's own texture is kept after a newer grid is committed or the grid is released
+(auroras off, another body shown): the released picture stays in Qt Quick's pixmap cache, whose
+unreferenced entries expire by a 30 s timer that removes a quarter of their cost per tick
+(`qquickpixmapcache.cpp`, `CACHE_EXPIRE_TIME`), and its texture is deleted with the next frame after
+that. Measured, the old grid's texture was deleted 35 to 40 s after the commit; each commit allocates
+the new grid's texture and a new region of the atlas. The commit peak is therefore 2 × 267140 =
+534280 bytes (0.53 MB) for up to about a minute, once per file (every 30 minutes at the most). The
+totals per screen with a grid committed and the Earth's dummy texture held, without and with the
+atlas:
+
+| Case | With the grid | During a commit | With the atlas the grid allocates | During a commit, with the atlas |
+|---|---|---|---|---|
+| Night sky off, cloud mode `off` | 100995976 (101.0 MB) | 101263116 (101.3 MB) | 168104840 (168.1 MB) | 168371980 (168.4 MB) |
+| Night sky off, bundled or 2048×1024 live map | 112180788 (112.2 MB) | 112447928 (112.4 MB) | 179289652 (179.3 MB) | 179556792 (179.6 MB) |
+| Night sky off, close views, 4096×2048 live map | 145735220 (145.7 MB) | 146002360 (146.0 MB) | 212844084 (212.8 MB) | 213111224 (213.1 MB) |
+| Largest total of views up to zoom 1.5 (above: 121092536) | 121359676 (121.4 MB) | 121626816 (121.6 MB) | the star table's atlas, not counted | |
+| Largest total of close views (above: 154646968) | 154914108 (154.9 MB) | 155181248 (155.2 MB) | the star table's atlas, not counted | |
+| Earth & Moon view, largest (above: 121158072) | 121425212 (121.4 MB) | 121692352 (121.7 MB) | the Moon map's atlas, not counted | |
+
+Without the atlas every case is within its budget except the commit peak of the largest close-view
+total, 155.2 MB, above the 155 MB budget by 0.18 MB for that minute; the largest totals of views up
+to zoom 1.5 keep 3.6 MB (3.4 MB during a commit) and the close views 0.09 MB. With the atlas the grid
+allocates in a view with the night sky off, the totals are 168.1 to 212.8 MB, above both budgets
+(by 54.3 MB with the bundled map, against 125 MB, and by 57.8 MB in close views, against 155 MB).
+The largest totals above hold the night sky, whose star table has allocated the same atlas already,
+so they are 67.1 MB higher with it counted, with or without the auroras. The cloud swap peaks above
+are 0.27 MB higher while a grid is committed (123.5 MB, 124.9 MB and 126.4 MB for the three peaks with
+every dummy texture held). In main memory the pixmap cache keeps each committed picture decoded,
+267140 bytes, once per process, and a released one until it expires.
 
 In the process's main memory, Qt Quick's pixmap cache keeps the decoded image of each map an `Image`
 shows (one byte per pixel for a greyscale JPEG: 2 MiB for 2048×1024, 8 MiB for 4096×2048), once per
@@ -1855,6 +2044,56 @@ eclipse and again on the same view with the `solarEclipse` input off:
 Each frame is grabbed once more with the shipped maps, without assertions. All grabs are saved in
 `build/render/eclipse-4k/` (not compared with references) for viewing on the 4K screens. The window
 is 3840×3840, so `tools/render-test.sh` gives its Xvfb display a 3840×3840 screen.
+
+`tests/render/tst_aurora.qml` asserts the [auroras](#auroras) at 4K: 3840×2160 and 2160×3840 frames
+at 2026-12-22 01:30 UTC with the shipped maps, `motion: "fixed"`, a frozen clock, the cloud mode
+`off` unless a case selects `bundled`, and the night sky, the solar eclipse and the Sun's live image
+off. The grids are local pictures (`auroraGridImage`) of upstream's `synthOvation`: an empty grid and
+the strong `synthOvation(7)` (the oval at the geomagnetic colatitude 31.9°, 3.34° wide, peak 100 %);
+every view's forecast URL is `127.0.0.1:9`, where nothing listens. One view per case and orientation
+walks the states off (`auroras` false), empty grid, no grid (auroras on) and strong grid. The views:
+whole-Earth night over 52° N 75° W, Horizon night at Madrid (40.42° N 3.70° W; from Prague the
+portrait frame shows neither a lit limb pixel nor the seam meridians) and a day view over 20° S
+155° E, with their places at the frame centre and the ovals off it.
+
+- **Off identity:** in the three views and in the whole-Earth night view with the bundled clouds, the
+  grabs with the empty grid and with no grid equal the grab with the auroras off in every pixel, and
+  `auroraOn` is 0; the empty grid's cap bound is −2.
+- **Strong grid:** `auroraOn` is 1 and the cap bound is the fixture's. Of every fourth pixel in each
+  direction, a pixel differing from the off grab by more than 2 in a channel is changed; for each
+  changed pixel the shell point of its centre's ray and of its four neighbours' rays (the pixel's
+  footprint) is computed with `camera.mjs`. No changed pixel has its whole footprint on the day side
+  (`sP ≥ 0.06`) or outside the cap, and every changed pixel's ray meets the shell. In the night views
+  at least half the measured count of changed pixels lies in the projected oval (within its width of
+  the oval's colatitude, `dark ≥ 0.5`): 3087 in whole-Earth night (6174 measured with clouds, 6196
+  without) and 12818 in Horizon night (25636 measured in portrait, 37485 in landscape). In Horizon
+  night every pixel near the limb is checked too: antialiased limb pixels (`0 < coverage < 1`) and
+  glow-only pixels are lit (measured 1739 and 76237 in landscape, 750 and 26363 in portrait).
+- **After the composite:** in whole-Earth night the increment of the strong grid over the off grab is
+  the same with full bundled cloud cover (`clouds-full.png`) and without clouds, within 1 level per
+  channel, wherever the strong pixel is below 250 in every channel and the green increment is at
+  least 3 (7063 sampled pixels; the largest difference measured is 1).
+- **Seams:** in Horizon night, the auroras' luminance increment is compared across magnetic
+  longitude ±180° of the north oval (at geomagnetic colatitudes across the oval every 0.01°) against
+  ±170° and ±175°, and across geographic longitude 0°/360° (latitudes 40° to 80° N every 0.01°)
+  against ±5° and ±10°. Each pair of points straddles the line at the same colatitude or latitude, 2
+  pixels to either side of it on screen, bilinear in the grab; the mean difference over pairs with an
+  increment of at least 1 level is at most twice the largest control's, or 1 level. Measured: 0.31
+  against 0.73 (magnetic) and 0.43 against 0.46 (geographic). The rule is checked against broken
+  shaders: upstream's non-periodic noise gives 34.71 at the magnetic seam (limit 2.66), and a grid
+  lookup clamped at column 359 gives 1.36 at 0° (limit 1.00); a floor of 4 levels, as in
+  `tst_earthview.qml`, would pass the second.
+- **Earth & Moon view:** with the strong grid the view changes pixels (at least half the measured 55
+  in landscape and 15 in portrait), all inside the globe's item, on the night side and inside the cap,
+  computed with the view's own camera; its `auroraOn`, `auroraCapCos` and `auroraTime` equal a
+  whole-Earth view's with the same grid.
+- **Other bodies:** with Mars and with the Sun shown and the strong grid set, the grab with the
+  auroras on equals the one with them off, the globe's effect is hidden, `auroraOn` is 0 and no grid
+  is held.
+
+The reference case `aurora-whole-earth-night` (whole-Earth night with the strong grid at 320×180 and
+180×320) is compared like the others. The 4K grabs of whole-Earth night and Horizon night with the
+strong grid are saved in `build/render/aurora-4k/` (not compared) for viewing on the 4K screens.
 
 `tests/render/tst_starfield.qml` asserts the [star field](#night-sky) in a 960×540 landscape and a
 540×960 portrait frame with the real textures, the cloud mode `off`, `motion: "fixed"` and a frozen

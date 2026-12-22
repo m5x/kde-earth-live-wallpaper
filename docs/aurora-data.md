@@ -22,7 +22,9 @@ Three files implement it:
   double buffer that the scheduler's updates commit ([Swap and redraw](#swap-and-redraw)).
 
 `EarthView`'s `auroras` is off by default and the wallpaper does not set it, so the installed
-wallpaper requests nothing from NOAA. Nothing is drawn from the grid yet.
+wallpaper requests nothing from NOAA. The globe's shader draws the auroras from the committed grid
+([renderer.md](renderer.md#auroras)); the picture's GPU memory is counted in
+[renderer.md](renderer.md#textures).
 
 ## The file
 
@@ -96,7 +98,9 @@ BGR rows padded to 4 bytes, 200594 bytes), as a `data:image/bmp;base64,…` URL 
 | 181, 182 | The ridge of the north and the south oval: columns 1 … 256 hold the magnetic longitudes 0 … 255, column 0 holds 255 and column 257 holds 0 (their wrapped neighbours). The mid colatitude is 16 bits over 0 … 60° in R (high byte) and G (low byte), the width 8 bits over 0 … 12° in B. Columns 258 … 360 are 0. |
 | 183, 184 | The smoothed peak of the north and the south oval, round(peak · 255) in R = G = B, in the same columns. |
 
-Opaque 24-bit pixels reach the GPU unchanged (no premultiplication).
+Opaque 24-bit pixels reach the GPU unchanged (no premultiplication). How the shader samples the
+picture is described in [renderer.md](renderer.md#auroras), its texture and the texture atlas it passes
+through in [renderer.md](renderer.md#textures).
 
 `textureFromText` runs the whole path and returns `{ url, observationMs, forecastMs, capCos, max }`,
 a small plain object a `WorkerScript` message carries; `max` is the largest cell value.
@@ -196,7 +200,9 @@ its removal one update; a 304, a failure (which keeps the grid shown) or a timer
 While the view is paused nothing is drawn: a picture that becomes ready then is committed by the
 update of the resume. `EarthView`'s read-only `auroraGridShown`, `auroraCapBound`,
 `auroraObservationMs` and `auroraGridSource` follow the committed picture, so they change only with
-the scheduler's updates. Nothing samples the picture yet: the shader term is the next task's.
+the scheduler's updates. The globe's shader samples the committed picture
+([renderer.md](renderer.md#auroras)); a released picture's texture is kept until Qt Quick's pixmap cache
+drops it ([renderer.md](renderer.md#textures)).
 
 ### The lock screen and no network
 

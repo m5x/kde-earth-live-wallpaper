@@ -3,7 +3,8 @@
 // the failures for a missing cell, a duplicate cell and garbage), upstream's quantisation, the
 // 361 × 185 picture layout read back by a BMP decoder written here, the ridge against an independent
 // computation from the analytic oval, the cap bound against the spherical law of cosines, the
-// staleness rule, the agent's fetch policy with fake views on a simulated clock, and the requests and
+// staleness rule, the shader's uniforms (when the term is on, the cap, the phase, the poles), the
+// agent's fetch policy with fake views on a simulated clock, and the requests and
 // bytes per day under adversarial server behaviour. Expected values are derived here from the policy
 // constants and from the synthetic files of aurora-fixtures.mjs.
 import { test } from "node:test";
@@ -317,6 +318,84 @@ test("a forecast is fresh until its Forecast Time plus 30 minutes", () => {
     assert.equal(aurora.fresh(NaN, F), false);
     assert.equal(aurora.fresh(undefined, F), false);
     assert.equal(aurora.staleAt(F), F + 30 * MIN);
+});
+
+// --- The shader's uniforms ----------------------------------------------------------------------
+
+const OBSERVATION_MS = Date.UTC(2026, 11, 22, 1, 28);
+const FORECAST_MS = Date.UTC(2026, 11, 22, 2, 45);
+const K7_CAP = aurora.capCos(aurora.parseOvation(K7_TEXT).values);
+
+// A state in which the term is on: the k = 7 grid committed, fresh at an instant before its Forecast Time.
+function onState(changes) {
+    return Object.assign({
+        auroras: true, body: "earth", gridShown: true, capBound: K7_CAP,
+        observationMs: OBSERVATION_MS, forecastMs: FORECAST_MS, timeMs: Date.UTC(2026, 11, 22, 1, 30)
+    }, changes);
+}
+
+function unitAt(v, lat, lon) {
+    const la = lat * DEG, lo = lon * DEG;
+    assert.ok(Math.abs(Math.hypot(v.x, v.y, v.z) - 1) < 1e-12, "unit length");
+    assert.ok(Math.abs(v.x - Math.cos(la) * Math.cos(lo)) < 1e-12);
+    assert.ok(Math.abs(v.y - Math.sin(la)) < 1e-12);
+    assert.ok(Math.abs(v.z + Math.cos(la) * Math.sin(lo)) < 1e-12);
+}
+
+test("uniforms: a fresh grid with a real cap bound switches the term on with its bound", () => {
+    assert.ok(K7_CAP > -2 && K7_CAP < 1, "the k = 7 grid has a cap bound");
+    const u = aurora.auroraUniforms(onState({}));
+    assert.equal(u.auroraOn, 1);
+    assert.equal(u.auroraCapCos, K7_CAP);
+    assert.deepEqual(Object.keys(u).sort(), ["auroraCapCos", "auroraOn", "auroraTime", "poleN", "poleS"]);
+});
+
+test("uniforms: each single condition flipped switches the term off", () => {
+    const off = [
+        { auroras: false },
+        { body: "mars" },
+        { body: "moon" },
+        { body: "sun" },
+        { gridShown: false },
+        { capBound: -2 },
+        { capBound: NaN },
+        { timeMs: FORECAST_MS + 30 * MIN + 1 }
+    ];
+    for (const change of off) {
+        const u = aurora.auroraUniforms(onState(change));
+        assert.equal(u.auroraOn, 0, JSON.stringify(change));
+        assert.equal(u.auroraCapCos, -2, JSON.stringify(change));
+    }
+    // At exactly the freshness limit the term is still on, as fresh() is.
+    assert.equal(aurora.auroraUniforms(onState({ timeMs: FORECAST_MS + 30 * MIN })).auroraOn, 1);
+    assert.equal(aurora.fresh(FORECAST_MS, FORECAST_MS + 30 * MIN), true);
+});
+
+test("uniforms: the phase is the Observation Time modulo 3600 s and nothing else", () => {
+    assert.equal(aurora.PHASE_PERIOD_S, 3600);
+    const a = aurora.auroraUniforms(onState({ timeMs: Date.UTC(2026, 11, 22, 1, 30) }));
+    const b = aurora.auroraUniforms(onState({ timeMs: Date.UTC(2026, 11, 22, 2, 30) }));
+    assert.equal(a.auroraTime, 1680);
+    assert.equal(b.auroraTime, 1680);
+    assert.equal(b.auroraOn, 1);
+    assert.equal(aurora.auroraUniforms(onState({ observationMs: Date.UTC(2026, 11, 22, 1, 58, 30) })).auroraTime, 3510);
+    // Off, the phase still follows the file alone.
+    assert.equal(aurora.auroraUniforms(onState({ auroras: false })).auroraTime, 1680);
+});
+
+test("uniforms: a local picture (no Observation or Forecast Time) has phase 0 and is never stale", () => {
+    const u = aurora.auroraUniforms(onState({ observationMs: NaN, forecastMs: NaN, timeMs: Date.UTC(2030, 0, 1) }));
+    assert.equal(u.auroraTime, 0);
+    assert.equal(u.auroraOn, 1);
+    assert.equal(aurora.auroraUniforms(onState({ observationMs: NaN, forecastMs: NaN, capBound: -2 })).auroraOn, 0);
+});
+
+test("uniforms: the poles are unit vectors at 80.8° N 72.6° W and 80.8° S 107.4° E", () => {
+    const u = aurora.auroraUniforms(onState({ auroras: false }));
+    unitAt(u.poleN, 80.8, -72.6);
+    unitAt(u.poleS, -80.8, 107.4);
+    assert.equal(u.poleN, aurora.POLE_N_VEC);
+    assert.equal(u.poleS, aurora.POLE_S_VEC);
 });
 
 test("the constants", () => {
@@ -752,6 +831,7 @@ test("no clock is read: Date.now and argument-less Date throw while the agent an
         globalThis.Date = ClocklessDate;
         RealDate.now = ClocklessDate.now;
         const t = aurora.textureFromText(K7_TEXT);
+        aurora.auroraUniforms(onState({}));
         const agent = aurora.createAgent({ random: () => 0.37 });
         const a = makeView(agent, "a");
         join(agent, a, T0);

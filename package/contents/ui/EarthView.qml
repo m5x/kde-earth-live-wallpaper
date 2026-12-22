@@ -51,8 +51,10 @@
 // (docs/renderer.md "The Sun").
 // With the auroras on (auroras; off here, and the wallpaper does not set it), the AuroraLayer child
 // fetches NOAA's OVATION aurora forecast while the Earth's maps are requested and holds its grid
-// picture, committed only by the scheduler's updates; nothing is drawn from it yet
-// (docs/aurora-data.md).
+// picture, committed only by the scheduler's updates (docs/aurora-data.md). The globe's effect draws
+// the auroras from the committed grid while the auroras are on, a fresh grid with a cell of at least
+// 4 % is committed and the Earth is shown, also in the Earth & Moon view (aurora.mjs auroraUniforms,
+// latched with each scheduler update; docs/renderer.md "Auroras").
 // JavaScript runs only when an input changes and during a camera flight, never per frame
 // otherwise. See docs/renderer.md and docs/pacing.md.
 pragma ComponentBehavior: Bound
@@ -131,8 +133,8 @@ Item {
     // NOAA's aurora forecast (docs/aurora-data.md): with the Earth shown and this on, the OVATION grid
     // is fetched (one conditional GET per 30-minute window) and its picture held for the shader. Off
     // by default, so that a bare EarthView never contacts NOAA; the wallpaper does not set it. The
-    // grid, live or local, is held only while the Earth's maps are requested with this on. Nothing is
-    // drawn from it yet.
+    // grid, live or local, is held only while the Earth's maps are requested with this on, and the
+    // globe draws the auroras from it (docs/renderer.md "Auroras").
     property bool auroras: false
     // Test inputs: the forecast's URL, a local grid picture in place of the forecast (a 361 × 185
     // picture as aurora.mjs encodes it; its cap bound is read back from it, it has no Observation Time
@@ -299,6 +301,18 @@ Item {
     readonly property var shadowGeometry: priv.solarEclipseActive && priv.body === "earth" && isFinite(scheduler.timeMs)
         ? Shadow.shadowGeometry(scheduler.timeMs) : null
     readonly property var eclipseUniforms: Shadow.eclipseUniforms(root.shadowGeometry)
+    // The shader's aurora uniforms (aurora.mjs auroraUniforms) for the auroras input and the body as
+    // of the last scheduler update, the committed grid (changed only by the layer's commit() in an
+    // update) and the scheduler's instant: every input changes only within a scheduler update.
+    readonly property var auroraUniforms: Aurora.auroraUniforms({
+            auroras: priv.aurorasActive,
+            body: priv.body,
+            gridShown: auroraLayer.gridShown,
+            capBound: auroraLayer.capBound,
+            observationMs: auroraLayer.observationMs,
+            forecastMs: auroraLayer.forecastMs,
+            timeMs: scheduler.timeMs
+        })
     // The Earth's shadow at the Moon for the scheduler's instant (shadow.mjs lunarShadowGeometry):
     // null with the lunar-eclipse input off as of the last scheduler update, before the first
     // update, or while no Moon is drawn (with the Earth: the night sky off and not the Earth & Moon
@@ -357,14 +371,15 @@ Item {
         // disc in each update, before the interval is computed).
         sunGranulation: priv.sunImageDiscShown === null
 
-        // One frame per update. The night sky, the constellations, the eclipses, the Earth &
-        // Moon view's Moon and the body follow the nightSky, skyLabels, solarEclipse, lunarEclipse,
-        // view and body inputs only here, so a change while paused draws nothing until the next
+        // One frame per update. The night sky, the constellations, the eclipses, the auroras, the
+        // Earth & Moon view's Moon and the body follow the nightSky, skyLabels, solarEclipse,
+        // lunarEclipse, auroras, view and body inputs only here, so a change while paused draws nothing until the next
         // update.
         onFrameRequested: {
             root.latchBody();
             priv.solarEclipseActive = root.solarEclipse;
             priv.lunarEclipseActive = root.lunarEclipse;
+            priv.aurorasActive = root.auroras;
             priv.nightSkyActive = root.nightSky;
             priv.skyLabelsActive = root.skyLabels;
             priv.earthMoonActive = scheduler.earthMoonActive;
@@ -402,6 +417,8 @@ Item {
         // The lunarEclipse input as of the last scheduler update: whether the Earth's shadow at the
         // Moon is computed.
         property bool lunarEclipseActive: false
+        // The auroras input as of the last scheduler update: whether the globe draws the auroras.
+        property bool aurorasActive: false
         // Whether the last scheduler update showed the Earth & Moon view: the view's Moon map is
         // loaded and its Moon drawn only then.
         property bool earthMoonActive: false
@@ -679,6 +696,15 @@ Item {
         property real sunRadius: root.eclipseUniforms.sunRadius
         property real eclipseOn: root.eclipseUniforms.eclipseOn
         property real eclipseCos: root.eclipseUniforms.eclipseCos
+        // The auroras: the committed grid picture (only the aurora layer's own Images, never a map of
+        // another sampler; without a grid a never-loaded Image, for which Qt binds its dummy texture)
+        // and its uniforms.
+        property Image auroraMap: auroraLayer.front
+        property real auroraOn: root.auroraUniforms.auroraOn
+        property vector3d poleN: root.vector3(root.auroraUniforms.poleN)
+        property vector3d poleS: root.vector3(root.auroraUniforms.poleS)
+        property real auroraCapCos: root.auroraUniforms.auroraCapCos
+        property real auroraTime: root.auroraUniforms.auroraTime
     }
 
     // The night sky over the globe (NightSky.qml), loaded only while the night sky is on as of

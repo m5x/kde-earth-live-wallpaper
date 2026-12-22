@@ -10,7 +10,8 @@
 // minutes past its Forecast Time. It reads no clock, does no I/O and uses no QML globals: the layer
 // passes the scheduler's instant into every call and performs the requests the agent asks for
 // through the callbacks it registered, and aurora-worker.mjs runs the request, the parsing and the
-// encoding in a WorkerScript. See docs/aurora-data.md.
+// encoding in a WorkerScript. auroraUniforms gives the globe shader's aurora uniforms for a scheduler
+// update (docs/renderer.md "Auroras"). See docs/aurora-data.md.
 //
 // The forecast is published by NOAA's Space Weather Prediction Center (SWPC),
 // https://services.swpc.noaa.gov/json/ovation_aurora_latest.json.
@@ -82,6 +83,15 @@ export const RIDGE_WIDTH_SCALE = 12 * DEG;
 export const IMAGE_MIME = "image/bmp";
 
 const CELLS = GRID_W * GRID_H;
+
+function poleVector(pole) {
+    const v = latLonToVec(pole[0], pole[1]);
+    return freeze({ x: v[0], y: v[1], z: v[2] });
+}
+
+/** POLE_N and POLE_S as unit Earth-fixed vectors { x, y, z }. */
+export const POLE_N_VEC = poleVector(POLE_N);
+export const POLE_S_VEC = poleVector(POLE_S);
 
 function clampPercent(v) {
     return Math.max(0, Math.min(100, v));
@@ -372,6 +382,42 @@ export function textureFromText(text) {
         forecastMs: parsed.forecastMs,
         capCos: capCos(parsed.values),
         max: parsed.max
+    };
+}
+
+// --- The shader's uniforms ------------------------------------------------------------------------
+
+/** The pattern's phase is the file's Observation Time modulo this, seconds. */
+export const PHASE_PERIOD_S = 3600;
+
+/**
+ * The globe shader's aurora uniforms (shaders/earth.frag, docs/renderer.md "Auroras") for the state
+ * of one scheduler update: { auroras, body, gridShown, capBound, observationMs, forecastMs, timeMs },
+ * the auroras input and the body as latched by the update, the committed grid's facts (AuroraLayer:
+ * gridShown, capBound as capCos, Observation and Forecast Time in ms) and the update's instant.
+ * Returns { auroraOn, poleN, poleS, auroraCapCos, auroraTime }:
+ * - auroraOn 1 only with the auroras on, the Earth shown, a grid committed whose cap bound is not −2
+ *   (a cell of at least SPOT_MIN %) and which is fresh at timeMs (fresh; a non-finite Forecast Time,
+ *   a local picture, counts as fresh); otherwise 0;
+ * - poleN, poleS the geomagnetic poles POLE_N and POLE_S as unit Earth-fixed vectors { x, y, z }
+ *   (astronomy.mjs latLonToVec's layout), the poles the ridge is computed around;
+ * - auroraCapCos the cap bound while on, −2 (no point passes the cap) while off;
+ * - auroraTime the pattern's phase, seconds: the Observation Time modulo PHASE_PERIOD_S, 0 for a
+ *   non-finite Observation Time. It depends on the file alone, so the pattern does not move between
+ *   two files.
+ */
+export function auroraUniforms(state) {
+    const on = state.auroras === true && state.body === "earth" && state.gridShown === true
+        && isFinite(state.capBound) && state.capBound > -2
+        && (!isFinite(state.forecastMs) || fresh(state.forecastMs, state.timeMs));
+    const obs = state.observationMs;
+    const phase = isFinite(obs) ? ((obs / 1000) % PHASE_PERIOD_S + PHASE_PERIOD_S) % PHASE_PERIOD_S : 0;
+    return {
+        auroraOn: on ? 1 : 0,
+        poleN: POLE_N_VEC,
+        poleS: POLE_S_VEC,
+        auroraCapCos: on ? state.capBound : -2,
+        auroraTime: phase
     };
 }
 

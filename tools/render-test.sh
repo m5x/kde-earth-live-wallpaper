@@ -25,7 +25,12 @@
 # darkening, granulation, corona, the picture of the disc found by the limb rule in
 # build/render/fixtures/sun-disc.png, sdo-disc.png and sdo-nodisc.png, written by this script) and
 # saves one grab per reference case and orientation as build/render/sun-<case>-<orientation>.png
-# (sun-image-<case>-<orientation>.png with the SDO-like picture). The script then compares every grab directly in
+# (sun-image-<case>-<orientation>.png with the SDO-like picture); tests/render/tst_aurora.qml
+# asserts the auroras (identity with the term off, the day side, the cap, the oval, the limb, the
+# seams, the Earth & Moon view, the other bodies) in 3840×2160 and 2160×3840 frames on grid
+# pictures this script writes (build/render/fixtures/aurora-k0.bmp, aurora-k7.bmp and their cap
+# bounds in aurora-fixtures.mjs), saves its 4K grabs in build/render/aurora-4k/, not compared, and
+# one grab per reference case and orientation as build/render/aurora-<case>-<orientation>.png. The script then compares every grab directly in
 # build/render/ with tests/render/reference/<case>-<orientation>.png. The X screen is
 # 3840×3840 at 24 bits, large enough for the 4K frames in both orientations. The X server
 # picks its own free display, so runs in several worktrees at the same time do not share or
@@ -71,7 +76,7 @@ fail() {
 earthlive_scratch_env build/scratch/render
 
 rm -rf "$render_dir"
-mkdir -p "$fixture_dir" "$render_dir/eclipse-4k" "$render_dir/earth-moon-4k"
+mkdir -p "$fixture_dir" "$render_dir/eclipse-4k" "$render_dir/earth-moon-4k" "$render_dir/aurora-4k"
 
 # Deterministic fixture maps for the assertions. Day maps: uniform mid-grey; four coloured
 # quadrants (north-west red, north-east green, south-west blue, south-east yellow); and a
@@ -153,6 +158,9 @@ node tests/render/lines-fixture.mjs build/package/contents/textures/sky-lines.pn
 # Milky Way maps in the shipped map's BC1 KTX form: all black (adds nothing) and a white spot
 # on black, for tests/render/tst_milkyway.qml and tests/render/tst_starfield.qml.
 node tests/render/milkyway-fixtures.mjs "$fixture_dir"
+# Aurora grid pictures as the assembled aurora.mjs encodes them (an empty grid and upstream's
+# synthetic k = 7 oval) and their cap bounds, for tests/render/tst_aurora.qml.
+node tests/render/aurora-fixtures.mjs "$fixture_dir"
 
 shopt -s nullglob
 test_files=(tests/render/tst_*.qml)

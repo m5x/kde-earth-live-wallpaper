@@ -213,8 +213,9 @@ printed when the run fails; its `xkbcomp` keysym warnings are harmless.
 `build/render/fixtures/`, and runs every `tests/render/tst_*.qml` file, one after another, on its one
 display, whose screen is 3840×3840 at 24 bits: `tests/render/tst_eclipse.qml` renders 3840×2160 and
 2160×3840 frames of the solar eclipse in a 3840×3840 window and saves its grabs in
-`build/render/eclipse-4k/` ([renderer.md](renderer.md#render-tests)); they are not compared with
-references, and only the PNGs directly in `build/render/` are. The fixture maps come from ImageMagick:
+`build/render/eclipse-4k/`, and `tests/render/tst_aurora.qml` renders the auroras in the same frames
+and saves its 4K grabs in `build/render/aurora-4k/` ([renderer.md](renderer.md#render-tests)); they
+are not compared with references, and only the PNGs directly in `build/render/` are. The fixture maps come from ImageMagick:
 
 - day maps: `grey.png`, uniform mid-grey; `quadrants.png`, red north-west, green north-east, blue
   south-west, yellow south-east; `polar.png`, a red band north of 78.75° over blue;
@@ -244,6 +245,14 @@ shipped map's form and convention: `milkyway-black.ktx` (64×32, all black, so t
 nothing) and `milkyway-spot.ktx` (1024×512, a white disc of 3° radius around RA 280°, Dec +30° on
 black; a texel is white when its centre lies within 3° of that position on the sphere). Every run
 writes the same bytes.
+
+The aurora grid pictures come from `node tests/render/aurora-fixtures.mjs`, which builds upstream's
+`synthOvation` grids with `tests/node/aurora-fixtures.mjs` in NOAA's integer percentages and encodes
+them with the assembled `aurora.mjs` (`textureFromText`, its `data:` URL decoded to bytes), exactly as
+the worker produces them: `aurora-k0.bmp` (every cell 0 %, no cell of at least 4 %) and
+`aurora-k7.bmp` (`synthOvation(7)`), with `aurora-fixtures.mjs`, a module exporting each grid's cap
+bound (`K0_CAP_COS` −2, `K7_CAP_COS`) for `tests/render/tst_aurora.qml` to compare with
+`EarthView.auroraCapBound`. Every run writes the same bytes.
 
 The star catalogue `stars.mjs` comes from `node tests/render/stars-fixture.mjs`, which decodes the
 assembled `contents/textures/star-table.png` with the tests' own PNG reader
@@ -704,8 +713,11 @@ The aurora forecast's module, its worker and its fetch policy are described in
 - `tests/node/aurora.test.mjs` tests `package/contents/ui/aurora.mjs` in Node (gate step (f)):
   parsing NOAA's format and its failures, the quantisation, the picture's layout read back by a BMP
   decoder in the test, the ridge against the analytic oval, the cap bound, staleness, the agent with
-  fake views on a simulated clock (URLs on `127.0.0.1:1`, answered by the test), and the requests and
-  bytes per day, whose figures it logs.
+  fake views on a simulated clock (URLs on `127.0.0.1:1`, answered by the test), the requests and
+  bytes per day, whose figures it logs, and `auroraUniforms`, the globe shader's aurora uniforms: on
+  only with every condition met, off for each single one flipped (the auroras off, another body or the
+  Sun, no grid, no cell of at least 4 %, 1 ms past the staleness limit), the phase from the
+  Observation Time, and the poles.
 - `tests/node/aurora-worker.test.mjs` tests `package/contents/ui/aurora-worker.mjs` in Node (gate step
   (f)): it installs a fake `WorkerScript` and a fake `XMLHttpRequest` as globals before it imports the
   worker, and checks the message protocol (the GET and its headers, the replies for a 200, a 304,

@@ -11,15 +11,20 @@
 // composited over the surface: white in sunlight, dark at night, warm at the terminator. A
 // ray that passes the Earth inside the shell of radius ATMOSPHERE_RADIUS gets the
 // atmosphere glow, as upstream's atmosphere material does; rays outside the shell are
-// black. Each texture is sampled only where it can change the result; glow-only and black
-// pixels take no texture samples. During a solar eclipse the Moon's shadow darkens the surface
-// and the cloud shell (upstream's umbra and penumbra); outside one a uniform flag skips it.
+// black. Each texture is sampled only where it can change the result; black pixels take no
+// texture samples, glow-only pixels only the aurora picture's. During a solar eclipse the
+// Moon's shadow darkens the surface and the cloud shell (upstream's umbra and penumbra);
+// outside one a uniform flag skips it. With an aurora forecast drawn, the auroras are added
+// to the composed picture: upstream's flat aurora on one shell of radius AURORA_RADIUS, from
+// NOAA's OVATION grid, on the night side around the geomagnetic poles; without one a uniform
+// flag skips it.
 // See docs/renderer.md.
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006, web/index.html, the Earth material with its
 // cloud terms and its eclipse shadow (occult, moonShadow), the cloud material (cloudMat,
-// cloudAt) and the atmosphere material fragment shaders), Copyright (c) 2026 Henning Sobota,
+// cloudAt), the atmosphere material and the aurora material (auroraMat, as applyAurora sets it
+// up for the Earth) fragment shaders), Copyright (c) 2026 Henning Sobota,
 // MIT License; full text in LICENSE.
 //
 // Frame: Earth-fixed, as astronomy.mjs latLonToVec (y = north pole, lon 0 → +x,
@@ -62,12 +67,23 @@ layout(std140, binding = 0) uniform buf {
     float sunRadius;    // the Sun's angular radius at the Earth, rad
     float eclipseOn;    // 1 while a solar eclipse is in progress, else 0
     float eclipseCos;   // cos of the largest Sun–Moon separation that hides any sunlight
+    // The auroras, from aurora.mjs auroraUniforms for the committed grid and the scheduler's update.
+    float auroraOn;     // 1 while a fresh grid with a cell of at least 4 % is drawn, else 0
+    vec3 poleN;         // the geomagnetic north pole, unit, Earth-fixed
+    vec3 poleS;         // the geomagnetic south pole, unit, Earth-fixed
+    float auroraCapCos; // cos of the largest angle from the nearer pole at which a cell can glow
+    float auroraTime;   // the pattern's phase, s: the grid's Observation Time modulo 3600
 };
 
 layout(binding = 1) uniform sampler2D dayMap;             // sRGB colour
 layout(binding = 2) uniform sampler2D nightMap;           // linear light, city lights
 layout(binding = 3) uniform sampler2D normalSpecularMap;  // linear: R, G = normal x, y; B = ocean
 layout(binding = 4) uniform sampler2D cloudMap;           // linear: grey (R) = cloud coverage
+// The aurora picture of aurora.mjs, 361 × 185: rows 0 … 180 the OVATION grid (row y = latitude
+// 90° − y, column x = longitude x° E, column 360 = column 0), R = round(% · 2.55); rows 181 / 182
+// the ridge of the north / south oval (columns 1 … 256 the magnetic longitudes, columns 0 and 257
+// their wrapped neighbours; mid colatitude 16 bits in R, G, width 8 bits in B).
+layout(binding = 5) uniform sampler2D auroraMap;
 
 const float PI = 3.14159265358979;
 const int MAX_TAPS = 4;      // anisotropic taps along the footprint's major axis
@@ -348,6 +364,120 @@ vec3 composite(vec3 color, float coverage, vec4 cloud, vec3 glow)
     return linearToSrgb(srgbToLinear(over) + glow * (1.0 - coverage));
 }
 
+// --- Auroras (upstream's aurora material, the Earth's flat layer) ----------------------------
+// Upstream draws the Earth's auroras on the front faces of one shell, additively, sRGB-encoded,
+// with the OVATION grid as brightness and the ridge of each oval as the place of its arcs. Three
+// deviations: the pattern's noise is periodic in magnetic longitude (no seam at ±180°), the grid
+// is sampled at texel centres (cell L at longitude L), and the phase is the file's Observation
+// Time (auroraTime), so the pattern does not move between two files. Every exit before the grid
+// fetch is exact: the term is 0 there.
+
+// Radius of the aurora shell, Earth radii: upstream's SphereGeometry(1.010, …) of layer 0.
+const float AURORA_RADIUS = 1.010;
+const vec2 AURORA_TEX_SIZE = vec2(361.0, 185.0);
+const float AURORA_RIDGE_N = 256.0;
+const float RIDGE_MID_SCALE = 60.0 * PI / 180.0;    // aurora.mjs RIDGE_MID_SCALE
+const float RIDGE_WIDTH_SCALE = 12.0 * PI / 180.0;  // aurora.mjs RIDGE_WIDTH_SCALE
+// The pattern's periods per revolution of magnetic longitude: the integers nearest upstream's
+// frequencies per radian times 2π (4, 11, 2.5, 20 and 2 per radian), so each noise repeats
+// after one revolution.
+const float AURORA_FOLD1_N = 25.0;
+const float AURORA_FOLD2_N = 69.0;
+const float AURORA_GAP1_N = 16.0;
+const float AURORA_KNOT_N = 126.0;
+const float AURORA_GAP2_N = 13.0;
+
+// Upstream's hash and value noise, the lattice wrapped in x with the integer period n.
+float auroraHash(vec2 p)
+{
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float auroraNoise(vec2 p, float n)
+{
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float x0 = mod(i.x, n), x1 = mod(i.x + 1.0, n);
+    return mix(mix(auroraHash(vec2(x0, i.y)), auroraHash(vec2(x1, i.y)), f.x),
+               mix(auroraHash(vec2(x0, i.y + 1.0)), auroraHash(vec2(x1, i.y + 1.0)), f.x), f.y);
+}
+
+// The ridge of the oval at magnetic longitude phi (rad): x = mid colatitude, y = width (rad).
+// Two fetches at texel centres of the ridge row; the 16-bit mid is decoded before it is
+// interpolated.
+vec2 auroraRidge(float phi, bool north)
+{
+    float x = fract(phi / (2.0 * PI)) * AURORA_RIDGE_N - 0.5;
+    float i0 = floor(x), f = x - i0;
+    float v = (north ? 181.5 : 182.5) / AURORA_TEX_SIZE.y;
+    vec3 a = textureLod(auroraMap, vec2((i0 + 1.5) / AURORA_TEX_SIZE.x, v), 0.0).rgb;
+    vec3 b = textureLod(auroraMap, vec2((i0 + 2.5) / AURORA_TEX_SIZE.x, v), 0.0).rgb;
+    float ma = (floor(a.r * 255.0 + 0.5) * 256.0 + floor(a.g * 255.0 + 0.5)) / 65535.0;
+    float mb = (floor(b.r * 255.0 + 0.5) * 256.0 + floor(b.g * 255.0 + 0.5)) / 65535.0;
+    return vec2(mix(ma, mb, f) * RIDGE_MID_SCALE, mix(a.b, b.b, f) * RIDGE_WIDTH_SCALE);
+}
+
+// The aurora for the view ray d from camPos (tca, m as in main()), sRGB-encoded, to be added to
+// the encoded composite as upstream's additive blending adds it. The ray's near intersection
+// with the shell is the point; 0 before any fetch where the ray misses the shell, the camera is
+// inside it (upstream draws its front faces only), the point is on the day side (upstream's
+// dark is 0 from sP = 0.06) or outside the cap around the poles; then one grid fetch, and only
+// above upstream's discard floor the two ridge fetches and the pattern (five noise calls).
+vec3 auroraFlat(vec3 d, float tca, float m)
+{
+    if (tca <= 0.0 || m >= AURORA_RADIUS || dot(camPos, camPos) <= AURORA_RADIUS * AURORA_RADIUS)
+        return vec3(0.0);
+    float t = tca - sqrt(AURORA_RADIUS * AURORA_RADIUS - m * m);
+    vec3 X = camPos + t * d;
+    vec3 P = X / AURORA_RADIUS;
+    float sP = dot(P, sunDir);
+    if (sP >= 0.06)
+        return vec3(0.0);
+    float cN = dot(P, poleN), cS = dot(P, poleS);
+    if (max(cN, cS) < auroraCapCos)
+        return vec3(0.0);
+
+    // The grid, bilinear, at texel centres: column 360 repeats column 0 (no wrap mode), and v
+    // stays inside rows 0 … 180.
+    float lat = degrees(asin(clamp(P.y, -1.0, 1.0)));
+    float lon = degrees(atan(-P.z, P.x));
+    lon = lon < 0.0 ? lon + 360.0 : lon;
+    vec2 uv = vec2((lon + 0.5) / AURORA_TEX_SIZE.x, clamp(90.0 - lat + 0.5, 0.5, 180.5) / AURORA_TEX_SIZE.y);
+    float I = smoothstep(0.04, 0.45, textureLod(auroraMap, uv, 0.0).r);
+    if (I < 0.002)
+        return vec3(0.0);
+
+    // Upstream's magnetic frame, ridge and pattern.
+    bool north = cN > 0.0;
+    vec3 pole = north ? poleN : poleS;
+    float c = acos(clamp(north ? cN : cS, -1.0, 1.0));
+    vec3 q1 = normalize(cross(pole, abs(pole.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    float phi = atan(dot(P, cross(pole, q1)), dot(P, q1));
+    vec2 rg = auroraRidge(phi, north);
+    float mid = rg.x, w = max(rg.y, 0.012);
+    float time = auroraTime;
+    // Magnetic longitude with upstream's drift, in revolutions; each noise takes it times its period.
+    float s = (phi + time * 0.004) / (2.0 * PI);
+    float fold = (auroraNoise(vec2(AURORA_FOLD1_N * s + time * 0.04, 3.1), AURORA_FOLD1_N) - 0.5) * 0.08
+               + (auroraNoise(vec2(AURORA_FOLD2_N * s - time * 0.10, 7.7), AURORA_FOLD2_N) - 0.5) * 0.014;
+    float x = c + fold - mid;
+    float g1 = smoothstep(0.15, 0.45, auroraNoise(vec2(AURORA_GAP1_N * s + 1.7, time * 0.03), AURORA_GAP1_N));
+    float k1 = 0.45 + 1.2 * pow(auroraNoise(vec2(AURORA_KNOT_N * s - time * 0.25, time * 0.4), AURORA_KNOT_N), 2.0);
+    float g2 = smoothstep(0.55, 0.8, auroraNoise(vec2(AURORA_GAP2_N * s + 5.3, time * 0.025), AURORA_GAP2_N));
+    float th = 0.0016;
+    // Upstream's squares pow(u, 2.0), written as products: GLSL leaves pow undefined for u < 0.
+    float u1 = (x + 0.25 * w) / th, u2 = (x + 1.0 * w) / th, u3 = (x - 0.2 * w) / (1.1 * w);
+    float arc = exp(-u1 * u1) * g1 * k1 + exp(-u2 * u2) * g2 * 0.7;
+    float diffuse = exp(-u3 * u3);
+    float a = pow(I, 0.7) * (diffuse * 0.12 + 1.7 * arc);
+    a *= 1.0 - smoothstep(-0.24, 0.06, sP);
+    // Seen obliquely the curtain looks denser.
+    vec3 V = normalize(camPos - X);
+    a *= 1.0 + 0.8 * pow(1.0 - max(dot(P, V), 0.0), 3.0);
+    // Upstream's colour (colorLow) and strength (0.55 for layer 0).
+    return linearToSrgb(vec3(0.08, 1.0, 0.32) * a * 0.55);
+}
+
 void main()
 {
     // View ray of this pixel.
@@ -381,12 +511,15 @@ void main()
     // Upstream draws the glow on the shell's back faces, additively and depth-tested
     // behind the opaque Earth, so it shows only where the ray misses the Earth: limb pixels
     // mix it with the Earth by coverage. The cloud shell is sampled wherever it covers the
-    // pixel; pixels that miss the Earth show the shell (if any) and the glow over black and
-    // take no other texture samples.
+    // pixel; pixels that miss the Earth show the shell (if any), the glow and the auroras over
+    // black and take no other texture samples.
     vec3 glow = coverage < 1.0 ? atmosphereGlow(d, tca) : vec3(0.0);
     vec4 shell = shellCoverage > 0.0 ? cloudShell(d, qLen, tca, m, shellCoverage) : vec4(0.0);
     if (coverage <= 0.0) {
-        fragColor = vec4(composite(vec3(0.0), 0.0, shell, glow), 1.0) * qt_Opacity;
+        vec3 encoded = composite(vec3(0.0), 0.0, shell, glow);
+        if (auroraOn > 0.5)
+            encoded = min(encoded + auroraFlat(d, tca, m), vec3(1.0));
+        fragColor = vec4(encoded, 1.0) * qt_Opacity;
         return;
     }
 
@@ -461,6 +594,10 @@ void main()
 
     color += rimHaze(N, V, sunN);
 
-    // The Earth (antialiased by its limb coverage), the cloud shell over it, the glow.
-    fragColor = vec4(composite(color, coverage, shell, glow), 1.0) * qt_Opacity;
+    // The Earth (antialiased by its limb coverage), the cloud shell over it, the glow; then the
+    // auroras added in front of them all.
+    vec3 encoded = composite(color, coverage, shell, glow);
+    if (auroraOn > 0.5)
+        encoded = min(encoded + auroraFlat(d, tca, m), vec3(1.0));
+    fragColor = vec4(encoded, 1.0) * qt_Opacity;
 }

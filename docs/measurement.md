@@ -22,7 +22,10 @@ AMD and Nvidia under OpenGL and Vulkan and its GPU memory once loaded
 ([section 11](hardware-checklist.md#11-constellation-labels)). The scenarios that price the night sky
 are [below](#night-sky-scenarios). The solar eclipse's look and notice are checked by eye in
 [section 12](hardware-checklist.md#12-solar-eclipse); the scenarios that price it are
-[below](#solar-eclipse-scenarios).
+[below](#solar-eclipse-scenarios). The scenarios that price the auroras are [below](#aurora-scenarios);
+their redraws, GPU memory, requests to NOAA, the lock screen and their look are checked in sections
+[20](hardware-checklist.md#20-auroras-no-added-redraws) to
+[25](hardware-checklist.md#25-auroras-the-look-on-the-4k-screens) of the checklist.
 
 ## Install the build under test
 
@@ -342,6 +345,112 @@ about 200 KB of data from the server (a new picture), then the connection's clos
 per interval: one per check interval while the Sun is shown with the live image on, none while
 another body is shown, none on the lock screen.
 
+### Aurora scenarios
+
+These scenarios price [the auroras](renderer.md#auroras) on the Earth's night side: the shader's term
+(GPU busy and power), the redraws they add ([pacing.md](pacing.md#auroras): one per committed forecast
+and one per removal of a stale forecast, nothing else), their GPU memory
+([renderer.md](renderer.md#textures)) and their requests to NOAA ([aurora-data.md](aurora-data.md)).
+Each runs in the Earth with the frame counter on, `Motion` `fixed`, `NightSky` false and `Clouds`
+`bundled`, so that NOAA's server is the only one Earth Live connects to; `Auroras` is `true` or
+`false` as the scenario says, and `View` is `wholeEarth` or `horizon`:
+
+```sh
+busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
+var all = desktops();
+for (var i = 0; i < all.length; i++) {
+    var d = all[i];
+    d.wallpaperPlugin = "io.github.m5x.earthlive";
+    d.currentConfigGroup = ["Wallpaper", "io.github.m5x.earthlive", "General"];
+    d.writeConfig("Body", "earth");
+    d.writeConfig("View", "wholeEarth");
+    d.writeConfig("Motion", "fixed");
+    d.writeConfig("NightSky", false);
+    d.writeConfig("Clouds", "bundled");
+    d.writeConfig("PlaceChosen", true);
+    d.writeConfig("PlaceLatitude", 50.09);
+    d.writeConfig("PlaceLongitude", 14.40);
+    d.writeConfig("DebugFrameCounter", true);
+    d.writeConfig("Auroras", true);
+}'
+```
+
+The auroras are drawn only on the night side, so the camera's place must be dark. This prints, for
+the latitude `LAT` (default 50.09) and every 15° of longitude, upstream's darkness and deep night
+under the camera at this moment, as the night-sky scenarios' first command does
+(`package/contents/ui/sky.mjs` `exposureAt`):
+
+```sh
+LAT=<latitude> nix develop --command node --input-type=module -e 'import { exposureAt } from "./package/contents/ui/sky.mjs"; const lat = Number(process.env.LAT ?? 50.09), t = Date.now(); for (let lon = -180; lon <= 180; lon += 15) { const e = exposureAt(lat, lon, t); console.log(String(lon).padStart(4), "dark", e.dark.toFixed(2), "deep", e.deep.toFixed(2)); }'
+```
+
+Choose a place with `deep` near 1.00, so that the globe's half towards the northern oval is in deep
+night. The expected frames per minute of the two views in `fixed` with the night sky off, on both 4K
+screens, from the pacing model (`pacing.mjs`, `camera.mjs`; the auroras add no term to it):
+
+```sh
+nix develop --command node --input-type=module -e 'import { redrawIntervalMs, framesPerMinute } from "./package/contents/ui/pacing.mjs"; import { VIEWS } from "./package/contents/ui/camera.mjs"; const lim = { maxFps: 30, maxIntervalMs: 60000 }; for (const v of ["wholeEarth", "horizon"]) { const cam = VIEWS[v]; console.log(v + ": expected fpm " + [[3840, 2160], [2160, 3840]].map(([w, h]) => framesPerMinute(redrawIntervalMs(Object.assign({ motion: "fixed", speed: 0.4, zoom: cam.zoom, pitch: cam.pitch, pixelWidth: w, pixelHeight: h }, lim))).toFixed(2)).join(" / ") + " (3840x2160 / 2160x3840)"); }'
+```
+
+It prints `wholeEarth: expected fpm 2.92 / 2.92` and `horizon: expected fpm 55.95 / 55.95`.
+
+A texture that plasmashell has once allocated for a window can stay until the window is destroyed
+(Qt Quick's texture atlas, [renderer.md](renderer.md#textures)), so each run whose GPU memory is
+compared starts from a fresh plasmashell: write the set-up, run `systemctl --user restart
+plasma-plasmashell`, wait two minutes (the start-up's first forecast is committed meanwhile), then
+start the run. Write down the time at the start and the end of every run (`date +%T`) to compare it
+with the traffic log.
+
+| # | Scenario | Set-up | Command | Expected |
+|---|---|---|---|---|
+| 13a | Whole Earth at night, auroras on | the set-up above, `Auroras` true, a place in deep night (the default 50.09, 14.40 at night there); plasmashell restarted; the traffic log of the paragraph below running in a second terminal from before the set-up is written to the end of 13c | `tools/measure.sh aurora-whole 2100 > aurora-whole.md` (35 minutes, across one check, as 12d) | `frames per minute` as 13b; `frames counted` that of 13b plus the number of new forecasts the traffic log shows between the run's start and end (a 304 adds none); each redraw adds the term's work of [renderer.md](renderer.md#auroras) "Cost per redraw": in Whole Earth over Prague a globe item of 1386×1386 with 1437552 pixels on the shell, 0.407 texture fetches per item pixel with a strong forecast and 0.218 with a weak one |
+| 13b | Whole Earth at night, auroras off | as 13a with `Auroras` false, plasmashell restarted | `tools/measure.sh aurora-whole-off 2100 > aurora-whole-off.md` | `frames per minute` 2.92 / 2.92, as printed above; the GPU busy and power rows of 13a against 13b price the term in Whole Earth |
+| 13c | Horizon at night under the northern oval, auroras on | as 13a with `View` `horizon` at Tromsø (`PlaceLatitude` 69.65, `PlaceLongitude` 18.96) while it is dark there (the first command with `LAT=69.65`, longitudes 15 and 30); when it shows no dark longitude at that latitude (around midsummer), the highest latitude at which it shows `dark` above 0.01, at a longitude where it does | `tools/measure.sh aurora-horizon 2100 > aurora-horizon.md` | `frames per minute` 55.95 / 55.95 as in 13d; `frames counted` that of 13d plus one per new forecast in the traffic log; [renderer.md](renderer.md#auroras) gives 0.800 (3840×2160) and 0.928 (2160×3840) fetches per item pixel at Tromsø with a strong forecast and 0.897 and 0.928 with a weak one. Horizon is the still view with the most redraws, so its GPU busy and power rows price the term best |
+| 13d | Horizon at night, auroras off | as 13c with `Auroras` false | `tools/measure.sh aurora-horizon-off 2100 > aurora-horizon-off.md` | `frames per minute` 55.95 / 55.95, as printed above; the GPU busy and power rows of 13c against 13d price the term in Horizon |
+| 13e | GPU memory with the auroras | the `… GPU memory` rows of 13a against 13b; then the same place with `NightSky` true, auroras on and off, each after a restart of plasmashell | `tools/measure.sh aurora-memory-sky 300 > aurora-memory-sky.md`, `tools/measure.sh aurora-memory-sky-off 300 > aurora-memory-sky-off.md` | per screen, from [renderer.md](renderer.md#textures): the grid picture is 267140 bytes (0.25 MiB); without a grid the aurora sampler holds the Earth's 128×128 placeholder, which is held in both runs. 13a against 13b: 0.25 MiB per screen when no atlas is added; 67376004 bytes (64.25 MiB) per screen when the grid allocates Qt Quick's 4096×4096 texture atlas (renderer.md's totals with the bundled map and the night sky off: 111.9 MB without a grid, 112.2 MB with it, 179.3 MB with the atlas the grid allocates). With the night sky on the star table allocates the atlas in both runs, so the pair differs by the grid alone, 0.25 MiB per screen. In the minute after a commit the old grid is still held: up to 534280 bytes (0.51 MiB) per screen. The process's row holds both screens, so each difference is twice the figure per screen. [hardware-checklist.md section 21](hardware-checklist.md#21-auroras-gpu-memory-and-qt-quicks-texture-atlas) interprets the result |
+
+The lock screen's own `Auroras` entry and a dark place, for
+[hardware-checklist.md section 23](hardware-checklist.md#23-auroras-on-the-lock-screen) (see
+[Configure the lock screen](#configure-the-lock-screen)):
+
+```sh
+for kv in Body=earth View=wholeEarth Motion=fixed NightSky=false PlaceChosen=true PlaceLatitude=50.09 PlaceLongitude=14.40 Auroras=true DebugFrameCounter=true; do
+    kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive \
+        --group General --key "${kv%%=*}" "${kv#*=}"
+done
+```
+
+Reading the aurora traffic: NOAA's server is `services.swpc.noaa.gov`. In a second terminal, from
+before the Earth is shown with the auroras on:
+
+```sh
+sudo tcpdump -n -i any host services.swpc.noaa.gov
+```
+
+tcpdump resolves the host name once, when it starts (libpcap compiles the addresses into the
+filter), so a connection to an address NOAA's content delivery network hands out later is missed.
+Cross-check with the connections of plasmashell, sampled once per second; with `Clouds` `bundled`
+and the Earth shown, Earth Live connects to no other server, so a new connection of plasmashell to
+port 443 at the time of a check is NOAA's (another widget on the desktop can open its own; tell them
+apart by the time):
+
+```sh
+while sleep 1; do date +%T; ss -tnp | grep plasmashell; done
+```
+
+One check is one burst of packets to `…:443`: the TCP and the TLS handshake, one request (193 bytes
+of HTTP headers, 283 with the validators of a held forecast), and then either a 304 (641 bytes of
+response headers and no body: nothing changed since the last check) or the changed forecast (761
+bytes of headers and 152857 bytes of gzip-compressed body, about 0.15 MB)
+([aurora-data.md](aurora-data.md#the-file)). NOAA publishes a new file about every 4 to 4.5 minutes,
+so nearly every check downloads one. Count the bursts per 30-minute window aligned to UTC (:00 and
+:30): one unconditional GET at once when the Earth is first shown with the auroras on (after a
+restart of plasmashell too, [aurora-data.md](aurora-data.md#no-disk-cache)), then one per window, at
+the same minute of each window (the process's offset, [aurora-data.md](aurora-data.md#windows-and-offset)),
+and nothing in between; 48 a day ([aurora-data.md](aurora-data.md#requests-and-bytes-per-day)). The
+frame counter shows one more frame in the minute of each new forecast. Like the other procedures in
+this document, these commands are untested on real hardware.
+
 ## The table
 
 | Row | Meaning | Source |
@@ -354,6 +463,7 @@ another body is shown, none on the lock screen.
 | `AMD GPU power W (cardN)` | mean power of the GPU | `/sys/class/drm/cardN/device/hwmon/hwmon*/power1_average`, else `power1_input`, in microwatts (amdgpu hwmon) |
 | `NVIDIA GPU busy % (gpu N)`, `NVIDIA GPU power W (gpu N)` | mean GPU load and power per GPU | `nvidia-smi --query-gpu=utilization.gpu,power.draw --format=csv,noheader,nounits` |
 | `frames per minute (app=… screen=…)` | mean of the frame counter's `fpm` per process and screen | `earthlive-pacing` lines in `journalctl --user` between the run's start and end |
+| `frames counted (app=… screen=…)` | frames the instance drew in the counted minutes | sum of the `fpm` values of the `earthlive-pacing` lines between the run's start and end (one line per minute) |
 
 A process is found by its name (`/proc/<pid>/comm`, which the kernel truncates to 15 characters, so
 the lock screen appears as `kscreenlocker_g`; proc(5)) among the current user's processes. A source

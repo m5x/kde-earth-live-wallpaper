@@ -88,6 +88,8 @@ test("every source missing: exit 0 and every metric n/a", async () => {
     for (const metric of ["plasmashell CPU %", "plasmashell PSS MiB", "kscreenlocker_greet CPU %", "AMD GPU busy %",
         "AMD GPU power W", "NVIDIA GPU busy %", "NVIDIA GPU power W", "frames per minute"])
         assert.ok(metric in rows, `row ${metric}`);
+    // Without a journal line there is the one n/a frames row and no frames-counted row.
+    assert.equal(Object.keys(rows).filter((k) => k.startsWith("frames ")).length, 1);
 });
 
 test("usage errors exit 2", async () => {
@@ -204,4 +206,10 @@ EOF
     assert.equal(rows["frames per minute (app=plasmashell screen=DP-2)"].value, "2.90");
     assert.equal(rows["frames per minute (app=kscreenlocker_greet screen=DP-1)"].value, "0.00");
     assert.equal(Object.keys(rows).filter((k) => k.startsWith("frames per minute")).length, 3);
+    // The frames counted: the sum of each instance's one-minute fpm values.
+    assert.equal(rows["frames counted (app=plasmashell screen=DP-1)"].value, "5.0");
+    assert.equal(rows["frames counted (app=plasmashell screen=DP-2)"].value, "2.9");
+    assert.equal(rows["frames counted (app=kscreenlocker_greet screen=DP-1)"].value, "0.0");
+    assert.match(rows["frames counted (app=plasmashell screen=DP-1)"].source, /sum of 2 one-minute periods/);
+    assert.equal(Object.keys(rows).filter((k) => k.startsWith("frames counted")).length, 3);
 });

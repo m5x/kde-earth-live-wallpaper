@@ -16,7 +16,8 @@
 # - GPU memory per process: DRM fdinfo (drm-memory-vram, or drm-resident-vram, summed
 #   per drm-client-id) and nvidia-smi -q -d PIDS;
 # - frames per minute per instance: the earthlive-pacing lines of Earth Live's debug
-#   frame counter in the user journal (journalctl --user).
+#   frame counter in the user journal (journalctl --user), their mean, and the frames
+#   counted during the run, the sum of their fpm values (one line per one-minute period).
 #
 # EARTHLIVE_MEASURE_PROC and EARTHLIVE_MEASURE_SYS replace /proc and /sys (used by the
 # gate's tests with fixture trees); nvidia-smi and journalctl are taken from PATH.
@@ -280,12 +281,13 @@ if have journalctl; then
                 }
                 if (fpm ~ /^[0-9.]+$/) { key = app " " screen; sum[key] += fpm; n[key]++ }
             }
-            END { for (k in n) { split(k, p, " "); printf "%s\t%s\t%.2f\t%d\n", p[1], p[2], sum[k] / n[k], n[k] } }
+            END { for (k in n) { split(k, p, " "); printf "%s\t%s\t%.2f\t%d\t%.1f\n", p[1], p[2], sum[k] / n[k], n[k], sum[k] } }
         ' | sort || true)
 fi
 if [ -n "$fpm_rows" ]; then
-    while IFS=$'\t' read -r app screen fpm count; do
+    while IFS=$'\t' read -r app screen fpm count total; do
         row "frames per minute (app=$app screen=$screen)" "$fpm" "journal earthlive-pacing, mean of $count"
+        row "frames counted (app=$app screen=$screen)" "$total" "journal earthlive-pacing, sum of $count one-minute periods"
     done <<<"$fpm_rows"
 else
     row "frames per minute" "$NA" "no earthlive-pacing line in the user journal during the run"

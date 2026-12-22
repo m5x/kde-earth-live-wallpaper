@@ -1,11 +1,11 @@
-# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies, the Sun and its live image, city lights at small globe sizes
+# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies, the Sun and its live image, city lights at small globe sizes, the auroras
 
 The settings page, the info line, the "maximum quality" setting, the translations, the night sky
 (its switches, the star image, the Milky Way map and the constellation labels), the solar eclipse
 (the shadow's look and its notice), the Moon and the planets in the night sky (their look, the
 Moon's day rate and their names), the Earth & Moon view with the lunar eclipse, the other bodies,
-the Sun with its live image and the city lights at small globe sizes are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
-`tools/render-test.sh`; [development.md](development.md)). The development host has no Plasma session
+the Sun with its live image, the city lights at small globe sizes and the auroras are tested headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
+`tools/render-test.sh`, `tools/clouds-test.sh`; [development.md](development.md)). The development host has no Plasma session
 and renders with Mesa llvmpipe only, so the items below have not been exercised in Plasma's own hosts
 or on a real GPU. Each item lists its steps and the expected result; record the outcome next to it.
 
@@ -473,3 +473,187 @@ under llvmpipe only. Compare Earth Live with upstream side by side:
    towards the Horizon view's horizon show in Earth Live with the density and brightness of
    upstream's; the close lights look the same in both. Record the outcome (and screenshots, if taken)
    next to this item.
+
+## 20. Auroras: no added redraws
+
+The auroras stand still between two forecasts: one redraw per committed forecast, one per removal of
+a stale forecast, nothing else ([pacing.md](pacing.md#auroras)). `tests/pacing/tst_aurora.qml`
+measures that every view's rate with a strong grid committed equals the rate without the auroras,
+one update per committed file and per stale-forecast removal, and no frame while paused;
+`tests/clouds/tst_aurora.qml` measures a 304 without a frame and exactly one update and one frame per
+new file. Both run headless against a loopback stand-in for NOAA. Left to real hardware: the same in
+plasmashell with NOAA's forecast. Scenarios 13a to 13d of
+[measurement.md](measurement.md#aurora-scenarios) give the set-up, the frame counter and the traffic
+log.
+
+1. **The rate:** run 13a and 13b, then 13c and 13d. Observe the `frames per minute` and `frames
+   counted` rows and the per-minute lines (`journalctl --user -o cat | grep earthlive-pacing`).
+   Expected: `frames per minute` 2.92 / 2.92 in Whole Earth and 55.95 / 55.95 in Horizon, with the
+   auroras on and off alike; `frames counted` with the auroras on exceeds the run without them by the
+   number of new forecasts the traffic log shows during the run, and by nothing else. In the
+   per-minute lines the minute of a new forecast has one frame more; at a rate that is not a whole
+   number the minutes differ by one frame anyway, so the count is the result to record.
+2. **A 304 adds nothing:** in a window whose burst carries no forecast (a 304, 641 bytes of response
+   headers and no body, [aurora-data.md](aurora-data.md#the-file)), the frame counter's minute shows
+   no extra frame. NOAA publishes about every 4 to 4.5 minutes, so a 304 is rare; record whether one
+   was seen.
+3. **Optional, the stale forecast:** after a new forecast, disconnect the network and leave it off.
+   Expected: the auroras disappear at the forecast's Forecast Time + 30 min (about 1 h 39 min after
+   its fetch in the design's measurement, [aurora-data.md](aurora-data.md#staleness)), with exactly one
+   extra frame in that minute and none after it; the failed checks meanwhile add no frame.
+4. **Paused:** whenever a line shows `paused=true`, its `fpm` is `0.0` with the auroras on as without
+   them ([pacing.md](pacing.md#signals) lists when the desktop pauses); record whether a pause was
+   seen.
+
+## 21. Auroras: GPU memory and Qt Quick's texture atlas
+
+[renderer.md](renderer.md#textures) counts the grid picture: 361×185 RGBA8, 267140 bytes (0.25 MiB)
+per screen, 534280 bytes (0.51 MiB) for up to about a minute after each new forecast; without a grid
+the aurora sampler holds the Earth's 128×128 placeholder texture. It also records, from apitrace
+traces under llvmpipe, that the grid passes through Qt Quick's texture atlas: one 4096×4096 RGBA8
+texture, 67108864 bytes (64.00 MiB), for a window larger than 2048 pixels on a side, so on the
+3840×2160 and on the 2160×3840 screen alike. The first image of the window that the atlas takes
+allocates it, and it is kept until the window is destroyed: the grid with the night sky off, the star
+table (`star-table.png`) with the night sky on, the view's Moon map in the Earth & Moon view. Switching
+the auroras off does not free it; a restart of plasmashell does. Left to real hardware: whether a
+real driver holds that texture, and whether another item of the desktop's window (the containment's
+icons and widgets are drawn in the same window) has allocated the atlas already. On an AMD GPU (the
+`… GPU memory MiB (AMD)` row, DRM fdinfo) and on an Nvidia GPU (the `… GPU memory (NVIDIA)` row,
+`nvidia-smi`), under the OpenGL RHI and under the Vulkan RHI (the environment switch of
+[section 9](#9-the-milky-way-map)):
+
+1. Run scenario 13e of [measurement.md](measurement.md#aurora-scenarios): 13b and 13a with the night
+   sky off, then `aurora-memory-sky-off` and `aurora-memory-sky` with it on, each after a restart of
+   plasmashell. The process's row holds both screens, so every figure below appears twice.
+2. **The grid:** `aurora-memory-sky` against `aurora-memory-sky-off` (the star table has allocated the
+   atlas in both): expected 0.25 MiB per screen more with the auroras on, up to 0.51 MiB when a new
+   forecast was committed in the run's last minute.
+3. **The atlas the grid allocates:** 13a against 13b. Expected one of two results: about 64.25 MiB
+   per screen more with the auroras on (67376004 bytes, the atlas and the grid: renderer.md's totals
+   with the bundled map and the night sky off are 111.9 MB without a grid and 179.3 MB with the atlas
+   the grid allocates), which means the grid allocates the atlas and it is resident; or 0.25 MiB per
+   screen, which means the grid adds no atlas.
+4. **The atlas the star table allocates:** `aurora-memory-sky-off` against 13b (both with the auroras
+   off). Expected: the night sky's own difference of section 9 (1.35 MiB per screen, 4.0 MiB more
+   once the Milky Way map has loaded, and the Moon's 2.86 MB while it has been in frame), plus
+   64.00 MiB per screen if the star table allocates the atlas and it is resident.
+5. Record per GPU and per RHI: "the grid allocates the atlas: resident" or "not added", and the same
+   for the star table. When neither adds it, another item of the window has allocated it before.
+   No decision is asked here: record the outcome next to this item.
+
+## 22. Auroras: two screens, one engine, one request
+
+All views of one QML engine share one agent, one check per window and one forecast
+([aurora-data.md](aurora-data.md#sharing-between-views)): `tests/clouds/tst_aurora.qml` measures two
+views sharing one GET against the loopback stand-in, and `tests/node/aurora.test.mjs` simulates two
+views making the same 48 GETs a day as one. Left to real hardware: whether plasmashell gives both
+screens' desktops one QML engine; section 18 step 2 asks the same for the Sun's live image.
+
+1. Both screens on Earth Live with the auroras on (the set-up of scenario 13a of
+   [measurement.md](measurement.md#aurora-scenarios)), the traffic log (tcpdump and the `ss` loop)
+   running across at least two windows (more than an hour).
+2. Expected with one engine: one burst per 30-minute window in total, both screens' frame counters
+   showing the new forecast's extra frame in the same minute; 48 requests a day
+   ([aurora-data.md](aurora-data.md#requests-and-bytes-per-day)), not twice that.
+3. Two bursts per window, at two different minutes of the window (one offset per engine), mean one
+   engine per screen and twice the requests a day. Record which.
+
+## 23. Auroras on the lock screen
+
+The lock screen's greeter refuses non-local requests, and a `WorkerScript`'s `XMLHttpRequest` uses
+the network access manager factory of the engine that created it, so the refusal reaches the aurora
+worker's request too: every GET ends with status 0 and backs off silently, and no grid is shown
+([aurora-data.md](aurora-data.md#the-lock-screen-and-no-network), from the Qt sources).
+`tests/clouds/tst_aurora.qml` measures that a refused connection commits nothing. Left to real
+hardware: that in `kscreenlocker_greet` no request leaves the machine and no auroras are drawn.
+
+1. The desktop with `Auroras` false (the desktop script of
+   [measurement.md](measurement.md#configure-the-desktop) writes it) or another body, so that any
+   connection to NOAA would come from the greeter.
+2. The lock screen with Earth Live, `Auroras` true, the frame counter, the night sky off and a place
+   in deep night (the `kwriteconfig6` loop of [measurement.md](measurement.md#aurora-scenarios)).
+3. Start tcpdump as in [measurement.md](measurement.md#aurora-scenarios) and
+   `while sleep 1; do date +%T; ss -tnp | grep kscreenlocker; done`, then lock the session across a
+   window boundary plus the offset, at least 35 minutes as in scenario 12d:
+   `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-aurora 2100 > locked-aurora.md`.
+4. Expected: no burst in the tcpdump log; no connection of the greeter in the `ss` loop; on the lock
+   screen no auroras, also over the place in deep night, and no error text; the greeter's `frames per
+   minute` 2.92 / 2.92 (Whole Earth, `fixed`, the night sky off) with no extra frame in any minute.
+
+## 24. Auroras: the check against NOAA's real server
+
+The fetch policy ([aurora-data.md](aurora-data.md#fetch-policy)) is measured headless against a
+loopback stand-in with NOAA's headers: the conditional headers, gzip, a 304 without a frame, the
+backoff, no request with another body, with the auroras off or while paused, and the release and
+return (`tests/clouds/tst_aurora.qml`, `tests/clouds/tst_aurorawallpaper.qml`), and over simulated
+days (`tests/node/aurora.test.mjs`). Left to real hardware: the same against NOAA's server and its
+content delivery network, through plasmashell's network stack. Every step uses the traffic log of
+[measurement.md](measurement.md#aurora-scenarios) (tcpdump and the `ss` loop) and the set-up of
+scenario 13a; no step sends a request to NOAA by any other means.
+
+1. **First show and the windows:** write the set-up with `Auroras` true while the traffic log runs.
+   Expected: one burst at once (nothing is held: an unconditional GET), then one per 30-minute window
+   aligned to UTC, at the same minute of each window (the process's offset), and nothing in between.
+   Record the offset's minute.
+2. **304 or a new forecast:** NOAA publishes a new file about every 4 to 4.5 minutes
+   ([aurora-data.md](aurora-data.md#the-file)), so nearly every burst carries a changed forecast
+   (152857 bytes of compressed body); a 304 (641 bytes of response headers, no body) appears only
+   when nothing has changed since the last check. Record whether one was seen. That the request is
+   conditional (`If-None-Match` with the weak `ETag`, `If-Modified-Since`) is measured by the loopback
+   tests; TLS hides the headers on the wire.
+3. **Another body:** set `Body` `mars` with the desktop script for more than a full window (35
+   minutes). Expected: no burst. Back on the Earth: one burst at once, an unconditional GET, because
+   the last view that left released the forecast
+   ([aurora-data.md](aurora-data.md#release-and-return)).
+4. **Auroras off:** `Auroras` false for more than a full window: no burst. Switched on again: one
+   burst at once.
+5. **Paused:** while every view is paused no request is sent
+   ([aurora-data.md](aurora-data.md#requests-in-flight-pause-and-abort)). On the desktop
+   [pacing.md](pacing.md#signals) lists `window-hidden` (when Plasma moves the desktop's window to
+   another output and shows it again) and the other signals as to be confirmed; a covered desktop, a
+   locked session and screens switched off have no QML signal and are not paused, so their checks
+   continue. If the frame counters of both screens show `paused=true` across a check's minute,
+   expected: no burst in that window. If no pause of both screens can be produced, record "not
+   observed": the pause cases of `tests/clouds/tst_aurora.qml` and
+   `tests/clouds/tst_aurorawallpaper.qml` cover it.
+6. **After a failure:** disconnect the network a few minutes before the process's offset and
+   reconnect it about five minutes after it. Expected: no burst at the moment of reconnecting; the
+   retries follow the backoff, 1, 2, 4, 8, 16, 32, 60 minutes after each failed attempt
+   ([aurora-data.md](aurora-data.md#a-check)), so the first burst after reconnecting comes about 7
+   minutes after the failed check (the retries after 1 and 3 minutes failed; later if an attempt
+   waited for the 120-s time limit); no two bursts closer than the backoff; after that success, one
+   burst per window again at the offset.
+
+## 25. Auroras: the look on the 4K screens
+
+`tests/render/tst_aurora.qml` asserts under llvmpipe, with synthetic grids, that the auroras are
+drawn only on the night side and inside the oval's cap, light the antialiased limb, show no seam at
+magnetic longitude ±180° or at geographic longitude 0°/360°, and leave every pixel unchanged with no
+grid ([renderer.md](renderer.md#render-tests)). Left to real hardware: the look of NOAA's live
+forecast on the real screens. On the 3840×2160 and the 2160×3840 screen, at 100 % scale, at night
+with live data, in Whole Earth (scenario 13a's set-up) and in Horizon (scenario 13c's, at Tromsø) of
+[measurement.md](measurement.md#aurora-scenarios):
+
+1. **A weak forecast,** the usual case: faint green where NOAA's oval lies, on the night side only,
+   nothing on the day side of the terminator. Record whether it is visible and whether it should be
+   brighter or fainter.
+2. **The green shell at the limb:** over the night side the thin green arc stands just outside the
+   Earth's edge (the shell is at 1.010 Earth radii, [renderer.md](renderer.md#auroras)), smooth,
+   without a gap or a step at the antialiased limb; in Horizon along the horizon.
+3. **No seams:** no line or step where the oval crosses geographic longitude 0°/360° (the Greenwich
+   meridian) or magnetic longitude 180°. The render tests see both lines cross the oval in Horizon at
+   Madrid (40.42° N 3.70° W) at night, in both orientations, the magnetic one about 470 px and the
+   geographic one about 270 px right of the frame centre in landscape (`tests/render/tst_aurora.qml`);
+   set the place there (`PlaceLatitude` 40.42, `PlaceLongitude` -3.70, `View` `horizon`) and record
+   whether the oval is lit there and whether either line shows.
+4. **A strong aurora:** NOAA's forecast cannot be replaced by a local grid in an installed wallpaper:
+   the grid picture (`EarthView.auroraGridImage`) and the forecast's URL (`WallpaperView.auroraUrl`)
+   are test inputs that `main.qml` does not set, and no configuration entry reaches them. Judge the
+   strong look from the render references instead: run `nix develop --command tools/render-test.sh`
+   and view at 100 % the strong synthetic oval (upstream's `synthOvation(7)`, rendered with Mesa
+   llvmpipe) in `build/render/aurora-4k/whole-earth-night-landscape.png` and
+   `horizon-night-landscape.png` on the landscape screen and `whole-earth-night-portrait.png` and
+   `horizon-night-portrait.png` on the portrait screen, and the references
+   `tests/render/reference/aurora-whole-earth-night-{landscape,portrait}.png` (320×180 and 180×320).
+   Then judge it again from live data on a night of high aurora activity.
+5. Record the outcome next to each item, per screen.

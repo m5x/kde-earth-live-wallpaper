@@ -329,7 +329,11 @@ sent, when and how often: [README](../README.md#network-and-privacy),
 [aurora-data.md](aurora-data.md).
 
 Cost: see [Costs at a glance](#costs-at-a-glance). Off, or with another body shown, nothing is
-requested, no forecast is held and the wallpaper draws and redraws as without them.
+requested, no forecast is held and the wallpaper draws and redraws as without them. Their cost on real hardware is measured by
+the [aurora scenarios](measurement.md#aurora-scenarios) of measurement.md; their redraws, graphics
+memory, requests, the lock screen and their look are checked in sections
+[20](hardware-checklist.md#20-auroras-no-added-redraws) to
+[25](hardware-checklist.md#25-auroras-the-look-on-the-4k-screens) of the hardware checklist.
 
 ### Constellations and deep-sky objects
 

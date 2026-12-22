@@ -121,7 +121,9 @@ a small plain object a `WorkerScript` message carries; `max` is the largest cell
 ## Fetch policy
 
 All times except the request time limit are on the view's scheduler clock (`RedrawScheduler.now()`,
-[pacing.md](pacing.md#clock)), the real time in the wallpaper.
+[pacing.md](pacing.md#clock)), the real time in the wallpaper. The policy against NOAA's real server is
+checked on real hardware in
+[hardware-checklist.md section 24](hardware-checklist.md#24-auroras-the-check-against-noaas-real-server).
 
 ### Windows and offset
 
@@ -197,7 +199,8 @@ forecast, and a view that joins while a forecast is held is shown it at once, wi
 view loads the shared `data:` URL into its own pictures; with `cache: true` the views of one engine
 share one decoded picture in Qt Quick's pixmap cache. Whether plasmashell gives several screens one
 QML engine (and so one agent) is to be checked on hardware with more than one screen; otherwise each
-engine checks on its own.
+engine checks on its own. The check is
+[hardware-checklist.md section 22](hardware-checklist.md#22-auroras-two-screens-one-engine-one-request).
 
 ### Swap and redraw
 
@@ -223,7 +226,9 @@ drops it ([renderer.md](renderer.md#textures)).
 A `WorkerScript`'s `XMLHttpRequest` uses the network access manager factory of the engine that
 created it (qtdeclarative `src/qmlworkerscript/qquickworkerscript.cpp`), so the lock screen greeter's
 refusal of non-local requests applies to it as well: there, as without a network, every GET ends
-with status 0 and backs off silently, no grid is shown, and nothing is written to disk.
+with status 0 and backs off silently, no grid is shown, and nothing is written to disk. That no
+request leaves the lock screen is checked on real hardware in
+[hardware-checklist.md section 23](hardware-checklist.md#23-auroras-on-the-lock-screen).
 
 ### No disk cache
 

@@ -124,7 +124,9 @@ cloud server. A bare `EarthView` has the Sun's live image off; every test that c
 `WallpaperView` pins `SunLiveImage: false` in its configuration or points `WallpaperView.sunImageUrl`
 at 127.0.0.1, so no test can reach `sdo.gsfc.nasa.gov` either. No test reaches `services.swpc.noaa.gov`: the
 aurora agent's tests use 127.0.0.1 URLs and answer them themselves, the aurora worker's test fakes
-`XMLHttpRequest`, and the QML test of the aurora module asks only a refused loopback port.
+`XMLHttpRequest`, the QML test of the aurora module asks only a refused loopback port, and the
+aurora layer's tests talk only to the loopback server; a bare `EarthView` has the auroras off and the
+wallpaper does not turn them on.
 
 `nix flake check` runs the same `tools/verify.sh` in the Nix build sandbox (`checks.gate`, whose
 output holds the gate log) and also builds the package (`checks.package`). Unlike the dev shell
@@ -563,6 +565,14 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `sunCheckIntervalMin`, `sunImageUrl`, `sunImageCheckOffsetMs` and `sunImageRequestTimeoutMs` are the
   Sun's live image and its test inputs ([sun-image.md](sun-image.md#tests)); every test view leaves the
   live image off or points `sunImageUrl` at 127.0.0.1 (below).
+- `auroras` (default false; the wallpaper does not set it) fetches NOAA's aurora forecast while the
+  Earth is shown; `auroraUrl` (NOAA's URL by default), `auroraCheckOffsetMs` and
+  `auroraRequestTimeoutMs` (NaN: the agent's random offset and its 120 s limit) are its test inputs,
+  and `auroraGridImage` (default `""`) gives the view a local grid picture in place of the forecast:
+  its cap bound read back from its grid rows, no Observation Time, never stale, no request. The
+  read-only `auroraGridShown`, `auroraCapBound`, `auroraObservationMs` and `auroraGridSource` change
+  only with the scheduler's updates ([aurora-data.md](aurora-data.md#tests)). Every test view that
+  turns `auroras` on points `auroraUrl` at 127.0.0.1 or sets `auroraGridImage` (below).
 - `bandAnimation` (default false) lets the bands of Jupiter and Saturn flow; only the band cases of
   the body tests set it. The flow's phase follows the scheduler's simulated instant, so a pinned
   `clockStart` with `timeScale: 0` pins it.
@@ -647,6 +657,44 @@ The Sun's live image and its fetch policy are described in [sun-image.md](sun-im
   aborted request open, so aborts are checked on the client side: the agent has nothing in flight,
   no failure is counted, and a late answer is ignored. `cleanupTestCase` checks that every request of
   the agent went to 127.0.0.1, and every case fails on any warning.
+
+## Live aurora tests
+
+The aurora layer, its fetch policy and its commit are described in
+[aurora-data.md](aurora-data.md). `tools/clouds-test.sh` (gate step (i)) also runs
+`tests/clouds/tst_aurora.qml`, in the same `qmltestrunner` process and against the same loopback
+server as the live-cloud and Sun image tests:
+
+- Before the server starts, `tests/clouds/aurora-fixtures.mjs` writes into `build/clouds/fixtures/`
+  two complete OVATION files in NOAA's format built with `tests/node/aurora-fixtures.mjs`
+  (`ovation1.json`, upstream's oval for Kp 7, observed 2026-12-22T01:28:00Z and forecast 02:45:00Z;
+  `ovation2.json`, Kp 4, 01:58:00Z and 03:15:00Z), the first half of `ovation1.json`
+  (`ovation-garbage.json`), three local grid pictures encoded by `aurora.mjs` itself (`grid-a.bmp`,
+  `grid-b.bmp` and `grid-empty.bmp`, of the two files and of an all-zero grid) and a module
+  `aurora-fixtures.mjs` with each fixture's cap bound and Observation and Forecast Time as
+  `aurora.mjs` computes them, which the test imports.
+- The server answers `GET` and `HEAD` `/<prefix>/json/ovation_aurora_latest.json` (NOAA's path) with
+  NOAA's headers (`Content-Type: application/json`, `Cache-Control: max-age=60`, `Expires`,
+  `Vary: Accept-Encoding`, `Access-Control-Allow-Origin: *`, the weak `ETag` and `Last-Modified`),
+  the body gzip-encoded when `Accept-Encoding` has gzip and always chunked without `Content-Length`,
+  and 304 without a body when `If-None-Match` equals the `ETag` or, without it, `If-Modified-Since`
+  equals the `Last-Modified`. `POST /_control/<prefix>` sets `noaaFile` (`ovation1`, `ovation2` or
+  `garbage`), `noaaEtag`, `noaaLastModified` (`""` sends none), `status`, `hang` and `delayMs`;
+  `GET /_log/<prefix>` lists each request with its `If-None-Match`, `If-Modified-Since`,
+  `Accept-Encoding` and the encoding served (`gzip`, `identity`, or `""` for a 304). The script prints
+  how many aurora requests reached the server.
+- The views show the Earth with the fixture globe maps, `auroras: true`, `auroraUrl` on their case's
+  prefix, an `auroraCheckOffsetMs` of one minute and an `auroraRequestTimeoutMs` of 2 s; their clocks
+  stand still and the cases move them by setting `clockStart`. Every counted or zero-frame window
+  starts after `drainFrames` ([pacing.md](pacing.md#tests)). A refused connection (status 0, the lock
+  screen's and the offline case) uses `http://127.0.0.1:9/…`, where nothing listens; the local-picture
+  cases point `auroraUrl` there as well and check that the agent made no request of it. Qt keeps the
+  connection of an aborted request open, so aborts are checked on the client side: the agent has
+  nothing in flight, no failure is counted, and a late answer is ignored. `cleanupTestCase` checks
+  that every request of the agent was a `GET` to 127.0.0.1, and every case fails on any warning
+  except one: Qt 6.12 logs `QObject::connect(QJSEngine, QtObject): invalid nullptr parameter` once for
+  every `WorkerScript` it creates (also for an empty worker script), so each case expects it once per
+  worker its views create.
 
 ## Aurora data tests
 

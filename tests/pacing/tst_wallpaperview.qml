@@ -120,6 +120,9 @@ Item {
             compare(r.wallpaper.placeName, "New York");
             waitShown(r);
             compare(r.view.flightDurationMs, 0, "no flight at start-up");
+            // The wallpaper does not turn the auroras on: no request to NOAA.
+            compare(r.view.auroras, false);
+            compare(findChild(r.view, "auroraLayer").active, false);
         }
 
         function test_defaultPlace() {

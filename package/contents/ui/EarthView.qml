@@ -49,6 +49,10 @@
 // Earth-only parts are off as for another body, the night sky is always "day" (bright stars only,
 // no Milky Way) and, while the procedural disc is drawn, the granulation enters the redraw interval
 // (docs/renderer.md "The Sun").
+// With the auroras on (auroras; off here, and the wallpaper does not set it), the AuroraLayer child
+// fetches NOAA's OVATION aurora forecast while the Earth's maps are requested and holds its grid
+// picture, committed only by the scheduler's updates; nothing is drawn from it yet
+// (docs/aurora-data.md).
 // JavaScript runs only when an input changes and during a camera flight, never per frame
 // otherwise. See docs/renderer.md and docs/pacing.md.
 pragma ComponentBehavior: Bound
@@ -63,6 +67,7 @@ import "shadow.mjs" as Shadow
 import "skybodies.mjs" as SkyBodies
 import "bodylook.mjs" as BodyLook
 import "sunimage.mjs" as SunImage
+import "aurora.mjs" as Aurora
 
 Item {
     id: root
@@ -122,6 +127,30 @@ Item {
     property string sunImageUrl: SunImage.IMAGE_URL
     property real sunImageCheckOffsetMs: NaN
     property real sunImageRequestTimeoutMs: NaN
+
+    // NOAA's aurora forecast (docs/aurora-data.md): with the Earth shown and this on, the OVATION grid
+    // is fetched (one conditional GET per 30-minute window) and its picture held for the shader. Off
+    // by default, so that a bare EarthView never contacts NOAA; the wallpaper does not set it. The
+    // grid, live or local, is held only while the Earth's maps are requested with this on. Nothing is
+    // drawn from it yet.
+    property bool auroras: false
+    // Test inputs: the forecast's URL, a local grid picture in place of the forecast (a 361 × 185
+    // picture as aurora.mjs encodes it; its cap bound is read back from it, it has no Observation Time
+    // and is never stale), the check offset within each window in ms (NaN = random) and the request
+    // time limit in real ms (NaN = the default). The wallpaper leaves them at their defaults.
+    property string auroraUrl: Aurora.OVATION_URL
+    property url auroraGridImage: ""
+    property real auroraCheckOffsetMs: NaN
+    property real auroraRequestTimeoutMs: NaN
+    // Read-only aurora state, changed only by the scheduler's updates: whether a grid is committed,
+    // its cap bound (aurora.mjs capCos: the cosine of the angle from the nearer geomagnetic pole within
+    // which cells of at least 4 % lie, −2 when there is none; NaN while no grid is committed), its
+    // Observation Time (ms since the Unix epoch; NaN while none and for a local picture) and the
+    // committed picture's URL ("" while none).
+    readonly property bool auroraGridShown: auroraLayer.gridShown
+    readonly property real auroraCapBound: auroraLayer.capBound
+    readonly property real auroraObservationMs: auroraLayer.observationMs
+    readonly property url auroraGridSource: auroraLayer.source
 
     // Place under the camera, degrees (upstream's default place).
     property real lat: 28
@@ -347,6 +376,8 @@ Item {
             viewMoon.update();
             // The Sun's picture: a new one ready is shown, a released one dropped, only here.
             sunLayer.commit();
+            // The aurora grid's picture: a new one ready is committed, a released one dropped, only here.
+            auroraLayer.commit();
             priv.bodyShown = priv.body !== "earth" && root.texturesReady;
             priv.sunImageDiscShown = priv.body === "sun" && priv.mapsBody === "sun" ? root.sunImageDiscUsable() : null;
             if (priv.body === "sun")
@@ -857,6 +888,27 @@ Item {
         checkOffsetMs: root.sunImageCheckOffsetMs
         requestTimeoutMs: root.sunImageRequestTimeoutMs
         localImage: priv.mapsBody === "sun" ? root.sunImage : ""
+
+        onShownChanged: scheduler.boost(0)
+    }
+
+    // NOAA's aurora forecast and the view's agent (AuroraLayer.qml): the live grid while the Earth's
+    // maps are requested (priv.mapsBody) with the auroras on and no local picture set; the local
+    // picture (auroraGridImage) while the Earth's maps are requested with the auroras on. Nothing is
+    // held otherwise; the frame without a globe of a body change makes `wanted` false in the update
+    // that starts it, which aborts a request in flight and releases the picture in that update. The
+    // Earth & Moon view keeps the Earth's maps, so the layer stays joined there. A picture ready or to
+    // be released asks for one update, which commits it (onFrameRequested). Nothing samples it yet.
+    AuroraLayer {
+        id: auroraLayer
+        objectName: "auroraLayer"
+
+        redrawScheduler: scheduler
+        wanted: priv.mapsBody === "earth" && root.auroras
+        url: root.auroraUrl
+        checkOffsetMs: root.auroraCheckOffsetMs
+        requestTimeoutMs: root.auroraRequestTimeoutMs
+        localImage: priv.mapsBody === "earth" && root.auroras ? root.auroraGridImage : ""
 
         onShownChanged: scheduler.boost(0)
     }

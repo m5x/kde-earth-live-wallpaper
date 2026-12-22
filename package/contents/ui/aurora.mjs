@@ -248,11 +248,29 @@ export function ridge(values) {
  * no cell reaches SPOT_MIN: nothing to draw anywhere (every cosine exceeds it).
  */
 export function capCos(values) {
+    return capBound(function (la, lo) { return values[la * GRID_W + lo] >= SPOT_MIN; });
+}
+
+/** The smallest byte of the quantised grid whose cell is drawn: round(SPOT_MIN · 2.55) = 10. */
+export const SPOT_MIN_BYTE = Math.round(SPOT_MIN * 2.55);
+
+/**
+ * capCos of a quantised grid in quantise's layout (361 · 181 bytes, row 0 at 90° N, column 360
+ * ignored), as read back from rows 0 … 180 of a grid picture: a cell counts from SPOT_MIN_BYTE on.
+ * For a grid quantised from integer percentages, as NOAA sends them, this is the percentage grid's
+ * own bound: 3 % quantises to 8 and 4 % to 10.
+ */
+export function capCosOfGrid(grid) {
+    return capBound(function (la, lo) { return grid[(GRID_H - 1 - la) * TEX_W + lo] >= SPOT_MIN_BYTE; });
+}
+
+// The cap bound over the cells for which spot(la, lo) holds (la = latitude + 90, lo = longitude).
+function capBound(spot) {
     const pn = latLonToVec(POLE_N[0], POLE_N[1]), ps = latLonToVec(POLE_S[0], POLE_S[1]);
     let maxColat = -1;
     for (let la = 0; la < GRID_H; la++)
         for (let lo = 0; lo < GRID_W; lo++) {
-            if (!(values[la * GRID_W + lo] >= SPOT_MIN))
+            if (!spot(la, lo))
                 continue;
             const q = latLonToVec(la - 90, lo);
             const near = Math.max(q[0] * pn[0] + q[1] * pn[1] + q[2] * pn[2], q[0] * ps[0] + q[1] * ps[1] + q[2] * ps[2]);

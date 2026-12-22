@@ -7,7 +7,7 @@ of the product: the file comes from NOAA's Space Weather Prediction Center (SWPC
 network host next to the live cloud server ([clouds.md](clouds.md)) and SDO ([sun-image.md](sun-image.md)),
 and every install must stay polite to it.
 
-Two files implement it:
+Three files implement it:
 
 - `package/contents/ui/aurora.mjs`: the file's URL, the fetch policy (built from `sunimage.mjs`'s
   window, offset, due-time and conditional-header functions), the parsing of NOAA's file into a
@@ -17,8 +17,12 @@ Two files implement it:
 - `package/contents/ui/aurora-worker.mjs`: the `WorkerScript` module that performs the request the
   agent decided on, parses the file and encodes the picture, so that none of that work runs on the
   GUI thread.
+- `package/contents/ui/AuroraLayer.qml`: the view's side, a child of `EarthView`: it reports what the
+  view wants to the agent, runs the worker and the agent's timers, and holds the grid picture in a
+  double buffer that the scheduler's updates commit ([Swap and redraw](#swap-and-redraw)).
 
-No view loads either module: the package requests nothing from NOAA.
+`EarthView`'s `auroras` is off by default and the wallpaper does not set it, so the installed
+wallpaper requests nothing from NOAA. Nothing is drawn from the grid yet.
 
 ## The file
 
@@ -78,6 +82,10 @@ peak, divided by 100, to 1.
 any cell of at least 4 %, plus 1.5° (one cell diagonal, which bilinear filtering spreads), the angle
 capped at 180°. A point farther from both poles has nothing to draw. Without any cell of at least 4 %
 it is −2: nothing to draw anywhere. For upstream's synthetic oval with Kp 7 the bound is 37.954°.
+`capCosOfGrid` computes the same bound from the quantised grid (the picture's rows 0 … 180, read back
+from a local picture): a cell counts from the byte `SPOT_MIN_BYTE` = round(4 · 2.55) = 10 on. For
+integer percentages, as NOAA sends them, that is the percentage grid's own bound: 3 % quantises to 8
+and 4 % to 10, while 10 / 2.55 = 3.92 would fall below 4 %.
 
 **The picture** (`combinedRgba`, `bmp24`): one 361×185 opaque 24-bit BMP (BITMAPINFOHEADER, bottom-up
 BGR rows padded to 4 bytes, 200594 bytes), as a `data:image/bmp;base64,…` URL of 267482 characters:
@@ -146,23 +154,56 @@ server sent it. The worker parses the answer and encodes the picture and replies
 - When the owner pauses or leaves while another active view wants the forecast, the GET is aborted
   and sent again for that view at once.
 - On resume, a check happens only when one is due.
+- The layer sends the GET to its worker (`{ seq, url, headers }`) and ignores a reply whose `seq` is
+  not its current request's, a reply from a worker it has released, and every reply after the view's
+  destruction. A pause, a leave (`auroras` off, another body, the frame without a globe of a body
+  change) and the view's destruction each abort the view's own request (`{ abort: seq }`); the
+  agent then hands the request to another active view that wants it, or drops it.
 
 ### Release and return
 
-When the last joined view leaves, the forecast and its validators are released. The failure count,
-the retry time and the last check stay. Joining again costs one unconditional GET at once (rule 2), or
-waits for the retry time while a backoff runs. A paused view stays joined and keeps the forecast.
+When the last joined view leaves, the forecast and its validators are released, and each view that
+left releases its picture with its next scheduler update. The failure count, the retry time and the
+last check stay. Joining again costs one unconditional GET at once (rule 2), or waits for the retry
+time while a backoff runs. A paused view stays joined and keeps the forecast and its picture.
+
+A view joins while `EarthView`'s maps are those of the Earth (also in the Earth & Moon view), its
+`auroras` is on, no local picture (`auroraGridImage`) is set and its worker is ready. The layer
+creates its `WorkerScript` when the forecast becomes wanted and destroys it after the agent has been
+told that the view left, so a view that does not want the forecast holds no worker; a joining view's
+first request waits for its worker to be ready.
 
 ### Sharing between views
 
 One agent per QML engine (`sharedAgent`): all views of the engine share one check per window and one
-forecast, and a view that joins while a forecast is held is shown it at once, with no request.
+forecast, and a view that joins while a forecast is held is shown it at once, with no request. Each
+view loads the shared `data:` URL into its own pictures; with `cache: true` the views of one engine
+share one decoded picture in Qt Quick's pixmap cache. Whether plasmashell gives several screens one
+QML engine (and so one agent) is to be checked on hardware with more than one screen; otherwise each
+engine checks on its own.
+
+### Swap and redraw
+
+The layer holds the picture in two hidden `Image`s used as a double buffer, outside the window (no
+visual parent): a hidden `Image` inside the window still asks the window for a frame when its picture
+arrives. A new version loads into the image not shown; when it reaches `Image.Ready` the layer emits
+`shownChanged()` and the view calls `scheduler.boost(0)`. The update that follows calls
+`AuroraLayer.commit()` in `onFrameRequested`, right after the Sun's picture: the new picture becomes
+the committed one (and is moved into the layer), the old one is released (`source` cleared, out of
+the window). A removal for staleness, a release on leaving and a released local picture likewise ask
+for one update, which commits the release. So a new grid costs exactly one update and one frame, and
+its removal one update; a 304, a failure (which keeps the grid shown) or a timer firing costs none.
+While the view is paused nothing is drawn: a picture that becomes ready then is committed by the
+update of the resume. `EarthView`'s read-only `auroraGridShown`, `auroraCapBound`,
+`auroraObservationMs` and `auroraGridSource` follow the committed picture, so they change only with
+the scheduler's updates. Nothing samples the picture yet: the shader term is the next task's.
 
 ### The lock screen and no network
 
 A `WorkerScript`'s `XMLHttpRequest` uses the network access manager factory of the engine that
-created it, so the lock screen greeter's refusal of non-local requests applies to it as well: there,
-as without a network, every GET ends with status 0 and backs off silently.
+created it (qtdeclarative `src/qmlworkerscript/qquickworkerscript.cpp`), so the lock screen greeter's
+refusal of non-local requests applies to it as well: there, as without a network, every GET ends
+with status 0 and backs off silently, no grid is shown, and nothing is written to disk.
 
 ### No disk cache
 
@@ -240,6 +281,13 @@ stall the event loop by about 150 ms per new file; in the worker the loop's larg
 idle. So the request, the parsing and the encoding run in the worker, and the GUI thread receives only
 the reply.
 
+Through the layer, in an `EarthView` on Xvfb (xcb, the OpenGL RHI, Mesa llvmpipe, the same machine),
+seven runs against the loopback server of the tests with the Kp 7 file: the worker round trip, from
+the dispatch to the agent's report of the reply, 204 ms (194–213); the decode of the `data:` URL to
+`Image.Ready` 11 ms (9–11), and none when the same picture is still in the pixmap cache; the GUI event
+loop's largest gap while the request is in flight 19 ms (17–19), against 11 ms idle (the reply, a
+267482-character string, is converted and handled on the GUI thread).
+
 **Memory:** the `data:` URL is 267482 characters (534964 bytes as UTF-16), held by the agent while a
 forecast is held. The decoded picture is 361 × 185 × 4 = 267140 bytes. The parsed JSON exists only
 inside the worker, while it parses.
@@ -248,16 +296,35 @@ inside the worker, while it parses.
 
 - `tests/node/aurora.test.mjs` (gate step (f)): parsing complete synthetic files and the failures,
   the quantisation, the picture's layout read back by a BMP decoder in the test, the ridge against the
-  analytic oval, the cap bound against the spherical law of cosines, staleness, the agent with fake
+  analytic oval, the cap bound against the spherical law of cosines and from a quantised grid,
+  staleness, the agent with fake
   views on a simulated clock, and the requests and bytes per day above.
 - `tests/node/aurora-worker.test.mjs` (gate step (f)): the worker's message protocol, with a fake
   `WorkerScript` and a fake `XMLHttpRequest`.
 - `tests/qml/tst_aurora.qml` (gate step (g)): Qt Quick evaluates the module to Node's answers, the
   picture's URL decodes in an `Image` to 361×185, and the worker loads in a `WorkerScript` and answers a
   request to a refused loopback port.
+- `tests/clouds/tst_aurora.qml` (gate step (i), run by `tools/clouds-test.sh` against a loopback
+  stand-in for NOAA with NOAA's headers, [development.md](development.md#live-aurora-tests)): the
+  conditional headers (the weak `ETag` verbatim), gzip, one view and two views sharing one GET, a
+  request handed over when its owner is destroyed, a 304 without a frame, exactly one update and one
+  frame per new file, the backoff, a refused connection committing nothing, a pause aborting the
+  request in flight with zero frames and updates while paused and one check and one commit after
+  the resume, a local picture ready while paused committed by the resume's update, the staleness
+  removal as one update, no request with another body, with the auroras off, while paused or with a
+  local picture, and the release and return; every request goes to 127.0.0.1.
+- `EarthView`'s test inputs: `auroraUrl` (the file's URL), `auroraCheckOffsetMs` (the check offset
+  within each window, NaN for the random one), `auroraRequestTimeoutMs` (the request's time limit,
+  NaN for 120 s) and `auroraGridImage` (a local grid picture in place of the forecast: its cap bound
+  read back from its grid rows with `capCosOfGrid`, no Observation or Forecast Time, never stale, no
+  request); the read-only `auroraGridShown`, `auroraCapBound` (NaN while no grid is committed),
+  `auroraObservationMs` and `auroraGridSource`. `auroras` is off for a bare `EarthView` and the
+  wallpaper does not set it (`tests/pacing/tst_wallpaperview.qml` checks that its aurora layer is
+  inactive).
 - `tests/node/aurora-fixtures.mjs`: the synthetic files in NOAA's format (upstream's `synthOvation`,
   any per-cell function, and broken variants), imported by all three.
 
 No test contacts `services.swpc.noaa.gov`: the agent tests use 127.0.0.1 URLs and answer them
-themselves, the worker test fakes `XMLHttpRequest`, and the QML test asks only `127.0.0.1:9`, where
-nothing listens.
+themselves, the worker test fakes `XMLHttpRequest`, the QML test asks only `127.0.0.1:9`, where
+nothing listens, and the layer's tests set `auroraUrl` to the loopback server or to `127.0.0.1:9`, or
+use `auroraGridImage`.

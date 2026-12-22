@@ -66,6 +66,7 @@ step_d() {
         contents/ui/DefaultPlace.qml contents/ui/TimeZoneSource.qml contents/ui/PlaceReadings.qml \
         contents/ui/astronomy.mjs contents/ui/sky.mjs contents/ui/camera.mjs contents/ui/pacing.mjs contents/ui/clouds.mjs \
         contents/ui/sunimage.mjs contents/ui/SunImageLayer.qml \
+        contents/ui/aurora.mjs contents/ui/aurora-worker.mjs contents/ui/AuroraLayer.qml \
         contents/ui/config.mjs contents/ui/flight.mjs contents/ui/place.mjs contents/ui/citysearch.mjs \
         contents/ui/config.qml contents/ui/settings/ViewSection.qml contents/ui/settings/PlaceSection.qml \
         contents/ui/settings/MotionSection.qml contents/ui/settings/CloudsSection.qml \

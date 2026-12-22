@@ -283,6 +283,29 @@ test("the cap bound: the farthest cell of at least 4 % from its nearer pole, plu
     console.log("cap bound of the k = 7 grid: " + (farthest + 1.5).toFixed(3) + "° from the nearer pole, capCos " + k7);
 });
 
+test("the cap bound of a quantised grid, as read back from a picture, equals the percentage grid's", () => {
+    assert.equal(aurora.SPOT_MIN_BYTE, 10);
+    const sameBound = (values, what) => {
+        const grid = aurora.quantise(values);
+        assert.equal(aurora.capCosOfGrid(grid), aurora.capCos(values), what);
+    };
+    sameBound(aurora.parseOvation(K7_TEXT).values, "k = 7");
+    sameBound(aurora.parseOvation(fx.noaaText(fx.synthJson(2))).values, "k = 2");
+    sameBound(new Float64Array(360 * 181), "empty");
+    assert.equal(aurora.capCosOfGrid(aurora.quantise(new Float64Array(360 * 181))), -2);
+    // Integer percentages on either side of the threshold: 3 % (byte 8) is ignored, 4 % (byte 10) counts.
+    for (const [far, v] of [[3, "3 %"], [4, "4 %"], [5, "5 %"], [100, "100 %"]]) {
+        const values = new Float64Array(360 * 181);
+        values[(65 + 90) * 360 + 20] = 30;
+        values[(-45 + 90) * 360 + 300] = far;
+        sameBound(values, v);
+    }
+    // Column 360 (the repeated column 0) is not read: a spot there alone is no spot.
+    const grid = new Uint8Array(361 * 181);
+    grid[100 * 361 + 360] = 255;
+    assert.equal(aurora.capCosOfGrid(grid), -2);
+});
+
 // --- Staleness -----------------------------------------------------------------------------------
 
 test("a forecast is fresh until its Forecast Time plus 30 minutes", () => {

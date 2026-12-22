@@ -57,12 +57,16 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `earthMoon` | — | Read-only: `view` is `earthMoon`, the [Earth & Moon view](#the-earth--moon-view), which places its own camera and paces at its own image speed. |
 | `body` | `"earth"` | The body shown: `earth` or one of `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, `uranus`, `neptune`, `sun` (any other value acts as `earth`); another body's rotation and sub-solar point drive the motion and the redraw interval ([below](#other-bodies)), and its zoom is multiplied by its fit; the Sun's granulation drives its interval ([below](#the-sun)). A change is a cut ([camera.md](camera.md#when-there-is-no-flight)). |
 | `sunImage`, `sunImageDisc` | `""`, radius 0 | Test inputs (the next task's): a picture of the Sun's disc and the disc in it ([renderer.md](renderer.md#the-sun)); while it is drawn the granulation's term is off. The wallpaper leaves them empty. |
+| `auroras` | false | NOAA's aurora forecast ([aurora-data.md](aurora-data.md)): with the Earth shown, the grid is fetched and its picture committed by the scheduler's updates; nothing is drawn from it yet. A new grid and its removal for staleness cost one update each; the forecast adds no term to the redraw interval. The wallpaper does not set it. |
+| `auroraUrl`, `auroraGridImage`, `auroraCheckOffsetMs`, `auroraRequestTimeoutMs` | NOAA's URL, `""`, NaN, NaN | Test inputs: the forecast's URL, a local grid picture in place of the forecast, the check offset within each window and the request time limit ([aurora-data.md](aurora-data.md#tests)); the wallpaper leaves them at their defaults. |
+| `auroraGridShown`, `auroraCapBound`, `auroraObservationMs`, `auroraGridSource` | — | Read-only, changed only by the scheduler's updates: whether a grid is committed, its cap bound, its Observation Time and the committed picture's URL. |
 | `effectiveBody`, `shownBody`, `bodySwitchPending` | — | Read-only: the body the input names (unknown → `earth`), the body drawn as of the last scheduler update, and whether a [body switch](renderer.md#other-bodies) is waiting for its frame without a globe. |
 | `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase` | the shipped files, `contents/textures/planets/` | Test inputs: the Earth's three maps and the directory of the body maps (ending in `/`); the wallpaper leaves them at their defaults. |
 | `skyLabels` | false | The constellation figures, names and deep-sky objects, drawn while the night sky is on ([renderer.md](renderer.md#constellations-and-deep-sky-objects)); laid out once per scheduler update, with no update of their own beyond the switch and their line table loading. Off, nothing of them exists. |
 
 `clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override, `solarEclipse`, `lunarEclipse`,
-`skyMoonMap`, `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase`, `sunImage`, `sunImageDisc` and
+`skyMoonMap`, `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase`, `sunImage`, `sunImageDisc`,
+`auroraUrl`, `auroraGridImage`, `auroraCheckOffsetMs`, `auroraRequestTimeoutMs` and
 `debugLogPeriodMs` exist
 for tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
 configuration (`contents/config/main.xml`, group `General`) to `WallpaperView.qml`, which sets the
@@ -729,9 +733,12 @@ each `cloudMode` change, each `nightSky` change, each `solarEclipse` change, the
 `NightSky` item) and the Milky Way map reaching `Image.Ready` (once per `NightSky` item, after the
 first dark update requested it; [renderer.md](renderer.md#milky-way)), each `skyLabels` change and the
 constellations' line table reaching `Image.Ready` (once per `SkyLabels` item;
-[renderer.md](renderer.md#constellations-and-deep-sky-objects)). A live-cloud check that finds
-no new map, a failure, a cloud timer firing or a Milky Way map ending in `Image.Error` causes no
-redraw.
+[renderer.md](renderer.md#constellations-and-deep-sky-objects)), each aurora grid picture reaching
+`Image.Ready` (committed by that update, `AuroraLayer.commit()`) and each removal of the grid for
+staleness or its release ([aurora-data.md](aurora-data.md#swap-and-redraw)). A live-cloud check that
+finds no new map, a failure, a cloud timer firing or a Milky Way map ending in `Image.Error` causes no
+redraw; nor does an aurora check answered 304, an aurora failure while no grid is shown or one that
+keeps the grid shown, or an aurora timer firing.
 
 A change of the camera's target (the place, a view parameter, `motion`, `sunOffset`) on a running,
 unpaused view starts a camera flight ([camera.md](camera.md#camera-flights)). It posts an update like
@@ -898,7 +905,7 @@ confirmed on real hardware.
 
 ## Timers in the package
 
-In `RedrawScheduler.qml`, `CloudLayer.qml` and `SunImageLayer.qml`; nothing else in the package has a `Timer`,
+In `RedrawScheduler.qml`, `CloudLayer.qml`, `SunImageLayer.qml` and `AuroraLayer.qml`; nothing else in the package has a `Timer`,
 `FrameAnimation`, `Behavior` or running animation. Camera flights add none: they run on the boost's
 `FrameAnimation`. The info line adds none either: it has no timer object of its own, and the redraw
 `Timer` fires on its minute boundaries (the row below). The night-sky items (`NightSky.qml`,
@@ -906,7 +913,8 @@ In `RedrawScheduler.qml`, `CloudLayer.qml` and `SunImageLayer.qml`; nothing else
 scheduler's updates; the Moon's day term is evaluated inside the scheduler's update. The solar eclipse adds none: its shadow and its notice change only on the scheduler's updates
 and its minute ticks; nor do the lunar eclipse and the Earth & Moon view, whose camera, Moon and
 notice change only on the scheduler's updates and its minute ticks. `SkyLabels.qml` lays its names and symbols out once per update, flight ticks included, and
-from no change handler or `Qt.callLater`. The settings page has no
+from no change handler or `Qt.callLater`. The aurora layer's `WorkerScript` has no timer: its
+request ends with its reply or the layer's request `Timer`. The settings page has no
 timer.
 
 While no place is chosen, `TimeZoneSource.qml` connects a Plasma5Support `DataSource` to the time
@@ -926,6 +934,8 @@ otherwise waits for D-Bus time-zone change signals and clock-skew notifications 
 | `CloudLayer` request `Timer` (`repeat: false`) | 30 s for a HEAD, 120 s for a GET (real time) | only while a live-cloud request owned by the view is in flight | the time limit of that one request; stopped when it completes |
 | `SunImageLayer` check `Timer` (`repeat: false`) | the time until the agent's next deadline for the Sun's live image, converted to real time (`/ timeScale`): up to one check interval (30, 60 or 180 minutes), or a backoff of 1 to 60 minutes | only while the Sun is shown with the live image on, the view is not paused and a deadline lies ahead; not with a frozen clock | it fires when a check is due ([sun-image.md](sun-image.md)); a firing that finds nothing due only re-arms |
 | `SunImageLayer` request `Timer` (`repeat: false`) | 120 s (real time) | only while a live-image request owned by the view is in flight (its GET and the readback of the picture's disc) | the time limit of that one request; stopped when it completes |
+| `AuroraLayer` check `Timer` (`repeat: false`) | the time until the agent's next deadline for the aurora forecast, converted to real time (`/ timeScale`): up to one 30-minute window, a backoff of 1 to 60 minutes, or the staleness instant of the grid shown | only while the Earth is shown with `auroras` on, the view is not paused and a deadline lies ahead; not with a frozen clock | it fires when a check is due or the grid shown becomes stale ([aurora-data.md](aurora-data.md)); a firing that finds nothing due only re-arms |
+| `AuroraLayer` request `Timer` (`repeat: false`) | 120 s (real time) | only while an aurora request owned by the view is in flight | the time limit of that one request; stopped when it completes |
 
 ## Frame counter
 
@@ -980,6 +990,10 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   set while paused drawn only by the resume's single update, zero updates and frames while paused,
   and both pictures released on the Earth and loaded again on the Sun. The live image's requests are
   tested against a loopback server ([sun-image.md](sun-image.md#tests)).
+- `tests/clouds/tst_aurora.qml`: against a loopback stand-in for NOAA, one update and one frame per new
+  aurora grid, none for a 304, zero updates and frames while paused (a request in flight aborted), a
+  grid ready while paused committed by the resume's single update, and the staleness removal as one
+  update ([aurora-data.md](aurora-data.md#tests)).
 
 - `tests/node/pacing.test.mjs`: the one-pixel rule for each motion mode at the four sizes above,
   equal pacing of landscape and portrait frames (also at a non-zero pitch), the 30 and 60 fps caps,

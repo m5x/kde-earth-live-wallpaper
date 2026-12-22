@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Headless live-cloud and live Sun image tests: runs tests/clouds/ (qmltestrunner) against the
-# assembled EarthView (build/package, see tools/build.sh) and a loopback HTTP server
-# (tests/clouds/server.mjs, bound to 127.0.0.1 only) that stands in for the live cloud server
-# and for NASA's SDO image server; no request goes to any other host. The tests move the views' clocks by hand.
+# Headless live-cloud, live Sun image and aurora tests: runs tests/clouds/ (qmltestrunner:
+# tst_liveclouds.qml, tst_sunimage.qml, tst_aurora.qml) against the assembled EarthView
+# (build/package, see tools/build.sh) and a loopback HTTP server (tests/clouds/server.mjs, bound
+# to 127.0.0.1 only) that stands in for the live cloud server, for NASA's SDO image server and
+# for NOAA's OVATION aurora forecast; no request goes to any other host. The tests move the
+# views' clocks by hand. The aurora fixtures (two OVATION files, a truncated one, three local grid
+# pictures and their expected facts) are written by tests/clouds/aurora-fixtures.mjs.
 # Environment as the render and pacing tests: the xcb platform plugin on an Xvfb display,
 # the OpenGL RHI and Mesa llvmpipe. Fails on a failing, erroring or skipped test, on a test
 # file that does not load, and when a request target with a URL fragment reached the server.
@@ -59,6 +62,9 @@ sun_disc() { # <upper colour> <lower colour> <output>
 sun_disc '#F0A040' '#D07020' "$fixture_dir/sun1.jpg"
 sun_disc '#80F040' '#40C080' "$fixture_dir/sun2.jpg"
 magick -size 1024x1024 xc:black -fill '#F0A040' -draw 'circle 511.5,511.5 511.5,411.5' -strip -quality 90 "$fixture_dir/nodisc.jpg"
+
+# NOAA's OVATION stand-ins, the local grid pictures and their expected facts (aurora.mjs).
+node tests/clouds/aurora-fixtures.mjs "$fixture_dir"
 
 # No proxy: the loopback server is reached directly.
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
@@ -136,4 +142,6 @@ requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/images/' "$server_log" || true)
 echo "clouds-test: $requests map requests reached the loopback server"
 sun_requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/assets/img/latest/' "$server_log" || true)
 echo "clouds-test: $sun_requests Sun image requests reached the loopback server"
+aurora_requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/json/ovation_aurora_latest\.json' "$server_log" || true)
+echo "clouds-test: $aurora_requests aurora requests reached the loopback server"
 echo "clouds-test: PASS"

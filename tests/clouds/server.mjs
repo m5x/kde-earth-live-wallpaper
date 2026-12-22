@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Loopback test server for the live-cloud and live Sun image tests (tools/clouds-test.sh). It
-// binds to 127.0.0.1 on a free port only, prints "listening <port>", and serves a stand-in for
-// the live cloud server and for NASA's SDO image under per-test prefixes:
+// Loopback test server for the live-cloud, live Sun image and aurora tests (tools/clouds-test.sh).
+// It binds to 127.0.0.1 on a free port only, prints "listening <port>", and serves a stand-in for
+// the live cloud server, for NASA's SDO image and for NOAA's OVATION aurora forecast under per-test
+// prefixes:
 //
 //   HEAD|GET /<prefix>/images/<resolution>/clouds.jpg   the map, per the prefix's behaviour
 //   HEAD|GET /<prefix>/assets/img/latest/latest_1024_HMIIC.jpg
@@ -9,15 +10,26 @@
 //            If-None-Match equals its ETag or, without If-None-Match, If-Modified-Since equals its
 //            Last-Modified; otherwise the image with its ETag, Last-Modified and SDO's
 //            Cache-Control
+//   HEAD|GET /<prefix>/json/ovation_aurora_latest.json
+//            the aurora forecast (NOAA's path), per the prefix's behaviour, with the response
+//            headers NOAA sends (Content-Type application/json, Cache-Control max-age=60, Expires,
+//            Vary Accept-Encoding, Access-Control-Allow-Origin *, the weak ETag and Last-Modified):
+//            304 without a body when If-None-Match equals its ETag or, without If-None-Match,
+//            If-Modified-Since equals its Last-Modified; otherwise the file, gzip-encoded when the
+//            request's Accept-Encoding has gzip, and always chunked without Content-Length
 //   POST     /_control/<prefix>   JSON merged into the prefix's behaviour:
 //            etag (string; "" sends no ETag), status (HTTP status of map and image requests),
 //            hang (true: never answer), delayMs (answer after this delay),
 //            body ("map1" | "map2" | "big" | "garbage": the GET body, from the fixture
 //            directory); for the Sun's image sdoBody ("sun1" | "sun2" | "nodisc" | "garbage"),
-//            sdoEtag and sdoLastModified ("" sends none)
+//            sdoEtag and sdoLastModified ("" sends none); for the aurora forecast noaaFile
+//            ("ovation1" | "ovation2" | "garbage", the latter a truncated file), noaaEtag and
+//            noaaLastModified ("" sends none)
 //   GET      /_log/<prefix>       JSON list of the prefix's requests: { method, path } for a map;
 //            { method, path, ifNoneMatch, ifModifiedSince, userAgent, acceptLanguage } for the
-//            Sun's image
+//            Sun's image; { method, path, ifNoneMatch, ifModifiedSince, acceptEncoding, encoding }
+//            for the aurora forecast (encoding: what was served, "gzip", "identity", or "" for a
+//            304, an error status or a request not answered)
 //
 // Every request line received is printed (method and request target), so the calling script
 // can check what reached the server.
@@ -26,6 +38,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 
 const fixtureDir = process.argv[2];
 if (!fixtureDir) {
@@ -42,8 +55,18 @@ const bodies = {
     sun2: fs.readFileSync(path.join(fixtureDir, "sun2.jpg")),
     nodisc: fs.readFileSync(path.join(fixtureDir, "nodisc.jpg"))
 };
+// The aurora forecast's files (tests/clouds/aurora-fixtures.mjs) and their gzip encodings.
+const noaaFiles = {
+    ovation1: fs.readFileSync(path.join(fixtureDir, "ovation1.json")),
+    ovation2: fs.readFileSync(path.join(fixtureDir, "ovation2.json")),
+    garbage: fs.readFileSync(path.join(fixtureDir, "ovation-garbage.json"))
+};
+const noaaGzip = {};
+for (const name of Object.keys(noaaFiles))
+    noaaGzip[name] = zlib.gzipSync(noaaFiles[name]);
 const DEFAULT_BEHAVIOUR = { etag: "\"map1\"", status: 200, hang: false, delayMs: 0, body: "map1",
-    sdoBody: "sun1", sdoEtag: "\"319ed-6629680d69b83\"", sdoLastModified: "Mon, 14 Dec 2026 11:40:06 GMT" };
+    sdoBody: "sun1", sdoEtag: "\"319ed-6629680d69b83\"", sdoLastModified: "Mon, 14 Dec 2026 11:40:06 GMT",
+    noaaFile: "ovation1", noaaEtag: "W/\"e089e-6632efcbfd897\"", noaaLastModified: "Tue, 22 Dec 2026 01:35:20 GMT" };
 const behaviours = new Map();
 const logs = new Map();
 const sockets = new Set();
@@ -100,6 +123,45 @@ function answerSun(req, res, b) {
     res.end(req.method === "HEAD" ? undefined : body);
 }
 
+// Answers the aurora forecast and records in entry.encoding what was served.
+function answerNoaa(req, res, b, entry) {
+    if (b.status < 200 || b.status >= 300) {
+        res.writeHead(b.status, { "content-type": "text/plain", "content-length": "5" });
+        res.end(req.method === "HEAD" ? undefined : "error");
+        return;
+    }
+    const common = {
+        "cache-control": "max-age=60",
+        "expires": new Date(Date.now() + 60000).toUTCString(),
+        "vary": "Accept-Encoding",
+        "access-control-allow-origin": "*"
+    };
+    if (b.noaaEtag)
+        common.etag = b.noaaEtag;
+    const noneMatch = req.headers["if-none-match"];
+    const modifiedSince = req.headers["if-modified-since"];
+    const unchanged = noneMatch !== undefined ? b.noaaEtag !== "" && noneMatch === b.noaaEtag
+        : modifiedSince !== undefined && b.noaaLastModified !== "" && modifiedSince === b.noaaLastModified;
+    if (unchanged) {
+        res.writeHead(304, common);
+        res.end();
+        return;
+    }
+    const name = Object.prototype.hasOwnProperty.call(noaaFiles, b.noaaFile) ? b.noaaFile : "ovation1";
+    const gzip = /\bgzip\b/.test(req.headers["accept-encoding"] || "");
+    const headers = Object.assign({ "content-type": "application/json" }, common);
+    if (b.noaaLastModified)
+        headers["last-modified"] = b.noaaLastModified;
+    if (gzip)
+        headers["content-encoding"] = "gzip";
+    // No Content-Length: Node sends the body chunked, as NOAA's server does.
+    res.writeHead(200, headers);
+    entry.encoding = gzip ? "gzip" : "identity";
+    if (req.method !== "HEAD")
+        res.write(gzip ? noaaGzip[name] : noaaFiles[name]);
+    res.end();
+}
+
 const server = http.createServer((req, res) => {
     console.log(req.method + " " + req.url);
     let m;
@@ -154,6 +216,26 @@ const server = http.createServer((req, res) => {
             setTimeout(() => answerSun(req, res, b), b.delayMs);
         else
             answerSun(req, res, b);
+        return;
+    }
+    if ((req.method === "HEAD" || req.method === "GET")
+        && (m = /^\/([A-Za-z0-9_-]+)\/json\/ovation_aurora_latest\.json$/.exec(req.url))) {
+        const entry = {
+            method: req.method,
+            path: req.url,
+            ifNoneMatch: req.headers["if-none-match"] || "",
+            ifModifiedSince: req.headers["if-modified-since"] || "",
+            acceptEncoding: req.headers["accept-encoding"] || "",
+            encoding: ""
+        };
+        log(m[1]).push(entry);
+        const b = Object.assign({}, behaviour(m[1]));
+        if (b.hang)
+            return; // never answered; the client aborts or times out
+        if (b.delayMs > 0)
+            setTimeout(() => answerNoaa(req, res, b, entry), b.delayMs);
+        else
+            answerNoaa(req, res, b, entry);
         return;
     }
     // Anything else, including a request target with a fragment, is logged above and refused.

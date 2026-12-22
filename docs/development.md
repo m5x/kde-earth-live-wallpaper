@@ -188,6 +188,12 @@ software backend, the `ShaderEffect` stays uncompiled and the grab is blank, whi
 checks neither would still report success. The render test therefore asserts the OpenGL RHI, and
 the image comparison is what shows that rendering worked.
 
+A render test that needs another camera creates its view there instead of changing the camera
+inputs of a shown view: such a change starts a camera flight of up to about 6 s
+([camera.md](camera.md#durations)), while a new view shows its target in its first update. A
+per-pixel loop computes the camera basis and frame geometry once per view (`rayGeometry`), not once
+per pixel.
+
 `tools/render-test.sh`, `tools/pacing-test.sh`, `tools/clouds-test.sh` and `tools/settings-test.sh`
 start the display with `xvfb-run --auto-display`: the X server picks a free display number itself, so
 the concurrent steps of one gate and gate runs in several worktrees at the same time each get their
@@ -284,9 +290,10 @@ objects in the same window and frames. It imports `camera.mjs`, `astronomy.mjs`,
 `build/render/fixtures/lines.mjs`. Every view has the night sky on and shows `milkyway-black.ktx`; a
 scenario toggles `skyLabels` on one view (waiting for `skyLabels.ready`, or for the item to be gone),
 sets `NightSky.sizeScale` to stand in for a scale factor of 2, and reads the `Text` and `Shape`
-delegates (`skyText:<id>`, `skySymbol:<id>`) to compare them with `skylayout.mjs`. Its scenarios are
-listed in [renderer.md](renderer.md#render-tests); it saves no grabs and logs the measured cost of one
-`SkyLabels.update()`.
+delegates (`skyText:<id>`, `skySymbol:<id>`) to compare them with `skylayout.mjs`. Scenario (g)
+searches for its symbol on one view and grabs a second view created at the found camera and instant.
+Its scenarios are listed in [renderer.md](renderer.md#render-tests); it saves no grabs and logs the
+measured cost of one `SkyLabels.update()`.
 
 `tests/render/tst_skybodies.qml` asserts the Moon and the planets in the same window and frames. It
 imports `camera.mjs`, `astronomy.mjs`, `sky.mjs` and `skybodies.mjs` from the assembled package. Its

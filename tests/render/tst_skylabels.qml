@@ -188,9 +188,15 @@ Item {
         }
 
         // The ray through item point (x, y): its closest approach to the Earth's centre and the angle
-        // of one pixel, as shaders/earth.frag.
-        function rayAt(params, size, x, y) {
-            const cam = Camera.cameraBasis(params), frame = Camera.frameGeometry(params, size.width, size.height);
+        // of one pixel, as shaders/earth.frag. rayGeometry computes a view's camera basis and frame
+        // geometry once; rayIn traces one ray in it, so a per-pixel loop computes the geometry once
+        // per view; rayAt does both for a single point.
+        function rayGeometry(params, size) {
+            return { cam: Camera.cameraBasis(params), frame: Camera.frameGeometry(params, size.width, size.height) };
+        }
+
+        function rayIn(g, x, y) {
+            const cam = g.cam, frame = g.frame;
             const f = frame.focal;
             const a = (x - frame.centerX) / f, b = (frame.centerY - y) / f;
             const qx = cam.forward.x + a * cam.right.x + b * cam.up.x;
@@ -201,6 +207,10 @@ Item {
             const tca = -(p.x * qx + p.y * qy + p.z * qz) / l;
             const m = Math.sqrt(Math.max(p.x * p.x + p.y * p.y + p.z * p.z - tca * tca, 0));
             return { tca: tca, m: m, pixelAngle: 1 / f / l };
+        }
+
+        function rayAt(params, size, x, y) {
+            return rayIn(rayGeometry(params, size), x, y);
         }
 
         // How many pixels the point lies outside the Earth's disc (negative inside).
@@ -368,11 +378,12 @@ Item {
             const labels = findChild(view, "skyLabels");
             const textRects = shownRects(labels).filter(r => r.id.startsWith("skyText:"));
             const params = view.cameraParams, size = data.size;
+            const geometry = rayGeometry(params, size);
             let disc = 0, discChanged = 0, outsideChanged = 0;
             for (let y = 0; y < size.height; ++y) {
                 for (let x = 0; x < size.width; ++x) {
                     const differs = off.red(x, y) !== on.red(x, y) || off.green(x, y) !== on.green(x, y) || off.blue(x, y) !== on.blue(x, y);
-                    const ray = rayAt(params, size, x + 0.5, y + 0.5);
+                    const ray = rayIn(geometry, x + 0.5, y + 0.5);
                     if (ray.tca > 0 && (1 - ray.m) / ray.tca > 2 * ray.pixelAngle) {
                         if (textRects.some(r => inRect(x, y, r, 1)))
                             continue;
@@ -632,14 +643,18 @@ Item {
         function test_symbols(data) {
             const size = landscape;
             const scale = 2;
-            const view = create({ time: june, view: "farOut", lat: 0, lon: 0, skyLabels: true }, size);
+            // The search view finds the symbol; the measured view is created at the found camera and
+            // instant, so it shows them in its first update instead of after a camera flight.
+            const probe = create({ time: june, view: "farOut", lat: 0, lon: 0, skyLabels: true }, size);
+            findChild(probe, "nightSky").sizeScale = scale;
+            frames(probe);
+            const found = isolatedSymbol(data.kind, findChild(probe, "skyLabels"), size, scale);
+            verify(found, "an isolated " + data.kind + " symbol");
+            probe.destroy();
+            const view = create({ time: found.t, view: "farOut", lat: 0, lon: found.lon, skyLabels: true }, size);
             findChild(view, "nightSky").sizeScale = scale;
             frames(view);
-            const found = isolatedSymbol(data.kind, findChild(view, "skyLabels"), size, scale);
-            verify(found, "an isolated " + data.kind + " symbol");
-            view.lon = found.lon;
             tryVerify(() => !view.flying && Math.abs(view.cameraParams.lon - found.lon) < 1e-9, 10000, "the camera moved");
-            setTime(view, found.t);
             const on = grab(view);
             setLabels(view, false);
             const off = grab(view);

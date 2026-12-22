@@ -247,9 +247,9 @@ The decisions of the Planets and Moon milestone. Upstream is Earth Now.
   Each part lands on its own.
 - **Astronomy:** upstream's `planets.js` is ported for the Moon and the planets; the Moon's
   orientation adds the periodic terms of the IAU lunar rotation model. The eclipse shadow alone uses
-  an improved model of positions: the full Meeus series of the Moon, a 51-term VSOP87 Sun, ΔT, the
-  shadow's axis through the Sun's centre and the WGS 84 ellipsoid. `subsolarOfDate`, which lights
-  the Earth, stays upstream's.
+  an improved model of positions: the lunar theory ELP/MPP02 cut at 0.02″, a 51-term VSOP87 Sun, ΔT,
+  the shadow's axis through the Sun's centre and the WGS 84 ellipsoid. `subsolarOfDate`, which
+  lights the Earth, stays upstream's.
 - **Eclipse look:** the shadow follows upstream's shading. Martin confirms the look on the 4K
   screens.
 - **Eclipse notice:** the info line shows a notice whenever a solar eclipse is in progress anywhere

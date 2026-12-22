@@ -1396,7 +1396,7 @@ planets.
   `(1, 0.45, 0.14) · glow`, alpha `clamp(1.4 glow, 0, 1) · (1 − smoothstep(2.4, 3.2, r))`. Over black
   it is about 59 in luminance just outside the disc, about 5 at 1.3 radii and below one level from
   2 radii on. Upstream's `atan` wraps at ±180° to the left of the disc; the streak pattern may show a
-  seam there ([hardware-checklist.md](hardware-checklist.md#the-sun)).
+  seam there ([hardware-checklist.md](hardware-checklist.md#17-the-sun)).
 
 **The live image.** The same item and pass read the disc from a picture instead while one is shown:
 NASA's latest SDO picture of the disc with the live image on ([sun-image.md](sun-image.md)), or a

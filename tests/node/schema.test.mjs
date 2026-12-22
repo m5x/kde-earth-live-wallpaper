@@ -3,6 +3,8 @@
 // wallpaper share: the full entry list with types, and the defaults of docs/decisions.md
 // "Defaults" (motion, view, place derived from the system, live clouds, 30 frames per second,
 // info line off). The camera defaults are the Whole Earth view's values (docs/camera.md).
+// Also checks the table "Configuration entries" of docs/camera.md against the schema: one row per
+// entry, with its type and default.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -98,5 +100,40 @@ test("the settings page's cfg_ properties start at the schema's defaults", () =>
             assert.equal(d.value, e.default, e.name);
         else
             assert.equal(Number(d.value), Number(e.default), e.name);
+    }
+});
+
+/** The rows of the table "Configuration entries" of docs/camera.md: [{ name, type, default, valid }]. */
+function documentedEntries(markdown) {
+    const lines = markdown.split("\n");
+    const start = lines.indexOf("## Configuration entries");
+    assert.notEqual(start, -1, "docs/camera.md has the section \"Configuration entries\"");
+    const next = lines.findIndex((line, i) => i > start && line.startsWith("## "));
+    return lines.slice(start + 1, next === -1 ? lines.length : next)
+        .filter((line) => /^\| `[A-Za-z]+` \|/.test(line))
+        .map((line) => {
+            const cells = line.split("|").map((cell) => cell.trim());
+            const value = cells[3].replaceAll("`", "");
+            return {
+                name: cells[1].replaceAll("`", ""),
+                type: cells[2],
+                default: value === "empty" ? "" : value,
+                valid: cells[4],
+            };
+        });
+}
+
+test("docs/camera.md \"Configuration entries\" lists every entry once, with its type and default", () => {
+    const rows = documentedEntries(readFileSync(new URL("../../docs/camera.md", import.meta.url), "utf8"));
+    const names = rows.map((row) => row.name);
+    assert.deepEqual(names.filter((name, i) => names.indexOf(name) !== i), [], "entries with more than one row");
+    // The table groups the entries by topic, so the order is not compared.
+    assert.deepEqual(names.toSorted(), ENTRIES.map((e) => e.name).toSorted(),
+        "entries without a row: " + (ENTRIES.map((e) => e.name).filter((name) => !names.includes(name)).join(", ") || "none")
+        + "; rows without an entry: " + (names.filter((name) => !BY_NAME[name]).join(", ") || "none"));
+    for (const row of rows) {
+        assert.equal(row.type, BY_NAME[row.name].type, row.name + ": type");
+        assert.equal(row.default, BY_NAME[row.name].default, row.name + ": default");
+        assert.ok(row.valid, row.name + ": valid values");
     }
 });

@@ -45,6 +45,9 @@ Files:
 | `InfoLine` | Bool | false | `true` shows the info line ([settings.md](settings.md#info-line)) |
 | `NightSky` | Bool | true | only `false` switches the night sky off; any other value keeps it on ([renderer.md](renderer.md#night-sky)) |
 | `SkyLabels` | Bool | false | `true` draws the constellation figures, names and deep-sky objects while the night sky is on; any other value keeps them off ([renderer.md](renderer.md#constellations-and-deep-sky-objects)) |
+| `SunLiveImage` | Bool | true | only `false` switches NASA's live image of the Sun off; any other value keeps it on; acts only while the Sun is shown ([sun-image.md](sun-image.md#the-setting)) |
+| `SunCheckInterval` | Int | 30 | `30`, `60` or `180` minutes between checks for a new image of the Sun; anything else acts as 30; acts only while the Sun is shown with `SunLiveImage` on ([sun-image.md](sun-image.md#the-setting)) |
+| `Auroras` | Bool | true | only `false` switches the auroras off; any other value keeps them on; read whatever the body, acts only while the Earth is shown ([aurora-data.md](aurora-data.md#the-setting)) |
 | `DebugFrameCounter` | Bool | false | [pacing.md](pacing.md#frame-counter) |
 
 The fine-tuning defaults are the Whole Earth view's values. The ranges are upstream's slider ranges
@@ -56,7 +59,8 @@ slider covers 0.02 … 3 and this port adds the sign for the direction. The rang
 
 `config.mjs` `settingsFromValues(values)` turns the raw entries into
 `{ body, bodyPlace, view, viewId, camera, fineTuned, place, orbitSpeed, motion, maxFps, infoLine,
-nightSky, skyLabels, bandAnimation }`; every number in it is finite.
+nightSky, skyLabels, bandAnimation, sunLiveImage, sunCheckIntervalMin, auroras }`; every number in it
+is finite.
 
 - **Body:** `Body` is the body when it is one of `config.mjs` `CONFIG_BODIES` exactly (case-sensitive:
   `Earth`, `MARS` and `Sun` are not bodies), and `earth` otherwise, also for numbers and `null`.
@@ -336,6 +340,10 @@ view re-targets with one update, which is a cut by construction.
 
 ## Tests
 
+- `tests/node/schema.test.mjs`: the entries of `main.xml` with their types and defaults, the settings
+  page's `cfg_` properties against them, and the table
+  [Configuration entries](#configuration-entries) against them (one row per entry, its type and
+  default).
 - `tests/node/config.test.mjs`: defaults, every view, Side View on the left, fine-tuning on and off,
   the per-parameter fallback, clamping at both ends of every range, numeric strings, hostile values
   anywhere, the place rules, orbit speed and motion, the settings-page writes, and `safeInputs`

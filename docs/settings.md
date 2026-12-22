@@ -141,8 +141,10 @@ service: the most populous city of the system's time zone, else of its region, e
 place (by search, quick place or coordinates) sets it; **Use the Default Place** returns to the
 derived one.
 
-- **Search** finds cities of the bundled city list (27 610 cities, GeoNames) as you type, ignoring
-  case and accents; at most eight results with country and coordinates. **Down** moves into the
+- **Search** finds cities of the bundled city list (27 626 cities, GeoNames) as you type, ignoring
+  case and accents, by their English or main name and, for cities of at least 55 000 inhabitants,
+  also by their local names in Latin script (`Praha`, `München`, `Wien`); at most eight results
+  with country and coordinates, each under the city's main name. **Down** moves into the
   results, **Up**/**Down** move between them, **Return** chooses, **Escape** clears the search.
 - **Quick places** are the eight regions of [decisions.md](decisions.md#your-place).
 - **Latitude** and **Longitude** take numbers in your number format (decimal comma or point as your
@@ -168,7 +170,7 @@ of each body is its default. The coordinates are validated as for the Earth and 
 are hidden; the Earth's place stays stored and is shown again with the Earth. Each body keeps its last
 place: choosing Olympus Mons on Mars, switching to the Earth and back shows Olympus Mons again.
 
-The city list (`package/contents/data/cities.mjs`, 961 593 bytes) is imported only by the Place
+The city list (`package/contents/data/cities.mjs`, 999 534 bytes) is imported only by the Place
 section, so it is loaded only when the page opens, never by the wallpaper. The search index is built
 on the first query and released with the page. The parsed module itself stays in the engine of the
 process that showed the page (plasmashell or System Settings) after the page closes: Qt keeps every

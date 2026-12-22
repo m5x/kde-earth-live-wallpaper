@@ -34,11 +34,16 @@ The three.js copyright line is the one in the three.js licence file Earth Now sh
 The two place files in the package's data directory, `contents/data/`. Both are produced by
 [`tools/build-places.mjs`](tools/build-places.mjs) from the GeoNames dump
 `https://download.geonames.org/export/dump/cities15000.zip` with SHA-256
-`de2aeaeac5524509a16f7027684829a6e9dae9bc04087703a1bd33f29571e99d` ([docs/place.md](docs/place.md)).
+`b2640b2b66ca8c7e7852cab91c91f3baccce0f6bc5fe74a4446757f65a6dd86f`; the city list also from the
+GeoNames alternate names `https://download.geonames.org/export/dump/alternateNamesV2.zip` with
+SHA-256 `ecdf969b845644ee0906cfaa1a54bb82b5d482852bbb23d16db8324dcb5a6992` and country information
+`https://download.geonames.org/export/dump/countryInfo.txt` with SHA-256
+`79f8f59ea01cbb40438bf1856dd6c2ff201f03f8fc72d0530b2646aaf603ef04`, both also GeoNames data under
+CC BY 4.0 ([docs/place.md](docs/place.md)).
 
 | Shipped file | Original source | Licence / required credit | Modification |
 |---|---|---|---|
-| `contents/data/cities.mjs` | [GeoNames](https://www.geonames.org), dump `cities15000.zip` ("all cities with a population > 15000 or capitals", GeoNames readme) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Contains data from GeoNames (https://www.geonames.org), licensed under CC BY 4.0, modified." | Rows with a population of at least 20 000 kept; only name, ASCII name (omitted when equal to the name), country code, latitude, longitude and population kept; coordinates rounded to 2 decimals; sorted by population; encoded as a JavaScript module |
+| `contents/data/cities.mjs` | [GeoNames](https://www.geonames.org), dump `cities15000.zip` ("all cities with a population > 15000 or capitals", GeoNames readme), alternate names `alternateNamesV2.zip` and country information `countryInfo.txt` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Contains data from GeoNames (https://www.geonames.org), licensed under CC BY 4.0, modified." | Rows with a population of at least 20 000 kept; only name, ASCII name (omitted when equal to the name), country code, latitude, longitude and population kept; coordinates rounded to 2 decimals; sorted by population; for cities with a population of at least 55 000, their alternate names in a language of their country (from `countryInfo.txt`) in Latin script added, without colloquial, historic or ended names and without names equal after folding to the name, the ASCII name or another kept name; encoded as a JavaScript module |
 | `contents/data/default-places.mjs` | [GeoNames](https://www.geonames.org), dump `cities15000.zip` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Contains data from GeoNames (https://www.geonames.org), licensed under CC BY 4.0, modified." | Reduced to the most populous city per time zone and per country code: name, country code, latitude and longitude rounded to 2 decimals; encoded as a JavaScript module |
 
 ### Night sky

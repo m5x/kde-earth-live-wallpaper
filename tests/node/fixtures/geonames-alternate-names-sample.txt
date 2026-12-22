@@ -1,0 +1,23 @@
+12	2657896	rm	Turitg						
+10	2657896	en	Zurik						
+11	2657896	it	Zurigo	1					
+13	2657896	fr	Zurich						
+14	2657896	de-CH	Züri			1			
+15	2657896	de	Turicum				1		
+16	2657896	de-CH	Zuerich						
+17	2657896	it	Zurigo Vecchia						1900
+18	2657896	it	Zurigò						
+19	2657896		Zurich Town						
+20	2657896	link	https://en.wikipedia.org/wiki/Z%C3%BCrich						
+50	3067696	de	Prag						
+51	3067696	sk	Praha						
+52	3067696	cs	Hlavní město Praha						
+60	3078610	cs	Brno-město						
+70	100002	en	Эквалтон						
+71	100002	en-AU	Equal Town						
+80	999999	de	Nowhere						
+81	100007	de	Winzig						
+90	100001	de	Rück\strich `tick` ${y}						
+95	100005	pt	Sampa			1			
+100	100006	de	Muenchen						
+101	100006	de	Minga						

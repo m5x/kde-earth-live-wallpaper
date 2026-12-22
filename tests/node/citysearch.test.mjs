@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Checks of package/contents/ui/citysearch.mjs on the shipped city list
-// (package/contents/data/cities.mjs): case- and diacritics-insensitive matching on the name
-// and the ASCII name, prefix matches before substring matches, larger cities first, the
-// result bound, empty queries, deterministic ties, and the per-keystroke timing budget.
-// The list carries GeoNames' main names, which for some cities are English exonyms (Prague,
-// Munich, Vienna); native names are GeoNames alternate names and are not shipped.
+// (package/contents/data/cities.mjs): case- and diacritics-insensitive matching on the name,
+// the ASCII name and the local alternate names, prefix matches before substring matches,
+// larger cities first, the result bound, empty queries, deterministic ties, and the
+// per-keystroke timing budget. The list carries GeoNames' main names, which for some cities
+// are English exonyms (Prague, Munich, Vienna); their local names (Praha, München, Wien) are
+// alternate-name columns of cities with a population of at least SOURCE.alternates.threshold.
+// Synthetic indexes check the alternate-name rules independently of the shipped data.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { CITIES } from "../../package/contents/data/cities.mjs";
+import { CITIES, SOURCE } from "../../package/contents/data/cities.mjs";
 import * as cs from "../../package/contents/ui/citysearch.mjs";
 
 const buildStart = performance.now();
@@ -51,6 +53,27 @@ test("case and diacritics are ignored on the name and the ASCII name", () => {
     assert.equal(first("usti nad").name, "Ústí nad Labem");
 });
 
+test("local names of larger cities find the city, which keeps its main name", () => {
+    const expect = [
+        [["praha", "Praha", "PRAHA"], "Prague", "CZ"],
+        [["münchen", "munchen", "muenchen", "MÜNCHEN"], "Munich", "DE"],
+        [["wien", "Wien"], "Vienna", "AT"],
+        [["genève", "geneve", "genf"], "Geneva", "CH"],
+        [["firenze"], "Florence", "IT"],
+        [["lisboa"], "Lisbon", "PT"],
+        [["den haag"], "The Hague", "NL"],
+    ];
+    for (const [queries, name, country] of expect) {
+        for (const q of queries) {
+            const city = first(q);
+            assert.deepEqual([city.name, city.country], [name, country], q);
+            assert.ok(city.population >= SOURCE.alternates.threshold, `${name} is at or above the names threshold`);
+        }
+    }
+    const wien = cs.searchCities(index, "wien", 100).map((c) => c.name);
+    assert.ok(wien.indexOf("Wiener Neustadt") > wien.indexOf("Vienna"), "Wiener Neustadt after Vienna");
+});
+
 test("prefix matches come before substring matches; larger cities first within each", () => {
     const york = cs.searchCities(index, "york", 100);
     const firstSubstring = york.findIndex((c) => !cs.fold(c.name).startsWith("york") && !cs.fold(c.asciiName).startsWith("york"));
@@ -91,6 +114,33 @@ test("equal populations order by folded name, then country", () => {
     assert.deepEqual(cs.searchCities(synthetic, "a").map((c) => c.name + c.country),
         ["AlphaAT", "AlphaFR", "ÅlphaSE", "XalphaCZ", "BravoDE"]);
     assert.deepEqual(cs.searchCities(synthetic, "alp", 2).map((c) => c.name + c.country), ["AlphaAT", "AlphaFR"]);
+});
+
+test("parseCities: alternate names after the six fields; shorter lines are skipped", () => {
+    assert.deepEqual(cs.parseCities("Praha\t\tCZ\t50.09\t14.42\t1165581"),
+        [{ name: "Praha", asciiName: "Praha", country: "CZ", lat: 50.09, lon: 14.42, population: 1165581, alternateNames: [] }]);
+    assert.deepEqual(cs.parseCities("Vienna\t\tAT\t48.21\t16.37\t1691468\tWien\tBécs")[0].alternateNames, ["Wien", "Bécs"]);
+    assert.deepEqual(cs.parseCities("Vienna\t\tAT\t48.21\t16.37\t1691468\t\tWien")[0].alternateNames, ["Wien"], "empty fields dropped");
+    assert.deepEqual(cs.parseCities("Short\t\tAT\t48.21\t16.37\nLong\t\tAT\t1\t2\t3").map((c) => c.name), ["Long"]);
+});
+
+test("alternate names match like the name: prefix group, substring group, one result per city", () => {
+    const synthetic = cs.buildIndex([
+        { name: "Xalpha", asciiName: "Xalpha", country: "CZ", lat: 0, lon: 0, population: 1000, alternateNames: [] },
+        { name: "Bravo", asciiName: "Bravo", country: "DE", lat: 0, lon: 0, population: 500, alternateNames: ["Alphaville"] },
+        { name: "Alpha", asciiName: "Alpha", country: "FR", lat: 0, lon: 0, population: 100, alternateNames: ["Alphastadt", "ALPHA"] },
+        { name: "Charlie", asciiName: "Charlie", country: "AT", lat: 0, lon: 0, population: 2000, alternateNames: ["Neualp"] },
+        { name: "Delta", asciiName: "Delta", country: "AT", lat: 0, lon: 0, population: 50, alternateNames: ["Ålphaburg", "alphaburg"] },
+    ]);
+    assert.deepEqual(cs.searchCities(synthetic, "alp").map((c) => c.name),
+        ["Bravo", "Alpha", "Delta", "Charlie", "Xalpha"], "prefix matches (name or alternate) by population, then substring matches");
+    assert.equal(cs.searchCities(synthetic, "ville")[0].name, "Bravo", "an alternate-only substring match");
+    assert.deepEqual(cs.searchCities(synthetic, "alpha", 100).filter((c) => c.name === "Alpha").length, 1, "name and alternates match: one result");
+    const alpha = synthetic.entries.find((e) => e.city.name === "Alpha");
+    assert.deepEqual(alpha.alternates, ["alphastadt"], "an alternate that folds to the name adds nothing");
+    assert.deepEqual(synthetic.entries.find((e) => e.city.name === "Delta").alternates, ["alphaburg"], "alternates that fold equal count once");
+    assert.deepEqual(cs.searchCities(synthetic, "stadt").map((c) => c.name), ["Alpha"]);
+    assert.deepEqual(cs.searchCities(synthetic, "ville\talph"), [], "a match never spans two fields");
 });
 
 test("timing: every query of the fixed set is within one 60 Hz frame (16 ms)", () => {

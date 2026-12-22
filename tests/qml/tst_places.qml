@@ -87,13 +87,16 @@ TestCase {
             { tag: "zurich", expected: ["Zürich/CH/415367", "Zürich (Kreis 11)/CH/54260", "Zürich (Kreis 3)/CH/46018",
                     "Zürich (Kreis 9)/CH/44878", "Zürich (Kreis 10)/CH/36216"] },
             { tag: "Łódź", expected: ["Łódź/PL/639890", "Kłodzko/PL/25717", "Aleksandrów Łódzki/PL/20292"] },
-            { tag: "koln", expected: ["Köln/DE/1024621"] },
+            { tag: "koln", expected: ["Köln/DE/1024621", "Porz am Rhein/DE/113415"] },
             { tag: "york", expected: ["York/GB/156135", "York/US/43992", "York University Heights/CA/27593",
                     "New York City/US/8804190", "East New York/US/173198"] },
             { tag: "new y", expected: ["New York City/US/8804190", "New Yekepa/LR/24695", "East New York/US/173198",
                     "West New York/US/53366"] },
-            { tag: "é", expected: ["Ecatepec de Morelos/MX/1645352", "Erbil/IQ/1612700", "Edmonton/CA/1010899",
-                    "Esenyurt/TR/983571", "Enugu/NG/950000"] }
+            { tag: "é", expected: ["Lagos/NG/15388000", "Johannesburg/ZA/9418183", "Los Angeles/US/3820914",
+                    "Ankara/TR/3517182", "Durban/ZA/3338026"] },
+            { tag: "praha", expected: ["Prague/CZ/1165581"] },
+            { tag: "wien", expected: ["Vienna/AT/1691468", "Wiener Neustadt/AT/50025"] },
+            { tag: "münchen", expected: ["Munich/DE/1505005"] }
         ];
     }
 

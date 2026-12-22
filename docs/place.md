@@ -17,7 +17,8 @@ Files:
 - `package/contents/ui/citysearch.mjs`: parsing, index and search of the city list. Pure; it does not
   import the list.
 - `package/contents/data/cities.mjs`, `package/contents/data/default-places.mjs`: generated from
-  GeoNames by `tools/build-places.mjs` (pure parts in `tools/geonames.mjs`).
+  three GeoNames files (the cities dump, the alternate names and the country information) by
+  `tools/build-places.mjs` (pure parts in `tools/geonames.mjs`).
 
 ## Place configuration
 
@@ -107,6 +108,10 @@ variables.
 - The QML `Locale` type has no territory code; `nativeTerritoryName` is a localized name (`Česko`).
 - KI18n's `org.kde.i18n.localeData` offers `Country`, `CountrySubdivision` and `TimeZone` with
   lookups such as `fromAlpha2`, `country` and `fromLocation`, but nothing that reads the system's zone.
+- Alternate names in other scripts (`Москва`, `東京`, `मुंबई`): the city list keeps Latin-script
+  names only. A name in another script is typed with that script's keyboard layout, while every
+  other name of the list is typed with a Latin one, and the alternate names share the list's
+  1 000 000-byte budget with the cities, which come first.
 
 ### The table
 
@@ -117,25 +122,49 @@ rounded to 2 decimals. It covers 356 time zones and 244 countries and is 39 880 
 
 ## City list
 
-`cities.mjs` exports `SOURCE` (URL, dump file, SHA-256, threshold, count, licence, credit) and
-`CITIES`, one string with one city per line: name, ASCII name (empty when equal to the name),
-country code, latitude, longitude (2 decimals) and population, tab-separated, sorted by population
-descending, then GeoNames id. The names are GeoNames' main names, which for some cities are English
-exonyms (`Prague`, `Munich`, `Vienna`); native names are GeoNames alternate names and are not
-shipped.
+`cities.mjs` exports `SOURCE` (URL, dump file, SHA-256, threshold, count, the alternate names'
+`alternates` record, licence, credit) and `CITIES`, one string with one city per line: name, ASCII
+name (empty when equal to the name), country code, latitude, longitude (2 decimals) and
+population, then zero or more alternate names, tab-separated, sorted by population descending,
+then GeoNames id. A city without alternate names has exactly the six fields. The names are
+GeoNames' main names, which for some cities are English exonyms (`Prague`, `Munich`, `Vienna`);
+the alternate-name columns carry their local names (`Praha`; `Muenchen`, `München`; `Wien`,
+`Bécs`, `Beč`, `Dunaj`).
+
+The alternate names come from `alternateNamesV2.zip`, whose rows carry an ISO language code; the
+dump's own `alternatenames` column has none, so it cannot tell a local name from a foreign one.
+`tools/geonames.mjs` `selectAlternateNames` keeps, for each city with a population of at least the
+names threshold, the alternate names of its GeoNames id, in `alternateNameId` order, that are:
+
+- in a language of the city's country: the base code (the part before `-`, so `de-CH` counts as
+  `de`) is one of the country's languages in `countryInfo.txt` (column `Languages`, base codes);
+- not colloquial, not historic and without an end (`to`) date;
+- in the Latin script: at least one letter, and every letter Latin;
+- distinct after folding (`citysearch.mjs` `fold`, imported by the tool) from the name, the ASCII
+  name and every name kept before.
 
 | | |
 |---|---|
 | Dump | `https://download.geonames.org/export/dump/cities15000.zip` |
-| SHA-256 | `de2aeaeac5524509a16f7027684829a6e9dae9bc04087703a1bd33f29571e99d` |
+| SHA-256 | `b2640b2b66ca8c7e7852cab91c91f3baccce0f6bc5fe74a4446757f65a6dd86f` |
+| Alternate names | `https://download.geonames.org/export/dump/alternateNamesV2.zip` |
+| SHA-256 | `ecdf969b845644ee0906cfaa1a54bb82b5d482852bbb23d16db8324dcb5a6992` |
+| Country languages | `https://download.geonames.org/export/dump/countryInfo.txt` |
+| SHA-256 | `79f8f59ea01cbb40438bf1856dd6c2ff201f03f8fc72d0530b2646aaf603ef04` |
 | Threshold | population ≥ 20 000 |
-| Cities | 27 610 |
-| Size | 961 593 bytes |
+| Names threshold | population ≥ 55 000 |
+| Cities | 27 626 |
+| Cities with alternate names | 1 936 |
+| Alternate names | 2 907 |
+| Size | 999 534 bytes |
 
-The threshold is the smallest multiple of 1000 for which the file stays within 1 000 000 bytes,
-measured with `--measure`: 19 000 gives 28 715 cities in 1 000 272 bytes, 20 000 fits. The larger
-`cities5000.zip` dump gives the same cities at these thresholds, so the smaller dump is used.
-qmllint lints the file in about 30 ms.
+The threshold is the smallest multiple of 1000 for which the file without alternate names stays
+within 1 000 000 bytes, measured with `--measure`: 19 000 gives 28 732 cities in 1 000 821 bytes,
+20 000 gives 962 108 bytes. The larger `cities5000.zip` dump gives the same cities at these
+thresholds, so the smaller dump is used. City coverage comes first: the names threshold is the
+smallest multiple of 5000 at or above the threshold for which the file with alternate names stays
+within 1 000 000 bytes, measured with `--measure`: 50 000 gives 2 060 cities with 3 084 names in
+1 001 824 bytes, 55 000 fits. qmllint lints the file in about 40 ms.
 
 Only the settings page loads the list: `citysearch.mjs` does not import it, and nothing in the
 wallpaper imports `cities.mjs`.
@@ -144,23 +173,28 @@ wallpaper imports `cities.mjs`.
 
 `citysearch.mjs`:
 
-- `parseCities(text)`: the cities of `CITIES` in file order.
+- `parseCities(text)`: the cities of `CITIES` in file order, each with its `alternateNames` (the
+  fields after the sixth; `[]` for a six-field line); lines with fewer than six fields are skipped.
 - `fold(text)`: lower case, canonical decomposition with the combining marks removed, the letters
   that do not decompose mapped to base letters (ł→l, ø→o, đ→d, ð→d, ħ→h, ı→i, ß→ss, æ→ae, œ→oe,
   þ→th and a few more), trimmed, inner whitespace collapsed.
-- `buildIndex(cities)`: the folded name and ASCII name per city, joined into one text (one city per
-  line) for the engine's native string search; the settings page builds it on its first query.
+- `buildIndex(cities)`: the folded name, ASCII name and alternate names per city (alternates that
+  fold to the name, the ASCII name or an earlier alternate are left out), tab-separated, joined
+  into one text (one city per line) for the engine's native string search; a folded query holds no
+  tab, so a match never spans two names. The settings page builds it on its first query.
 - `searchCities(index, query, limit)`: at most `limit` results (default 20, clamped to 1 … 100); the
-  first 64 characters of the query count; an empty query finds nothing. Cities whose folded name or
-  ASCII name starts with the folded query come first, then those that contain it; within each group
-  by population descending, then folded name, then country. The search walks the matches in
-  population order and stops once no later city can rank.
+  first 64 characters of the query count; an empty query finds nothing. Cities whose folded name,
+  ASCII name or one of whose alternate names starts with the folded query come first, then those
+  that contain it, each city once; within each group by population descending, then folded name,
+  then country. The search walks the matches in population order and stops once no later city can
+  rank. A result is the parsed city, so the settings page shows its main name (`praha` lists
+  `Prague, CZ`).
 
 Measured on the shipped list in the runs made for this document: Node builds the index (with
-`parseCities`) in 54 to 74 ms and answers each query of the fixed set (`a`, `s`, `e`, `é`, `pra`,
-`new y`, `zzzzq`, mean of 20 runs) in at most 0.18 ms; Qt's JavaScript engine (V4, `qmltestrunner`)
-parses the list in 60 to 170 ms, builds the index in 110 to 118 ms and answers each query in at
-most 0.75 ms. The tests' budget is one 60 Hz frame (16 ms) per query in both engines.
+`parseCities`) in 64 to 138 ms and answers each query of the fixed set (`a`, `s`, `e`, `é`, `pra`,
+`new y`, `zzzzq`, mean of 20 runs) in at most 0.28 ms; Qt's JavaScript engine (V4, `qmltestrunner`)
+parses the list in 81 to 84 ms, builds the index in 166 to 182 ms and answers each query in at
+most 1.5 ms. The tests' budget is one 60 Hz frame (16 ms) per query in both engines.
 
 ## Quick places
 
@@ -219,26 +253,46 @@ nix develop --command node tools/build-places.mjs --measure   # sizes per thresh
 nix develop --command node tools/build-places.mjs             # write both data files
 ```
 
-The script downloads the dump into the git-ignored `.scratch/geonames/` (a file already there is
-reused), prints its SHA-256, extracts it with a minimal ZIP reader (CRC-32 checked) and writes both
-files; the same dump bytes give byte-identical files. `DUMP` and `THRESHOLD` at the top of the script
-are the shipped choice. Commit the outputs together with `CREDITS.md` (dump and SHA-256), never the
-download.
+The script reads three GeoNames files from `https://download.geonames.org/export/dump/`: the dump
+(`cities15000.zip`), `alternateNamesV2.zip` and `countryInfo.txt`. It downloads each into the
+git-ignored `.scratch/geonames/` (a file already there is reused) and prints its SHA-256 and size.
+It extracts the ZIP entries with a minimal ZIP reader (CRC-32 checked) and writes both files; the
+same input bytes give byte-identical files. `alternateNamesV2.zip` is about 205 MB to download, its
+entry `alternateNamesV2.txt` about 787 MB inflated; the script decodes it in newline-aligned slices
+of 16 MiB, because the whole entry is longer than a JavaScript string can be, and keeps only the
+rows of cities of the list. A build takes about 20 s and peaks at about 2.8 GB of resident memory
+on the development host.
+
+Options: `--dump <name>`, `--threshold <n>` and `--names-threshold <n>`; `DUMP`, `THRESHOLD` and
+`NAMES_THRESHOLD` at the top of the script are the shipped choice. `--measure` prints two tables:
+the cities and bytes without alternate names for each multiple of 1000 up to the first threshold
+that fits 1 000 000 bytes, then, for `--threshold`, the cities with names, the names and the bytes
+for each names threshold from the threshold upward in steps of 5000 up to the first that fits. A
+build whose file would exceed 1 000 000 bytes fails, naming both thresholds. Commit the outputs
+together with `CREDITS.md` (the three files and their SHA-256), never the downloads.
 
 ## Tests
 
 - `tests/node/place.test.mjs`: time zone, region and fallback with the shipped table, malformed
   inputs, `territoryOfLocaleName`, the table's entries and the quick places.
 - `tests/node/citysearch.test.mjs`: ranking, case and diacritics, bounds, empty queries, ties and the
-  timing budget on the shipped list.
+  timing budget on the shipped list; local names finding their city first under its main name
+  (`praha` → Prague, `münchen` → Munich, `wien` → Vienna before Wiener Neustadt, `genève`, `firenze`,
+  `lisboa`, `den haag`); on synthetic indexes, alternate names in the prefix and substring groups,
+  one result per city, alternates that fold to the name, and the parsing of alternate columns.
 - `tests/node/geonames.test.mjs`: the derivation on a synthetic dump
-  (`tests/node/fixtures/geonames-sample.txt`) and the shipped files' size, source and rows.
-- `tests/qml/tst_places.qml`: Qt Quick loads the modules and both data files, gets Node's answers and
-  meets the per-query budget in V4.
+  (`tests/node/fixtures/geonames-sample.txt`) with synthetic alternate names and country languages
+  (`geonames-alternate-names-sample.txt`, `geonames-country-info-sample.txt`): each selection rule,
+  the names threshold, special characters through the encoded module, malformed lines; the shipped
+  files' size, sources and rows, alternate names only at or above the names threshold, distinct after
+  folding, and the counts in `SOURCE.alternates`.
+- `tests/qml/tst_places.qml`: Qt Quick loads the modules and both data files, gets Node's answers
+  (local names included) and meets the per-query budget in V4.
 - `tests/pacing/tst_wallpaperview.qml`: chosen place without the default-place `Loader`; the default
   place as the first camera, without a flight; the last place per body across body switches, and the
   default place resolved only while the Earth is shown without a chosen place.
 - `tests/node/bodylook.test.mjs`: `BODY_PLACES` against upstream's `Planet.places` (count, order,
   coordinates, names); `tests/node/config.test.mjs`: every `BodyPlaces` state and `bodyPlacesWith`.
 - `tests/settings/tst_settingspage.qml`: the body's place buttons in upstream's order, the last place
-  per body across switches on the page, body coordinates.
+  per body across switches on the page, body coordinates; the city search by English name and by
+  local name (`praha` chooses Prague, `münchen` finds Munich).

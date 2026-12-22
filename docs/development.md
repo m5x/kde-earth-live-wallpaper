@@ -705,7 +705,7 @@ shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable un
    with the night sky switched off on the page it loads nothing of the night sky, with the
    constellations switched on it loads them; Defaults restores the documented defaults in the page and
    its controls, the night sky on and the constellations off included; the place search finds
-   Prague (Down, Return), `lodz` and `łódź` find Łódź, a nonsense query says so, Escape clears; quick
+   Prague (Down, Return), `praha` chooses Prague (Return), `münchen` finds Munich, `lodz` and `łódź` find Łódź, a nonsense query says so, Escape clears; quick
    places and manual coordinates (`91`, `abc`, empty and `50,5` rejected); the EUMETSAT notice, the
    Earth Now credit, the sky data credit, the SDO credit, the "not affiliated" paragraph of `CREDITS.md` and `clouds.matteason.co.uk` are
    visible in every cloud mode; nothing extends beyond the page at 30 grid units (the desktop dialog's

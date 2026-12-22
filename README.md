@@ -79,7 +79,7 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   with a switch to turn it off; on the lock screen and without a network the drawn Sun is shown. The
   info line then names it "Sun (live image: NASA SDO)".
 - **Your place:** the camera stands above your place. By default it is derived offline from your
-  system's time zone or region; you can search 27 610 cities offline, pick one of eight quick places,
+  system's time zone or region; you can search 27 626 cities offline by their English or local names, pick one of eight quick places,
   or enter coordinates.
 - **Motion modes:** stay above your place (default), orbit the Earth (speed and direction
   adjustable) or follow the Sun; for the Moon and the planets also "As seen from the Earth"; for the

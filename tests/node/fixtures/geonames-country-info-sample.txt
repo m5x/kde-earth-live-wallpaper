@@ -1,0 +1,9 @@
+# Synthetic country info for tests/node/geonames.test.mjs (GeoNames countryInfo.txt format).
+#ISO	ISO3	ISO-Numeric	fips	Country	Capital	Area(in sq km)	Population	Continent	tld	CurrencyCode	CurrencyName	Phone	Postal Code Format	Postal Code Regex	Languages	geonameid	neighbours	EquivalentFipsCode
+AU	AUX	000	AU	Australia	Capital	1	1	EU	.au	EUR	Euro	1			en-AU	1		
+BR	BRX	000	BR	Brazil	Capital	1	1	EU	.br	EUR	Euro	1			pt-BR,es,en,fr	1		
+CH	CHX	000	CH	Switzerland	Capital	1	1	EU	.ch	EUR	Euro	1			de-CH,fr-CH,it-CH,rm	1		
+CZ	CZX	000	CZ	Czechia	Capital	1	1	EU	.cz	EUR	Euro	1			cs,sk	1		
+
+DE	DEX	000	DE	Germany	Capital	1	1	EU	.de	EUR	Euro	1			de,de-DE,	1		
+PL	PLX	000	PL	Poland	Capital	1	1	EU	.pl	EUR	Euro	1			pl	1		

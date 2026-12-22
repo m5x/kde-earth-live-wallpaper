@@ -1026,6 +1026,20 @@ Item {
             compare(field.text, "", "choosing clears the search");
             verify(find(host, "activePlace").text.indexOf("Prague") === 0);
 
+            // A local name finds the city under its main name; Return chooses the first result.
+            click(host, "quick_southPole");
+            compare(cfg(host, "PlaceName"), "South Pole");
+            mouseClick(field);
+            typeText("praha");
+            verify(section.results.some(c => c.name === "Prague" && c.country === "CZ"), "praha finds Prague");
+            const shownLocal = visibleTexts(results).map(t => t.text).join("\n");
+            verify(shownLocal.indexOf("Prague, CZ") >= 0, "the result shows the main name: " + shownLocal);
+            keyClick(Qt.Key_Return);
+            compare(cfg(host, "PlaceName"), "Prague");
+            compare(cfg(host, "PlaceLatitude"), prague.lat);
+            compare(cfg(host, "PlaceLongitude"), prague.lon);
+            compare(field.text, "", "choosing clears the search");
+
             // Diacritics: typed as ASCII, and as the name itself (inserted like an input method
             // commit: QTest types only Latin-1 characters).
             mouseClick(field);
@@ -1035,6 +1049,9 @@ Item {
             compare(field.text, "", "Escape clears the search");
             field.insert(0, "łódź");
             verify(section.results.some(c => c.name === "Łódź"), "łódź finds Łódź");
+            keyClick(Qt.Key_Escape);
+            field.insert(0, "münchen");
+            verify(section.results.some(c => c.name === "Munich" && c.country === "DE"), "münchen finds Munich");
             keyClick(Qt.Key_Escape);
 
             typeText("zzzzq");

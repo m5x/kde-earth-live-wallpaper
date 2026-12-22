@@ -16,7 +16,8 @@
 // - two views, one HEAD and one download; a close view loads the 4096x2048 map;
 // - mode switching: off holds no cloud texture, bundled makes no request;
 // - back to live mode from off or bundled in a checked window: one GET of the window's
-//   version, the live map shown again; during a backoff, nothing until the retry time;
+//   version, the live map shown again; back to live before the bundled map has loaded: the live
+//   map kept, no request; during a backoff, nothing until the retry time;
 // - another body shown instead of the Earth: no request, no cloud map, also across a window's check;
 //   back to the Earth, the requests resume;
 // - the Sun shown (its live image off): no request in three windows and no cloud map, every image of
@@ -75,6 +76,7 @@ Item {
         }
 
         function cleanup() {
+            bundledProbe.source = "";
             animatingWatch.target = null;
             testCase.frameCheck = null;
         }
@@ -779,6 +781,52 @@ Item {
             compare(serverLog(p)[2].path, "/" + p + path2k);
             tryVerify(() => showsVersion(r, "\"a\""), 10000, "the live map is shown again");
             verify(r.view.liveCloudsShown);
+        }
+
+        // Loads the bundled map alongside a view's back image: Qt Quick shares one pixmap request per
+        // URL and options, so this image becomes Ready when the view's bundled load would have.
+        Image {
+            id: bundledProbe
+            visible: false
+            asynchronous: true
+            cache: true
+        }
+
+        function test_returnFromBuiltInBeforeBundledLoaded() {
+            const p = "returnbundledearly";
+            control(p, { etag: "\"a\"", body: "big" });
+            const r = create(p, t0 + 5 * minute);
+            expectRequests(p, 2, "start-up");
+            tryVerify(() => showsVersion(r, "\"a\"") && r.view.ready, 10000, "the live map is shown");
+            const liveImage = r.layer.front;
+            const liveSource = frontSource(r);
+
+            // Built-in and back to live in one turn, while the bundled map is still loading.
+            bundledProbe.source = r.view.bundledCloudMap;
+            r.view.cloudMode = "bundled";
+            compare(r.layer.back.source.toString(), r.view.bundledCloudMap.toString());
+            compare(r.layer.back.status, Image.Loading, "the bundled map is still loading");
+            verify(!r.view.liveCloudsShown);
+            r.view.cloudMode = "live";
+
+            compare(r.layer.front, liveImage, "the live map stays in front");
+            compare(frontSource(r), liveSource);
+            compare(r.layer.back.source.toString(), "");
+            compare(r.layer.back.status, Image.Null, "the pending bundled load is cancelled");
+            verify(r.view.liveCloudsShown);
+
+            tryVerify(() => bundledProbe.status === Image.Ready, 10000, "the bundled map has been decoded");
+            expectRequests(p, 2, "back to live before the bundled map loaded");
+            compare(methods(p), "HEAD,GET");
+            verify(showsVersion(r, "\"a\""));
+            compare(r.layer.front, liveImage);
+            compare(r.layer.back.status, Image.Null);
+
+            // The hub still knows the view shows version "a": the next window's check is a HEAD.
+            setTime(r, t0 + windowMs + offset);
+            expectRequests(p, 3, "the next window's check");
+            compare(methods(p), "HEAD,GET,HEAD");
+            verify(showsVersion(r, "\"a\""));
         }
 
         function test_returnDuringBackoff() {

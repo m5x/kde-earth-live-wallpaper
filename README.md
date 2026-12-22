@@ -316,9 +316,9 @@ for **the Sun's live image**, while the Sun is shown.
 - **How often:** once per three-hour window, at a random time into the window chosen once per
   process, plus a check when the wallpaper starts. After a failure the retries wait 1, 2, 4 … up to
   60 minutes. Typically that is 8 checks and 8 downloads a day, about 3.3 MB (11.5 MB at
-  `4096x2048`), plus one download (0.41 MB, 1.43 MB at `4096x2048`) each time you switch Clouds back
-  to Live; the worst case with a failing server is 72 of each per map size and day, plus at most 8
-  attempts per switch back to Live. The counts
+  `4096x2048`), plus at most one download (0.41 MB, 1.43 MB at `4096x2048`) each time you switch
+  Clouds back to Live; the worst case with a failing server is 72 of each per map size and day, plus
+  at most 8 attempts per switch back to Live. The counts
   cover all screens together when Plasma runs their wallpapers in one QML engine, otherwise each
   screen; which applies is to be confirmed on real hardware. Nothing is requested while the
   wallpaper is paused (its window hidden), and nothing is stored on disk. Details:

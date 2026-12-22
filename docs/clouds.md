@@ -90,7 +90,9 @@ mode and not paused; a view showing another body than the Earth runs its cloud l
 4. otherwise: a check at the offset into the window after the last checked one.
 
 A coarse timer that fires early only re-arms. Switching Clouds from Live to Off or Built-in and back
-shows the live map again at the cost of one GET (rule 3). Switching to another resolution and back
+shows the live map again at the cost of one GET (rule 3). Switched back to Live from Built-in before
+the bundled map has replaced the live one, the view cancels the bundled map's load and keeps its
+live map, with no request. Switching to another resolution and back
 within a window that already had its check keeps the view's current live map until the next
 scheduled check, with no request (rule 4: the view holds a live map, of the other resolution).
 
@@ -117,8 +119,10 @@ the next window's HEAD then reports the new ETag and costs one more GET.
 
 ### A reload
 
-A view that returns to live mode holds no live map: leaving live mode releases it, and nothing is
-kept in memory or on disk meanwhile. When the window's check has already happened (rule 3), the hub
+A view that returns to live mode after its live map was released holds no live map, and nothing is
+kept in memory or on disk meanwhile. Off releases the live map at once; Built-in releases it when
+the bundled map has loaded and swapped in. A view that returns to live mode before that keeps its
+live map, and no reload follows. When the window's check has already happened (rule 3), the hub
 loads the version that check found with one **GET** of `<image URL>#v=<the window's ETag>`, without
 a HEAD, dispatched to every active view that wants the URL. One request is the least that brings the
 map back; a HEAD first would add a second request and change nothing, because the GET returns the
@@ -199,7 +203,8 @@ no redraw.
 ### No disk cache
 
 Nothing is written to disk. A plasmashell restart starts with the bundled map and an immediate check;
-switching Clouds back to Live costs one download (a reload), like a restart's.
+switching Clouds back to Live after the live map was released costs one download (a reload), like a
+restart's.
 
 ## Requests and bytes per day
 
@@ -216,12 +221,12 @@ of views that want the URL (each switch can cause at most one reload):
 - **Windows:** a 24-hour interval touches at most ⌈24 / 3⌉ + 1 = **9** windows.
 - **Attempts:** at most 8 × (9 + S) per URL. A reload chain starts with a GET and continues with
   checks, so at most **72 + 7·S** HEADs; a GET follows only a successful HEAD or is a reload, so at
-  most **72 + 8·S** GETs. With a working server each switch costs exactly one GET.
+  most **72 + 8·S** GETs. With a working server each switch costs at most one GET.
 - **Bytes** (GET bodies; a HEAD carries headers only, well under a kilobyte): at most
   (72 + 8·S) × 408948 bytes for `2048x1024` and (72 + 8·S) × 1431405 bytes for `4096x2048`. Without
   switches that is 29444256 bytes (29.4 MB) for `2048x1024` and 103061160 bytes (103.1 MB) for
   `4096x2048`; with views of both resolutions in one process, 144 HEADs, 144 GETs and 132505416 bytes
-  (132.5 MB). Each switch back to live mode adds one GET of 408948 bytes (0.41 MB) for `2048x1024` or
+  (132.5 MB). Each switch back to live mode adds at most one GET of 408948 bytes (0.41 MB) for `2048x1024` or
   1431405 bytes (1.43 MB) for `4096x2048`, and with a failing server at most 8 attempts.
 - **Aborts:** each pause or mode switch that interrupts a request in flight can add one repeated
   request afterwards (an aborted attempt is not counted as a check).
@@ -239,8 +244,8 @@ day), 142 HEADs and 269 GETs.
 
 **Typical case:** one resolution, a new map every 3 hours, no failures: one HEAD and one GET per
 window, 8 of each per day (9 when a start-up check falls into the first window), about 3.3 MB per day
-for `2048x1024` and 11.5 MB for `4096x2048`, plus one GET per switch back to live mode (0.41 MB for
-`2048x1024`, 1.43 MB for `4096x2048`).
+for `2048x1024` and 11.5 MB for `4096x2048`, plus at most one GET per switch back to live mode
+(0.41 MB for `2048x1024`, 1.43 MB for `4096x2048`).
 
 ## Tests
 

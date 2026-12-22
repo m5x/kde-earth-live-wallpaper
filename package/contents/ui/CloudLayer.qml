@@ -202,6 +202,13 @@ Item {
         }
     }
 
+    function dropBundledLoad() {
+        if (priv.backLoad !== null && priv.backLoad.kind === "bundled") {
+            priv.backLoad = null;
+            layer.back.source = "";
+        }
+    }
+
     // Shows the bundled map: directly in the front image when nothing is shown, otherwise
     // through the back image and a swap.
     function showBundled() {
@@ -223,6 +230,8 @@ Item {
         }
     }
 
+    // Re-entering live mode while a live map is still in front cancels a pending bundled load, so
+    // the live map stays and the view rejoins the hub reporting it.
     function applyMode() {
         if (!priv.started)
             return;
@@ -242,6 +251,8 @@ Item {
         } else {
             if (priv.frontKind === "")
                 layer.showBundled();
+            else if (priv.frontKind === "live")
+                layer.dropBundledLoad();
             layer.joinHub();
         }
     }

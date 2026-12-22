@@ -529,9 +529,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `auroraGridImage` (the fixtures `build/pacing/fixtures/aurora/aurora-strong.bmp` and
   `aurora-grid-<n>.bmp`, with `auroraUrl` at the refused port `http://127.0.0.1:9/…`) and, in the
   stale case, `auroraUrl` on the loopback server (`build/pacing/server.mjs`) with
-  `auroraCheckOffsetMs` and `auroraRequestTimeoutMs`; every counted or zero-frame window starts after
-  `drainFrames`, and `cleanupTestCase` checks that every request of the aurora agent was a `GET` to the
-  loopback server.
+  `auroraCheckOffsetMs`; every counted or zero-frame window starts after `drainFrames`, and
+  `cleanupTestCase` checks that every request of the aurora agent was a `GET` to the loopback
+  server.
 - `tests/pacing/tst_skylabels.qml` tests the constellations' cost in updates, layouts and frames: one
   layout per scheduler update in a running night orbit at the night sky's interval, nothing in a
   settled view, switching them on, pausing with them on and switching them off while paused, and no
@@ -732,17 +732,19 @@ server as the live-cloud and Sun image tests:
   printed) and the server keeps running, so `tools/pacing-test.sh` can start it over a directory with
   only the aurora fixtures.
 - The views show the Earth with the fixture globe maps, `auroras: true`, `auroraUrl` on their case's
-  prefix, an `auroraCheckOffsetMs` of one minute and an `auroraRequestTimeoutMs` of 2 s; their clocks
-  stand still and the cases move them by setting `clockStart`. Every counted or zero-frame window
-  starts after `drainFrames` ([pacing.md](pacing.md#tests)). A refused connection (status 0, the lock
-  screen's and the offline case) uses `http://127.0.0.1:9/…`, where nothing listens; the local-picture
-  cases point `auroraUrl` there as well and check that the agent made no request of it. Qt keeps the
-  connection of an aborted request open, so aborts are checked on the client side: the agent has
-  nothing in flight, no failure is counted, and a late answer is ignored. `cleanupTestCase` checks
-  that every request of the agent was a `GET` to 127.0.0.1, and every case fails on any warning
-  except one: Qt 6.12 logs `QObject::connect(QJSEngine, QtObject): invalid nullptr parameter` once for
-  every `WorkerScript` it creates (also for an empty worker script), so each case expects it once per
-  worker its views create.
+  prefix, an `auroraCheckOffsetMs` of one minute and the product's request limit, because the limit
+  also covers the worker's parse and encode, whose duration depends on the machine's load. Only the
+  hung-request case sets a short `auroraRequestTimeoutMs`, on a view whose one GET the server never
+  answers. The views' clocks stand still and the cases move them by setting `clockStart`. Every
+  counted or zero-frame window starts after `drainFrames` ([pacing.md](pacing.md#tests)). A refused
+  connection (status 0, the lock screen's and the offline case) uses `http://127.0.0.1:9/…`, where
+  nothing listens; the local-picture cases point `auroraUrl` there as well and check that the agent
+  made no request of it. Qt keeps the connection of an aborted request open, so aborts are checked
+  on the client side: the agent has nothing in flight, no failure is counted, and a late answer is
+  ignored. `cleanupTestCase` checks that every request of the agent was a `GET` to 127.0.0.1, and
+  every case fails on any warning except one: Qt 6.12 logs
+  `QObject::connect(QJSEngine, QtObject): invalid nullptr parameter` once for every `WorkerScript` it
+  creates (also for an empty worker script), so each case expects it once per worker its views create.
 - `tests/clouds/tst_aurorawallpaper.qml` runs the assembled `WallpaperView` against the same server,
   with `WallpaperView.auroraUrl` on its case's prefix and the inner view's clock stopped at
   2026-12-22T02:00Z (inside `ovation1.json`'s freshness) before it is shown: with `Auroras` at its

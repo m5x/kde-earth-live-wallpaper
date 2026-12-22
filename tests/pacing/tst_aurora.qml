@@ -449,8 +449,7 @@ Item {
             const start = Date.parse("2026-12-22T01:40:00Z");
             verify(Aurora.fresh(Expected.OVATION1.forecastMs, start), "ovation1 is fresh at the start");
             ignoreWarning(workerWarning);
-            const r = create({ auroraUrl: Server.BASE + "/" + p + noaaPath, clockStart: start, auroraCheckOffsetMs: 60000,
-                auroraRequestTimeoutMs: 5000 });
+            const r = create({ auroraUrl: Server.BASE + "/" + p + noaaPath, clockStart: start, auroraCheckOffsetMs: 60000 });
             tryVerify(() => r.view.ready && r.view.auroraObservationMs === Expected.OVATION1.observationMs
                 && r.layer.front.status === Image.Ready && r.effect.auroraOn === 1, 30000, "ovation1 is committed");
             compare(serverLog(p).length, 1, "the start-up GET");

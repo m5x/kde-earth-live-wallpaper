@@ -337,12 +337,12 @@ parses.
   stand-in for NOAA with NOAA's headers, [development.md](development.md#live-aurora-tests)): the
   conditional headers (the weak `ETag` verbatim), gzip, one view and two views sharing one GET, a
   request handed over when its owner is destroyed, a 304 without a frame, exactly one update and one
-  frame per new file, a released picture not held in Qt Quick's pixmap cache, the backoff, a refused
-  connection committing nothing, a pause aborting the request in flight with zero frames and updates
-  while paused and one check and one commit after the resume, a local picture ready while paused
-  committed by the resume's update, the staleness removal as one update, no request with another body,
-  with the auroras off, while paused or with a local picture, and the release and return; every
-  request goes to 127.0.0.1.
+  frame per new file, a released picture not held in Qt Quick's pixmap cache, the backoff, a hung
+  request ended by its time limit as one failure, a refused connection committing nothing, a pause
+  aborting the request in flight with zero frames and updates while paused and one check and one
+  commit after the resume, a local picture ready while paused committed by the resume's update, the
+  staleness removal as one update, no request with another body, with the auroras off, while paused or
+  with a local picture, and the release and return; every request goes to 127.0.0.1.
 - `tests/pacing/tst_aurora.qml` (gate step (h), run by `tools/pacing-test.sh`, which starts the same
   loopback server for it, [development.md](development.md#pacing-tests)): the redraw rate of every
   view and motion mode with a strong grid committed equal to the rate without the auroras, zero frames

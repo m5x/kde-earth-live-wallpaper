@@ -5,8 +5,10 @@
 // the generated build/clouds/server.mjs). The fixtures and their expected facts come from
 // tests/clouds/aurora-fixtures.mjs (build/clouds/fixtures). Each case uses its own prefix, so its URL
 // (and the agent's state for it) is its own. The views show the Earth with the auroras on; their
-// clocks stand still (timeScale 0) and the cases move them by setting clockStart. Every counted or
-// zero-frame window starts after drainFrames (docs/pacing.md "Tests"). Cases:
+// clocks stand still (timeScale 0) and the cases move them by setting clockStart. They keep the
+// product's request time limit, except in the hung request's case: the limit also covers the worker's
+// parse, whose duration depends on the machine's load. Every counted or zero-frame window starts
+// after drainFrames (docs/pacing.md "Tests"). Cases:
 // - the first check: one unconditional GET, gzip requested and served; the grid committed with the
 //   file's cap bound and Observation Time; the next window's check at the offset, not before, with
 //   If-None-Match (the weak ETag verbatim) and If-Modified-Since; never a HEAD;
@@ -16,7 +18,8 @@
 //   while its GET is in flight: the GET is handed to another view, no failure;
 // - failures back off 1, 2 and 4 minutes, no grid; recovery is unconditional; a failure while a grid
 //   is shown keeps it (aurora.mjs: the forecast stays until it is stale) and redraws nothing; an
-//   unparsable file and a hung request past the time limit are one failure each;
+//   unparsable file is one failure;
+// - a hung request past a short time limit is one failure, no grid; the request timer stops;
 // - a refused connection (127.0.0.1:9, as on the lock screen or offline) commits nothing, no warning;
 // - a pause aborts the GET in flight (no failure, no check); zero frames and zero updates while
 //   paused; after the resume one check and one commit;
@@ -152,8 +155,7 @@ Item {
                 normalSpecularMap: fixture("flat.png"),
                 auroras: true,
                 auroraUrl: auroraUrl(prefix),
-                auroraCheckOffsetMs: offset,
-                auroraRequestTimeoutMs: 2000
+                auroraCheckOffsetMs: offset
             }, props || {}));
             verify(view, "EarthView could not be instantiated");
             return {
@@ -317,7 +319,7 @@ Item {
             frameSpy.clear();
             expectRequests(p, 2, "the check");
             compare(serverLog(p)[1].ifNoneMatch, etag1);
-            tryVerify(() => r.layer.commits === commits + 1, 5000, "the new grid is committed");
+            tryVerify(() => r.layer.commits === commits + 1, 10000, "the new grid is committed");
             wait(300);
             compare(r.scheduler.updateCount, updates + 1, "one update for the new grid");
             compare(frameSpy.count, 1, "one frame for the new grid");
@@ -431,16 +433,32 @@ Item {
             expectRequests(p, 8, "the garbage check");
             tryVerify(() => failures(url) === 1, 5000, "an unparsable file is a failure");
             verify(shown(r) && r.layer.front === front, "the grid is kept");
+        }
 
-            // A hung request past the time limit is one failure; the request timer stops.
+        // A hung request past the time limit is one failure and the request timer stops. The view's only
+        // GET is never answered, so nothing is parsed under the short limit; the view is paused until its
+        // worker is ready, so the GET starts with the resume.
+        function test_hungRequestTimesOut() {
+            const p = "aurora-hung";
+            const url = auroraUrl(p);
             control(p, { hang: true });
-            setTime(r, t0 + 60 * minute + offset + minute);
-            expectRequests(p, 9, "the hung retry");
+            const start = t0 + 2 * minute;
+            const r = create(p, start, { auroraRequestTimeoutMs: 2000, pauseRequested: true });
+            tryVerify(() => state(url) !== null, 30000, "the paused view joins the agent");
+            expectRequests(p, 0, "paused");
+            r.view.pauseRequested = false;
+            // Checked without a wait in between: the short limit is running.
+            const inflight = Aurora.sharedAgent.inFlight();
+            verify(inflight !== null && inflight.url === url, "the GET is in flight");
             verify(r.layer.requestTimerRunning, "the time limit runs");
-            tryVerify(() => failures(url) === 2, 5000, "the time limit is a failure");
+            compare(failures(url), 0, "no failure yet");
+            tryVerify(() => failures(url) === 1, 10000, "the time limit is a failure");
             verify(!r.layer.requestTimerRunning, "the request timer is stopped");
             compare(Aurora.sharedAgent.inFlight(), null);
-            control(p, { hang: false });
+            compare(state(url).retryAt, start + minute, "the retry is a minute later");
+            expectRequests(p, 1, "the hung GET");
+            compare(failures(url), 1, "one failure");
+            verify(empty(r), "no grid");
         }
 
         // Connection refused (status 0), as on the lock screen and without a network: nothing
@@ -494,7 +512,7 @@ Item {
             control(p, { delayMs: 0 });
             r.view.pauseRequested = false;
             expectRequests(p, 3, "one check after the resume");
-            tryVerify(() => r.layer.commits === commits + 1, 5000, "one commit after the resume");
+            tryVerify(() => r.layer.commits === commits + 1, 10000, "one commit after the resume");
             wait(300);
             compare(r.scheduler.updateCount, updates + 2, "the resume and the commit update once each");
             compare(r.view.auroraObservationMs, Expected.OVATION2.observationMs);

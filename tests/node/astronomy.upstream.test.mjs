@@ -23,6 +23,14 @@
 // (115e-6°) is about 1e5 times larger. planetGeocentricJ2000 and bodyToIcrf, which
 // upstream does not have, are tied to upstream by the sub-Earth point and the distance
 // they reproduce at every instant.
+//
+// The Moon's body frame differs from upstream's on purpose: it adds the IAU periodic terms
+// of the lunar rotation model, up to about 4° in the pole's right ascension. For the Moon,
+// these tests compare only what the frame does not change: the distances, and the angle
+// between the sub-solar and the sub-Earth points, which is the same in any frame; bodyToIcrf
+// is tied to bodyState's own sub-Earth point. The Moon's frame itself is checked against an
+// independent transcription of the IAU model in astronomy.events.test.mjs and against
+// JPL Horizons in astronomy.horizons.test.mjs. The planets keep upstream's frames.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -169,15 +177,28 @@ test("moonFromEarth and moonPositionEarthFixed agree with upstream moonFromEarth
     }
 });
 
+// The angle in degrees between two points given as { lat, lon } (degrees).
+function angleBetween(a, b) {
+    const u = astronomy.latLonToVec(a.lat, a.lon), v = astronomy.latLonToVec(b.lat, b.lon);
+    const cross = Math.hypot(u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x);
+    return Math.atan2(cross, u.x * v.x + u.y * v.y + u.z * v.z) / DEG;
+}
+
 test("bodyState without the light-time agrees with upstream bodyState for every body", () => {
     for (const name of astronomy.BODY_IDS) {
         for (const ms of INSTANTS) {
             const theirs = upstream.bodyState(name, new Date(ms));
             for (const ours of [astronomy.bodyState(name, ms), astronomy.bodyState(name, ms, {}),
                 astronomy.bodyState(name, ms, { lightTime: false })]) {
-                for (const point of ["sun", "earth"]) {
-                    assertAngle(ours[point].lat, theirs[point].lat, `bodyState ${point}.lat`, ms);
-                    assertAngle(ours[point].lon, theirs[point].lon, `bodyState ${point}.lon`, ms);
+                if (name === "moon") {
+                    // The Moon's frame adds the IAU periodic terms; its positions are upstream's.
+                    assertAngle(angleBetween(ours.sun, ours.earth), angleBetween(theirs.sun, theirs.earth),
+                        "Moon bodyState angle sun–earth", ms);
+                } else {
+                    for (const point of ["sun", "earth"]) {
+                        assertAngle(ours[point].lat, theirs[point].lat, `bodyState ${point}.lat`, ms);
+                        assertAngle(ours[point].lon, theirs[point].lon, `bodyState ${point}.lon`, ms);
+                    }
                 }
                 assertRelative(ours.sunDistance, theirs.sunDistance, "bodyState sunDistance", ms);
                 assertRelative(ours.earthDistance, theirs.earthDistance, "bodyState earthDistance", ms);
@@ -198,7 +219,7 @@ test("heliocentricLongitude and bodyRotationDegPerDay agree with upstream", () =
         assert.equal(astronomy.bodyRotationDegPerDay(name), upstream.rotationDegPerDay(name), name);
 });
 
-test("planetGeocentricJ2000 and bodyToIcrf give upstream's sub-Earth point and distance", () => {
+test("planetGeocentricJ2000 and bodyToIcrf give upstream's sub-Earth point (the Moon: bodyState's) and distance", () => {
     for (const name of astronomy.BODY_IDS) {
         for (const ms of INSTANTS) {
             const theirs = upstream.bodyState(name, new Date(ms));
@@ -206,8 +227,11 @@ test("planetGeocentricJ2000 and bodyToIcrf give upstream's sub-Earth point and d
             assertRelative(Math.hypot(p.x, p.y, p.z), theirs.earthDistance, "|planetGeocentricJ2000|", ms);
             const m = astronomy.bodyToIcrf(name, ms);
             const subEarth = latLonOf(transposeApply(m, { x: -p.x, y: -p.y, z: -p.z }));
-            assertAngle(subEarth.lat, theirs.earth.lat, "bodyToIcrfᵀ · −planetGeocentricJ2000 lat", ms);
-            assertAngle(subEarth.lon, theirs.earth.lon, "bodyToIcrfᵀ · −planetGeocentricJ2000 lon", ms);
+            // The Moon's frame adds the IAU periodic terms: its sub-Earth point is bodyState's.
+            const expected = name === "moon" ? astronomy.bodyState("moon", ms).earth : theirs.earth;
+            const what = name === "moon" ? "Moon bodyToIcrfᵀ · −planetGeocentricJ2000 vs bodyState" : "bodyToIcrfᵀ · −planetGeocentricJ2000";
+            assertAngle(subEarth.lat, expected.lat, `${what} lat`, ms);
+            assertAngle(subEarth.lon, expected.lon, `${what} lon`, ms);
         }
     }
 });

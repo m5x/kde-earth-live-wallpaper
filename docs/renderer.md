@@ -786,11 +786,11 @@ the Moon's values of `moonMat`): Minnaert light with `rough` = 0.55 and the nigh
 radii in the Moon's body frame: `R = skyMatrix(t) · bodyToIcrf("moon", t)` turns the body frame to the
 Earth-fixed frame, and the camera, its axes, the renderer's Sun direction and the Earth's centre are
 turned back by `Rᵀ`. The Moon therefore shows its true phase as seen from the camera and its true
-face turned the right way: from the Earth's centre its disc centre lies within 0.10° in longitude of
-JPL Horizons' sub-observer point; its latitude and the position angle of its north pole lie within
-1.56° and 1.55° (`astronomy.mjs` takes the Moon's pole from the IAU mean elements without their
-periodic terms). The Earth in front hides the Moon per pixel: along the same ray the shader computes
-the Earth's limb coverage (`earthPos`, `earthRadius` in Moon radii) and draws
+face turned the right way: from the Earth's centre its disc centre lies within 0.02° in longitude and
+0.01° in latitude of JPL Horizons' sub-observer point, and the position angle of its north pole within
+0.01° (`astronomy.mjs` turns the Moon with the IAU lunar rotation model and its periodic terms).
+The Earth in front hides the Moon per pixel: along the same ray the shader computes the Earth's limb
+coverage (`earthPos`, `earthRadius` in Moon radii) and draws
 `vec4(colour · a, a)` with `a = coverage · (1 − earthCoverage)`, so no pixel of the Earth's disc
 changes and the Moon sets behind the limb with an antialiased edge. The Moon is drawn by day too.
 

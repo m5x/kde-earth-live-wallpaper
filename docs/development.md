@@ -1095,9 +1095,12 @@ arithmetic; the file's header carries the attribution.
 Sources: the Sun from the Astronomical Almanac's low-precision formulas;
 the planets from E. M. Standish, JPL "Keplerian Elements for Approximate Positions of the Major
 Planets", table 1 (valid 1800–2050); the Moon from the main periodic terms of Meeus, *Astronomical
-Algorithms*, chapter 47; the orientation of the Moon and the planets from the IAU WGCCRE 2015
-rotation elements without the periodic terms. The formulas take the instant as UT where Terrestrial
-Time is defined, as upstream does.
+Algorithms*, chapter 47; the orientation of the planets from the IAU WGCCRE 2015 rotation elements
+without their periodic terms; the orientation of the Moon from the IAU lunar rotation model with its
+periodic terms in the arguments E1…E13 and the quadratic term of the prime meridian (IAU WGCCRE 2009
+report, Archinal et al. 2011, Table 2, as carried in NASA/JPL NAIF `pck00011.tpc`). The Moon's body
+frame therefore differs from upstream's, which uses the mean elements only. The formulas take the
+instant as UT where Terrestrial Time is defined, as upstream does.
 
 ### Module form
 
@@ -1151,7 +1154,8 @@ the JPL Horizons responses in `tests/node/fixtures/horizons/`. A name outside th
   `{ sun: { lat, lon }, earth: { lat, lon }, sunDistance, earthDistance }`: the sub-solar and
   sub-Earth points in planetocentric degrees, east-positive, in the body's IAU frame, and the
   distances in AU. `options` is omitted or an object whose `lightTime`, when present, is a boolean;
-  anything else throws `TypeError`. Without `lightTime: true` the result is upstream's `bodyState`.
+  anything else throws `TypeError`. Without `lightTime: true` the result is upstream's `bodyState`,
+  except that the Moon's body frame adds the IAU periodic terms of its pole and prime meridian.
   With it the body is taken as its light reaches the Earth at `t`: the light-time
   τ = |E(t) − P(t − τ)| / c (c = 299792.458 km/s) is iterated from the geometric distance until it
   changes by less than 1 ms, at most five times; the body's position, rotation and Sun direction are
@@ -1159,7 +1163,8 @@ the JPL Horizons responses in `tests/node/fixtures/horizons/`. A name outside th
   |E(t) − P(t − τ)|. Only the motion "As seen from the Earth" uses the light-time
   ([decisions.md](decisions.md), "Planets and Moon").
 - `bodyRotationDegPerDay(name)`: the prime meridian's rate in degrees per day, negative for a
-  retrograde body; for `earth`, `sun` (0, as upstream) and `BODY_IDS`.
+  retrograde body; for `earth`, `sun` (0, as upstream) and `BODY_IDS`. The Moon's rate is the mean
+  rate 13.17635815° per day, without the periodic terms of its prime meridian.
 - `earthSunDistanceAu(time)`: the distance between the Earth and the Sun in AU, the length of the
   Earth's heliocentric position from the Standish elements (the info line with the Sun shown).
 - `heliocentricLongitude(name, time)`: the heliocentric J2000 ecliptic longitude in [0, 360) of
@@ -1188,7 +1193,7 @@ instants along the central lines of the solar eclipses of 2023-10-14, 2024-04-08
 
 | Body | Position or direction, max (rms) | Sub-Earth longitude with the light-time, max (rms) | Without the light-time, max |
 |---|---|---|---|
-| Moon | 123.2 km (87.2 km); 61.9″ (45.8″) from the Earth's centre | 0.09° (0.05°) | 0.10° |
+| Moon | 123.2 km (87.2 km); 61.9″ (45.8″) from the Earth's centre | 0.007° (0.003°) | 0.01° |
 | Mercury | 0.65′ (0.38′) | 0.02° (0.01°) | 0.05° |
 | Venus | 0.54′ (0.31′) | 0.01° (0.004°) | 0.02° |
 | Mars | 2.17′ (0.63′) | 1.35° (1.02°) | 4.26° |
@@ -1202,13 +1207,18 @@ The Earth–Sun distance, `earthSunDistanceAu`, against the Sun table's `delta` 
 line's two decimals allow). The Standish elements are those of the Earth–Moon barycentre, about
 4700 km from the Earth's centre.
 
+The Moon's sub-Earth latitude with the light-time, `bodyState("moon", t, { lightTime: true }).earth.lat`,
+against Horizons' observer sub-latitude `ObsSub-LAT` at its 47 instants: 0.008° at most, 0.005° rms
+(the bound 0.01°). The Moon is a sphere in Horizons, so its planetodetic and planetocentric latitudes
+agree.
+
 The Moon's position is `skyMatrix(t)ᵀ · moonPositionEarthFixed(t)` against the astrometric ICRF
 position; a planet's direction is `planetGeocentricJ2000` against the astrometric ICRF direction;
 the sub-Earth longitude is `bodyState(name, t, { lightTime: true }).earth.lon` against Horizons'
 observer sub-longitude, east-positive. The errors come from the instant taken as UT instead of TT
 (no ΔT), the Moon's truncated series, the Standish elements of table 1 without the outer planets'
-perturbation terms, the dropped periodic terms of the rotation elements, and, with the light-time,
-the light-time computed from the model's own distance.
+perturbation terms, the dropped periodic terms of the planets' rotation elements, and, with the
+light-time, the light-time computed from the model's own distance.
 
 ### Horizons reference rows
 
@@ -1259,8 +1269,12 @@ QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml
   light-time, also with `{}` and `{ lightTime: false }`), `heliocentricLongitude` and
   `bodyRotationDegPerDay` with upstream for every body, within 1e-9° and 1e-9 relative for
   distances; `planetGeocentricJ2000` and `bodyToIcrf` must reproduce upstream's sub-Earth point and
-  distance, and `bodyToIcrf` must be a rotation. The largest difference found is 1.1e-13°, in the
-  sub-Earth latitude through `bodyToIcrf`; the other quantities agree exactly.
+  distance, and `bodyToIcrf` must be a rotation. The Moon's body frame differs from upstream's on
+  purpose (the IAU periodic terms), so for the Moon `bodyState` is compared through its distances and
+  the angle between its sub-solar and sub-Earth points, which no frame changes, and the sub-Earth
+  point through `bodyToIcrf` is compared with `bodyState`'s own. The largest difference found is
+  1.1e-13°, in a planet's sub-Earth latitude through `bodyToIcrf`; the other quantities agree
+  exactly.
 - `tests/node/astronomy.events.test.mjs` checks the module against known events independently of
   upstream: sidereal time at J2000.0, the sub-solar latitude at equinoxes and solstices, the
   sub-solar longitude at 12:00 UTC against the equation of time, the east-positive longitude
@@ -1268,7 +1282,11 @@ QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml
   Moon and the planets too: invalid times, unknown names (`RangeError`) and invalid `bodyState`
   options (`TypeError`). Two light-time checks: Jupiter's sub-Earth point with the light-time lies
   east by its rotation over the light-time (870.536° per day × τ, within 0.05°), and the sub-solar
-  point with the light-time equals `bodyState` at t − τ.
+  point with the light-time equals `bodyState` at t − τ. The Moon's pole and prime meridian,
+  recovered from `bodyToIcrf("moon", t)`, must equal an independent transcription of the IAU lunar
+  model (the arguments E1…E13 in the report's per-day form) within 1e-9° at 25 instants over
+  1800–2050 and a full 18.6-year cycle of E1, and the pole must stand from the mean pole by at least
+  the E1 term less the other terms where |sin E1| is largest.
 - `tests/node/astronomy.horizons.test.mjs` measures the [accuracy](#accuracy) against the
   [Horizons reference rows](#horizons-reference-rows), prints the maxima and rms values, and checks
   `BODY_RADII_KM` against the response headers. Each bound is the measured maximum rounded up at
@@ -1620,12 +1638,11 @@ the 21 eclipse instants):
 | Magnitude against `APmag` | the Moon 0.002, Mercury 0.166, Venus 0.061, Mars 0.098, Jupiter 0.022, Saturn 0.178, Uranus 0.076, Neptune 0.131 |
 | Angular diameter against `Ang-diam` | 0.015 % (the Moon) to 0.171 % (Saturn) |
 | Phase angle against `S-T-O`, illuminated fraction against `Illu%` | at most 0.040° and 0.032 % |
-| The Moon's disc centre against `ObsSub-LON/LAT` | 0.096° in longitude, 1.554° in latitude |
-| The Moon's sub-solar point (the shader's `sunDir`) against `SunSub-LON/LAT` | 0.188° in longitude, 1.557° in latitude |
-| The Moon from Prague (`moon-prague`): direction, north pole's position angle against `NP.ang` | 59.33″, 1.548° |
+| The Moon's disc centre against `ObsSub-LON/LAT` | 0.011° in longitude, 0.006° in latitude |
+| The Moon's sub-solar point (the shader's `sunDir`) against `SunSub-LON/LAT` | 0.159° in longitude, 0.021° in latitude |
+| The Moon from Prague (`moon-prague`): direction, north pole's position angle against `NP.ang` | 59.33″, 0.005° |
 
-The latitude and pole-angle differences come from `astronomy.mjs`'s Moon pole, the IAU mean elements
-without their periodic terms. The test also checks the parallax from the camera (the Moon's place
+The test also checks the parallax from the camera (the Moon's place
 equals `camera.mjs` `projectToScreen` of its centre within 10⁻⁶ px in every view at both 4K
 orientations at the design's instants, and `parallaxDeg` an independent law-of-cosines value; the
 largest there is 11.40° in Far Out), the Earth's occlusion, `starImage` against an independent

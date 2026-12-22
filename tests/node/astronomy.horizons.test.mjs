@@ -13,11 +13,13 @@
 // - each body's sub-Earth longitude with the light-time, bodyState(name, t,
 //   { lightTime: true }).earth.lon, against the observer sub-longitude (ObsSub-LON,
 //   converted to east-positive where the body's frame is west-positive), in degrees;
+// - the Moon's sub-Earth latitude with the light-time against the observer sub-latitude
+//   (ObsSub-LAT; the Moon is a sphere, so planetocentric and planetodetic agree), in degrees;
 // - the Earth–Sun distance, earthSunDistanceAu, against the Sun table's delta, in AU;
 // - the radii of BODY_RADII_KM against the "Target radii" of the fixture headers.
 //
 // Bounds: each is the measured maximum rounded up at the precision of its table (0.1 km
-// for the Moon, 0.01′ for directions, 0.01° for longitudes, 0.00001 AU for the Earth–Sun
+// for the Moon, 0.01′ for directions, 0.01° for longitudes and latitudes, 0.00001 AU for the Earth–Sun
 // distance, which must stay below 0.005 AU so that the info line's two decimals are right). Fixtures and code are
 // deterministic, so a bound fails only when the model or the fixtures change; after a
 // fixture refresh the bounds are reset from this test's report (docs/development.md
@@ -38,8 +40,9 @@ const DIRECTION_BOUND_ARCMIN = {
 };
 const EARTH_SUN_BOUND_AU = 0.00008;
 const SUB_EARTH_BOUND_DEG = {
-    moon: 0.10, mercury: 0.03, venus: 0.02, mars: 1.35, jupiter: 0.83, saturn: 0.75, uranus: 0.43, neptune: 0.47,
+    moon: 0.01, mercury: 0.03, venus: 0.02, mars: 1.35, jupiter: 0.83, saturn: 0.75, uranus: 0.43, neptune: 0.47,
 };
+const MOON_SUB_EARTH_LAT_BOUND_DEG = 0.01;
 
 const wrap180 = astronomy.wrap180;
 
@@ -121,6 +124,14 @@ test("the sub-Earth longitudes with the light-time agree with Horizons", () => {
         assert.ok(s.max <= SUB_EARTH_BOUND_DEG[name], `${name}: ${s.max}° > ${SUB_EARTH_BOUND_DEG[name]}°`);
     }
     console.log("sub-Earth longitudes with the light-time vs Horizons, max: " + report.join("; "));
+});
+
+test("the Moon's sub-Earth latitude with the light-time agrees with Horizons", () => {
+    const { rows } = readHorizons("moon");
+    const diffs = rows.map((row) => astronomy.bodyState("moon", row.ms, { lightTime: true }).earth.lat - row["ObsSub-LAT"]);
+    const s = stats(diffs);
+    console.log(`the Moon's sub-Earth latitude with the light-time vs Horizons (${rows.length} instants): max ${s.max.toFixed(3)}° (rms ${s.rms.toFixed(3)}°)`);
+    assert.ok(s.max <= MOON_SUB_EARTH_LAT_BOUND_DEG, `Moon: ${s.max}° > ${MOON_SUB_EARTH_LAT_BOUND_DEG}°`);
 });
 
 test("the Earth–Sun distance agrees with Horizons", () => {

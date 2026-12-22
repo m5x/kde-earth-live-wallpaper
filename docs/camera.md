@@ -256,7 +256,7 @@ now, with its real phase (upstream's motion `earth`, `targetLon`/`targetLat` in
 Through the camera, the sub-Earth point agrees with the JPL Horizons fixtures of
 `tests/node/fixtures/horizons/` (`tests/node/fromearth.test.mjs`) within the bounds of
 `astronomy.horizons.test.mjs` in longitude and within these latitude bounds, the measured maxima
-rounded up: Moon 1.56°, Mercury 0.01°, Venus 0.01°, Mars 1.57°, Jupiter 0.01°, Saturn 0.08°, Uranus
+rounded up: Moon 0.01°, Mercury 0.01°, Venus 0.01°, Mars 1.57°, Jupiter 0.01°, Saturn 0.08°, Uranus
 0.03°, Neptune 0.51°. The geometric state (`fixed`) misses the Horizons longitude by 30.08° for
 Jupiter, 49.28° for Saturn, 60.01° for Uranus and 96.60° for Neptune: the light-time turns the giant
 planets by their rotation over the travel time.

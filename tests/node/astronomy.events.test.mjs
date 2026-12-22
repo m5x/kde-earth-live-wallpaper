@@ -237,6 +237,65 @@ test("bodyState options must be an object with a boolean lightTime", () => {
     assert.deepEqual(astronomy.bodyState("mars", ms, { lightTime: false }), astronomy.bodyState("mars", ms));
 });
 
+test("the Moon's pole and prime meridian follow the IAU lunar model with its periodic terms", () => {
+    // IAU WGCCRE 2009 report (Archinal et al. 2011), Table 2, in the report's per-day form
+    // of the arguments: En = a + b·d, d in days and T in Julian centuries after J2000.0.
+    const E = [
+        [125.045, -0.0529921], [250.089, -0.1059842], [260.008, 13.0120009], [176.625, 13.3407154],
+        [357.529, 0.9856003], [311.589, 26.4057084], [134.963, 13.0649930], [276.617, 0.3287146],
+        [34.226, 1.7484877], [15.134, -0.1589763], [119.743, 0.0036096], [239.961, 0.1643573],
+        [25.053, 12.9590088],
+    ];
+    const RA = [-3.8787, -0.1204, 0.0700, -0.0172, 0, 0.0072, 0, 0, 0, -0.0052, 0, 0, 0.0043];
+    const DEC = [1.5419, 0.0239, -0.0278, 0.0068, 0, -0.0029, 0.0009, 0, 0, 0.0008, 0, 0, -0.0009];
+    const PM = [3.5610, 0.1208, -0.0642, 0.0158, 0.0252, -0.0066, -0.0047, -0.0046, 0.0028, 0.0052, 0.0040, 0.0019, -0.0044];
+    const D = Math.PI / 180;
+    const iau = (d) => {
+        const T = d / 36525;
+        let ra = 269.9949 + 0.0031 * T, dec = 66.5392 + 0.0130 * T, w = 38.3213 + 13.17635815 * d - 1.4e-12 * d * d;
+        for (let n = 0; n < 13; n++) {
+            const e = (E[n][0] + E[n][1] * d) * D;
+            ra += RA[n] * Math.sin(e);
+            dec += DEC[n] * Math.cos(e);
+            w += PM[n] * Math.sin(e);
+        }
+        return { ra, dec, w, meanRa: 269.9949 + 0.0031 * T, sinE1: Math.sin((E[0][0] + E[0][1] * d) * D) };
+    };
+    // Every year 2000–2019 (a full 18.6-year cycle of E1), J2000.0, the instants of
+    // tests/qml/tst_astronomy.qml and both ends of 1800–2050.
+    const instants = [Date.UTC(2000, 0, 1, 12), Date.UTC(2024, 5, 20, 20, 51), Date.UTC(1850, 1, 11, 6, 30),
+        Date.UTC(1800, 0, 1), Date.UTC(2050, 11, 31, 23, 59, 59)];
+    for (let year = 2000; year < 2020; year++)
+        instants.push(Date.UTC(year, 3, 15, 6, 0, 0));
+    let largest = { sinE1: 0, offset: 0 };
+    for (const ms of instants) {
+        const d = astronomy.daysSinceJ2000(ms);
+        const expected = iau(d);
+        const m = astronomy.bodyToIcrf("moon", ms);
+        // The body's north pole and prime meridian on the J2000 equator, standard axes
+        // (x, y, z) = layout (x, −z, y).
+        const pole = [m[1], -m[7], m[4]], meridian = [m[0], -m[6], m[3]];
+        const ra = Math.atan2(pole[1], pole[0]) / D, dec = Math.asin(pole[2]) / D;
+        const q = [-Math.sin(ra * D), Math.cos(ra * D), 0];
+        const qxm = [q[1] * meridian[2] - q[2] * meridian[1], q[2] * meridian[0] - q[0] * meridian[2], q[0] * meridian[1] - q[1] * meridian[0]];
+        const w = Math.atan2(qxm[0] * pole[0] + qxm[1] * pole[1] + qxm[2] * pole[2],
+            q[0] * meridian[0] + q[1] * meridian[1] + q[2] * meridian[2]) / D;
+        const iso = new Date(ms).toISOString();
+        for (const [what, ours, theirs] of [["α0", ra, expected.ra], ["δ0", dec, expected.dec], ["W", w, expected.w]]) {
+            const diff = Math.abs(wrap180(ours - theirs));
+            assert.ok(diff <= 1e-9, `${what} at ${iso}: ${ours} vs IAU ${theirs} (|Δ| = ${diff}°)`);
+        }
+        if (Math.abs(expected.sinE1) > largest.sinE1)
+            largest = { sinE1: Math.abs(expected.sinE1), offset: Math.abs(wrap180(ra - expected.meanRa)), iso };
+    }
+    // The terms are present: where |sin E1| is largest, the pole stands from the mean pole in
+    // right ascension by at least the E1 term, 3.8787°·|sin E1|, less the sum of the other
+    // α0 amplitudes (0.2283°); the instants above reach |sin E1| > 0.99, so more than 3.6°.
+    const floor = 3.8787 * largest.sinE1 - 0.2283;
+    assert.ok(largest.sinE1 > 0.99 && floor > 3.6, `largest |sin E1| ${largest.sinE1}`);
+    assert.ok(largest.offset >= floor, `α0 − mean α0 at ${largest.iso}: ${largest.offset}° < ${floor}°`);
+});
+
 // The speed of light in AU per day, from c = 299792.458 km/s and the IAU astronomical unit.
 const LIGHT_AU_PER_DAY = 299792.458 * 86400 / 149597870.7;
 

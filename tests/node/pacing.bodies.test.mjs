@@ -56,7 +56,7 @@ test("slow rotators: the solar-day rates at 2026-01-15 12:00 UTC", () => {
     // Measured once with ±30 min differences of bodyState (degrees per day); the Moon's and
     // Mercury's solar days are long, Venus turns backwards.
     const t = INSTANTS[0];
-    close(pacing.subsolarLonRateDegPerSec("moon", t) * 86400, -12.182, 0.005, "moon");
+    close(pacing.subsolarLonRateDegPerSec("moon", t) * 86400, -12.184, 0.005, "moon");
     close(pacing.subsolarLonRateDegPerSec("mercury", t) * 86400, -3.245, 0.005, "mercury");
     close(pacing.subsolarLonRateDegPerSec("venus", t) * 86400, 3.063, 0.005, "venus");
 });

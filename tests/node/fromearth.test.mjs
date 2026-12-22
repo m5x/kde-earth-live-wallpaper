@@ -24,10 +24,10 @@ const DEG = Math.PI / 180;
 const wrap180 = (a) => ((a % 360) + 540) % 360 - 180;
 
 const SUB_EARTH_BOUND_DEG = {
-    moon: 0.10, mercury: 0.03, venus: 0.02, mars: 1.35, jupiter: 0.83, saturn: 0.75, uranus: 0.43, neptune: 0.47,
+    moon: 0.01, mercury: 0.03, venus: 0.02, mars: 1.35, jupiter: 0.83, saturn: 0.75, uranus: 0.43, neptune: 0.47,
 };
 const SUB_EARTH_LAT_BOUND_DEG = {
-    moon: 1.56, mercury: 0.01, venus: 0.01, mars: 1.57, jupiter: 0.01, saturn: 0.08, uranus: 0.03, neptune: 0.51,
+    moon: 0.01, mercury: 0.01, venus: 0.01, mars: 1.57, jupiter: 0.01, saturn: 0.08, uranus: 0.03, neptune: 0.51,
 };
 
 const INSTANTS = ["2026-01-15T12:00:00Z", "2032-07-01T00:00:00Z", "2025-05-15T00:00:00Z"].map((iso) => Date.parse(iso));

@@ -46,12 +46,10 @@ const PHASE_BOUND_DEG = {
 const ILLUMINATED_BOUND_PERCENT = {
     moon: 0.02, mercury: 0.04, venus: 0.02, mars: 0.01, jupiter: 0.01, saturn: 0.01, uranus: 0.01, neptune: 0.01,
 };
-// The latitude errors come from astronomy.mjs's Moon pole (IAU mean elements without the periodic
-// terms), which tilts the libration in latitude by up to about 1.5°.
-const MOON_SUB_EARTH_BOUND_DEG = { lat: 1.56, lon: 0.10 };
-const MOON_SUB_SOLAR_BOUND_DEG = { lat: 1.56, lon: 0.19 };
+const MOON_SUB_EARTH_BOUND_DEG = { lat: 0.01, lon: 0.02 };
+const MOON_SUB_SOLAR_BOUND_DEG = { lat: 0.03, lon: 0.16 };
 const PRAGUE_DIRECTION_BOUND_ARCSEC = 59.4;
-const PRAGUE_POLE_ANGLE_BOUND_DEG = 1.55;
+const PRAGUE_POLE_ANGLE_BOUND_DEG = 0.01;
 
 // --- Helpers ------------------------------------------------------------------------
 

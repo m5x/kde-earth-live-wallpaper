@@ -37,17 +37,17 @@ TestCase {
         near(m.radiusPx, 4.2226744181774984, "radiusPx");
         near(m.phaseAngleDeg, 56.421762353838886, "phaseAngleDeg");
         const u = m.uniforms;
-        nearVector(u.camPos, { x: 237.1638349836423, y: 1.6586158642697775, z: -26.372207778992962 }, "camPos");
-        nearVector(u.camForward, { x: -0.967863415851699, y: -0.24952572620153904, z: 0.031262121160852474 }, "camForward");
-        nearVector(u.camRight, { x: 0.12308497579375198, y: -0.5784513956434834, z: -0.806377127411212 }, "camRight");
-        nearVector(u.camUp, { x: -0.2192954559258644, y: 0.7766150235745513, z: -0.5905748116611194 }, "camUp");
+        nearVector(u.camPos, { x: 237.1716107950465, y: 0.20837422188672602, z: -26.353606715941954 }, "camPos");
+        nearVector(u.camForward, { x: -0.9700635084247973, y: -0.24156186699873072, z: 0.024993079735418477 }, "camForward");
+        nearVector(u.camRight, { x: 0.11797086088276187, y: -0.5586858852813863, z: -0.8209463792294439 }, "camRight");
+        nearVector(u.camUp, { x: -0.21227262095040306, y: 0.7934216697314497, z: -0.5704580513897628 }, "camUp");
         near(u.planeMap.x, -0.22130618485977913, "planeMap.x");
         near(u.planeMap.y, 0.15878470662585048, "planeMap.y");
         near(u.planeMap.z, 0.013893661829761919, "planeMap.z");
         near(u.planeMap.w, -0.012901257413350352, "planeMap.w");
         near(u.planePerPixel, 0.0004962022082057828, "planePerPixel");
-        nearVector(u.sunDir, { x: 0.6417113954204577, y: 0.009043979399703111, z: 0.7668928813231654 }, "sunDir");
-        nearVector(u.earthPos, { x: 215.48301381799078, y: -3.930935881773104, z: -25.671914279882934 }, "earthPos");
+        nearVector(u.sunDir, { x: 0.6416958232349516, y: -0.016353557169064642, z: 0.7667848665764967 }, "sunDir");
+        nearVector(u.earthPos, { x: 215.441506008541, y: -5.202781477424112, z: -25.793744153469085 }, "earthPos");
         near(u.earthRadius, 3.6710815010935876, "earthRadius");
     }
 

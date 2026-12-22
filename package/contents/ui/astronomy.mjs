@@ -19,8 +19,13 @@
 //   distance from the Sun (earthSunDistanceAu, the info line with the Sun shown) is the
 //   length of the Earth's heliocentric position from the same elements.
 // - Moon: the main periodic terms of Meeus, Astronomical Algorithms, chapter 47.
-// - Orientation of the Moon and the planets: IAU WGCCRE 2015 rotation elements (pole and
-//   prime meridian) without the small periodic terms.
+// - Orientation of the planets: IAU WGCCRE 2015 rotation elements (pole and prime
+//   meridian) without their periodic terms.
+// - Orientation of the Moon: the IAU lunar rotation model with its periodic terms in the
+//   arguments E1…E13 and the quadratic term of the prime meridian (IAU WGCCRE 2009 report,
+//   Archinal et al. 2011, Table 2, as carried in NASA/JPL NAIF pck00011.tpc). The ported
+//   formulas are upstream's; the Moon's frame differs from upstream's planets.js by these
+//   terms.
 // - Time: the formulas take the instant as UT where Terrestrial Time is defined, as
 //   upstream does.
 //
@@ -174,7 +179,8 @@ const ELEMENTS = {
 };
 
 // IAU rotation: pole right ascension α0 = a + da·T, declination δ0 = b + db·T, prime
-// meridian W = w + dw·d (T in Julian centuries, d in days since J2000.0).
+// meridian W = w + dw·d (T in Julian centuries, d in days since J2000.0). These are the
+// mean elements; the Moon's frame adds the periodic terms of MOON_ROTATION_TERMS.
 const ROTATION = {
     mercury: [281.0103, -0.0328, 61.4155, -0.0049, 329.5988, 6.1385108],
     venus: [272.76, 0, 67.16, 0, 160.20, -1.4813688],
@@ -186,6 +192,44 @@ const ROTATION = {
     uranus: [257.311, 0, -15.175, 0, 203.81, -501.1600928],
     neptune: [299.36, 0, 43.46, 0, 249.978, 541.1397757],
 };
+
+// The Moon's periodic rotation terms: IAU WGCCRE 2009 report (Archinal et al. 2011,
+// Table 2), with the same numbers as NASA/JPL NAIF pck00011.tpc (BODY3_NUT_PREC_ANGLES,
+// BODY301_NUT_PREC_RA, BODY301_NUT_PREC_DEC, BODY301_NUT_PREC_PM, BODY301_PM).
+// angles: E1…E13 as [degrees at J2000.0, degrees per Julian century].
+// ra: α0 += Σ ra[n]·sin En; dec: δ0 += Σ dec[n]·cos En; pm: W += Σ pm[n]·sin En, degrees.
+// pmQuadratic: W += pmQuadratic·d², degrees with d in days.
+const MOON_ROTATION_TERMS = {
+    angles: [
+        [125.045, -1935.5364525], [250.089, -3871.0729050], [260.008, 475263.3328725],
+        [176.625, 487269.6299850], [357.529, 35999.0509575], [311.589, 964468.4993100],
+        [134.963, 477198.8693250], [276.617, 12006.3007650], [34.226, 63863.5132425],
+        [15.134, -5806.6093575], [119.743, 131.8406400], [239.961, 6003.1503825],
+        [25.053, 473327.7964200],
+    ],
+    ra: [-3.8787, -0.1204, 0.0700, -0.0172, 0, 0.0072, 0, 0, 0, -0.0052, 0, 0, 0.0043],
+    dec: [1.5419, 0.0239, -0.0278, 0.0068, 0, -0.0029, 0.0009, 0, 0, 0.0008, 0, 0, -0.0009],
+    pm: [3.5610, 0.1208, -0.0642, 0.0158, 0.0252, -0.0066, -0.0047, -0.0046, 0.0028, 0.0052, 0.0040, 0.0019, -0.0044],
+    pmQuadratic: -1.4e-12,
+};
+
+/**
+ * The Moon's pole and prime meridian in degrees at d days and T centuries after J2000.0:
+ * [α0, δ0, W], the mean elements of ROTATION.moon plus the periodic terms and W's
+ * quadratic term of MOON_ROTATION_TERMS. W is not reduced to [0, 360).
+ */
+function moonRotationDeg(d, T) {
+    const rot = ROTATION.moon, terms = MOON_ROTATION_TERMS;
+    let ra = rot[0] + rot[1] * T, dec = rot[2] + rot[3] * T, W = rot[4] + rot[5] * d + terms.pmQuadratic * d * d;
+    for (let n = 0; n < terms.angles.length; n++) {
+        const E = terms.angles[n][0] + terms.angles[n][1] * T;
+        const s = sinD(E);
+        ra += terms.ra[n] * s;
+        dec += terms.dec[n] * cosD(E);
+        W += terms.pm[n] * s;
+    }
+    return [ra, dec, W];
+}
 
 // Meeus ch. 47, main terms. Longitude and distance: D, M, M', F, Σl (1e-6°), Σr (m).
 const MOON_LR = [
@@ -292,11 +336,22 @@ function eclipticToEquatorial(v) {
 /**
  * An equatorial vector (standard axes) in the body-fixed standard axes (x = longitude 0,
  * y = longitude 90° east, z = north pole): Rz(W) · Rx(90° − δ0) · Rz(90° + α0) · v, with
- * the rotation elements at d days and T centuries after J2000.0.
+ * the rotation elements at d days and T centuries after J2000.0 (for the Moon with its
+ * periodic terms, moonRotationDeg).
  */
 function equatorialToBody(name, v, d, T) {
-    const rot = ROTATION[name];
-    const ra = (rot[0] + rot[1] * T) * DEG, dec = (rot[2] + rot[3] * T) * DEG, W = ((rot[4] + rot[5] * d) % 360) * DEG;
+    let ra, dec, W;
+    if (name === "moon") {
+        const m = moonRotationDeg(d, T);
+        ra = m[0] * DEG;
+        dec = m[1] * DEG;
+        W = (m[2] % 360) * DEG;
+    } else {
+        const rot = ROTATION[name];
+        ra = (rot[0] + rot[1] * T) * DEG;
+        dec = (rot[2] + rot[3] * T) * DEG;
+        W = ((rot[4] + rot[5] * d) % 360) * DEG;
+    }
     let x = v[0], y = v[1], z = v[2], t;
     let c = Math.cos(Math.PI / 2 + ra), s = Math.sin(Math.PI / 2 + ra);
     t = c * x + s * y;
@@ -342,7 +397,8 @@ function lightTimeOption(options) {
  * body's IAU frame); the distances are in AU.
  *
  * Without options, or with { lightTime: false }, this is upstream's bodyState: the body,
- * its rotation and the Earth at the same instant. With { lightTime: true } the body is
+ * its rotation and the Earth at the same instant, except that the Moon's body frame adds
+ * the IAU periodic terms (moonRotationDeg). With { lightTime: true } the body is
  * taken as its light reaches the Earth at the instant: the light-time τ = |E(t) − P(t − τ)| / c
  * is iterated from the geometric distance until it changes by less than 1 ms (at most 5
  * times); the body's position, its rotation and its Sun direction are evaluated at t − τ,
@@ -413,7 +469,8 @@ export function moonPositionEarthFixed(time) {
 /**
  * How fast a body turns: the rate of its prime meridian in degrees per day, the sign giving
  * the direction (negative: retrograde). Takes "earth", "sun" (0, as upstream) and every id
- * of BODY_IDS; throws RangeError for any other name.
+ * of BODY_IDS; throws RangeError for any other name. The Moon's rate is the mean rate of
+ * ROTATION.moon, without the periodic terms of its prime meridian.
  */
 export function bodyRotationDegPerDay(name) {
     if (name === "sun")

@@ -519,7 +519,7 @@ sub-solar rate is negative for a body turning east faster than it goes round the
 
 | Body | Rotation (`sun`) | Sub-solar rate (`fixed`) |
 |---|---|---|
-| Moon | 13.176 | −12.182 |
+| Moon | 13.176 | −12.184 |
 | Mercury | 6.139 | −3.245 |
 | Venus | −1.481 | 3.063 |
 | Mars | 350.892 | −350.322 |
@@ -557,7 +557,7 @@ Mars to Neptune. At 2026-01-15 12:00 UTC (degrees per day; `tests/node/fromearth
 
 | Body | Sub-Earth rate | Terminator against the camera | `degPerSec` · 86400 |
 |---|---|---|---|
-| Moon | −1.204 | −10.978 | 10.978 |
+| Moon | −1.172 | −11.011 | 11.011 |
 | Mercury | −4.510 | 1.265 | 4.510 |
 | Venus | 2.739 | 0.324 | 2.739 |
 | Mars | −350.163 | −0.161 | 350.163 |

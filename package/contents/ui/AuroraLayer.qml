@@ -87,7 +87,8 @@ Item {
     // The double buffer. A picture loads outside the window (no visual parent), because a hidden Image
     // in the window still asks the window for a frame when its picture arrives, which would draw while
     // the view is paused; commit() moves the image into the layer when it becomes the shown one, and
-    // out again when it is released.
+    // out again when it is released. The pictures load without Qt Quick's pixmap cache, so a released
+    // picture is freed at once and its texture with the window's next frame after the commit's.
     QtObject {
         id: buffers
 
@@ -97,7 +98,7 @@ Item {
             mipmap: false
             smooth: true
             asynchronous: true
-            cache: true
+            cache: false
             onStatusChanged: root.imageStatusChanged(buffers.a)
         }
 
@@ -107,7 +108,7 @@ Item {
             mipmap: false
             smooth: true
             asynchronous: true
-            cache: true
+            cache: false
             onStatusChanged: root.imageStatusChanged(buffers.b)
         }
     }
@@ -235,7 +236,8 @@ Item {
         priv.pending = load;
         const image = root.imageAt(load.index);
         image.source = source;
-        // A cached picture can be Ready at once.
+        // An uncommitted picture of the same URL (a new forecast with the same grid) stays Ready, with
+        // no status change.
         if (priv.pending === load && image.status === Image.Ready)
             root.imageStatusChanged(image);
     }

@@ -198,11 +198,11 @@ first request waits for its worker to be ready.
 ### Sharing between views
 
 One agent per QML engine (`sharedAgent`): all views of the engine share one check per window and one
-forecast, and a view that joins while a forecast is held is shown it at once, with no request. Each
-view loads the shared `data:` URL into its own pictures; with `cache: true` the views of one engine
-share one decoded picture in Qt Quick's pixmap cache. Whether plasmashell gives several screens one
-QML engine (and so one agent) is to be checked on hardware with more than one screen; otherwise each
-engine checks on its own. The check is
+forecast, and a view that joins while a forecast is held is shown it at once, with no request. The
+views share the `data:` URL string held by the agent; each loads it into its own `Image`s, without Qt
+Quick's pixmap cache (`cache: false`), and so decodes its own copy of the picture. Whether plasmashell
+gives several screens one QML engine (and so one agent) is to be checked on hardware with more than
+one screen; otherwise each engine checks on its own. The check is
 [hardware-checklist.md section 22](hardware-checklist.md#22-auroras-two-screens-one-engine-one-request).
 
 ### Swap and redraw
@@ -221,8 +221,8 @@ update of the resume. The pacing tests measure these costs and the rates with an
 auroras ([pacing.md](pacing.md#auroras)). `EarthView`'s read-only `auroraGridShown`, `auroraCapBound`,
 `auroraObservationMs` and `auroraGridSource` follow the committed picture, so they change only with
 the scheduler's updates. The globe's shader samples the committed picture
-([renderer.md](renderer.md#auroras)); a released picture's texture is kept until Qt Quick's pixmap cache
-drops it ([renderer.md](renderer.md#textures)).
+([renderer.md](renderer.md#auroras)); a released picture is freed at once, and its texture with the
+window's next frame after the commit's ([renderer.md](renderer.md#textures)).
 
 ### The lock screen and no network
 
@@ -312,13 +312,14 @@ the reply.
 Through the layer, in an `EarthView` on Xvfb (xcb, the OpenGL RHI, Mesa llvmpipe, the same machine),
 seven runs against the loopback server of the tests with the Kp 7 file: the worker round trip, from
 the dispatch to the agent's report of the reply, 203 ms (193–213); the decode of the `data:` URL to
-`Image.Ready` 11 ms (11–12), and none when the same picture is still in the pixmap cache; the GUI event
-loop's largest gap while the request is in flight 12 ms (11–13), against 11 ms idle (the reply, a
-311390-character string, is converted and handled on the GUI thread).
+`Image.Ready` 11 ms (11–12), in each view; the GUI event loop's largest gap while the request is in
+flight 12 ms (11–13), against 11 ms idle (the reply, a 311390-character string, is converted and handled
+on the GUI thread).
 
 **Memory:** the `data:` URL is 311390 characters (622780 bytes as UTF-16), held by the agent while a
-forecast is held. The decoded picture is 4096 × 19 × 4 = 311296 bytes. The parsed JSON exists only
-inside the worker, while it parses.
+forecast is held. The decoded picture is 4096 × 19 × 4 = 311296 bytes per view, and as much again while
+a new one is loaded and not yet committed. The parsed JSON exists only inside the worker, while it
+parses.
 
 ## Tests
 
@@ -336,11 +337,12 @@ inside the worker, while it parses.
   stand-in for NOAA with NOAA's headers, [development.md](development.md#live-aurora-tests)): the
   conditional headers (the weak `ETag` verbatim), gzip, one view and two views sharing one GET, a
   request handed over when its owner is destroyed, a 304 without a frame, exactly one update and one
-  frame per new file, the backoff, a refused connection committing nothing, a pause aborting the
-  request in flight with zero frames and updates while paused and one check and one commit after
-  the resume, a local picture ready while paused committed by the resume's update, the staleness
-  removal as one update, no request with another body, with the auroras off, while paused or with a
-  local picture, and the release and return; every request goes to 127.0.0.1.
+  frame per new file, a released picture not held in Qt Quick's pixmap cache, the backoff, a refused
+  connection committing nothing, a pause aborting the request in flight with zero frames and updates
+  while paused and one check and one commit after the resume, a local picture ready while paused
+  committed by the resume's update, the staleness removal as one update, no request with another body,
+  with the auroras off, while paused or with a local picture, and the release and return; every
+  request goes to 127.0.0.1.
 - `tests/pacing/tst_aurora.qml` (gate step (h), run by `tools/pacing-test.sh`, which starts the same
   loopback server for it, [development.md](development.md#pacing-tests)): the redraw rate of every
   view and motion mode with a strong grid committed equal to the rate without the auroras, zero frames

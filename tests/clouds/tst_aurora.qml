@@ -11,7 +11,7 @@
 //   file's cap bound and Observation Time; the next window's check at the offset, not before, with
 //   If-None-Match (the weak ETag verbatim) and If-Modified-Since; never a HEAD;
 // - a 304: no frame and no update; a new file: exactly one update and one frame, the old picture
-//   released;
+//   released and not held in Qt Quick's pixmap cache;
 // - two views: one GET, both committed; a view joining later makes no request; the owner destroyed
 //   while its GET is in flight: the GET is handed to another view, no failure;
 // - failures back off 1, 2 and 4 minutes, no grid; recovery is unconditional; a failure while a grid
@@ -22,9 +22,12 @@
 //   paused; after the resume one check and one commit;
 // - a local grid picture: its cap bound read back, no Observation Time; a picture ready while paused
 //   is committed by the resume's update; the empty grid has the "no cell of at least 4 %" bound;
+// - a new file with the same grid while a paused view holds the picture uncommitted: committed on the
+//   resume;
 // - staleness with every check answered 304: the removal at Forecast Time + 30 min is one update;
 // - another body, the auroras off, paused at creation or a local picture: no request;
-// - the auroras off releases the grid and the validators; a body change aborts a GET in flight;
+// - the auroras off releases the grid, which is not held in Qt Quick's pixmap cache, and the
+//   validators; a body change aborts a GET in flight;
 //   back to the Earth one unconditional GET;
 // - every request of the agent went to 127.0.0.1.
 import QtQuick
@@ -187,6 +190,30 @@ Item {
                 && String(r.view.auroraGridSource) === "";
         }
 
+        Component {
+            id: probeComponent
+
+            Image {
+                visible: false
+                asynchronous: true
+                cache: true
+            }
+        }
+
+        // The status an Image that uses Qt Quick's pixmap cache has right after it is given source, with
+        // the cache key of the layer's Images (their default sourceSize): Image.Ready when the picture
+        // is in the cache, Image.Loading when it is not. The load is given up in the same turn, so the
+        // probe itself leaves nothing in the cache.
+        function cacheProbe(source) {
+            const probe = probeComponent.createObject(root);
+            verify(probe, "the probe could not be instantiated");
+            probe.source = source;
+            const status = probe.status;
+            probe.source = "";
+            probe.destroy();
+            return status;
+        }
+
         // The cap bounds come from Node (V8) and from QML (V4); their trigonometry may differ in the
         // last place.
         function compareBound(actual, expected, label) {
@@ -280,6 +307,7 @@ Item {
             expectRequests(p, 1, "start-up");
             tryVerify(() => shown(r), 10000);
             const front = r.layer.front;
+            const oldSource = String(front.source);
             const commits = r.layer.commits;
             frameSpy.target = r.window;
             control(p, Object.assign({ delayMs: 1500 }, file2));
@@ -297,6 +325,7 @@ Item {
             compare(r.view.auroraObservationMs, Expected.OVATION2.observationMs);
             compareBound(r.view.auroraCapBound, Expected.OVATION2.capCos, "ovation2");
             compare(r.layer.back.status, Image.Null, "the old picture is released");
+            compare(cacheProbe(oldSource), Image.Loading, "the released grid is not held in Qt Quick's pixmap cache");
 
             // The next check sends the new validators.
             setTime(r, t0 + 60 * minute + offset);
@@ -512,6 +541,31 @@ Item {
                 verify(e.url !== url, "no request for a local picture");
         }
 
+        // A paused view holds a loaded, uncommitted picture when another view's check brings a new file
+        // with the same grid: the picture's URL is the same, and the resume's update commits it.
+        function test_samePictureWhilePausedCommitsOnResume() {
+            const p = "aurora-samepicture";
+            const a = create(p, t0 + 5 * minute);
+            expectRequests(p, 1, "start-up");
+            tryVerify(() => shown(a), 10000);
+            const b = create(p, t0 + 5 * minute, { pauseRequested: true });
+            tryVerify(() => b.imageA.status === Image.Ready, 10000, "the picture loads while paused");
+            compare(b.layer.commits, 0, "nothing is committed while paused");
+
+            control(p, { noaaEtag: file2.noaaEtag, noaaLastModified: file2.noaaLastModified });
+            const commits = a.layer.commits;
+            setTime(b, t0 + 30 * minute + offset);
+            setTime(a, t0 + 30 * minute + offset);
+            expectRequests(p, 2, "the next window's check");
+            tryVerify(() => a.layer.commits === commits + 1, 5000, "the active view commits the new file");
+            compare(b.layer.commits, 0, "nothing is committed while paused");
+
+            b.view.pauseRequested = false;
+            tryVerify(() => shown(b), 5000, "the resumed view commits the picture");
+            compare(b.layer.commits, 1);
+            compare(String(b.view.auroraGridSource), String(a.view.auroraGridSource), "the same picture");
+        }
+
         // --- Staleness --------------------------------------------------------------------------
 
         // A stalled NOAA pipeline: every check is answered 304; the grid is removed at Forecast Time +
@@ -593,8 +647,10 @@ Item {
             tryVerify(() => shown(r), 10000);
 
             // The auroras off: released with the next update, the validators too.
+            const oldSource = String(r.layer.front.source);
             r.view.auroras = false;
             tryVerify(() => empty(r), 2000, "released with the next update");
+            compare(cacheProbe(oldSource), Image.Loading, "the released grid is not held in Qt Quick's pixmap cache");
             compare(state(url).held, false, "picture and validators released");
             setTime(r, t0 + 30 * minute + offset);
             expectRequests(p, 1, "no request with the auroras off");

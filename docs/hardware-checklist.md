@@ -508,24 +508,25 @@ log.
 ## 21. Auroras: GPU memory and Qt Quick's texture atlas
 
 [renderer.md](renderer.md#textures) counts the grid picture: 4096×19 RGBA8, 311296 bytes (0.30 MiB)
-per screen, 622592 bytes (0.59 MiB) for up to about a minute after each new forecast; without a grid
-the aurora sampler holds the Earth's 128×128 placeholder texture. It also records, from apitrace
-traces under llvmpipe, that no picture of the wallpaper enters Qt Quick's texture atlas, one 4096×4096
-RGBA8 texture, 67108864 bytes (64.00 MiB), per 3840×2160 or 2160×3840 window. Plasma's own items in the
-same window can allocate it: on the desktop a desktop icon or a widget's background, on the lock screen
-the login form's user picture and buttons. Once allocated it stays until plasmashell restarts, with the
-wallpaper's auroras, night sky and Sun on or off alike. Left to real hardware: that no step of about
-64 MiB per screen follows a switch of the wallpaper's settings. On an AMD GPU (the
-`… GPU memory MiB (AMD)` row, DRM fdinfo) and on an Nvidia GPU (the `… GPU memory (NVIDIA)` row,
-`nvidia-smi`), under the OpenGL RHI and under the Vulkan RHI (the environment switch of
-[section 9](#9-the-milky-way-map)):
+per screen, 622592 bytes (0.59 MiB) from the frame that shows a new forecast to the view's next
+redraw; without a grid the aurora sampler holds the Earth's 128×128 placeholder texture. It also
+records, from apitrace traces under llvmpipe, that no picture of the wallpaper enters Qt Quick's
+texture atlas, one 4096×4096 RGBA8 texture, 67108864 bytes (64.00 MiB), per 3840×2160 or 2160×3840
+window. Plasma's own items in the same window can allocate it: on the desktop a desktop icon or a
+widget's background, on the lock screen the login form's user picture and buttons. Once allocated it
+stays until plasmashell restarts, with the wallpaper's auroras, night sky and Sun on or off alike.
+Left to real hardware: that no step of about 64 MiB per screen follows a switch of the wallpaper's
+settings. On an AMD GPU (the `… GPU memory MiB (AMD)` row, DRM fdinfo) and on an Nvidia GPU (the
+`… GPU memory (NVIDIA)` row, `nvidia-smi`), under the OpenGL RHI and under the Vulkan RHI (the
+environment switch of [section 9](#9-the-milky-way-map)):
 
 1. Run scenario 13e of [measurement.md](measurement.md#aurora-scenarios): 13b and 13a with the night
    sky off, then `aurora-memory-sky-off` and `aurora-memory-sky` with it on, each after a restart of
    plasmashell. The process's row holds both screens, so every figure below appears twice.
 2. **The grid:** 13a against 13b, and `aurora-memory-sky` against `aurora-memory-sky-off`: expected
-   0.30 MiB per screen more with the auroras on, up to 0.59 MiB when a new forecast was committed in the
-   run's last minute.
+   0.30 MiB per screen more with the auroras on, and 0.59 MiB only when a new forecast was committed and
+   the view has not redrawn since (in Whole Earth at most 20.5 s). A difference that stays at 0.59 MiB
+   over later redraws means that the driver keeps the freed texture's memory: record it.
 3. **The night sky:** `aurora-memory-sky-off` against 13b (both with the auroras off). Expected: the
    night sky's own difference of section 9 (1.36 MiB per screen, 4.0 MiB more once the Milky Way map has
    loaded, and the Moon's 2.86 MB while it has been in frame), without 64.00 MiB on top.

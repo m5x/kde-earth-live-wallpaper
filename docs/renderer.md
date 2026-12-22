@@ -37,9 +37,9 @@ body on its own item ([Other bodies](#other-bodies)).
   `Image`s, `"cloudMapImageA"` and `"cloudMapImageB"` (`mipmap: true`, `asynchronous: true`); the
   front one is the cloud map, a new map loads into the other and they swap once it is ready;
 - `AuroraLayer { objectName: "auroraLayer" }` ([aurora-data.md](aurora-data.md)), with two invisible
-  grid `Image`s, `"auroraImageA"` and `"auroraImageB"` (`mipmap: false`, `asynchronous: true`), outside
-  the window until one is committed, and the never-loaded `"auroraImageNone"`: the committed grid
-  picture, or that one while none is committed, is the aurora sampler's source;
+  grid `Image`s, `"auroraImageA"` and `"auroraImageB"` (`mipmap: false`, `asynchronous: true`,
+  `cache: false`), outside the window until one is committed, and the never-loaded `"auroraImageNone"`: the
+  committed grid picture, or that one while none is committed, is the aurora sampler's source;
 - `ShaderEffect { objectName: "earthEffect" }` with `blending: false`, which draws the globe, its
   clouds, the atmosphere glow and the [auroras](#auroras);
 - two invisible `Image`s for [another body](#other-bodies), `"bodyMapImage"` (`mipmap: true`) and
@@ -1835,15 +1835,28 @@ sampler holds the Earth's dummy texture (above), shared with the cloud sampler i
 | Grid picture (`aurora.mjs`, `mipmap: false`) | 4096×19, RGBA8, 1 level | 311296 (0.31 MB) |
 | Without a grid: the Earth's dummy texture | 128×128, RGBA8, 1 level | 65536 (0.07 MB) |
 
-A committed grid's own texture is kept after a newer grid is committed or the grid is released
-(auroras off, another body shown): the released picture stays in Qt Quick's pixmap cache, whose
-unreferenced entries expire by a 30 s timer that removes a quarter of their cost per tick
-(`qquickpixmapcache.cpp`, `CACHE_EXPIRE_TIME`), and its texture is deleted with the next frame after
-that. Measured, the old grid's texture was deleted 35 to 40 s after the commit. The commit peak is
-therefore 2 × 311296 = 622592 bytes (0.62 MB) for up to about a minute, once per file (every 30 minutes
-at the most). The totals per screen with a grid committed and the Earth's dummy texture held:
+When a newer grid is committed or the grid is released (auroras off, another body shown), the old
+picture is freed at once and its texture with the window's next frame after the commit's. The grid
+`Image`s load without Qt Quick's pixmap cache (`cache: false`), so clearing the source destroys the
+picture (`qquickpixmapcache.cpp` `QQuickPixmapData::release`). The scene graph gives the texture up at the
+end of the commit's synchronisation (`qsgcontext.cpp` `QSGRenderContext::endSync`), and Qt's rendering
+layer deletes it when the next frame begins (qtbase `qrhigles2.cpp` `executeDeferredReleases`). With
+`cache: true` the pixmap cache would hold the released picture and its texture until its 30 s expiry
+timer. Measured with apitrace traces on llvmpipe, at 3840×2160 with the night sky off and on, at
+2160×3840, and for a forecast fetched from a loopback server: the commit's frame uploads the new grid
+and samples only that, and the following frame deletes the old grid's texture before it draws anything;
+with no frame for 20 s after the commit, the old texture stays for those 20 s. A grid released by
+switching the auroras off or by showing Mars is deleted in the same way. No draw samples a deleted grid
+texture.
 
-| Case | With the grid | During a commit |
+The commit peak is therefore 2 × 311296 = 622592 bytes (0.62 MB) from the commit's frame to the next
+one, once per file (every 30 minutes at the most). That is one redraw interval
+([pacing.md](pacing.md#redraw-interval)): at 3840×2160 in `fixed` 1.07 s in Horizon, 3.44 s in
+Close-up and 20.5 s in Whole Earth, never more than 60 s while the view draws; a view paused right
+after a commit keeps the old texture until it is resumed. The totals per screen with a grid committed
+and the Earth's dummy texture held:
+
+| Case | With the grid | From a commit to the next frame |
 |---|---|---|
 | Night sky off, cloud mode `off` | 101040132 (101.0 MB) | 101351428 (101.4 MB) |
 | Night sky off, bundled or 2048×1024 live map | 112224944 (112.2 MB) | 112536240 (112.5 MB) |
@@ -1852,12 +1865,13 @@ at the most). The totals per screen with a grid committed and the Earth's dummy 
 | Largest total of close views (above: 154655176) | 154966472 (155.0 MB) | 155277768 (155.3 MB) |
 | Earth & Moon view, largest (above: 121166280) | 121477576 (121.5 MB) | 121788872 (121.8 MB) |
 
-Every case is within its budget except the commit peak of the largest close-view total, 155.3 MB, above
-the 155 MB budget by 0.28 MB for that minute. The close views keep 0.03 MB (33528 bytes), the views up to
-zoom 1.5 and the Earth & Moon view at least 3.5 MB (3.2 MB during a commit). The cloud swap peaks above
-are 0.31 MB higher while a grid is committed (123.5 MB, 125.0 MB and 126.4 MB for the three peaks with
-every dummy texture held). In main memory the pixmap cache keeps each committed picture decoded,
-311296 bytes, once per process, and a released one until it expires.
+Every case is within its budget except the commit peak of the largest close-view total, 155.3 MB,
+above the 155 MB budget by 0.28 MB until the next frame. The close views keep 0.03 MB (33528 bytes),
+the views up to zoom 1.5 and the Earth & Moon view at least 3.5 MB (3.2 MB during a commit). The cloud
+swap peaks above are 0.31 MB higher while a grid is committed (123.5 MB, 125.0 MB and 126.4 MB for the
+three peaks with every dummy texture held). In main memory each view keeps its own decoded copy of the
+committed picture, 311296 bytes, and a second one while a new picture is loaded and not yet committed;
+a released one is freed at once.
 
 **The texture atlas.** Qt Quick puts the picture of an `Image` into a texture atlas of the window when
 both of the picture's sides are below half the atlas's longer side, whether or not the `Image` has

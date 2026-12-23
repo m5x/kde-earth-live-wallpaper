@@ -156,6 +156,8 @@ export QT_QPA_PLATFORM=xcb
 export QSG_RHI_BACKEND=opengl
 # Logs the scene graph setup (render loop, graphics API) at the start of the run.
 export QSG_INFO=1
+# tests/pacing/tst_isspathcost.qml reads its process's CPU time from /proc/self/stat with XMLHttpRequest.
+export QML_XHR_ALLOW_FILE_READ=1
 
 # The loopback server for tests/pacing/tst_aurora.qml (tests/clouds/server.mjs, bound to 127.0.0.1
 # only, serving the aurora fixtures; the stale forecast's removal needs a grid fetched through the

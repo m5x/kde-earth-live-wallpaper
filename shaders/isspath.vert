@@ -55,10 +55,9 @@ layout(std140, binding = 0) uniform buf {
 const float DRAWN = 29.0;       // the drawn parts between the points
 const float TANGENT = 0.0015;   // half of the step along the path that gives its image's direction
 
-float component(vec4 v, int i)
-{
-    return i == 0 ? v.x : i == 1 ? v.y : i == 2 ? v.z : v.w;
-}
+// The six matrices as one array. Choosing among them for each number with ?: makes the program so large
+// that a software renderer needs seconds to compile it.
+mat4 points[6];
 
 // Number i of the 96: matrix i / 16, its row and column in Qt's order.
 float number(int i)
@@ -66,10 +65,7 @@ float number(int i)
     int m = i / 16;
     int k = i - m * 16;
     int row = k / 4;
-    int column = k - row * 4;
-    mat4 q = m == 0 ? p0 : m == 1 ? p1 : m == 2 ? p2 : m == 3 ? p3 : m == 4 ? p4 : p5;
-    vec4 c = column == 0 ? q[0] : column == 1 ? q[1] : column == 2 ? q[2] : q[3];
-    return component(c, row);
+    return points[m][k - row * 4][row];
 }
 
 vec3 point(int i)
@@ -103,6 +99,13 @@ vec3 image(vec3 w)
 
 void main()
 {
+    points[0] = p0;
+    points[1] = p1;
+    points[2] = p2;
+    points[3] = p3;
+    points[4] = p4;
+    points[5] = p5;
+
     float s = qt_MultiTexCoord0.x;
     vec3 w = curve(s);
     vec3 p = image(w);

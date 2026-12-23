@@ -512,7 +512,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   fails when a request target with a URL fragment reached it; a run without these files starts no server. It then runs every
   `tests/pacing/tst_*.qml` file at the same time, each in its own `qmltestrunner` in the render
   test's environment (xcb on its own `xvfb-run --auto-display` display, the OpenGL RHI, Mesa
-  llvmpipe, checked with `glxinfo`), with the scene graph setup logged (`QSG_INFO=1`) and its own
+  llvmpipe, checked with `glxinfo`), with the scene graph setup logged (`QSG_INFO=1`), with
+  `QML_XHR_ALLOW_FILE_READ=1` (`tst_isspathcost.qml` reads `/proc/self/stat` with `XMLHttpRequest`) and its own
   scratch `HOME` and XDG directories (`build/scratch/pacing-<file>`). Xvfb reports its display only
   once it accepts connections, so the script sets xvfb-run's fixed start delay to zero
   (`--wait=0`). Once every file has finished, the script prints each file's log
@@ -603,6 +604,10 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   expects one update and one frame waits for both, however long they take, before the quiet window in which no
   more may come. The intervals with and without the station are compared; what an update of the layer and an
   evaluation of the term cost in Qt's JavaScript engine is only logged.
+- `tests/pacing/tst_isspathcost.qml` tests that the first frame with the station's path costs less than the view's
+  start with the globe and the marker ([pacing.md](pacing.md#tests)). It compares CPU time, `utime` and `stime` of
+  `/proc/self/stat`, so the host's load does not decide it. It has one test function, because the
+  path's shader is compiled once per process. Its inputs are those of `tst_issmarker.qml`.
 - `tests/pacing/tst_iss.qml` tests the two ISS views ([pacing.md](pacing.md#tests)): their rates in real time, when
   the ground's speed is evaluated, the cuts, the ignored entries, the pause, what is drawn, 60 changes of view, the
   cloud map, the live and the fallback orbit, other bodies. Its elements come through `issElementsOverride` or, under a
@@ -2419,6 +2424,16 @@ inside it, and a sync block across the window's start, often of seconds (the fir
 newly loaded maps or text); the deficit sits at the window's start. Starvation shows no such frame:
 the window starts with nothing in flight, and long frames, long sync blocks or gaps between the
 scheduler's updates spread over the window.
+
+A long frame in flight can also be the first one that uses a shader: llvmpipe compiles it on the CPU while the frame
+waits, and the time shows in the frame's `swap=` part. Only the first test case that uses the shader in a process
+has such a frame.
+
+To load a single process far more than a second gate does, run many copies of one script on the same two CPUs. Give
+each copy its own tree with `build/package`, for example 14 trees made with
+`git archive HEAD | tar -x -C .scratch/<name>/<n>`, and start
+`taskset -c 0,1 .scratch/<name>/<n>/tools/readme-pictures.sh` in all of them at the same time inside `nix develop`.
+A frame that needs 3 s of CPU time on one thread then takes about 30 s.
 
 Merges happen on the development host and are pushed to GitHub afterwards, so CI reports on `main`
 after the push; it does not gate merges. The badge in `README.md` shows the latest result on

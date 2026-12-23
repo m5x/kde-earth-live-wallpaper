@@ -1267,7 +1267,9 @@ pixel ratio.
 
 - **Points:** `iss.mjs` `pathPoints` gives 32 points in the Earth-fixed frame, 140/29 minutes apart, the
   first and the last one step beyond the drawn ends; they reach the shader as six `matrix4x4` uniforms.
-  Between them runs a Catmull-Rom curve, put back on the interpolated distance from the Earth's centre. It
+  The vertex stage copies the six into an array and indexes it for each number. Choosing among the uniforms with
+  `?:` for each of the 36 numbers a vertex reads makes a program that llvmpipe takes seconds to compile (Cost).
+  Between the points runs a Catmull-Rom curve, put back on the interpolated distance from the Earth's centre. It
   stays within 3.5 km of the propagated orbit (`tests/node/iss.test.mjs`; at most 9.5 km is required). The
   mesh draws it as 420 straight pieces of 20 s, about 150 km. The path is the way over the turning globe,
   as the ground sees it, so it does not close.
@@ -1287,6 +1289,12 @@ Earth and at most 7,400 in the views and instants of the render tests. Memory: [
 update of the layer takes 0.2 ms in Whole Earth and in Earth & Moon, with the marker shown and with it hidden
 (Qt's JavaScript engine, mean of 200 in one run of `tests/pacing/tst_issmarker.qml`, on the 16-CPU development
 host at a load average of 4).
+
+The first frame that draws the path also compiles its shader. On llvmpipe, at 960×540, showing the path costs 0.18
+to 0.19 s of CPU time, that compilation and the redrawn globe included; the start of the view with the globe and the
+marker costs 0.76 to 0.86 s (`tests/pacing/tst_isspathcost.qml`, four runs on the 16-CPU development host at load
+averages of 8 to 18, one of them beside 14 other renderers on the same two CPUs). With the choice by `?:` the path
+costs 3.1 s: the frame is held that long, and on a loaded host many times longer.
 
 ## The space station's model
 
@@ -1646,6 +1654,8 @@ for vertex shaders), and so are the constellation figures' `shaders/skylines.ver
 `shaders/skylines.frag`, and the [space station's path](#the-space-stations-marker-label-and-path)
 `shaders/isspath.vert`, with `shaders/isspath.frag`; `shaders/issmarker.frag` draws the station's marker
 with the default vertex stage. The path's stages and the marker read no texture and have no variants.
+The path's vertex stage indexes a local array with computed indices, which GLSL 100 es does not require of an
+implementation (its specification's Appendix A, section 5).
 [The space station's model](#the-space-stations-model) has the vertex shader `shaders/issmodel.vert` and
 `shaders/issmodel.frag`, without variants of their own; both use `centroid` interpolation, which GLSL 100 es does
 not have, so `tools/build.sh` compiles them to GLSL 300 es too. An OpenGL ES 2.0 context cannot run them.

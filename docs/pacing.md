@@ -1300,6 +1300,12 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   and the resume makes one update; with Mars and the Sun there is no layer, no evaluation and the body's
   own interval. Updates of the layer keep the marker shown or hidden, and the interval with the station is
   never longer than without it; the costs given above are logged, not compared. No orbit was requested.
+- `tests/pacing/tst_isspathcost.qml`: the cost of the first frame with the station's path
+  ([renderer.md](renderer.md#the-space-stations-marker-label-and-path)), whose shader llvmpipe compiles on the CPU
+  while the frame waits. The CPU time of the process from switching `issPath` on to the swap of a frame with the
+  path is less than that of the view's start with the globe and the marker, each measured up to the end of
+  `drainFrames`. It is CPU time, not the frame's duration, so the host's load does not decide it. No orbit was
+  requested.
 - `tests/pacing/tst_issmodel.qml`: the station's model ([renderer.md](renderer.md#the-space-stations-model)) over an
   `EarthView` that updates about 10 times a second. Over 10 s of the clock and more than 50 updates, however long
   they take, in each view and through the edge of the Earth's shadow, the poses are those of the pose rule replayed

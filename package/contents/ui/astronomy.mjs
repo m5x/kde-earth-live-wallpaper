@@ -128,7 +128,7 @@ export function subsolarOfDate(time) {
 // --- Other bodies -------------------------------------------------------------------
 // The Moon and the planets Mercury to Neptune: where they stand, how they are turned and
 // which of their sides faces the Sun and the Earth (upstream's web/planets.js, with its
-// constants, tables and order of arithmetic). The ISS is a future addition of this section.
+// constants, tables and order of arithmetic). The ISS is in iss.mjs.
 //
 // Frames:
 // - Heliocentric positions are in the J2000 ecliptic, in AU (Standish table 1). The Moon's

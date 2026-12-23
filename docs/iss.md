@@ -1,0 +1,128 @@
+# The International Space Station
+
+How Earth Live works out where the International Space Station is, where it stands over the globe, how
+its two cameras are placed, and when it can next be seen from a place. The decisions of the milestone
+are in [decisions.md](decisions.md#iss); the modules' functions, fixture and tests are in
+[development.md](development.md#iss-modules).
+
+The wallpaper does not use these modules: it draws no station, offers no ISS setting and requests no
+orbit. The modules hold the mathematics alone:
+
+- `package/contents/ui/sgp4.mjs`: from an element set to the position in space (SGP4), and the reader
+  of CelesTrak's CSV answer.
+- `package/contents/ui/iss.mjs`: the station's place over the Earth and on the map, its light, the
+  cameras of the two ISS views, the fallback orbit and the age limit.
+- `package/contents/ui/isspasses.mjs`: the next visible pass over a place.
+
+## Frames
+
+1. **TEME**, the true equator and mean equinox of date: SGP4's own frame, in kilometres and km/s, with
+   the WGS 72 constants element sets are made for.
+2. **Earth-fixed**, the frame of `latLonToVec` in `astronomy.mjs`, in Earth radii of 6378.137 km: TEME
+   turned about the Earth's axis by the Greenwich mean sidereal time (`gmstDegOfDate`). Velocities are
+   against the turning Earth. `stationAt` answers in this frame: the station's true place.
+3. **On the map:** the globe is a sphere, and its maps give geodetic latitudes, those of the WGS 84
+   ellipsoid. `stationShown` therefore puts the station over its geodetic latitude and longitude, at
+   its height above the ellipsoid. The direction from the Earth's centre, which upstream uses, points
+   up to about 20 km beside that place. Everything that is drawn uses `stationShown`; what an observer on
+   the ground sees is computed from `stationAt`.
+
+Left out: the difference UT1 − UTC (at most 0.9 s by definition, 446 m along the orbit), polar motion
+(16 m for 0.5″), and the nutation, which TEME does not need. The project's sidereal time differs from
+the IAU 1982 formula by at most 8 m at the station's distance from 2026 to 2040.
+
+## Accuracy
+
+| Compared with | Points | Largest difference |
+|---|---|---|
+| The published SGP4 verification cases, 9 near-Earth satellites | 158 | 0.0000073 m, 0.00078 mm/s |
+| NASA's trajectory file of the station, first day, from the element set of its start | 361 | 1.1 km |
+| JPL Horizons' vectors, at most 6 hours from an element set | 4644 | 1.9 km (median 0.02 km) |
+| JPL Horizons' points under the station, from the nearest element set | 524 | 2.9 km (median 1.1 km) |
+
+Horizons gives as the point under the station the place where the line from the Earth's centre meets
+the ellipsoid; the module's point is the foot of the vertical. By Horizons' definition the largest
+difference is 2.2 km (median 0.6 km).
+
+## Age of the element set
+
+SGP4 predicts the drag of the upper atmosphere from one number, so its error grows with the time from
+the epoch, nearly all of it along the orbit. Measured with every element set of the reference data
+against JPL Horizons' vectors of 2026-10-02 to 2026-12-22, which follow the newest set at each
+instant. That period holds no reboost of the station; after one, an older set is worse than the table
+says.
+
+| Age | Median | 90 % of the sets | Largest | Median as time of flight |
+|---|---|---|---|---|
+| 1 day | 0.6 km | 2.2 km | 9.2 km | 0.1 s |
+| 3 days | 3.6 km | 10.9 km | 34 km | 0.5 s |
+| 7 days | 25 km | 68 km | 126 km | 3 s |
+| 14 days | 118 km | 290 km | 480 km | 15 s |
+| 30 days | 636 km | 1389 km | 2442 km | 83 s |
+
+`usableOrbit(elements, now)` gives the orbit only while the epoch is at most 14 days from `now`,
+before or after it. With a set of that age the 14 passes of the test places start up to 48 s off, and
+their highest elevation is up to 1.4° off; with a set 7 days old it is 5 s and less than 0.1°.
+
+An answer of CelesTrak that is not a usable element set of the station is refused as a whole
+(`parseCsv`): another catalogue number, a missing or unreadable field, a mean motion not between 15
+and 16.5 revolutions a day, an inclination not between 51° and 52.5°, an eccentricity of 0.02 or more.
+
+## Fallback orbit
+
+`FALLBACK_ELEMENTS` is a real element set of the station (epoch 2026-12-22T13:02:23.767Z) with its
+drag set to 0. Without drag it stays an orbit: 412 to 439 km high through 20 years. The same set with
+its drag falls below 300 km, or gives no position any more, after about 1600 days. The fallback is a typical
+orbit, not the station's position, and is meant for the two ISS views when there are no live elements.
+The age limit does not apply to it, and a release does not need to refresh it.
+
+## Light
+
+The Earth's shadow is a cylinder of one Earth radius behind the Earth with a soft edge from 0.996 to
+1.004 radii (`sunlit`, upstream's rule). `hiddenByGlobe` tells whether the globe, a sphere of radius 1,
+stands between the camera and a point.
+
+## Cameras
+
+`ISS_VIEWS` holds the two cameras with upstream's numbers. Distances are from the station, in its local
+frame: up from the Earth's centre, forward along the ground track, right to starboard.
+
+| | ISS Chase (`issChase`) | Above the ISS (`issAbove`) |
+|---|---|---|
+| Behind, above, to the right | 1150, 900, 160 km | 300, 2500, 0 km |
+| Look direction | to the station + 0.32 forward + 0.1 up | down + 0.12 forward |
+| Up in the picture | up | forward |
+| Field of view across the shorter side | 50° | 40° |
+| Model's scale | 4300 | 3800 |
+
+`issViewParams` turns them into the ordinary parameters of [renderer.md](renderer.md#camera) at the
+station of the instant, so nothing in the renderer has to know the views. Over a day the station stays
+at one place of the picture: in ISS Chase at (1845.2, 1613.8) px on a 3840×2160 screen and at
+(1005.2, 2453.8) px on a 2160×3840 one, in Above the ISS in the middle. In ISS Chase the top of the
+globe stays between 1138 and 1150 px from the top of the picture in landscape and between 1978 and
+1990 px in portrait, above the station. The zoom is about 3.05 and 2.59, so both are close views.
+
+## Visible passes
+
+`nextPass(orbit, lat, lon, from)` finds the next time the station can be seen with the naked eye:
+
+- it is at least 10° above the horizon, seen from sea level on the WGS 84 ellipsoid, without
+  refraction;
+- the Sun is lower than −6° at the place;
+- the station is lit (`sunlit` at least 0.5).
+
+The pass starts and ends where one of these changes, so many passes begin or end high in the sky, at
+the edge of the Earth's shadow. The search covers 3 days in steps of 5 s and refines both ends and the
+highest elevation to 0.1 s; a pass that starts later is not returned. A pass shorter than 5 s can be
+missed. Between the steps it leaves out only times at which no pass is possible: while the Sun cannot
+have set far enough, or the station cannot have come near enough.
+
+| Place | Passes from 2026-12-22 14:00 to 12-25 14:00 UTC | Start | End | Highest elevation |
+|---|---|---|---|---|
+| Prague | 4 | 1.3 s | 1.4 s | 0.18° |
+| Sydney | 5 | 3.7 s | 2.6 s | 0.25° |
+| Oslo | 5 | 1.3 s | 2.7 s | 0.23° |
+| Singapore | none | – | – | – |
+
+The table gives the largest differences from an independent prediction, which finds the same passes: JPL
+Horizons' elevations and twilight, NASA's trajectory, and the Earth's shadow as a cone.

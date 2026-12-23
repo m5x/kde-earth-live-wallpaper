@@ -59,8 +59,8 @@ Every change must pass the gate. Its steps:
   `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
   `SkyLabels.qml`, `SkyBodies.qml`, `SkyBodyNames.qml`), the settings page (`config.qml` and the six
   section files in `contents/ui/settings/`), the astronomy, sky, sky-layout, sky-bodies, shadow,
-  Earth & Moon, body-look, camera, pacing, clouds, Sun-image, config, flight, place, city-search,
-  settings-logic and info-line modules, the
+  Earth & Moon, ISS (`sgp4.mjs`, `iss.mjs`, `isspasses.mjs`), body-look, camera, pacing, clouds,
+  Sun-image, config, flight, place, city-search, settings-logic and info-line modules, the
   generated sky names (`contents/ui/SkyNames.qml`), the
   five data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
   `contents/data/sky-labels.mjs`, `contents/data/sky-tables.mjs`, `contents/data/moon-series.mjs`), the
@@ -1287,8 +1287,8 @@ runtimes without a build step or a loader:
 A QML `.pragma library` script is not used because Node can neither parse the `.pragma library`
 line nor obtain exports from such a script. The file stays self-contained: no imports of other
 files, no top-level `await`, no `import.meta`. The Moon and the planets are in the section
-"Other bodies" of `astronomy.mjs` and reuse its time and angle helpers; the ISS goes there when it is
-added.
+"Other bodies" of `astronomy.mjs` and reuse its time and angle helpers; the ISS has modules of its own
+([ISS modules](#iss-modules)).
 
 `package/contents/ui/camera.mjs` has the same form and imports `latLonToVec` from it with a relative
 `import { latLonToVec } from "./astronomy.mjs"`, which both Qt Quick and Node resolve next to the
@@ -1876,6 +1876,105 @@ The round trip `cameraBasis(paramsFromBasis(b))` reproduces the basis and the fo
 1e-9 for the view's camera at 100 instants of 2025–2030 at both orientations and for every built-in
 view at several places (`tests/node/earthmoon.test.mjs`); `tests/qml/tst_earthmoon.qml` checks that
 Qt Quick evaluates `earthMoonParams` to Node's values (relative 1e-9, gate step (g)).
+
+## ISS modules
+
+`package/contents/ui/sgp4.mjs`, `iss.mjs` and `isspasses.mjs` compute where the International Space
+Station is, how the two ISS views see it and when it can be seen from the ground. What they compute, the
+frames, the accuracy and the age limits are in [iss.md](iss.md). No file of the package outside the three
+imports them. They have the [module form](#module-form): `sgp4.mjs` imports nothing, `iss.mjs` imports
+`astronomy.mjs`, `camera.mjs` and `sgp4.mjs`, and `isspasses.mjs` imports `astronomy.mjs` and `iss.mjs`.
+Time arguments are as in the astronomy module ([Time argument](#time-argument)): a `Date` or a finite
+number of milliseconds, anything else throws `TypeError`; no function reads the clock.
+
+`sgp4.mjs`, near-Earth SGP4 and CelesTrak's CSV answer. Elements are `{ catalog, epochMs, bstar, incl,
+raan, ecc, argp, ma, n }`, angles in degrees, `n` in revolutions a day:
+
+- `initOrbit(elements)`: the frozen orbit constants the other functions take. Throws `RangeError` for an
+  element that is not a finite number and for an orbit with a period of 225 minutes or more.
+- `propagate(orbit, time)`: `{ x, y, z, vx, vy, vz }` in TEME, km and km/s, or `null` when the satellite
+  has decayed.
+- `propagateMinutes(orbit, minutes)`: the same at a number of minutes after the epoch. The verification
+  cases are given so; through `propagate` the rounding of the Unix time moves the station by up to 1 mm.
+- `parseCsv(text)`: the station's elements, or `null` for anything that is not a plausible element set of
+  catalogue number 25544 ([iss.md](iss.md#age-of-the-element-set)). It never throws.
+- `parseEpoch(text)`: the Unix time of `YYYY-MM-DDThh:mm:ss.ffffff` in milliseconds with their fraction,
+  or `NaN`.
+
+`iss.mjs`, vectors in the Earth-fixed frame in Earth radii:
+
+- `stationAt(orbit, time)`: the true `{ pos, vel }`; `stationShown(orbit, time)`: the same over the
+  globe's maps. Both are `null` for a decayed orbit.
+- `geodetic(pos)`: the WGS 84 `{ lat, lon, altKm }`. `WGS84_E2` is the square of the ellipsoid's
+  eccentricity.
+- `localFrame(station)`: `{ up, forward, right }`, orthonormal.
+- `sunDirection(time)`, `sunlit(pos, sunDir)` (0 to 1) and `hiddenByGlobe(eye, p)`.
+- `ISS_VIEWS`, keyed by `issChase` and `issAbove`, and `issViewParams(view, station, width, height)`: the
+  camera as `camera.mjs` parameters through `paramsFromBasis`. `station` is `stationShown(…)`. A size that
+  is not positive and finite stands for 1920 × 1080, as in the Earth & Moon module; an unknown view throws
+  `RangeError`.
+- `FALLBACK_ELEMENTS` and `FALLBACK_ORBIT`.
+- `MAX_ELEMENTS_AGE_MS` (14 days) and `usableOrbit(elements, now)`: `initOrbit(elements)`, or `null` when
+  the epoch is farther than that from `now` on either side or the elements are not usable. Bad elements
+  never throw.
+
+`isspasses.mjs`:
+
+- `nextPass(orbit, lat, lon, from)`: `{ start, end, maxElevation }`, Unix ms and degrees, or `null` when no
+  pass starts before `from + SEARCH_MS` or the orbit has decayed. A pass in progress has `start` equal to
+  `from`. A place that is not finite throws `TypeError`. The age of the elements is the caller's question.
+- `MIN_ELEVATION` (10), `DARK_ALTITUDE` (−6), `SEARCH_MS` (3 days).
+
+### ISS fixture
+
+`tests/node/fixtures/iss-reference.mjs` is generated by
+[`tools/iss-reference.mjs`](../tools/iss-reference.mjs); it is an ECMAScript module, so that the Node and
+the QML tests read the same numbers. The tool works on saved answers and contacts no server:
+
+```sh
+nix develop --command node tools/iss-reference.mjs <directory with the saved answers>
+```
+
+It checks the SHA-256 of every file it reads and writes nothing when one is missing or differs. The same
+files give a byte-identical fixture. The files are not in the repository; they are the `iss/data`
+directory of the design archive of the ISS milestone:
+
+| File | What it is and where it comes from | SHA-256 |
+|---|---|---|
+| `SGP4-VER.TLE` | the elements of the SGP4 verification cases published with AIAA 2006-6753; no download address is recorded | `d246d1d9d768ace445a38a965713fa9ba52d80fd8a41a0502ff83d7acffe2881` |
+| `tcppver.out` | the published results of those cases; no download address is recorded | `687bf28dbe52df86e8e60ab5cb4a08d1aa3dbcaf4e63b1f7ab95f044fbe3833b` |
+| `sets.json` | 205 two-line sets of the station, each with its `source`: CelesTrak's `https://celestrak.org/NORAD/elements/gp.php?CATNR=25544&FORMAT=TLE` (`celestrak-1.raw`), copies of the same address in `web.archive.org` (`ar-tle-…`), and the histories of the GitHub repositories `csanfilippo/iss-tle` and `TukhaTukha/iss-tle` (with the commit) | `6d14f3fd713b6d410f78247b21a9c1aa31425f120ee33f655ffe605530d6ba2d` |
+| `oem-raw.txt` | NASA's trajectory of the station, `https://nasa-public-data.s3.amazonaws.com/iss-coords/current/ISS_OEM/ISS.OEM_J2K_EPH.txt` | `ffc7214b2db8a0b8560c06094478f857a6eed5d98293e9993070e0b84c17c183` |
+| `hz-sub.txt` | JPL Horizons (`https://ssd.jpl.nasa.gov/api/horizons.api`): the points of the Earth under the station and under the Sun, every 7 minutes | `0bc06254b60464b5080a093526a504a01dec01da1c95936e43b0d7db66274975` |
+| `hz-pass-prague.txt` | JPL Horizons: the station's azimuth and elevation without refraction and the twilight, every minute, from Prague | `b7b825d247ff4f986c4eb3c4fdf027f34b45c3607767423897e5d3a46dae657f` |
+| `hz-pass-sydney.txt` | the same from Sydney | `a8bb3223c06e7b7e78d702ca93709c1d07589c5296b0f2537e8a8c41684c6185` |
+| `hz-pass-oslo.txt` | the same from Oslo | `c99cf472dd34fab8cce0c9d8371ea2df76f753bd57c9ff1161229290f2cdcd6c` |
+| `hz-pass-singapore.txt` | the same from Singapore | `60df673a51b331a4ae92acf482e08c6c6ab44524aaeb41e931d33c12bb8dd360` |
+| `requests.jsonl` | the ledger of the requests that fetched the files, with every full address and time | `61437122ab7ddc2d8292cdb6339a2fa0dd102553461e8f766bb9bb5c5bd4106a` |
+
+The fixture's `SOURCES` repeats the files with their full addresses and retrieval times. New answers of
+these servers differ from the saved ones; with them the SHA-256 values in the tool and the measured
+figures of [iss.md](iss.md) are taken anew.
+
+The visible passes in the fixture are a prediction of the tool's own that uses nothing of the three
+modules: Horizons' elevations and twilight codes, NASA's trajectory for elevations above 20° and for the
+Earth's shadow, taken as a cone. NASA's states are in the J2000 equator and equinox;
+`tests/node/iss-frames.mjs` turns them into TEME for the tool and the tests (precession IAU 1976, the
+largest terms of the nutation).
+
+### ISS tests
+
+- `tests/node/sgp4.test.mjs`: the verification cases within 0.001 m, 20 states of NASA's trajectory within
+  5 km, the CSV reader and what it refuses, orbits outside the model, a decayed one.
+- `tests/node/iss.test.mjs`: the points under the station within 5 km of Horizons', geodetic places,
+  velocities, the shadow, the globe in front of the station, both cameras over a day on both screens, the
+  fallback orbit over 20 years, the age limit.
+- `tests/node/isspasses.test.mjs`: the reference passes (ends within 10 s, highest elevation within 1°); the
+  first pass against a plain scan of every 5 s all over the Earth, in three seasons, for the station's orbit
+  and for the lowest, highest and most eccentric orbits `parseCsv` accepts; a pass in progress, the end of
+  the search, places without night, the poles.
+- `tests/qml/tst_iss.qml`: the same references with the same bounds in Qt's JavaScript engine, and Node's
+  values of `stationShown`, `geodetic` and `issViewParams` within 1e-9 (gate step (g)).
 
 ## Sky bodies module
 

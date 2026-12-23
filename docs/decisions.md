@@ -35,8 +35,10 @@ the stars are mesh quads placed from a data texture and added over the globe. Th
 and the deep-sky objects' symbols are Qt Quick `Text` and `Shape` items.
 Another body (the Moon, a planet or the Sun) is drawn by a body shader next to the globe's, one
 `ShaderEffect` per shown body sized to its bounding box, with Saturn's rings and the halo in the same
-pass ([Planets and Moon](#planets-and-moon)). Whether a mesh renderer is used for the 3D ISS model is
-decided at the ISS milestone.
+pass ([Planets and Moon](#planets-and-moon)). The model of the ISS is a mesh drawn by one opaque
+`ShaderEffect` that reads its triangles from a data texture, in its own layer with depth buffer and 4
+samples. That layer is the wallpaper's only render target and exists only in the two ISS views. No Qt
+Quick 3D.
 
 The Earth's size is defined relative to half of the shorter screen side, and the field of view
 applies to the shorter side, so a view shows the same globe with the same perspective on landscape
@@ -63,8 +65,9 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 - 4K day map, 4K night lights, 2K normal + specular packed into one texture, 2K clouds.
 - Stored in plain git.
 - Budget: at most 125 MB of GPU memory per screen in views up to zoom 1.5, and at most 155 MB per
-  screen in close views (zoom above 1.5), where the live cloud map is 4096×2048. The night sky with
-  the Milky Way map loaded counts toward them.
+  screen in close views (zoom above 1.5), where the live cloud map is 4096×2048 (the two ISS views
+  are close views with the 2048×1024 map). The night sky with the Milky Way map loaded counts toward
+  them.
 - 8K and Ultra belong to the last milestone.
 - The Milky Way map is a BC1-compressed texture (KTX 1.1, no mipmaps); the other textures are
   uncompressed.
@@ -87,6 +90,10 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
   [Auroras](#auroras) sets its own: one conditional GET per 30-minute window instead of HEAD and GET,
   the request and its parsing in a `WorkerScript`, and the auroras removed 30 minutes after the
   forecast's time.
+- A fourth host, CelesTrak (`celestrak.org`), serves the orbit of the ISS
+  (`/NORAD/elements/gp.php?CATNR=25544&FORMAT=CSV`). It follows these rules except where [ISS](#iss)
+  sets its own: a plain GET per 12-hour window, because the server offers no validators, and no
+  further request after two refusals in a row, as CelesTrak's usage policy asks.
 
 ## Bundled clouds
 
@@ -120,8 +127,11 @@ on real hardware. The motions of [Planets and Moon](#planets-and-moon) enter the
 eclipse shadow's motion while an eclipse is in progress, the Moon's motion while the Moon is in frame
 by day, and the bands of Jupiter and Saturn while their animation is on. The auroras do not move
 between data updates and are no term of the rule: each new aurora forecast is shown by one redraw,
-and its removal for staleness by one more. A vsync-driven animation runs only during camera flights
-and setting changes.
+and its removal for staleness by one more. The ISS marker enters the rule with a step of 4 logical
+pixels instead of one while it is in view; its ring does not move. In the two ISS views the ground
+moves all the time; the interval is the time in which its fastest point in the frame moves one pixel.
+The station's own picture is renewed when its arrays or its light have moved by one pixel. A
+vsync-driven animation runs only during camera flights and setting changes.
 
 ## Pause
 
@@ -188,6 +198,7 @@ A fresh install starts with:
 - Night sky (stars, Milky Way, Moon and planets): on.
 - Constellations and deep-sky objects: off.
 - Auroras: on (live from NOAA).
+- ISS: marker and orbit on (live from CelesTrak).
 
 ## Languages
 
@@ -201,7 +212,7 @@ In order:
 1. Night sky and constellations
 2. [Planets and Moon](#planets-and-moon)
 3. [Auroras](#auroras)
-4. ISS
+4. [ISS](#iss)
 5. 8K/Ultra detail
 
 ## Night sky
@@ -307,6 +318,57 @@ The decisions of the Auroras milestone. Upstream is Earth Now.
   longitude, longitudes are looked up at texel centres, and the pattern is frozen per file.
 - **Staleness:** a forecast is drawn only while the scheduler's clock is at most 30 minutes past the
   file's `Forecast Time`.
+
+## ISS
+
+The decisions of the ISS milestone. Upstream is Earth Now.
+
+- **Scope:** the station's live position; a marker with the label "ISS" and the orbit's path in every
+  Earth view, Earth & Moon included; a 3D model with solar arrays that follow the Sun; the views "ISS
+  Chase" and "Above the ISS"; the next visible pass over your place in the info line; the settings
+  "Show the ISS (live position)" and "Show its orbit". Not part of it: an info line of the ISS views'
+  own (height, speed, the place below), the Cupola's glow, and the station's shadow on itself.
+- **Defaults:** both settings on, so the fourth network host is contacted by default.
+- **Position:** an own SGP4 for near-Earth orbits, without the deep-space part. The station stands
+  over its geodetic latitude and longitude, so that it lies on the map ([iss.md](iss.md)).
+- **Age limit:** elements more than 14 days from the instant shown are not used for the marker, the
+  path and the pass text. There is no "stale" mark in between: with a network the elements are
+  renewed twice a day.
+- **Data:** CelesTrak (`celestrak.org`) is the fourth network host ([Live clouds](#live-clouds)), with
+  the file `https://celestrak.org/NORAD/elements/gp.php?CATNR=25544&FORMAT=CSV`. One plain GET per
+  12-hour window aligned to UTC, at an offset drawn once per process, never sooner than 2 hours after a
+  success; no HEAD and no conditional headers, because the server offers no validators; a 30 s time
+  limit. Without a connection and on a time-out the next attempt follows after 1, 2, 4 … 60 minutes.
+  After any other status than 200, a changed `responseURL` or an unusable text there is no request for
+  24 hours, and after a second refusal in a row none until the process restarts, with one
+  `console.warn`. No disk cache.
+- **Marker and path:** the marker moves in steps of 4 logical pixels (4 · `devicePixelRatio` device
+  pixels) and enters the pacing only while it is shown; while it is hidden, the next base interval is
+  searched in 8 steps for its appearance. Its ring stands still: no animation.
+- **Model:** a mesh of at most 10922 triangles in one `ShaderEffect` (two items do not share a depth
+  buffer) with `blending: false` and `cullMode: ShaderEffect.FrontFaceCulling`; a `GridMesh` of
+  (3N − 1, 1) for N triangles; a table 2048 px wide with 12 RGB texels a triangle; a layer of a fixed
+  rectangle with `layer.samples: 4`. No Qt Quick 3D. NASA's file is a mirror image of the station; the
+  model corrects it (x negated), so port is port.
+- **Refresh of the model's layer:** a change inside a layer costs a second window frame, so a new pose
+  is drawn only when 2700 ms (ISS Chase) or 4700 ms (Above the ISS) of clock time have passed, or when
+  the Sun's share on the station has changed by more than 0.02, always inside a scheduler update.
+- **Views:** upstream's cameras with upstream's numbers, distances from the station. ISS Chase
+  (`issChase`): 1150 km behind, 900 km above, 160 km to the right; it looks along the unit vector to
+  the station + 0.32 forward + 0.1 up; field of view 50° across the shorter side; the model 4300 times
+  its true size. Above the ISS (`issAbove`): 300 km behind, 2500 km above; it looks along down + 0.12
+  forward, with forward up in the picture; field of view 40°; the model 3800 times its true size. The
+  enlarged model is not true to life, and the views' help says so.
+- **Pacing of the views:** the one-pixel rule for the fastest ground point of the frame, with no cap
+  and no setting of its own. The stars, the Moon and an eclipse's shadow move slower than the ground
+  and add no term. "Maximum quality" changes nothing there.
+- **GPU memory:** the budgets of [Textures in v1](#textures-in-v1) do not change. The ISS views hold
+  the 2048×1024 cloud map: a 4096×2048 map held on entering is released at once, and the bundled map is
+  shown until the live 2048×1024 one arrives. The station's model is created only when no 4096×2048 map
+  is held.
+- **Without live elements:** the ISS views fly a fallback orbit, a constant in `iss.mjs` without drag,
+  and the info line says "ISS: not the live position". It is used for nothing else: marker, path and
+  pass text need live elements. It needs no refresh at a release.
 
 ## Distribution
 

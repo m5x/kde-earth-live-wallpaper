@@ -133,6 +133,14 @@ Tables of coefficients in the package's code, transcribed from pinned sources
 | `contents/ui/shadow.mjs` | The observed ΔT table (ΔT = 32.184 s + (TAI−UTC) − (UT1−UTC) at 0h UTC on 1 January of every year from 2000 and on the last observed day, and the last year's rate), computed by [`tools/deltat-reference.mjs`](tools/deltat-reference.mjs) from the IERS EOP 20 C04 series (`eopc04.1962-now`) and the IERS leap-second table (`Leap_Second.dat`) of the [IERS Earth Orientation Centre](https://hpiers.obspm.fr/eop-pc/) (Earth Orientation Parameter Product Center, Paris Observatory, International Earth Rotation and Reference Systems Service) | Credit: "IERS Earth Orientation Centre (Paris Observatory), IERS EOP 20 C04 series and leap-second table". The IERS pages and files state no conditions of use or required acknowledgement wording; the credit names the producer as the files' headers name it | Values computed from the series and rounded to 0.001 s (the rate to 0.0001 s per year), written as JavaScript constants |
 | `contents/ui/skybodies.mjs` | The visual magnitude models of the Moon and the planets of [Astronomy Engine](https://github.com/cosinekitty/astronomy) by Don Cross (commit `865d3da7d8112bbc7911238052c6af4aaf877181`, `source/js/astronomy.js`, `MoonMagnitude`, `VisualMagnitude` and `SaturnMagnitude`: the polynomials after Hilton 2005 and the Astronomical Almanac, Saturn's ring term after Schlyter) | MIT License, Copyright (c) 2019-2025 Don Cross <cosinekitty@gmail.com>. The permission notice is the same text as in [`LICENSE`](LICENSE) ([Astronomy Engine licence](https://github.com/cosinekitty/astronomy/blob/master/LICENSE)) | The coefficients copied with the same numbers; the evaluation rewritten in the module with the astronomy module's distances and phase angle |
 
+### International Space Station
+
+| Shipped file | Original source | Licence / required credit | Modification |
+|---|---|---|---|
+| `contents/ui/sgp4.mjs` | The equations of SGP4: F. R. Hoots, R. L. Roehrich, "Models for Propagation of NORAD Element Sets", Spacetrack Report No. 3 (1980); D. A. Vallado, P. Crawford, R. Hujsak, T. S. Kelso, "Revisiting Spacetrack Report #3", AIAA 2006-6753 | Own code, MIT | – |
+| `contents/ui/iss.mjs`, `contents/ui/isspasses.mjs` | [Earth Now](https://github.com/Hensobo/earth-now) (commit `3688d667ab5c31df7db08966ccb49c839b381006`), `web/iss.js` and `web/index.html` | MIT License, Copyright (c) 2026 Henning Sobota ([`LICENSE`](LICENSE)) | Ported in parts: the station's local frame, the Earth's shadow, the globe in front of the station, the cameras of the two ISS views and the rule for a visible pass |
+| The fallback orbit in `contents/ui/iss.mjs` | [CelesTrak](https://celestrak.org) (T. S. Kelso), GP data for catalogue number 25544 | Public orbital data; CelesTrak's [usage policy](https://celestrak.org/usage-policy.php) | The drag set to 0 |
+
 ### Loaded at runtime
 
 | Content | Source | Licence / notice |
@@ -196,6 +204,17 @@ and 2025-09-07 and the penumbral lunar eclipse of 2024-03-25, transcribed from t
 figures of the [NASA Eclipse Web Site](https://eclipse.gsfc.nasa.gov/) by Fred Espenak (Danjon's
 shadow rule). The pages grant permission to reproduce the data with this acknowledgment: "Eclipse
 Predictions by Fred Espenak, NASA's GSFC".
+
+The file `tests/node/fixtures/iss-reference.mjs` in the repository (not part of the package) is the
+reference the ISS modules are compared with, written by
+[`tools/iss-reference.mjs`](tools/iss-reference.mjs) from saved answers: the verification cases of
+SGP4 published with AIAA 2006-6753 (Vallado, Crawford, Hujsak, Kelso); states of the station's
+trajectory file by the TOPO office of NASA's Johnson Space Center (a US government work); the points
+under the station and its elevations over four places from [JPL
+Horizons](https://ssd.jpl.nasa.gov/horizons/) (Solar System Dynamics Group, NASA/JPL-Caltech), as
+numbers and as visible passes computed from them; and element sets of the station from
+[CelesTrak](https://celestrak.org) (T. S. Kelso), some of them through the histories of the GitHub
+repositories `csanfilippo/iss-tle` and `TukhaTukha/iss-tle`.
 
 ## Not affiliated
 

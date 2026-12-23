@@ -893,6 +893,9 @@ Item {
             verify(find(host, "infoLineSwitch").visible && find(host, "nightSkySwitch").visible && find(host, "maximumQualitySwitch").visible);
             compare(find(host, "infoLineHelp").text.indexOf("its distance from the Earth") >= 0, !earth);
             compare(find(host, "infoLineHelp").text.indexOf("where the Sun is overhead") >= 0, !sun);
+            compare(find(host, "infoLineHelp").text.indexOf("when a solar or lunar eclipse is in progress") >= 0, earth);
+            compare(find(host, "infoLineHelp").text.indexOf(
+                "while the ISS is switched on, when the station can next be seen from your place") >= 0, earth);
 
             // The Sun's live image: its switch, interval and help for the Sun only, with their form labels.
             for (const name of ["sunLiveImageSwitch", "sunCheckIntervalCombo", "sunLiveImageHelp"])

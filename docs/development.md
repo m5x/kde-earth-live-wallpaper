@@ -968,7 +968,7 @@ nix develop --command tools/settings-test.sh
 
 `tools/settings-test.sh` (gate step (j)) runs `qmltestrunner` on its own `xvfb-run --auto-display`
 display (screen 1280×4100, so the whole page fits and every control can be clicked; the harness window
-is 4000 px high, as the page reaches 3584 px right after it loads in the Earth & Moon view) with the xcb
+is 4000 px high, as the page reaches 3516 px right after it loads in the Earth & Moon view) with the xcb
 platform, the OpenGL RHI and Mesa llvmpipe, `TZ=UTC`, `QML_XHR_ALLOW_FILE_READ=1` (the harness and the
 shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable unset. Two passes:
 
@@ -1155,8 +1155,8 @@ first in `XDG_DATA_DIRS` and `LOCALE_ARCHIVE` set to `EARTHLIVE_TEST_LOCALE_ARCH
 `de_DE.UTF-8` locale). It checks that every visible text of the page except bare numbers contains
 `⟦`, that the info line's separator, Sun and live-clouds parts are translated, that coordinates and
 the date use the German formats (`50,09° N`, `20.03.26 14:05`) and that the latitude field accepts
-`50,5`. With the Earth it checks the auroras switch, its form label `⟦Auroras:⟧`, its help and the
-About section's aurora credit, and in ISS Chase and Above the ISS too: there the exact texts of both radios and their
+`50,5`. With the Earth it checks the info line's help, the auroras switch, its form label `⟦Auroras:⟧`, its
+help and the About section's aurora credit, and in ISS Chase and Above the ISS too: there the exact texts of both radios and their
 help, the notes of Fine-tuning, Place and Motion, the station's two switches with their form label
 `⟦Space station:⟧` and help, and the About section's ISS credit. The page is also checked with Jupiter and with the Moon shown: every visible text, the body
 radios, the body's place buttons, "Whole Globe", "Globe position:", "As seen from the Earth", the

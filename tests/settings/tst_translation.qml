@@ -95,6 +95,8 @@ Item {
                 verify(aurorasHelp.indexOf("⟦Northern and southern lights") === 0 && aurorasHelp.endsWith("no auroras are shown.⟧"),
                     aurorasHelp);
                 verify(texts.some(t => t.text === "⟦Auroras:⟧"), "the form label Auroras: is translated");
+                compare(findChild(host.page, "infoLineHelp").text,
+                    "⟦Shows your place, the date and time, where the Sun is overhead and whether the clouds are live, at the bottom left of the wallpaper. It also tells when a solar or lunar eclipse is in progress and, while the ISS is switched on, when the station can next be seen from your place. It changes once a minute, so a still camera then redraws at least once a minute.⟧");
             } else {
                 verify(!findChild(host.page, "issSwitch").visible, "the station's switch only with the Earth");
                 verify(!findChild(host.page, "aurorasSwitch").visible, "the auroras switch only with the Earth");

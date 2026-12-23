@@ -62,7 +62,7 @@ Kirigami.FormLayout {
         font: Kirigami.Theme.smallFont
         text: Logic.earthShown(section.values)
             ? tr.i18nc("@info",
-                "Shows your place, the date and time, where the Sun is overhead and whether the clouds are live, at the bottom left of the wallpaper. It changes once a minute, so a still camera then redraws at least once a minute.")
+                "Shows your place, the date and time, where the Sun is overhead and whether the clouds are live, at the bottom left of the wallpaper. It also tells when a solar or lunar eclipse is in progress and, while the ISS is switched on, when the station can next be seen from your place. It changes once a minute, so a still camera then redraws at least once a minute.")
             : Logic.sunShown(section.values) ? tr.i18nc("@info info line with the Sun shown",
                 "Shows the Sun, the date and time and its distance from the Earth, at the bottom left of the wallpaper. It changes once a minute, so a still camera then redraws at least once a minute.")
             : tr.i18nc("@info info line with another body than the Earth",

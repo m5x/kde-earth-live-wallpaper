@@ -3,12 +3,14 @@
 // - the point under the station against JPL Horizons, and the station's place over the map;
 // - velocities against the change of the positions, and the local frame;
 // - the Earth's shadow and the globe in front of the station;
+// - the marker's place and when it is shown, the path's curve against the propagation, the label's side
+//   and its place inside the frame;
 // - the cameras of ISS Chase and Above the ISS over a day on both screens: the station at one place
 //   of the picture, never behind the globe, in ISS Chase the horizon above it;
 // - the fallback orbit over 20 years, and the age limit of element sets.
 //
-// The references are tests/node/fixtures/iss-reference.mjs (tools/iss-reference.mjs). 5 km is the
-// module's accuracy requirement; the other bounds are the measured worst case rounded outwards.
+// The references are tests/node/fixtures/iss-reference.mjs (tools/iss-reference.mjs). 5 km for the point
+// under the station and 9.5 km for the path are accuracy requirements; the other bounds are the measured worst case rounded outwards.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -27,6 +29,8 @@ const MAX_SUB_POINT_KM = 5;
  * in the sidereal time (1 cm of the station's place).
  */
 const MAX_VELOCITY_DIFFERENCE = 5e-6;
+/** Largest distance of the drawn path from the propagated one, km. */
+const MAX_PATH_KM = 9.5;
 /** The fallback orbit's height over 20 years, km (measured, rounded outwards). */
 const FALLBACK_HEIGHT_KM = [412, 440];
 
@@ -152,6 +156,117 @@ test("the globe hides what is behind it", () => {
         assert.equal(Iss.hiddenByGlobe(eye, add(eye, scale(vec(-Math.cos(a), Math.sin(a), 0), 5.5))), hidden, "beside the limb by " + slip);
     }
     assert.equal(Iss.hiddenByGlobe(eye, vec(6, 0, 0)), false, "on the far side of the eye");
+});
+
+// --- Marker, label and path ----------------------------------------------------------------------
+
+const PLACE = { lat: 50.09, lon: 14.4 };
+const cameraOf = (view, changes) => Object.assign({}, camera.VIEWS[view], PLACE, changes);
+const DAY_MARKER = Date.UTC(2026, 11, 23, 9, 46), NIGHT_MARKER = Date.UTC(2026, 11, 23, 4, 57);
+const FRAMES = [[960, 540], [540, 960]];
+
+test("the marker stands at the station's place in the picture and is shown in front of the globe", (t) => {
+    const cam = cameraOf("wholeEarth");
+    for (const ms of [DAY_MARKER, NIGHT_MARKER]) {
+        for (const [w, h] of FRAMES) {
+            const m = Iss.markerAt(ORBIT, ms, cam, w, h, 1), p = camera.projectToScreen(Iss.stationShown(ORBIT, ms).pos, cam, w, h);
+            assert.deepEqual(m, { x: p.x, y: p.y, shown: true });
+            t.diagnostic(`${new Date(ms).toISOString()} ${w}×${h}: (${m.x.toFixed(1)}, ${m.y.toFixed(1)})`);
+        }
+    }
+});
+
+test("the marker is not shown behind the globe, although its place lies in the frame", () => {
+    const cam = cameraOf("wholeEarth"), eye = camera.cameraBasis(cam).position;
+    let hidden = 0, shown = 0;
+    for (let ms = DAY_START; ms < DAY_START + DAY / 4; ms += 60000) {
+        const pos = Iss.stationShown(ORBIT, ms).pos;
+        // Independent of hiddenByGlobe: the nearest point of the line of sight to the Earth's centre.
+        const d = sub(pos, eye), along = Math.max(0, Math.min(1, -dot(eye, d) / dot(d, d)));
+        const behind = len(add(eye, scale(d, along))) < 1;
+        for (const [w, h] of FRAMES) {
+            const m = Iss.markerAt(ORBIT, ms, cam, w, h, 1);
+            assert.ok(m.x > 0 && m.x < w && m.y > 0 && m.y < h, "in the frame at " + ms);
+            assert.equal(m.shown, !behind, "at " + ms);
+            m.shown ? ++shown : ++hidden;
+        }
+    }
+    assert.ok(hidden > 0 && shown > 0, hidden + " hidden, " + shown + " shown");
+});
+
+test("the marker is shown while its square meets the frame, at one and two pixels a logical pixel", () => {
+    // The camera's shift moves the picture without changing what the globe hides: by d px to the right.
+    const w = 960, h = 540, base = Iss.markerAt(ORBIT, DAY_MARKER, cameraOf("wholeEarth"), w, h, 1);
+    const at = (x, y, pixelScale) => Iss.markerAt(ORBIT, DAY_MARKER,
+        cameraOf("wholeEarth", { shiftX: (x - base.x) / (w / 2), shiftY: (base.y - y) / (h / 2) }), w, h, pixelScale);
+    for (const pixelScale of [1, 2]) {
+        const half = Iss.MARKER_PX / 2 * pixelScale;
+        for (const [x, y] of [[w, 200], [0, 200], [300, h], [300, 0]]) {
+            const outX = x === w ? 1 : x === 0 ? -1 : 0, outY = y === h ? 1 : y === 0 ? -1 : 0;
+            for (const [out, shown] of [[0, true], [half - 0.01, true], [half + 0.01, false]]) {
+                const m = at(x + outX * out, y + outY * out, pixelScale);
+                assert.ok(Math.abs(m.x - x - outX * out) <= 1e-6 && Math.abs(m.y - y - outY * out) <= 1e-6, "moved to its place");
+                assert.equal(m.shown, shown, `${out} px beyond (${x}, ${y}) at ${pixelScale}`);
+            }
+        }
+    }
+});
+
+test("a station behind the camera has no marker", () => {
+    // Horizon looks along the ground: the station over the place's far side of the camera is behind it.
+    const cam = cameraOf("horizon"), basis = camera.cameraBasis(cam);
+    let behind = 0;
+    for (let ms = DAY_START; ms < DAY_START + DAY / 4; ms += 30000) {
+        if (dot(sub(Iss.stationShown(ORBIT, ms).pos, basis.position), basis.forward) > 0)
+            continue;
+        ++behind;
+        assert.deepEqual(Iss.markerAt(ORBIT, ms, cam, 960, 540, 1), { x: 0, y: 0, shown: false });
+    }
+    assert.ok(behind > 0);
+});
+
+test("a decayed orbit has no marker and no path", () => {
+    const orbit = initOrbit(Object.assign({}, LIVE, { bstar: LIVE.bstar * 100 })), late = LIVE.epochMs + 300 * DAY;
+    assert.equal(Iss.markerAt(orbit, late, cameraOf("wholeEarth"), 960, 540, 1).shown, false);
+    assert.equal(Iss.pathPoints(orbit, late), null);
+});
+
+test("the path's curve follows the propagation from 45 minutes back to 95 minutes ahead", (t) => {
+    // shaders/isspath.vert: Catmull-Rom through four points, put back on the radius between the middle two.
+    const curve = (p, s) => {
+        const x = s * (Iss.PATH_POINTS - 3) + 1, i = Math.min(Math.floor(x), Iss.PATH_POINTS - 3), u = x - i;
+        const [a, b, c, d] = [i - 1, i, i + 1, i + 2].map((k) => vec(p[3 * k], p[3 * k + 1], p[3 * k + 2]));
+        const f = (k) => b[k] + 0.5 * u * (c[k] - a[k] + u * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k] + u * (3 * (b[k] - c[k]) + d[k] - a[k])));
+        return scale(unit(vec(f("x"), f("y"), f("z"))), len(b) * (1 - u) + len(c) * u);
+    };
+    let worst = 0;
+    for (let k = 0; k < 40; ++k) {
+        const start = DAY_START + k * DAY / 40, points = Iss.pathPoints(ORBIT, start);
+        assert.equal(points.length, 96);
+        for (let i = 0; i < 420; ++i) {
+            const s = i / 419, at = start + (-45 + s * 140) * 60000;
+            worst = Math.max(worst, len(sub(curve(points, s), Iss.stationShown(ORBIT, at).pos)) * RADIUS_KM);
+        }
+    }
+    t.diagnostic(`largest distance from the propagated path ${worst.toFixed(2)} km`);
+    assert.ok(worst <= MAX_PATH_KM, worst + " km");
+    assert.deepEqual(Iss.pathPoints(ORBIT, new Date(DAY_START)), Iss.pathPoints(ORBIT, DAY_START));
+});
+
+test("the label stands right of the marker, left of it near the right edge, and inside vertically", () => {
+    for (const s of [1, 2]) {
+        const w = 960 * s, h = 540 * s, lw = 24 * s, lh = 14 * s;
+        const place = (x, y, width) => Iss.labelPlace({ x: x * s, y: y * s }, width === undefined ? lw : width, lh, w, h, s);
+        assert.deepEqual(place(300, 200), { x: 311 * s, y: 193 * s, flipped: false });
+        assert.deepEqual(place(930, 200), { x: 895 * s, y: 193 * s, flipped: true });
+        // At 900 the text may be 960 − 4 − 911 = 45 logical px wide.
+        assert.deepEqual(place(900, 200, 45 * s), { x: 911 * s, y: 193 * s, flipped: false });
+        assert.deepEqual(place(900, 200, 45 * s + 0.01), { x: 889 * s - 45 * s - 0.01, y: 193 * s, flipped: true });
+        assert.equal(place(300, 3).y, 0);
+        assert.equal(place(300, -5).y, 0);
+        assert.equal(place(300, 538).y, h - lh);
+        assert.equal(place(300, 545).y, h - lh);
+    }
 });
 
 // --- The cameras -----------------------------------------------------------------------------------

@@ -5,7 +5,7 @@ Earth Live draws a new frame only when the picture has moved by one device pixel
 paused. Three files implement this:
 
 - `package/contents/ui/pacing.mjs`: pure functions and constants (motion modes, the redraw interval,
-  the sky's pacing model, the solar eclipse's pacing term, the pause predicate). No clock reads, no state; Node tests it directly.
+  the sky's pacing model, the solar eclipse's and the space station's pacing terms, the pause predicate). No clock reads, no state; Node tests it directly.
 - `package/contents/ui/RedrawScheduler.qml`: the scheduler. It is the only reader of the clock and
   the only source of the renderer's time and camera inputs; it also runs the camera flights
   (`package/contents/ui/flight.mjs`, [camera.md](camera.md#camera-flights)).
@@ -60,7 +60,8 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `auroras` | false | NOAA's aurora forecast ([aurora-data.md](aurora-data.md)): with the Earth shown, the grid is fetched and its picture committed by the scheduler's updates, and the globe draws the auroras from it ([renderer.md](renderer.md#auroras)). A new grid and its removal for staleness cost one update each; the forecast adds no term to the redraw interval. The wallpaper passes its `Auroras` entry (on by default). |
 | `auroraUrl`, `auroraGridImage`, `auroraCheckOffsetMs`, `auroraRequestTimeoutMs` | NOAA's URL, `""`, NaN, NaN | Test inputs: the forecast's URL, a local grid picture in place of the forecast, the check offset within each window and the request time limit ([aurora-data.md](aurora-data.md#tests)); the wallpaper leaves them at their defaults. |
 | `auroraGridShown`, `auroraCapBound`, `auroraObservationMs`, `auroraGridSource` | — | Read-only, changed only by the scheduler's updates: whether a grid is committed, its cap bound, its Observation Time and the committed picture's URL. |
-| `iss`, `issWanted` | false, false | The orbit of the ISS ([iss-data.md](iss-data.md)): with the Earth shown and either of them on, the station's elements are fetched from CelesTrak and committed by the scheduler's updates. `iss` is the station in the Earth's views, `issWanted` a view that needs its orbit whatever `iss` says. A new set costs one update; nothing is drawn from it and no term enters the redraw interval. The wallpaper sets neither. |
+| `iss`, `issWanted` | false, false | The orbit of the ISS ([iss-data.md](iss-data.md)): with the Earth shown and either of them on, the station's elements are fetched from CelesTrak and committed by the scheduler's updates. `iss` is the station in the Earth's views: its marker with the label "ISS" ([renderer.md](renderer.md#the-space-stations-marker-label-and-path)), whose motion enters the redraw interval ([below](#the-iss-markers-term)). `issWanted` is a view that needs its orbit whatever `iss` says; alone it draws nothing and adds no term. A new set costs one update. The wallpaper sets neither. |
+| `issPath` | true | The station's path, drawn with the marker while `iss` is on; without `iss` it has no effect. It adds no term to the redraw interval. The wallpaper leaves it at its default. |
 | `issUrl` | CelesTrak's URL | The elements' URL; tests point it at 127.0.0.1. |
 | `issElementsOverride`, `issCheckOffsetMs`, `issRequestTimeoutMs` | null, NaN, NaN | Test inputs: elements used instead of a request, the offset of the request within each 12-hour window and the request time limit ([iss-data.md](iss-data.md#tests)); the wallpaper leaves them at their defaults. |
 | `issElements` | — | Read-only, changed only by the scheduler's updates: the station's elements, `null` while none are held, with another body and with `iss` and `issWanted` off. |
@@ -90,7 +91,10 @@ flights `flying`, `flightDurationMs`, `flightStartReal` (real ms since the Unix 
 `targetCamera` (the safe target camera of the last update), and for [the Moon's day
 term](#the-moons-day-term) `moonPxPerSec` (the Moon's image speed as of the last update, device
 pixels per simulated second; 0 when the term was not evaluated or the Moon is not in frame and
-visible) and `moonTermCount` (how often the term has been evaluated), `earthMoonActive` (the
+visible) and `moonTermCount` (how often the term has been evaluated), for [the ISS marker's
+term](#the-iss-markers-term) `issPxPerSec` (the marker's image speed as of the last update, device pixels
+per simulated second; 0 when the term was not evaluated or needed no speed, or the marker is not shown)
+and `issTermCount` (how often the term has been evaluated), `earthMoonActive` (the
 scheduler's `earthMoon` input as of the last update) and `effectiveBody` (its `body` input, unknown →
 `earth`).
 
@@ -105,7 +109,10 @@ of `redrawIntervalWithSkyMs`), the eclipse section (`ECLIPSE_PACING`, `eclipsePx
 `redrawIntervalMs`, `skyDegPerSec`, `skyIntervalMs` and `redrawIntervalWithSkyMs`) and the band
 term (`BAND_THRESHOLD_PX`, `bandPhase`, `bandRadPerSec`, `bandIntervalMs`) and the Sun section
 (`SUN_MOTIONS`, `sunGranulationPxPerSec` and the optional `featurePxPerSec` argument of
-`redrawIntervalMs` and `redrawIntervalWithSkyMs`). The scheduler's `sunGranulation` input, set by
+`redrawIntervalMs` and `redrawIntervalWithSkyMs`) and the ISS section (`ISS_PACING`,
+`issMarkerPxPerSec`, `issMarkerTerm`, `issMarkerIntervalMs`). The scheduler's `issOrbit` and
+`issPixelScale` inputs, set by `EarthView`, are the orbit whose marker is drawn (`null` for none) and the
+device pixels per logical pixel. Its `sunGranulation` input, set by
 `EarthView` while the procedural disc is drawn, switches the Sun's granulation term.
 
 ## Clock
@@ -745,6 +752,82 @@ The Earth & Moon view's computed rate is 1.279 fpm at 3840×2160 and 0.719 fpm a
 time `maxIntervalMs` (60 s) raises the latter to 1.00 fpm. Every count lies in the band of the rate
 tests ([Tests](#tests)) with auroras and without them alike.
 
+## The ISS marker's term
+
+The marker of the space station ([renderer.md](renderer.md#the-space-stations-marker-label-and-path)) is
+a small mark that moves all the time, up to 0.92 px/s in Whole Earth at 4K, so it does not follow the
+one-pixel rule. It moves in steps of 4 logical pixels while it is in view, and asks for nothing while it is
+not ([decisions.md](decisions.md#iss)). The path adds no term: it lies still over the turning globe but
+for its ends and its brightness, which shift with the marker.
+
+**Rule** (`pacing.mjs`, the one place that holds it): `ISS_PACING = { thresholdPx: 4, stepMs: 1000,
+searchSteps: 8 }`. `issMarkerIntervalMs` takes `baseMs`, the interval of every other term, and never
+returns a longer one, nor a shorter one than `1000 / maxFps`:
+
+- **Shown:** `1000 · thresholdPx · pixelScale / (speed · |timeScale|)`. The speed (`issMarkerPxPerSec`) is
+  the distance in device pixels between the marker's places at the instant and `stepMs` later, each
+  projected with the camera of its instant, so the camera's own motion in `orbit` and `sun` counts.
+  `pixelScale` is the device pixel ratio: at a ratio of 2 the step is 8 device pixels. Between two redraws
+  the marker moves at most 4.07 logical pixels in the passes of `tests/node/pacing.iss.test.mjs`; the rest
+  over 4 is the change of its speed on the way.
+- **Hidden** (behind the globe, outside the frame): the marker is looked for at `baseMs · i / 8`, i = 1 to 7,
+  in the clock's direction, and the first of these waits after which it is shown is the interval. The
+  station therefore appears at most an eighth of a base interval late.
+- **Nothing to gain:** a base interval that is `1000 / maxFps` already, a frozen clock and a marker without
+  motion give `baseMs`; in the first two cases nothing is computed.
+
+**The scheduler** applies the term last in `computeInterval`, over the interval of all other terms: the
+globe's or Earth & Moon's, the sky's, the Moon's and the eclipse's. `EarthView` sets the orbit in the
+update that draws it, so the first interval after the elements arrive has the term. Without an orbit
+(`iss` off, `issWanted` alone, no elements or too old ones) and with another body nothing is evaluated, and
+the interval is exactly the one without the station.
+
+Cost per evaluation in Qt's JavaScript engine (mean of 200, `tests/pacing/tst_issmarker.qml`): 0.05 ms with
+the marker shown and 0.18 ms with it hidden in Whole Earth, 0.6 and 1.1 ms in Earth & Moon, whose camera is
+computed for each instant.
+
+### Rates with the marker
+
+Redraws per minute over a day from 2026-12-22 12:00 UTC (15.5 revolutions), over 50.09° N 14.40° E, 30 fps cap,
+the night sky on, at a device pixel ratio of 1 (`tests/node/pacing.iss.test.mjs`). "Without" and "with" are
+means of the day, counted by stepping the rule through it, in `orbit` the mean of the rates every 20 s;
+"most" is the highest rate while the marker is shown:
+
+| View | Screen | Motion | Shown | Fastest, px/s | Without, by day / by night | Without | With | Most |
+|---|---|---|---|---|---|---|---|---|
+| Whole Earth | 3840×2160 | `fixed` | 61 % | 0.92 | 2.9 / 18.6 | 12.50 | 14.10 | 18.6 |
+| Whole Earth | 2160×3840 | `fixed` | 61 % | 0.92 | 2.9 / 18.7 | 12.56 | 14.16 | 18.7 |
+| Whole Earth | both | `orbit` | 60 % | 5.12 | 280 / 1800 | 1208 | 1208 | 1800 |
+| Whole Earth | both | `sun` | 56 % | 0.96 | 2.9 / – | 2.93 | 5.62 | 14.4 |
+| Close-up | 3840×2160 | `fixed` | 8 % | 2.99 | 17.5 / 22.0 | 20.22 | 21.11 | 44.8 |
+| Close-up | 2160×3840 | `fixed` | 4 % | 5.53 | 17.5 / 21.4 | 19.86 | 20.84 | 82.9 |
+| Close-up | 3840×2160 / 2160×3840 | `orbit` | 8 / 4 % | 11.25 / 17.68 | 1676 / 1800 | 1752 | 1752 | 1800 |
+| Close-up | 3840×2160 | `sun` | 1 % | 2.89 | 17.5 / – | 17.51 | 17.68 | 43.4 |
+| Close-up | 2160×3840 | `sun` | 1 % | 5.53 | 17.5 / – | 17.51 | 18.32 | 83.0 |
+| Horizon | 3840×2160 | `fixed` | never | – | 56.0 / 56.0 | 55.95 | 55.95 | – |
+| Horizon | 2160×3840 | `fixed` | 34 s | 54.58 | 56.0 / 56.0 | 55.95 | 56.24 | 819 |
+| Horizon | both | `orbit` | never | – | 1800 / 1800 | 1800 | 1800 | – |
+| Horizon | both | `sun` | never | – | 56.1 / – | 56.11 | 56.11 | – |
+| Earth & Moon | 3840×2160 | its own | 64 % | 0.40 | 1.3 / – | 1.25 | 3.24 | 6.0 |
+| Earth & Moon | 2160×3840 | its own | 64 % | 0.22 | 1.0 / – | 1.00 | 1.93 | 3.4 |
+
+By night the stars redraw a still view more often than the marker needs, so there it adds nothing. The
+place decides how much of the day is dark, and with it the mean.
+
+Measured by `tests/pacing/tst_issmarker.qml` (`fixed`, the night sky off, the clock sped up, from 30
+simulated seconds before the station enters; five runs, one of them on four cores and one together with all other
+pacing files), updates counted / the rule's / without the station, and as redraws in a real minute:
+
+| View | Window | 3840×2160 | 2160×3840 |
+|---|---|---|---|
+| Whole Earth, from 2026-12-23 10:50:57 UTC | 320 s at 40× | 32 / 32 / 15; 5.9 | 31–32 / 31–32 / 15; 5.8–5.9 |
+| The same with the station off | 320 s at 40× | 15 / 15 / 15; 2.8 | 15 / 15 / 15; 2.8 |
+| Close-up, from 2026-12-22 14:54:34 UTC | 120 s at 20× | 58 / 58 / 35; 28.9 | 58 / 58 / 35; 28.9 |
+| Horizon, from 2026-12-23 04:54:02 UTC | 64 s at 8× | 59–60 / 59–60 / 59–60; 55.3 | 151 / 156 / 60; 139 |
+
+Every update made one frame (at most one swap fell outside a window). Horizon in portrait runs at the
+frame-rate limit at this speed-up, where whole timer milliseconds cost 3 %.
+
 ## Scheduling
 
 `update()` is the one place that sets the renderer inputs. Unless the view is paused it takes
@@ -754,7 +837,8 @@ target camera), emits `frameRequested` (the view calls
 `update()` on its `ShaderEffect` and, with the night sky on, on the night-sky items, so every
 scheduler update renders exactly one frame, also when the values did not change), computes the
 interval from the values just applied ([with the night sky](#the-schedulers-sky-term) and
-[the eclipse](#the-schedulers-eclipse-term)), and re-arms one
+[the eclipse](#the-schedulers-eclipse-term), and the [station's marker](#the-iss-markers-term) last),
+and re-arms one
 single-shot `Timer` with it. The timer is armed in whole milliseconds rounded up, so the rate never
 exceeds `maxFps` on average, and shortened by how late the previous firing was (by at most half an
 interval), so the redraws keep the computed rate on average. Under the headless test setup the
@@ -798,7 +882,7 @@ constellations' line table reaching `Image.Ready` (once per `SkyLabels` item;
 `Image.Ready` (committed by that update, `AuroraLayer.commit()`) and each removal of the grid for
 staleness or its release ([aurora-data.md](aurora-data.md#swap-and-redraw)), and each new set of the
 ISS's elements and their release (committed by that update, `IssOrbit.commit()`,
-[iss-data.md](iss-data.md#commit-and-redraw)). A live-cloud check that
+[iss-data.md](iss-data.md#commit-and-redraw)), and each `iss` and `issPath` change. A live-cloud check that
 finds no new map, a failure, a cloud timer firing or a Milky Way map ending in `Image.Error` causes no
 redraw; nor does an aurora check answered 304, an aurora failure while no grid is shown or one that
 keeps the grid shown, or an aurora timer firing; nor does an ISS orbit answer with the same or an older
@@ -975,7 +1059,9 @@ nothing else in the package has a `Timer`,
 `FrameAnimation`. The info line adds none either: it has no timer object of its own, and the redraw
 `Timer` fires on its minute boundaries (the row below). The night-sky items (`NightSky.qml`,
 `StarField.qml`, `MilkyWay.qml`, `SkyBodies.qml`, `SkyLabels.qml`) add none: they change only on the
-scheduler's updates; the Moon's day term is evaluated inside the scheduler's update. The solar eclipse adds none: its shadow and its notice change only on the scheduler's updates
+scheduler's updates; the Moon's day term is evaluated inside the scheduler's update. The space station's
+layer (`IssLayer.qml`) adds none: marker, label and path change only on the scheduler's updates, and the
+marker's term is evaluated inside them. The solar eclipse adds none: its shadow and its notice change only on the scheduler's updates
 and its minute ticks; nor do the lunar eclipse and the Earth & Moon view, whose camera, Moon and
 notice change only on the scheduler's updates and its minute ticks. `SkyLabels.qml` lays its names and symbols out once per update, flight ticks included, and
 from no change handler or `Qt.callLater`. The aurora layer's `WorkerScript` has no timer: its
@@ -1082,6 +1168,23 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   `cleanupTestCase` checks that every request of the aurora agent was a GET to the loopback server and
   that no live-cloud request was made.
 
+- `tests/node/pacing.iss.test.mjs`: [the ISS marker's term](#the-iss-markers-term). The marker's speed
+  against the difference of two places projected with the camera's own basis, in `fixed`, `orbit` and
+  `sun`; the interval at one and two device pixels per logical pixel, sped-up, reversed and frozen clocks
+  and at both clamps; the search for a hidden marker in every eighth of the base interval; the rule
+  stepped through passes in Whole Earth, Close-up, Horizon in portrait and Earth & Moon; the table of a day
+  (its report lines `iss day …`), each mean, highest rate and speed within its bound; input checks and no
+  clock read.
+- `tests/pacing/tst_issmarker.qml`: the same term in the scheduler, with the setup of
+  `tst_pacing.qml`, a real element set through `issElementsOverride` and the closed port of
+  `http://127.0.0.1:9` as `issUrl`. The counted windows of [Rates with the marker](#rates-with-the-marker):
+  every sampled interval is the rule's, the updates are within 8 % (at least 3) of the rule stepped through
+  the window, the frames within 2 of the updates, one evaluation per update. Earth & Moon with the marker
+  shown and hidden; `issPixelScale` 2 doubles the step; `iss` off, `issWanted` alone and unusable elements
+  give the globe's interval exactly, without an evaluation; new elements, `issPath` and `iss` cost one
+  update and one frame each; paused with the marker in view nothing happens for 2 s nor for changed inputs,
+  and the resume makes one update; with Mars and the Sun there is no layer, no evaluation and the body's
+  own interval. It logs the costs given above and checks that no orbit was requested.
 - `tests/node/pacing.test.mjs`: the one-pixel rule for each motion mode at the four sizes above,
   equal pacing of landscape and portrait frames (also at a non-zero pitch), the 30 and 60 fps caps,
   the maximum interval, the pitch factor and zoom clamp, time warp, the wall-clock motion modes,

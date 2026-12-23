@@ -57,7 +57,12 @@
 // latched with each scheduler update; docs/renderer.md "Auroras").
 // With the station on (iss, issWanted; both off here and in the wallpaper), the IssOrbit child fetches
 // the ISS's orbit from CelesTrak while the Earth is shown and holds its elements (issElements), committed
-// only by the scheduler's updates (docs/iss-data.md). Nothing is drawn from them.
+// only by the scheduler's updates (docs/iss-data.md). With iss on, the Earth drawn and elements young
+// enough for the instant (iss.mjs usableOrbit), an IssLayer item above the night sky and the Earth & Moon
+// view's Moon draws the station's marker with its label and, with issPath, its path; it is loaded only
+// then. Each update sets the orbit shown first, then the layer, then the night sky, whose names keep clear
+// of the marker and its label; the scheduler reads the same orbit, so that the marker's motion enters the
+// redraw interval (docs/renderer.md "The space station's marker, label and path").
 // JavaScript runs only when an input changes and during a camera flight, never per frame
 // otherwise. See docs/renderer.md and docs/pacing.md.
 pragma ComponentBehavior: Bound
@@ -74,6 +79,7 @@ import "bodylook.mjs" as BodyLook
 import "sunimage.mjs" as SunImage
 import "aurora.mjs" as Aurora
 import "issorbit.mjs" as OrbitAgent
+import "iss.mjs" as Iss
 
 Item {
     id: root
@@ -160,11 +166,15 @@ Item {
 
     // The ISS's orbit (docs/iss-data.md): with the Earth shown (the Earth & Moon view included) and
     // either of these on, the station's elements are fetched from CelesTrak (one GET per 12-hour
-    // window) and held in issElements. iss is the station in the Earth's views, issWanted a view that
-    // needs its orbit whatever iss says. Both are off by default, so that a bare EarthView never
-    // contacts CelesTrak; the wallpaper sets neither.
+    // window) and held in issElements. iss is the station in the Earth's views: its marker and its label,
+    // drawn while there are elements at most 14 days from the instant shown. issWanted is a view that
+    // needs its orbit whatever iss says; alone it draws nothing. Both are off by default, so that a bare
+    // EarthView never contacts CelesTrak; the wallpaper sets neither.
     property bool iss: false
     property bool issWanted: false
+    // Whether the station's path is drawn with the marker; without effect while iss is off. A change of
+    // iss or issPath takes effect with the next scheduler update, which it asks for.
+    property bool issPath: true
     // The elements' URL (CelesTrak's by default; tests point it at a loopback server).
     property string issUrl: OrbitAgent.ORBIT_URL
     // Test inputs: elements used instead of a request (sgp4.mjs parseCsv's fields; null for none), the
@@ -176,7 +186,7 @@ Item {
     // Read-only: the station's elements (sgp4.mjs parseCsv's fields), changed only by the scheduler's
     // updates; null while none are held, with another body shown and with iss and issWanted off. Not
     // filtered by their age: iss.mjs usableOrbit applies the age limit.
-    readonly property var issElements: issOrbit.elements
+    readonly property var issElements: orbitAgent.elements
 
     // Place under the camera, degrees (upstream's default place).
     property real lat: 28
@@ -394,24 +404,37 @@ Item {
         // The granulation's term while the procedural disc is drawn (latched with the picture of the
         // disc in each update, before the interval is computed).
         sunGranulation: priv.sunImageDiscShown === null
+        // The ISS's marker drawn by this update (set in it, before the interval is computed).
+        issOrbit: priv.issShownOrbit
+        issPixelScale: Screen.devicePixelRatio
 
         // One frame per update. The night sky, the constellations, the eclipses, the auroras, the
-        // Earth & Moon view's Moon and the body follow the nightSky, skyLabels, solarEclipse,
-        // lunarEclipse, auroras, view and body inputs only here, so a change while paused draws nothing until the next
+        // Earth & Moon view's Moon, the ISS and the body follow the nightSky, skyLabels, solarEclipse,
+        // lunarEclipse, auroras, view, iss, issPath and body inputs only here, so a change while paused draws nothing until the next
         // update.
         onFrameRequested: {
             root.latchBody();
             // The ISS's elements: new ones are committed, those no longer wanted released, only here.
-            issOrbit.commit();
+            orbitAgent.commit();
             priv.solarEclipseActive = root.solarEclipse;
             priv.lunarEclipseActive = root.lunarEclipse;
             priv.aurorasActive = root.auroras;
             priv.nightSkyActive = root.nightSky;
             priv.skyLabelsActive = root.skyLabels;
             priv.earthMoonActive = scheduler.earthMoonActive;
+            priv.issPathActive = root.issPath;
+            priv.issShownOrbit = root.iss && priv.body === "earth" && root.texturesReady
+                ? Iss.usableOrbit(root.issElements, scheduler.timeMs) : null;
             priv.bandAnimationActive = root.bandAnimation;
             root.updateViewMoon();
             earthEffect.update();
+            if (issLayerLoader.item) {
+                const station = issLayerLoader.item as IssLayer;
+                station.update();
+                priv.issTakenBoxes = station.takenBoxes;
+            } else {
+                priv.issTakenBoxes = [];
+            }
             if (nightSkyLoader.item)
                 (nightSkyLoader.item as NightSky).update();
             viewMoon.update();
@@ -445,6 +468,14 @@ Item {
         property bool lunarEclipseActive: false
         // The auroras input as of the last scheduler update: whether the globe draws the auroras.
         property bool aurorasActive: false
+        // The orbit of the ISS shown as of the last scheduler update (sgp4.mjs initOrbit(); null while
+        // the station is off, another body is drawn, the globe is not ready or there are no elements young
+        // enough): the IssLayer item exists only with one. And the issPath input as of that update.
+        property var issShownOrbit: null
+        property bool issPathActive: true
+        // The boxes of the station's marker and label as of the last scheduler update (IssLayer
+        // takenBoxes; empty without them), which the night sky's texts keep clear of.
+        property var issTakenBoxes: []
         // Whether the last scheduler update showed the Earth & Moon view: the view's Moon map is
         // loaded and its Moon drawn only then.
         property bool earthMoonActive: false
@@ -574,6 +605,8 @@ Item {
     onWidthChanged: scheduler.boost(0)
     onCloudModeChanged: scheduler.boost(0)
     onSkyLabelsChanged: scheduler.boost(0)
+    onIssChanged: scheduler.boost(0)
+    onIssPathChanged: scheduler.boost(0)
     onHeightChanged: scheduler.boost(0)
 
     // The URL of a file under bodyMapBase.
@@ -759,6 +792,7 @@ Item {
             bodiesOn: priv.body === "earth"
             // With the Sun the sky is always "day" (upstream's cd = 1).
             alwaysDay: priv.body === "sun"
+            takenBoxes: priv.issTakenBoxes
 
             onLoaded: scheduler.boost(0)
             onMilkyWayReady: scheduler.boost(0)
@@ -850,6 +884,26 @@ Item {
         property real flowAmt: 0
         property real flowTime: 0
         property vector3d vortex: Qt.vector3d(0, 0, 1)
+    }
+
+    // The station's path, marker and label (IssLayer.qml), loaded synchronously while there is an orbit
+    // to show, so the update that finds one draws them. Declared after the night sky and the view's Moon,
+    // so it draws on top.
+    Loader {
+        id: issLayerLoader
+        objectName: "issLayerLoader"
+
+        anchors.fill: parent
+        active: priv.issShownOrbit !== null
+        sourceComponent: IssLayer {
+            objectName: "issLayer"
+
+            orbit: priv.issShownOrbit
+            timeMs: scheduler.timeMs
+            cameraParams: root.cameraParams
+            devicePixelRatio: Screen.devicePixelRatio
+            pathOn: priv.issPathActive
+        }
     }
 
     // The Moon's lunar-eclipse uniforms when the Moon is the body drawn (skybodies.mjs
@@ -973,7 +1027,7 @@ Item {
     // starts it, which aborts a request in flight and releases the elements in that update. Elements
     // that are new or to be released ask for one update, which commits them (onFrameRequested).
     IssOrbit {
-        id: issOrbit
+        id: orbitAgent
         objectName: "issOrbit"
 
         redrawScheduler: scheduler

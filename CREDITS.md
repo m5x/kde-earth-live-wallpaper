@@ -138,7 +138,7 @@ Tables of coefficients in the package's code, transcribed from pinned sources
 | Shipped file | Original source | Licence / required credit | Modification |
 |---|---|---|---|
 | `contents/ui/sgp4.mjs` | The equations of SGP4: F. R. Hoots, R. L. Roehrich, "Models for Propagation of NORAD Element Sets", Spacetrack Report No. 3 (1980); D. A. Vallado, P. Crawford, R. Hujsak, T. S. Kelso, "Revisiting Spacetrack Report #3", AIAA 2006-6753 | Own code, MIT | – |
-| `contents/ui/iss.mjs`, `contents/ui/isspasses.mjs` | [Earth Now](https://github.com/Hensobo/earth-now) (commit `3688d667ab5c31df7db08966ccb49c839b381006`), `web/iss.js` and `web/index.html` | MIT License, Copyright (c) 2026 Henning Sobota ([`LICENSE`](LICENSE)) | Ported in parts: the station's local frame, the Earth's shadow, the globe in front of the station, the cameras of the two ISS views and the rule for a visible pass |
+| `contents/ui/iss.mjs`, `contents/ui/isspasses.mjs`, `contents/ui/IssLayer.qml` and the shaders `isspath.vert`, `isspath.frag` and `issmarker.frag` | [Earth Now](https://github.com/Hensobo/earth-now) (commit `3688d667ab5c31df7db08966ccb49c839b381006`), `web/iss.js` and `web/index.html` | MIT License, Copyright (c) 2026 Henning Sobota ([`LICENSE`](LICENSE)) | Ported in parts: the station's local frame, the Earth's shadow, the globe in front of the station, the cameras of the two ISS views, the rule for a visible pass, and the marker, the path and the label |
 | The fallback orbit in `contents/ui/iss.mjs` | [CelesTrak](https://celestrak.org) (T. S. Kelso), GP data for catalogue number 25544 | Public orbital data; CelesTrak's [usage policy](https://celestrak.org/usage-policy.php) | The drag set to 0 |
 
 ### Loaded at runtime

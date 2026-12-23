@@ -28,7 +28,11 @@
 // the Sun shown (body "sun", motions "fixed" and "orbit" only) the still camera has no motion term,
 // the sky never enters (sky.mjs exposureAt gives the Sun's always-day exposure), and with
 // sunGranulation the granulation's image speed enters the one-pixel rule (pacing.mjs
-// sunGranulationPxPerSec through redrawIntervalMs's featurePxPerSec), with no floor. See
+// sunGranulationPxPerSec through redrawIntervalMs's featurePxPerSec), with no floor. With an orbit of
+// the ISS to show (issOrbit) and the Earth shown, in every view of it, the station's marker enters
+// last: while it is shown the timer is armed with at most the time in which it moves 4 logical pixels,
+// and while it is hidden with at most the time until it appears (pacing.mjs issMarkerIntervalMs over the
+// interval of all other terms). See
 // docs/pacing.md and docs/camera.md.
 import QtQuick
 import QtQuick.Window
@@ -115,6 +119,14 @@ Item {
     // other body.
     property bool sunGranulation: false
 
+    // The ISS's marker: the orbit it is drawn from (sgp4.mjs initOrbit(); null for none), whose marker
+    // enters the interval (pacing.mjs issMarkerIntervalMs), and the device pixels per logical pixel,
+    // which its step and its size follow. EarthView sets the orbit in the update that draws it, before the
+    // interval is computed; a change posts no update. Without an orbit and with another body nothing is
+    // evaluated.
+    property var issOrbit: null
+    property real issPixelScale: 1
+
     // Debug frame counter: off by default and then without any cost.
     property bool debugFrameCounter: false
     property int debugLogPeriodMs: 60000
@@ -189,6 +201,11 @@ Item {
     // a view that is not dark).
     readonly property real moonPxPerSec: priv.moonPxPerSec
     readonly property int moonTermCount: priv.moonTermCount
+    // The ISS marker's term: its image speed in device pixels per simulated second as of the last
+    // update (pacing.mjs issMarkerTerm; 0 when the term was not evaluated, needed no speed or the marker
+    // is not shown), and how often the term has been evaluated (only with an orbit and the Earth shown).
+    readonly property real issPxPerSec: priv.issPxPerSec
+    readonly property int issTermCount: priv.issTermCount
 
     // --- Clock ----------------------------------------------------------------------------
 
@@ -285,11 +302,34 @@ Item {
     // In the Earth & Moon view the base is the view's own interval (earthMoonInterval) instead of
     // the globe's, the sky's and the Moon's terms. With another body the eclipse's term does not
     // enter, and with the band animation on the shorter of the base and the band term
-    // (pacing.mjs bandIntervalMs; Infinity for a body without a band flow).
+    // (pacing.mjs bandIntervalMs; Infinity for a body without a band flow). The ISS marker's term comes
+    // last, over the interval of all the others.
     function computeInterval(safe) {
         const s = safe ? safe : root.inputs();
+        priv.issPxPerSec = 0;
         if (!(root.pixelWidth > 0 && root.pixelHeight > 0 && isFinite(root.pixelWidth) && isFinite(root.pixelHeight)))
             return s.maxIntervalMs;
+        const others = root.intervalWithoutIss(s);
+        if (root.issOrbit === null || root.otherBody || !isFinite(priv.timeMs) || priv.targetCamera === null)
+            return others;
+        const term = Pacing.issMarkerTerm({
+            orbit: root.issOrbit,
+            timeMs: priv.timeMs,
+            cameraAt: t => t === priv.timeMs ? priv.targetCamera : root.targetAt(t, s),
+            pixelWidth: root.pixelWidth,
+            pixelHeight: root.pixelHeight,
+            pixelScale: root.issPixelScale > 0 ? root.issPixelScale : 1,
+            baseMs: others,
+            maxFps: s.maxFps,
+            timeScale: priv.timeScale
+        });
+        priv.issTermCount += 1;
+        priv.issPxPerSec = term.pxPerSec;
+        return term.intervalMs;
+    }
+
+    // The interval of every term but the ISS marker's (see computeInterval).
+    function intervalWithoutIss(s) {
         const base = Math.min(root.earthMoon ? root.earthMoonInterval(s) : root.baseInterval(s), Pacing.bandIntervalMs({
             body: root.effectiveBody,
             bandAnimation: root.bandAnimation,
@@ -683,6 +723,8 @@ Item {
         property int updateCount: 0
         property real moonPxPerSec: 0
         property int moonTermCount: 0
+        property real issPxPerSec: 0
+        property int issTermCount: 0
         // Camera flight: pending (starts with the next update), in progress, its offsets
         // from the target at its start, settle time (s), start, duration and end (real ms;
         // flightUntilReal 0 = the flight drives no boost).

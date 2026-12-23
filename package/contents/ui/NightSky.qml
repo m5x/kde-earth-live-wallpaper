@@ -54,6 +54,9 @@ Item {
     // constellation figures are faded as by day. False (the default) leaves the exposure to the
     // camera and the Sun's direction.
     property bool alwaysDay: false
+    // Boxes [x0, y0, x1, y1] in item pixels that no text of the sky may overlap (EarthView: the space
+    // station's marker and label as of the update).
+    property var takenBoxes: []
 
     // --- Derived inputs ---------------------------------------------------------------------
 
@@ -180,6 +183,7 @@ Item {
             devicePixelRatio: sky.devicePixelRatio
             // Written by the SkyBodies update, which update() calls first; none without the bodies.
             bodyAnchors: skyBodiesLoader.item ? (skyBodiesLoader.item as SkyBodies).labelAnchors : []
+            takenBoxes: sky.takenBoxes
 
             onLoaded: sky.loaded()
         }

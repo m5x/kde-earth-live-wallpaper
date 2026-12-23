@@ -1,0 +1,383 @@
+// SPDX-License-Identifier: MIT
+//
+// The ISS marker's term of the redraw interval (package/contents/ui/pacing.mjs, the ISS section):
+// - its image speed against the difference of two places projected here with the camera's own basis,
+//   for a camera that stands still, orbits and follows the Sun;
+// - the interval: 4 logical pixels of motion, the time scale, the clamps, a frozen clock, a marker that
+//   does not move;
+// - the search while the marker is hidden: the first eighth of the base interval at which it is shown,
+//   in the clock's direction, and no propagation where nothing can be gained;
+// - the rule stepped through passes: how far the marker moves between two redraws and how late it
+//   appears;
+// - the redraws of a day for the views on both screens: the report lines "iss day ..." are the table of
+//   docs/pacing.md "The ISS marker's term";
+// - input checks and no clock read.
+//
+// The orbit is a real element set (tests/node/fixtures/iss-reference.mjs). Bounds of the day are the
+// report's figures rounded up at the printed precision.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import * as pacing from "../../package/contents/ui/pacing.mjs";
+import * as Iss from "../../package/contents/ui/iss.mjs";
+import * as SkyBodies from "../../package/contents/ui/skybodies.mjs";
+import { VIEWS, cameraBasis, frameGeometry, paramsFromBasis } from "../../package/contents/ui/camera.mjs";
+import { earthMoonParams } from "../../package/contents/ui/earthmoon.mjs";
+import { exposureAt } from "../../package/contents/ui/sky.mjs";
+import { subsolarOfDate } from "../../package/contents/ui/astronomy.mjs";
+import { initOrbit } from "../../package/contents/ui/sgp4.mjs";
+import { ELEMENT_SETS } from "./fixtures/iss-reference.mjs";
+
+const SET = ELEMENT_SETS.find((set) => set.source === "celestrak-1.raw").elements, ORBIT = initOrbit(SET);
+const PLACE = { lat: 50.09, lon: 14.4 }, DAY = 86400000, MAX_FPS = 30, MAX_INTERVAL_MS = 60000, SPEED = 0.4;
+const DAY_START = Date.UTC(2026, 11, 22, 12);
+const LANDSCAPE = ["landscape", 3840, 2160], PORTRAIT = ["portrait", 2160, 3840];
+const RULE = pacing.ISS_PACING;
+
+/** The camera of a view over the place as a function of the instant, as the scheduler has it. */
+function cameraOf(view, motion, w, h) {
+    if (view === "earthMoon")
+        return (t) => earthMoonParams(t, w, h);
+    return (t) => Object.assign({}, VIEWS[view], {
+        lat: PLACE.lat,
+        lon: pacing.cameraLonAt({
+            motion: motion, placeLon: PLACE.lon, timeMs: t, orbitOriginMs: DAY_START, orbitBaseLon: PLACE.lon, speed: SPEED,
+            subsolarLon: subsolarOfDate(t).lon, sunOffset: pacing.DEFAULT_SUN_OFFSET, subEarthLon: 0,
+        }),
+    });
+}
+
+/** The interval of every other term, as RedrawScheduler.qml has it without an eclipse: { ms, dark }. */
+function baseOf(view, motion, t, w, h, cameraAt) {
+    const camera = cameraAt(t), limits = { pixelWidth: w, pixelHeight: h, maxFps: MAX_FPS, maxIntervalMs: MAX_INTERVAL_MS };
+    const dark = exposureAt(camera.lat, camera.lon, t).dark, sky = pacing.skyEntersPacing(dark);
+    if (view === "earthMoon") {
+        return { dark: sky, ms: pacing.earthMoonIntervalMs(Object.assign({
+            timeMs: t, camera: camera, cameraLater: cameraAt(t + pacing.EARTH_MOON_PACING.stepMs), skyTerm: sky,
+        }, limits)) };
+    }
+    const moon = sky ? null : SkyBodies.moonImageSpeed({
+        camera: camera, cameraLater: cameraAt(t + pacing.MOON_PACING.stepMs), timeMs: t, stepMs: pacing.MOON_PACING.stepMs, pixelWidth: w, pixelHeight: h,
+    });
+    return { dark: sky, ms: pacing.redrawIntervalWithSkyMs(Object.assign({
+        motion: motion, speed: SPEED, camera: camera, dark: dark, timeMs: t,
+        moon: moon === null ? null : { nightSky: true, inFrame: moon.inFrame, visible: moon.visible, pxPerSec: moon.pxPerSec },
+    }, limits)) };
+}
+
+const args = (cameraAt, t, w, h, extra) => Object.assign({
+    orbit: ORBIT, timeMs: t, cameraAt: cameraAt, pixelWidth: w, pixelHeight: h, pixelScale: 1, baseMs: MAX_INTERVAL_MS, maxFps: MAX_FPS,
+}, extra);
+const speedArgs = (cameraAt, t, w, h, extra) => Object.assign({
+    orbit: ORBIT, timeMs: t, cameraAt: cameraAt, pixelWidth: w, pixelHeight: h, pixelScale: 1,
+}, extra);
+const shownAt = (cameraAt, t, w, h, scale = 1) => Iss.markerAt(ORBIT, t, cameraAt(t), w, h, scale).shown;
+
+/** The first instant from start, in steps of stepMs, at which the marker is shown (or hidden, with wanted false). */
+function find(cameraAt, w, h, start, stepMs, wanted = true) {
+    for (let t = start; Math.abs(t - start) < 2 * DAY; t += stepMs)
+        if (shownAt(cameraAt, t, w, h) === wanted)
+            return t;
+    throw new Error("no such instant");
+}
+
+// --- Speed -----------------------------------------------------------------------------------
+
+test("the marker's speed is the difference of its projected places over a second, whatever the camera does", (t) => {
+    const project = (p, params, w, h) => {
+        const c = cameraBasis(params), f = frameGeometry(params, w, h);
+        const v = [p.x - c.position.x, p.y - c.position.y, p.z - c.position.z];
+        const along = (a) => v[0] * a.x + v[1] * a.y + v[2] * a.z;
+        return [f.centerX + f.focal * along(c.right) / along(c.forward), f.centerY - f.focal * along(c.up) / along(c.forward)];
+    };
+    for (const motion of ["fixed", "orbit", "sun"]) {
+        let worst = 0, fastest = 0, shown = 0;
+        for (const [, w, h] of [LANDSCAPE, PORTRAIT]) {
+            const cameraAt = cameraOf("wholeEarth", motion, w, h);
+            for (let at = DAY_START; at < DAY_START + DAY; at += 613000) {
+                const speed = pacing.issMarkerPxPerSec(speedArgs(cameraAt, at, w, h));
+                if (!shownAt(cameraAt, at, w, h)) {
+                    assert.equal(speed, 0, "hidden at " + at);
+                    continue;
+                }
+                const a = project(Iss.stationShown(ORBIT, at).pos, cameraAt(at), w, h);
+                const b = project(Iss.stationShown(ORBIT, at + 1000).pos, cameraAt(at + 1000), w, h);
+                worst = Math.max(worst, Math.abs(speed - Math.hypot(b[0] - a[0], b[1] - a[1])));
+                fastest = Math.max(fastest, speed);
+                ++shown;
+            }
+        }
+        t.diagnostic(`${motion}: ${shown} instants, up to ${fastest.toFixed(2)} px/s, difference ${worst.toExponential(1)} px/s`);
+        assert.ok(shown > 50 && worst <= 1e-8, motion + ": " + worst);
+    }
+});
+
+test("a station that crosses the camera's plane within the step has no bound on its speed", () => {
+    // A level camera a tenth of a second ahead of the station, at its height, looking back at it.
+    const at = DAY_START, from = Iss.stationShown(ORBIT, at), eye = Iss.placeShown(ORBIT, at + 100);
+    const f = Iss.localFrame({ pos: eye, vel: from.vel });
+    const camera = paramsFromBasis({
+        position: eye, forward: { x: -f.forward.x, y: -f.forward.y, z: -f.forward.z }, up: f.up, focal: 1000,
+    }, 3840, 2160);
+    assert.equal(shownAt(() => camera, at, 3840, 2160), true);
+    assert.equal(pacing.issMarkerPxPerSec(speedArgs(() => camera, at, 3840, 2160)), Infinity);
+    assert.equal(pacing.issMarkerIntervalMs(args(() => camera, at, 3840, 2160)), 1000 / MAX_FPS);
+});
+
+// --- Interval ----------------------------------------------------------------------------------
+
+test("the shown marker's interval: 4 logical pixels, the time scale and the clamps", () => {
+    const [, w, h] = LANDSCAPE, cameraAt = cameraOf("wholeEarth", "fixed", w, h), at = Date.UTC(2026, 11, 23, 9, 46);
+    const speed = pacing.issMarkerPxPerSec(speedArgs(cameraAt, at, w, h));
+    assert.ok(speed > 0.3 && speed < 1, "px/s " + speed);
+    const interval = (extra) => pacing.issMarkerIntervalMs(args(cameraAt, at, w, h, extra));
+    const near = (actual, expected) => assert.ok(Math.abs(actual / expected - 1) <= 1e-12, actual + " and " + expected);
+    near(interval(), 4000 / speed);
+    near(interval({ pixelScale: 2 }), 8000 / speed);
+    near(interval({ pixelScale: 1.25 }), 5000 / speed);
+    near(interval({ timeScale: 2 }), 2000 / speed);
+    near(interval({ timeScale: -2 }), 2000 / speed);
+    near(interval({ rule: { thresholdPx: 1, stepMs: 1000, searchSteps: 8 } }), 1000 / speed);
+    assert.equal(interval({ timeScale: 1e6 }), 1000 / MAX_FPS);
+    assert.equal(interval({ timeScale: 1e6, maxFps: 60 }), 1000 / 60);
+    assert.equal(interval({ baseMs: 3000 }), 3000, "never above the base");
+    assert.equal(interval({ timeScale: 0 }), MAX_INTERVAL_MS, "a frozen clock");
+    assert.deepEqual(pacing.issMarkerTerm(args(cameraAt, at, w, h)), { intervalMs: interval(), pxPerSec: speed });
+});
+
+test("a shown marker that does not move leaves the base interval", () => {
+    // The camera of ISS Chase flies with the station, which stands still in its picture.
+    const [, w, h] = LANDSCAPE, at = Date.UTC(2026, 11, 23, 9, 46);
+    let calls = 0;
+    const cameraAt = (t) => {
+        ++calls;
+        return Iss.issViewParams("issChase", Iss.stationShown(ORBIT, t), w, h);
+    };
+    assert.equal(shownAt(cameraAt, at, w, h), true);
+    const speed = pacing.issMarkerPxPerSec(speedArgs(cameraAt, at, w, h));
+    assert.ok(speed < 0.01, "px/s " + speed);
+    calls = 0;
+    assert.equal(pacing.issMarkerIntervalMs(args(cameraAt, at, w, h)), MAX_INTERVAL_MS);
+    assert.equal(calls, 2, "the instant and the step after it: no search");
+});
+
+// --- The search while hidden -----------------------------------------------------------------------
+
+test("a hidden marker that appears within the base interval shortens it to the first eighth that shows it", () => {
+    const [, w, h] = LANDSCAPE, cameraAt = cameraOf("wholeEarth", "fixed", w, h);
+    const hidden = find(cameraAt, w, h, DAY_START, 1000, false), appears = find(cameraAt, w, h, hidden, 1000), base = 40000;
+    for (let i = 1; i <= 8; ++i) {
+        // The appearance (known to 1 s) lies inside part i of the base interval.
+        const at = appears - base * (i - 0.5) / 8;
+        assert.equal(shownAt(cameraAt, at, w, h), false);
+        assert.equal(pacing.issMarkerIntervalMs(args(cameraAt, at, w, h, { baseMs: base })), base * i / 8, "part " + i);
+        assert.equal(pacing.issMarkerIntervalMs(args(cameraAt, at, w, h, { baseMs: base / 4, timeScale: 4 })), base / 4 * i / 8, "four times as fast");
+    }
+    const early = appears - 2 * base;
+    assert.equal(pacing.issMarkerIntervalMs(args(cameraAt, early, w, h, { baseMs: base })), base, "no appearance");
+    // Never shorter than the frame-rate limit: an eighth of 40 ms is.
+    assert.equal(pacing.issMarkerIntervalMs(args(cameraAt, appears - base / 16, w, h, { baseMs: 40, timeScale: 1000 })), 1000 / MAX_FPS);
+});
+
+test("with the clock running backwards the search goes backwards", () => {
+    const [, w, h] = LANDSCAPE, cameraAt = cameraOf("wholeEarth", "fixed", w, h), base = 40000;
+    const shown = find(cameraAt, w, h, DAY_START, 1000), leaves = find(cameraAt, w, h, shown, 1000, false);
+    const at = leaves + base * 2.5 / 8;
+    assert.equal(shownAt(cameraAt, at, w, h), false);
+    assert.equal(pacing.issMarkerIntervalMs(args(cameraAt, at, w, h, { baseMs: base })), base);
+    assert.equal(pacing.issMarkerIntervalMs(args(cameraAt, at, w, h, { baseMs: base, timeScale: -1 })), base * 3 / 8);
+});
+
+test("nothing is computed at the frame-rate limit and with a frozen clock", () => {
+    const [, w, h] = LANDSCAPE, never = () => { throw new Error("the camera was asked"); };
+    assert.equal(pacing.issMarkerIntervalMs(args(never, DAY_START, w, h, { baseMs: 1000 / MAX_FPS })), 1000 / MAX_FPS);
+    assert.equal(pacing.issMarkerIntervalMs(args(never, DAY_START, w, h, { timeScale: 0 })), MAX_INTERVAL_MS);
+    assert.throws(() => pacing.issMarkerIntervalMs(args(never, DAY_START, w, h)), /the camera was asked/);
+});
+
+test("a decayed orbit has no term", () => {
+    const [, w, h] = LANDSCAPE, cameraAt = cameraOf("wholeEarth", "fixed", w, h);
+    const orbit = initOrbit(Object.assign({}, SET, { bstar: SET.bstar * 100 })), late = SET.epochMs + 300 * DAY;
+    assert.equal(pacing.issMarkerPxPerSec(speedArgs(cameraAt, late, w, h, { orbit: orbit })), 0);
+    assert.equal(pacing.issMarkerIntervalMs(args(cameraAt, late, w, h, { orbit: orbit })), MAX_INTERVAL_MS);
+});
+
+// --- Stepped through passes ----------------------------------------------------------------------
+
+test("stepped through passes, the marker moves 4 logical pixels and appears within an eighth of the base", (t) => {
+    // An instant at which the marker is shown.
+    const passes = [
+        ["wholeEarth", LANDSCAPE, 1, Date.UTC(2026, 11, 23, 9, 46)], ["wholeEarth", PORTRAIT, 2, Date.UTC(2026, 11, 23, 9, 46)],
+        ["closeUp", LANDSCAPE, 1, Date.UTC(2026, 11, 22, 14, 57)], ["closeUp", PORTRAIT, 1, Date.UTC(2026, 11, 22, 14, 56)],
+        ["horizon", PORTRAIT, 1, Date.UTC(2026, 11, 23, 4, 54, 50)], ["earthMoon", LANDSCAPE, 1, Date.UTC(2026, 11, 30, 2, 2)],
+    ];
+    for (const [view, [screen, w, h], scale, inside] of passes) {
+        const cameraAt = cameraOf(view, "fixed", w, h), at = (ms) => Iss.markerAt(ORBIT, ms, cameraAt(ms), w, h, scale);
+        const speedAt = (ms) => pacing.issMarkerPxPerSec(speedArgs(cameraAt, ms, w, h, { pixelScale: scale }));
+        assert.equal(at(inside).shown, true, view + " " + screen);
+        // From 150 s before the pass.
+        let now = find(cameraAt, w, h, inside, -1000, false) - 150000, last = at(now), seen = 0, redraws = 0, furthest = 0, late = 0;
+        assert.equal(last.shown, false, view + " starts hidden");
+        // Until the marker has been shown and is hidden again.
+        while (!(seen > 0 && !last.shown)) {
+            const base = baseOf(view, "fixed", now, w, h, cameraAt).ms;
+            const wait = pacing.issMarkerIntervalMs(args(cameraAt, now, w, h, { pixelScale: scale, baseMs: base }));
+            assert.ok(wait >= 1000 / MAX_FPS && wait <= base);
+            const next = at(now + wait);
+            ++redraws;
+            assert.ok(redraws < 100000, "the pass ends");
+            if (last.shown && next.shown) {
+                const moved = Math.hypot(next.x - last.x, next.y - last.y), from = speedAt(now);
+                let change = 0;
+                for (let k = 1; k <= 8; ++k)
+                    change = Math.max(change, Math.abs((speedAt(now + wait * k / 8) || from) - from));
+                assert.ok(moved <= RULE.thresholdPx * scale + change * wait / 1000 + 1e-3, `${view} ${screen}: moved ${moved} px`);
+                furthest = Math.max(furthest, moved / scale);
+            } else if (!last.shown && next.shown) {
+                // The appearance, to a hundredth of the wait.
+                let k = 100;
+                while (k > 0 && at(now + wait * (k - 1) / 100).shown)
+                    --k;
+                late = Math.max(late, (100 - k + 1) / 100 * wait / base);
+                assert.ok((100 - k) / 100 * wait <= base / 8, `${view} ${screen}: shown ${(100 - k) / 100 * wait} ms late`);
+            }
+            seen += next.shown ? 1 : 0;
+            now += wait;
+            last = next;
+        }
+        t.diagnostic(`${view} ${screen} at ${scale} px a logical pixel: ${redraws} redraws, shown in ${seen}, at most ${furthest.toFixed(2)} logical px `
+            + `between two, shown at most ${late.toFixed(3)} base intervals late`);
+        assert.ok(seen > 0);
+    }
+});
+
+// --- A day ------------------------------------------------------------------------------------------
+
+/**
+ * Bounds of the report below, rounded up: the redraws a minute with the marker's term, the mean of the
+ * day and the most while the marker is shown (null: it never is), and its largest speed in px/s.
+ */
+const DAY_BOUNDS = {
+    "wholeEarth landscape fixed": [14.1, 18.7, 0.93],
+    "wholeEarth landscape orbit": [1208.14, 1799.7, 5.12],
+    "wholeEarth landscape sun": [5.63, 14.5, 0.97],
+    "wholeEarth portrait fixed": [14.17, 18.8, 0.93],
+    "wholeEarth portrait orbit": [1208.38, 1800, 5.12],
+    "wholeEarth portrait sun": [5.63, 14.5, 0.97],
+    "closeUp landscape fixed": [21.11, 44.9, 2.99],
+    "closeUp landscape orbit": [1751.75, 1800, 11.25],
+    "closeUp landscape sun": [17.68, 43.5, 2.9],
+    "closeUp portrait fixed": [20.84, 83, 5.53],
+    "closeUp portrait orbit": [1751.75, 1800, 17.68],
+    "closeUp portrait sun": [18.32, 83, 5.54],
+    "horizon landscape fixed": [55.96, null, 0],
+    "horizon landscape orbit": [1800, null, 0],
+    "horizon landscape sun": [56.11, null, 0],
+    "horizon portrait fixed": [56.25, 818.7, 54.58],
+    "horizon portrait orbit": [1800, null, 0],
+    "horizon portrait sun": [56.11, null, 0],
+    "earthMoon landscape fixed": [3.24, 6, 0.4],
+    "earthMoon portrait fixed": [1.93, 3.4, 0.23],
+};
+const SAMPLE_MS = 20000;
+
+/**
+ * A day of a view: the share of the time the marker is shown, its largest speed, and the redraws a
+ * minute without and with it. In "orbit", which redraws up to 30 times a second, the means are those
+ * of the rates at instants SAMPLE_MS apart; otherwise the rule is stepped through the day and the
+ * redraws are counted.
+ */
+function dayOf(view, motion, w, h) {
+    const cameraAt = cameraOf(view, motion, w, h), sampled = motion === "orbit", minutes = DAY / 60000;
+    const r = { shown: 0, fastest: 0, day: NaN, night: NaN, without: 0, with: 0, most: null };
+    const light = [0, 0, 0, 0];
+    let n = 0;
+    for (let t = DAY_START; t < DAY_START + DAY; t += SAMPLE_MS, ++n) {
+        const speed = pacing.issMarkerPxPerSec(speedArgs(cameraAt, t, w, h)), base = baseOf(view, motion, t, w, h, cameraAt);
+        r.fastest = Math.max(r.fastest, speed);
+        r.shown += speed > 0 ? 1 : 0;
+        light[base.dark ? 2 : 0] += pacing.framesPerMinute(base.ms);
+        light[base.dark ? 3 : 1] += 1;
+        if (sampled)
+            r.with += pacing.framesPerMinute(pacing.issMarkerIntervalMs(args(cameraAt, t, w, h, { baseMs: base.ms })));
+        if (speed > 0)
+            r.most = Math.max(r.most || 0, pacing.framesPerMinute(pacing.issMarkerIntervalMs(args(cameraAt, t, w, h, { baseMs: base.ms }))));
+    }
+    r.shown /= n;
+    r.day = light[0] / light[1];
+    r.night = light[2] / light[3];
+    r.without = (light[0] + light[2]) / n;
+    if (sampled) {
+        r.with /= n;
+    } else {
+        for (const marker of [false, true]) {
+            let redraws = 0;
+            for (let t = DAY_START; t < DAY_START + DAY; ++redraws) {
+                const base = baseOf(view, motion, t, w, h, cameraAt).ms;
+                t += marker ? pacing.issMarkerIntervalMs(args(cameraAt, t, w, h, { baseMs: base })) : base;
+            }
+            r[marker ? "with" : "without"] = redraws / minutes;
+        }
+    }
+    return r;
+}
+
+for (const view of ["wholeEarth", "closeUp", "horizon", "earthMoon"]) {
+    for (const [screen, w, h] of [LANDSCAPE, PORTRAIT]) {
+        for (const motion of view === "earthMoon" ? ["fixed"] : ["fixed", "orbit", "sun"]) {
+            const name = `${view} ${screen} ${motion}`;
+            test("iss day " + name, () => {
+                const r = dayOf(view, motion, w, h), f = (x) => (Number.isNaN(x) ? "–" : x >= 100 ? x.toFixed(0) : x.toFixed(1));
+                console.log(`iss day ${name}: shown ${(100 * r.shown).toFixed(2)} %, up to ${r.fastest.toFixed(2)} px/s; redraws a minute without it `
+                    + `${f(r.day)} by day, ${f(r.night)} by night, ${r.without.toFixed(2)} in the mean; with it ${r.with.toFixed(2)}, `
+                    + `at most ${r.most === null ? "–" : f(r.most)} while shown`);
+                const [mean, most, fastest] = DAY_BOUNDS[name];
+                assert.ok(r.with >= r.without - 0.01 && r.with <= mean, "mean " + r.with);
+                assert.ok(most === null ? r.most === null : r.most <= most, "most " + r.most);
+                assert.ok(r.fastest <= fastest, "fastest " + r.fastest);
+            });
+        }
+    }
+}
+
+// --- Inputs and clock -----------------------------------------------------------------------------------
+
+test("input checks", () => {
+    const [, w, h] = LANDSCAPE, cameraAt = cameraOf("wholeEarth", "fixed", w, h);
+    const bad = (extra) => () => pacing.issMarkerIntervalMs(args(cameraAt, DAY_START, w, h, extra));
+    assert.doesNotThrow(bad({}));
+    for (const extra of [{ orbit: null }, { orbit: undefined }, { timeMs: NaN }, { cameraAt: null }, { cameraAt: () => null }, { pixelWidth: NaN },
+        { pixelScale: "2" }, { baseMs: NaN }, { maxFps: undefined }, { timeScale: NaN }, { rule: null }, { rule: { thresholdPx: 4 } },
+        { rule: { thresholdPx: 4, stepMs: 1000, searchSteps: 0 } }])
+        assert.throws(bad(extra), TypeError, JSON.stringify(extra));
+    for (const extra of [{ pixelWidth: 0 }, { pixelHeight: -1 }, { pixelScale: 0 }, { baseMs: 0 }, { maxFps: 0 }, { rule: { thresholdPx: 0, stepMs: 1000, searchSteps: 8 } }])
+        assert.throws(bad(extra), RangeError, JSON.stringify(extra));
+    assert.throws(() => pacing.issMarkerPxPerSec(speedArgs(cameraAt, NaN, w, h)), TypeError);
+    assert.deepEqual(pacing.ISS_PACING, { thresholdPx: 4, stepMs: 1000, searchSteps: 8 });
+    assert.ok(Object.isFrozen(pacing.ISS_PACING));
+});
+
+test("no function of the section reads the clock", () => {
+    const [, w, h] = LANDSCAPE, cameraAt = cameraOf("wholeEarth", "fixed", w, h);
+    const hidden = find(cameraAt, w, h, DAY_START, 60000, false), shown = find(cameraAt, w, h, DAY_START, 60000);
+    const run = () => [hidden, shown].map((t) => pacing.issMarkerTerm(args(cameraAt, t, w, h)));
+    const expected = run(), RealDate = globalThis.Date, realNow = RealDate.now;
+    class ClocklessDate extends RealDate {
+        constructor(...a) {
+            if (a.length === 0)
+                throw new Error("the clock was read (new Date())");
+            super(...a);
+        }
+        static now() {
+            throw new Error("the clock was read (Date.now())");
+        }
+    }
+    try {
+        globalThis.Date = ClocklessDate;
+        RealDate.now = ClocklessDate.now;
+        assert.deepEqual(run(), expected);
+    } finally {
+        globalThis.Date = RealDate;
+        RealDate.now = realNow;
+    }
+});

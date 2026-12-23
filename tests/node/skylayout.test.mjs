@@ -253,6 +253,52 @@ test("(e4) an item without offset lays out exactly as before", () => {
     assert.ok(Math.abs(scaled.x - (400 + 2 * layout.OBJECT_TEXT_OFFSET)) < 1e-9);
 });
 
+test("(e5) taken boxes hide the texts that overlap them, bodies' names too, and nothing else", () => {
+    // A name, an object text and a body's name, far apart; their padded boxes.
+    const items = [
+        nameItem("name", anchorAt(SYNTHETIC, 300, 150), 10),
+        Object.assign(nameItem("object", anchorAt(SYNTHETIC, 960, 100), 15), { centre: false, kind: "object" }),
+        layout.bodyTextItems([Object.assign({ id: "moon", shown: true, offsetPx: 0 }, anchorAt(SYNTHETIC, 1500, 150))], null, 1)[0],
+    ];
+    const widths = [60, 50, 30], free = layout.layoutLabels(items, widths, SYNTHETIC);
+    assert.ok(free.every((b) => b.show));
+    const padded = (b) => [b.x - layout.LABEL_PAD_X, b.y - layout.LABEL_PAD_Y, b.x + b.w + layout.LABEL_PAD_X, b.y + b.h + layout.LABEL_PAD_Y];
+    free.forEach((own, i) => {
+        const [x0, y0, x1, y1] = padded(own);
+        // Boxes of 20 × 20 at each side, 0.01 px into the padded box or beside it.
+        for (const [d, hidden] of [[0.01, true], [-0.01, false]]) {
+            for (const box of [[x1 - d, y0, x1 + 20, y1], [x0 - 20, y0, x0 + d, y1], [x0, y0 - 20, x1, y0 + d], [x0, y1 - d, x1, y1 + 20]]) {
+                const placed = layout.layoutLabels(items, widths, SYNTHETIC, [box]);
+                placed.forEach((b, k) => {
+                    assert.equal(b.show, !(hidden && k === i), `${items[k].id} beside ${items[i].id}, ${d} px`);
+                    assert.equal(b.reason, hidden && k === i ? "overlap" : null);
+                    assert.deepEqual([b.x, b.y, b.w, b.h], [free[k].x, free[k].y, free[k].w, free[k].h]);
+                });
+            }
+        }
+    });
+});
+
+test("(e6) a text that a taken box hides leaves its place to the next one", () => {
+    const items = [nameItem("first", anchorAt(SYNTHETIC, 300, 150), 10), nameItem("second", anchorAt(SYNTHETIC, 300, 150), 20)];
+    // The first is wider than the second: the box lies over its right end only.
+    const widths = [100, 40], alone = layout.layoutLabels(items, widths, SYNTHETIC);
+    assert.deepEqual(alone.map((b) => b.reason), [null, "overlap"]);
+    const end = alone[0].x + alone[0].w;
+    const placed = layout.layoutLabels(items, widths, SYNTHETIC, [[end - 5, alone[0].y, end + 20, alone[0].y + 10]]);
+    assert.deepEqual(placed.map((b) => b.reason), ["overlap", null]);
+});
+
+test("(e7) no taken box changes nothing, and one leaves the symbols alone", () => {
+    for (const { c, m } of results) {
+        const items = layout.textItems(NAMES, DSO, null), widths = items.map((it) => widthOf(it.kind, displayed(it), c.scale));
+        assert.deepEqual(layout.layoutLabels(items, widths, viewOf(c), []), m.placed, c.tag);
+        const all = layout.layoutLabels(items, widths, viewOf(c), [[0, 0, c.width, c.height]]);
+        assert.equal(all.filter((b) => b.show).length, 0, c.tag);
+        assert.deepEqual(layout.symbolPlacements(DSO, viewOf(c)), m.symbols, c.tag);
+    }
+});
+
 test("(f) opacity: k = 0.5 + 0.5 · dark, lines 0.34 · k", () => {
     assert.equal(layout.labelOpacity(0), 0.5);
     assert.equal(layout.labelOpacity(1), 1);
@@ -310,6 +356,8 @@ test("(h) invalid inputs throw TypeError; no function reads the clock", () => {
         assert.throws(() => layout.symbolPlacements(DSO, view), TypeError);
     }
     assert.throws(() => layout.layoutLabels(items, [NaN], good), TypeError);
+    for (const taken of [null, {}, [[0, 0, 10]], [[0, 0, 10, NaN]], [[0, 0, Infinity, 10]], [null], ["0,0,1,1"]])
+        assert.throws(() => layout.layoutLabels(items, [10], good, taken), TypeError);
 
     const run = () => {
         const c = CASES[0];

@@ -18,7 +18,8 @@ Two files implement it:
 
 A view takes part while the Earth is the body shown, in every view of it, and `EarthView`'s `iss` or
 `issWanted` is on. Both are off by default and the wallpaper sets neither, so the installed wallpaper
-makes no request to CelesTrak, and nothing is drawn from the elements.
+makes no request to CelesTrak and shows no station. With `iss` on, the view draws the station's marker,
+label and path from the elements ([renderer.md](renderer.md#the-space-stations-marker-label-and-path)).
 
 ## The file
 

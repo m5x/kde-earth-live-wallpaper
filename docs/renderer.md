@@ -48,7 +48,7 @@ body on its own item ([Other bodies](#other-bodies)).
 - `RedrawScheduler { objectName: "redrawScheduler" }`, a non-visual item without size that supplies
   the time and camera ([pacing.md](pacing.md));
 - `IssOrbit { objectName: "issOrbit" }`, a non-visual item without size that holds the ISS's elements
-  while they are wanted ([iss-data.md](iss-data.md)); nothing is drawn from them;
+  while they are wanted ([iss-data.md](iss-data.md));
 - `Loader { objectName: "nightSkyLoader" }` above `earthEffect`, active while the night sky is on as
   of the scheduler's last update, which loads `NightSky { objectName: "nightSky" }`; that holds
   `MilkyWay { objectName: "milkyWay" }` with the invisible Milky Way map `Image`
@@ -57,13 +57,17 @@ body on its own item ([Other bodies](#other-bodies)).
   `StarField { objectName: "starField" }` with the invisible star table `Image`
   (`"starTableImage"`) and the two star meshes, `ShaderEffect`s `"starMesh0"` and `"starMesh1"`
   ([Night sky](#night-sky));
+- `Loader { objectName: "issLayerLoader" }` above the night sky and the Earth & Moon view's Moon, active
+  while the space station is to be shown, which loads `IssLayer { objectName: "issLayer" }` with the
+  `ShaderEffect`s `"issPath"` and `"issMarker"` and the `Text` `"issLabel"`
+  ([The space station's marker, label and path](#the-space-stations-marker-label-and-path));
 - `ShaderEffect { objectName: "bodyEffect" }` above the night sky, with `blending: true`, which draws
   another body, its halo and Saturn's rings; hidden while the Earth is shown
   ([Other bodies](#other-bodies)).
 
-The globe needs no mesh: `earthEffect` is a plain quad. The star field uses a `GridMesh`, the only
-mesh of the view. There is no depth buffer, no MSAA, no `ShaderEffectSource`, no `layer` and no
-other render target. The effect is visible only when all three textures are loaded (`Image.Ready`), the cloud
+The globe needs no mesh: `earthEffect` is a plain quad. The star field, the constellation figures and
+the space station's path use a `GridMesh` each. There is no depth buffer, no MSAA, no
+`ShaderEffectSource`, no `layer` and no other render target. The effect is visible only when all three textures are loaded (`Image.Ready`), the cloud
 layer has been complete (a cloud map is shown, or the cloud mode is `off`) once since the start and
 again since the last return to the Earth from another body, and the globe is on screen; until then the
 item shows only its black background, so no half-shaded globe and no globe without its clouds ever
@@ -1158,7 +1162,10 @@ the sky matrix, the label scale and each `Text`'s `implicitWidth`:
   that is the view ray of the left end, the middle or the right end of the padded box's middle line hits
   upstream's sphere of radius² 1.03 (`b < 0` and `b² − (|P|² − 1.03) > 0` with the unit ray and the
   camera position `P`); its padded box overlaps one already taken. Otherwise it shows and takes its
-  padded box.
+  padded box. The box around the [space station's marker and label](#the-space-stations-marker-label-and-path),
+  while they are shown, is taken before any text (`layoutLabels`' argument `taken`): constellation names,
+  object texts and the names of the Moon and the planets give way to it, and a text whose rival gives way
+  can take its place.
 - Symbols have no overlap rule. A symbol shows when its object is in front of the camera, its box
   meets the item and none of the box's four corners and its centre lies on the solid Earth (radius²
   1). This is the one deviation from upstream, which depth-tests its symbol quads and so cuts a symbol
@@ -1207,6 +1214,66 @@ out once per redraw.
   falls by 2.01.
 - Name texts have `font.pixelSize` 10 at `sizeScale` 1 and 19 at 2, widths grow by 1.92 (median), the
   symbol boxes from 15 to 30 pixels; at `sizeScale` 2 the open-cluster circle shows 14 separate dashes.
+
+## The space station's marker, label and path
+
+With `EarthView.iss` on (off by default; the wallpaper does not set it), the International Space Station
+is drawn over every Earth view and over Earth & Moon as Earth Now draws it (`web/iss.js` lines 29–62 and
+`placeIssLabel` in `web/index.html`): a marker at its place, the label "ISS" beside it and, with
+`issPath` (on by default), its path from 45 minutes back to 95 minutes ahead. Where the station is comes
+from [iss.md](iss.md), its elements from [iss-data.md](iss-data.md).
+
+**When it exists.** Each scheduler update takes the orbit to show, after it has committed new elements:
+`iss.mjs` `usableOrbit(issElements, timeMs)` while `iss` is on, the Earth is the body drawn and the
+globe's maps are loaded (`texturesReady`), otherwise `null`. Elements more than 14 days from the instant
+give `null` too, and `issWanted` alone draws nothing. `issLayerLoader` holds `IssLayer.qml` only while
+there is an orbit; without one no item, mesh, text or texture of it exists. The item draws above the
+night sky and the Earth & Moon view's Moon, and below the [info line](pacing.md#info-line).
+
+**Updates.** `IssLayer.update()` is the only place that changes what is drawn. `EarthView` calls it in
+each scheduler update, before the night sky's, so that the names of the sky give way to the marker of the
+same instant ([Constellations and deep-sky objects](#constellations-and-deep-sky-objects), Layout). It
+has no timer, animation, clock read or change handler; the marker's motion is a term of the [redraw
+interval](pacing.md#the-iss-markers-term). During a camera flight marker and path follow the flying camera.
+
+**The marker** (`shaders/issmarker.frag`): a square of 16 logical pixels around the station's place,
+colour (1, 0.86, 0.55), added to the picture. The core falls from full at 0.12 to nothing at 0.40 of the
+half side, and a ring stands at 0.78 with 45 % of the brightness. Upstream's ring grows and fades all the
+time; this one stands still, so it costs no redraw. The marker is shown while the station is in front of
+the camera, its square meets the frame and the globe does not hide the station's place (`iss.mjs`
+`markerAt`).
+
+**The label:** 11 logical pixels, `Font.DemiBold`, letter spacing 0.88, rgba(255, 232, 190, 0.9) with a
+black outline at 60 % in place of upstream's text shadow. It starts 11 pixels right of the marker's centre.
+Where its text would come nearer than 4 pixels to the right edge it ends 11 pixels left of the centre, and
+vertically it is centred on the marker and kept inside the frame (`iss.mjs` `labelPlace`). Marker, label,
+gaps and line width are logical pixels: `IssLayer.sizeScale` device pixels each, by default the device
+pixel ratio.
+
+**The path** (`shaders/isspath.vert`, `isspath.frag`): one `ShaderEffect` with a `GridMesh` of resolution
+(420, 1), 842 vertices in one draw call.
+
+- **Points:** `iss.mjs` `pathPoints` gives 32 points in the Earth-fixed frame, 140/29 minutes apart, the
+  first and the last one step beyond the drawn ends; they reach the shader as six `matrix4x4` uniforms.
+  Between them runs a Catmull-Rom curve, put back on the interpolated distance from the Earth's centre. It
+  stays within 3.5 km of the propagated orbit (`tests/node/iss.test.mjs`; at most 9.5 km is required). The
+  mesh draws it as 420 straight pieces of 20 s, about 150 km. The path is the way over the turning globe,
+  as the ground sees it, so it does not close.
+- **Line:** half width 0.6 logical pixels, box-filtered, colour (1, 0.85, 0.55), added to the picture, with
+  upstream's brightness: 0.12 rising to 0.37 behind the station, 0.75 falling to 0.225 ahead. Both ends fade
+  over 3 % of the path.
+- **Behind the globe:** where a point lies beyond the nearest approach of its line of sight to the Earth's
+  centre, it is drawn only as far as that approach clears the globe: nothing at 1.000 Earth radii, full at
+  1.004. A line of sight that leads away from the Earth hides nothing, so a camera below the station's
+  height sees the path pass above it.
+- **Across the camera's plane:** the vertex stage hands the depth on as `w`, and the ribbon's width and
+  direction are set in homogeneous coordinates. A piece with one end behind the camera is clipped at the
+  camera's plane and keeps its width up to the frame's edge, and the points are interpolated in space.
+
+**Cost.** The path has 842 vertices and 844 indices; at 1920×1080 it lights 4,900 to 5,100 pixels in Whole
+Earth and at most 7,400 in the views and instants of the render tests. Memory: [Textures](#textures). An
+update of the layer takes 0.4 ms with the marker shown and 0.3 ms with it hidden in Whole Earth, 0.7 and
+0.4 ms in Earth & Moon (Qt's JavaScript engine, mean of 200, `tests/pacing/tst_issmarker.qml`).
 
 ## Other bodies
 
@@ -1488,8 +1555,11 @@ so its GLSL 100 es variant carries `GL_EXT_shader_texture_lod`, as `earth.frag`'
 
 `tools/build.sh` compiles every shader to SPIR-V, GLSL 150, GLSL 120 and GLSL 100 es; the star
 field's vertex shader `shaders/stars.vert` is compiled with `-b` (the batchable variant Qt Quick needs
-for vertex shaders), and so is the constellation figures' `shaders/skylines.vert`, with
-`shaders/skylines.frag`. The star field and the figure lines read their tables in the vertex stage, so
+for vertex shaders), and so are the constellation figures' `shaders/skylines.vert`, with
+`shaders/skylines.frag`, and the [space station's path](#the-space-stations-marker-label-and-path)
+`shaders/isspath.vert`, with `shaders/isspath.frag`; `shaders/issmarker.frag` draws the station's marker
+with the default vertex stage. The path's stages and the marker read no texture and have no variants.
+The star field and the figure lines read their tables in the vertex stage, so
 they need vertex texture fetch: OpenGL 3.0 and later and OpenGL ES 3.0 require at least 16 vertex texture units, while an
 OpenGL 2.x or OpenGL ES 2.0 context may offer none. `textureLod` in
 a fragment shader becomes `texture2DLod` with `GL_ARB_shader_texture_lod` in the GLSL 120 variant
@@ -1868,12 +1938,42 @@ and the Earth's dummy texture held:
 | Earth & Moon view, largest (above: 121166280) | 121477576 (121.5 MB) | 121788872 (121.8 MB) |
 
 Every case is within its budget except the commit peak of the largest close-view total, 155.3 MB,
-above the 155 MB budget by 0.28 MB until the next frame. The close views keep 0.03 MB (33528 bytes),
-the views up to zoom 1.5 and the Earth & Moon view at least 3.5 MB (3.2 MB during a commit). The cloud
+above the 155 MB budget by 0.28 MB until the next frame. The close views keep 0.03 MB (33528 bytes; 13354
+with the space station, below), the views up to zoom 1.5 and the Earth & Moon view at least 3.5 MB (3.2 MB
+during a commit). The cloud
 swap peaks above are 0.31 MB higher while a grid is committed (123.5 MB, 125.0 MB and 126.4 MB for the
 three peaks with every dummy texture held). In main memory each view keeps its own decoded copy of the
 committed picture, 311296 bytes, and a second one while a new picture is loaded and not yet committed;
 a released one is freed at once.
+
+The [space station](#the-space-stations-marker-label-and-path) adds, while it is shown (the installed wallpaper does
+not switch it on):
+
+| Station item | Size | Bytes |
+|---|---|---|
+| Path mesh, vertices and indices | 842 and 844 | 13472 + 1688 (0.02 MB) |
+| The label's glyphs | 46×109, one byte per texel, 1 level | 5014 (0.01 MB) |
+| Marker, label and path, per screen | | 20174 (0.02 MB) |
+
+Measured with apitrace traces on llvmpipe of Close-up at 3840×2160 and 2160×3840 (2026-12-22 16:31 UTC, 50.09° N
+14.40° E, the marker in view) with the station off and on, and of Whole Earth: the two buffers and one glyph texture
+are all that the station adds. The path and the marker sample no texture, so they create no dummy texture, and
+nothing enters or creates a texture atlas. The glyph texture is 46×109 texels in the four runs of Close-up and 71×55 in
+Whole Earth. With the constellations on (three runs each with the station off and on) there is no texture of its
+own: the label has the weight of the constellations' names, and its letters lie in their glyph texture,
+whose size varies more between runs than two letters add. The totals below count the 5014 bytes all the
+same. With the station off nothing of this is allocated. The totals per screen with every dummy texture held:
+
+| Case | With the station | From an aurora commit to the next frame |
+|---|---|---|
+| Night sky off, bundled or 2048×1024 live map, a grid committed (above: 112224944) | 112245118 (112.2 MB) | 112556414 (112.6 MB) |
+| Largest total of views up to zoom 1.5 (above: 121412040) | 121432214 (121.4 MB) | 121743510 (121.7 MB) |
+| Largest total of close views (above: 154966472) | 154986646 (155.0 MB) | 155297942 (155.3 MB) |
+| Earth & Moon view, largest (above: 121477576) | 121497750 (121.5 MB) | 121809046 (121.8 MB) |
+
+The largest total of the close views is within the 155 MB budget by 13354 bytes, the views up to zoom 1.5
+within the 125 MB budget by 3.6 MB and Earth & Moon by 3.5 MB; the commit peak of the close views is above
+their budget with and without the station. The cloud swap peaks above are 0.02 MB higher.
 
 **The texture atlas.** Qt Quick puts the picture of an `Image` into a texture atlas of the window when
 both of the picture's sides are below half the atlas's longer side, whether or not the `Image` has
@@ -2139,6 +2239,44 @@ portrait frame shows neither a lit limb pixel nor the seam meridians) and a day 
 The reference case `aurora-whole-earth-night` (whole-Earth night with the strong grid at 320×180 and
 180×320) is compared like the others. The 4K grabs of whole-Earth night and Horizon night with the
 strong grid are saved in `build/render/aurora-4k/` (not compared) for viewing on the 4K screens.
+
+`tests/render/tst_iss.qml` asserts the [space station's marker, label and path](#the-space-stations-marker-label-and-path)
+in 1920×1080 and 1080×1920 frames on the uniform fixture maps, over 50.09° N 14.40° E, with a real element set
+(epoch 2026-12-22 13:02 UTC) through `issElementsOverride`, a frozen clock and the night sky, the clouds,
+the auroras and the solar eclipse off unless a case needs them. Each case switches inputs on one view and
+compares its grabs:
+
+- **Views:** the six Earth views and Earth & Moon, each at the first instant in two days with the station
+  in front of the globe and at the first with it behind. In front, the light the marker adds has its centre
+  within 1 pixel of the station's place projected with `camera.mjs` (measured at most 0.09). Behind,
+  nothing changes within 40 × 30 pixels of the place, and marker and label are hidden. Horizon in
+  landscape never has the station in front.
+- **Path:** switching `issPath` on changes only pixels within 3 pixels of the projected visible curve, and
+  none at points the globe hides that lie more than 12 pixels from a visible one; at least 97 % of the
+  curve's visible points outside its faded ends are drawn (measured at least 99.6 %).
+- **Across the camera's plane:** the same for Horizon and for a camera inside the station's shell (zoom
+  12, pitch 75) at the instants at which the path passes them nearest, and for a level camera 25 km below
+  the path, over which it runs into the picture.
+- **Label:** in Close-up it stands 11 pixels right of a marker 50 to 70 pixels from the right edge and 11
+  pixels left of one within 30 pixels of it; with the marker's centre 3 pixels above the frame or below it, it lies on
+  that edge. It never leaves the frame, and no pixel outside the boxes of marker and label changes.
+- **Size:** `IssLayer.sizeScale` 2 doubles marker, font, spacing, gap, line width and taken box, and the
+  light the path adds.
+- **Names:** at 2026-12-24 18:08:30 UTC the station lies on the name of Centaurus: the name is hidden, the
+  other five shown names stay, and it returns with the station switched off.
+- **Nothing:** with `iss` off, `issWanted` alone, unusable elements, elements more than 14 days before or
+  after the instant, on Mars and with the Sun, there is no `IssLayer` and the grab equals the one with
+  the station off; back on the Earth the picture is the one before. No `IssLayer` exists before the
+  globe's maps are loaded, and no orbit is requested.
+
+The reference cases, at 960×540 and 540×960 with the shipped maps, the bundled clouds and the night sky on:
+
+| Case | View, instant (UTC) | Shows |
+|---|---|---|
+| `iss-whole-earth-day` | Whole Earth, 2026-12-23 09:46 | the station over the Sahara by day |
+| `iss-whole-earth-night` | Whole Earth, 2026-12-23 04:57 | the station over Europe by night |
+| `iss-close-up` | Close-up, 2026-12-22 16:31 | the station above the horizon's top |
+| `iss-earth-moon` | Earth & Moon, 2026-12-30 02:02 | the small globe with the station and the half Moon |
 
 `tests/render/tst_starfield.qml` asserts the [star field](#night-sky) in a 960×540 landscape and a
 540×960 portrait frame with the real textures, the cloud mode `off`, `motion: "fixed"` and a frozen

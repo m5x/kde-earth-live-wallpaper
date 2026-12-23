@@ -5,15 +5,19 @@ its two cameras are placed, and when it can next be seen from a place. The decis
 are in [decisions.md](decisions.md#iss); the modules' functions, fixture and tests are in
 [development.md](development.md#iss-modules).
 
-The wallpaper draws no station, offers no ISS setting and requests no orbit. `EarthView` can fetch and hold
-the station's current elements, off by default; how is in [iss-data.md](iss-data.md), and its request agent
-uses `parseCsv` alone. These modules hold the mathematics:
+The station is not switched on in the wallpaper: it offers no ISS setting, draws no station and requests no
+orbit. `EarthView` can do both with its input `iss`, off by default: it fetches and holds the station's
+current elements ([iss-data.md](iss-data.md)) and draws the station's [marker, label and
+path](#marker-label-and-path). These modules hold the mathematics:
 
 - `package/contents/ui/sgp4.mjs`: from an element set to the position in space (SGP4), and the reader
   of CelesTrak's CSV answer.
-- `package/contents/ui/iss.mjs`: the station's place over the Earth and on the map, its light, the
-  cameras of the two ISS views, the fallback orbit and the age limit.
-- `package/contents/ui/isspasses.mjs`: the next visible pass over a place.
+- `package/contents/ui/iss.mjs`: the station's place over the Earth and on the map, its light, the places
+  of its marker, label and path, the cameras of the two ISS views, the fallback orbit and the age limit.
+- `package/contents/ui/isspasses.mjs`: the next visible pass over a place. Nothing uses it.
+
+The request agent uses `parseCsv`, `EarthView` `usableOrbit`, `IssLayer.qml` and `pacing.mjs` the marker's
+place, and `IssLayer.qml` the label's place and the path's points.
 
 ## Frames
 
@@ -82,6 +86,16 @@ The age limit does not apply to it, and a release does not need to refresh it.
 The Earth's shadow is a cylinder of one Earth radius behind the Earth with a soft edge from 0.996 to
 1.004 radii (`sunlit`, upstream's rule). `hiddenByGlobe` tells whether the globe, a sphere of radius 1,
 stands between the camera and a point.
+
+## Marker, label and path
+
+In every Earth view and in Earth & Moon a small marker with the word "ISS" stands at the station's place,
+and a thin line shows its way over the turning Earth from 45 minutes back to 95 minutes ahead: about one and
+a half revolutions. The line is a curve through 32 points; it stays within 3.5 km of the propagated orbit.
+All three are hidden behind the globe, and nothing is shown on another body or with elements more than 14
+days from the instant shown. How they are drawn is in
+[renderer.md](renderer.md#the-space-stations-marker-label-and-path). While the marker is in view, the
+picture is redrawn each time it has moved 4 logical pixels: [pacing.md](pacing.md#the-iss-markers-term).
 
 ## Cameras
 

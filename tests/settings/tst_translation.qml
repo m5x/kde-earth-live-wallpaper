@@ -5,7 +5,8 @@
 // one run that every visible text of the settings page and of the info line goes through the
 // domain, that the template extraction finds the qualified tr.i18nc(...) calls, and that numbers,
 // dates and coordinates follow the system locale; and that every constellation name and common
-// name of the night sky (SkyNames.qml) goes through the domain while designations do not; with
+// name of the night sky (SkyNames.qml) and the label of the space station's marker (IssLayer.qml) go
+// through the domain while designations do not; with
 // another body shown, the page's body texts and the info line's body items too. Any
 // warning fails a test.
 import QtQuick
@@ -254,6 +255,12 @@ Item {
             verify(template.indexOf("msgctxt \"@info the shown body stands almost exactly between the Earth and the Sun, %1 the lit percentage of its disc\"\n"
                 + "msgid \"almost exactly between the Earth and the Sun – we see its night side (%1 % lit)\"") >= 0,
                 "the template holds the night-side note");
+            // The label of the space station's marker, which IssLayer.qml shows from the domain.
+            verify(xhr.responseText.indexOf("msgctxt \"@info label of the International Space Station's marker\"\nmsgid \"ISS\"") >= 0,
+                "the template holds the station's label");
+            const layerComponent = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/IssLayer.qml"));
+            compare(layerComponent.status, Component.Ready, layerComponent.errorString());
+            compare(findChild(createTemporaryObject(layerComponent, root), "issLabel").text, "⟦ISS⟧");
         }
     
         // The night sky's names. Like the info line, SkyNames.qml and SkyLabels.qml run here without a

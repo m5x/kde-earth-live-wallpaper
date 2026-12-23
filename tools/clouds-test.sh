@@ -32,6 +32,9 @@ fail() {
 [ -f build/package/contents/ui/EarthView.qml ] ||
     fail "build/package is missing; run tools/build.sh first"
 
+[ -f "${EARTHLIVE_KI18N_QML_LIBRARY:-}" ] ||
+    fail "EARTHLIVE_KI18N_QML_LIBRARY does not name KI18n's QML library; run in the dev shell"
+
 . tools/scratch-env.sh
 earthlive_scratch_env build/scratch/clouds
 
@@ -106,7 +109,10 @@ xvfb-run --auto-display --error-file=>(cat >"$xvfb_log") bash -c '
     fi
     echo "clouds-test: display $DISPLAY"
     glxinfo -B | grep -E "OpenGL (renderer|version) string"
-    qmltestrunner -input "$1"
+    # KI18n'"'"'s QML library is preloaded, so it starts on the main thread as in the Plasma
+    # hosts, which link it; loaded lazily by the QML type loader it warns about its event filter
+    # (the label of the space station'"'"'s marker is a message).
+    LD_PRELOAD="$EARTHLIVE_KI18N_QML_LIBRARY" qmltestrunner -input "$1"
 ' clouds "$test_dir" >"$log" 2>&1 || status=$?
 # Let the log pipe drain; it closes once Xvfb has exited.
 wait "$!" || true

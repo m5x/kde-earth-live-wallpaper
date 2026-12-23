@@ -4,7 +4,8 @@
 // names, object texts, names of the Moon and the planets and object symbols show and where, for a
 // camera, an item size and the sky matrix of an instant (sky.mjs skyMatrix). SkyLabels.qml calls
 // it once per scheduler update. The bodies' names are this port's addition: they take the object
-// texts' rules and tint and win every overlap.
+// texts' rules and tint and win every overlap with another text of the sky. Boxes that something else
+// has taken (the space station's marker and label, IssLayer.qml) come before every text.
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006, web/index.html lines 1701–1811, buildSkyLabels and
@@ -64,7 +65,7 @@ export const ORDER_PER_RANK = 10;
 export const ORDER_NAMED_OBJECT = 15;
 export const ORDER_DESIGNATION_OBJECT = 35;
 export const ORDER_PER_MAGNITUDE = 0.1;
-/** Priority of the names of the Moon and the planets: below every constellation rank, so they win overlaps. */
+/** Priority of the names of the Moon and the planets: below every constellation rank, so they win overlaps with other sky texts. */
 export const ORDER_BODY = 0;
 /** Priority step between the bodies' names, in the order of their anchors. */
 export const ORDER_PER_BODY = 0.1;
@@ -256,12 +257,24 @@ export function bodyTextItems(anchors, translations, scale) {
     return out;
 }
 
+/** Checks a list of boxes [x0, y0, x1, y1]. */
+function checkBoxes(boxes) {
+    if (!Array.isArray(boxes))
+        throw new TypeError("taken must be a list of boxes [x0, y0, x1, y1]");
+    boxes.forEach((box, i) => {
+        if (!Array.isArray(box) || box.length !== 4)
+            throw new TypeError("taken[" + i + "] must be a box [x0, y0, x1, y1]");
+        box.forEach((v) => finite("taken[" + i + "]", v));
+    });
+}
+
 // --- Layout -----------------------------------------------------------------------------
 
 /**
  * Which texts show and where. items: textItems(); widths: the drawn width of each item's text
  * (item pixels, same order); view: { camera (camera.mjs parameters), width, height (item
- * pixels), skyMatrix (sky.mjs skyMatrix), scale (the label scale) }.
+ * pixels), skyMatrix (sky.mjs skyMatrix), scale (the label scale) }; taken: boxes [x0, y0, x1, y1]
+ * (item pixels) that are taken before any text, none when left out.
  *
  * An item that is not centred starts OBJECT_TEXT_OFFSET · scale right of its anchor, or its own
  * `offset` (item pixels) when it has one (bodyTextItems).
@@ -274,8 +287,9 @@ export function bodyTextItems(anchors, translations, scale) {
  * EARTH_LABEL_RADIUS2) or "overlap" (the padded box overlaps one already taken). A shown text
  * takes its padded box; reason is null.
  */
-export function layoutLabels(items, widths, view) {
+export function layoutLabels(items, widths, view, taken = []) {
     checkView(view);
+    checkBoxes(taken);
     const s = view.scale, W = view.width, H = view.height;
     const proj = projection(view);
     const h = LABEL_HEIGHT * s, padX = LABEL_PAD_X * s, padY = LABEL_PAD_Y * s;
@@ -287,7 +301,7 @@ export function layoutLabels(items, widths, view) {
     }
     const order = items.map((it, i) => i);
     order.sort((i, j) => items[i].order - items[j].order || i - j);
-    const taken = [];
+    const boxes = taken.slice();
     for (const i of order) {
         const it = items[i], box = out[i];
         if (it.shown === false) {
@@ -311,11 +325,11 @@ export function layoutLabels(items, widths, view) {
             box.reason = "earth";
             continue;
         }
-        if (taken.some((t) => x0 < t[2] && x1 > t[0] && y0 < t[3] && y1 > t[1])) {
+        if (boxes.some((t) => x0 < t[2] && x1 > t[0] && y0 < t[3] && y1 > t[1])) {
             box.reason = "overlap";
             continue;
         }
-        taken.push([x0, y0, x1, y1]);
+        boxes.push([x0, y0, x1, y1]);
         box.show = true;
         box.reason = null;
     }

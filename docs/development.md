@@ -56,7 +56,7 @@ Every change must pass the gate. Its steps:
   the installed package lists the plugin and contains the metadata, the configuration schema
   (`contents/config/main.xml`), the QML files (`main.qml`, `WallpaperView.qml`, `EarthView.qml`,
   `RedrawScheduler.qml`, `CloudLayer.qml`, `SunImageLayer.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
-  `IssOrbit.qml`, `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
+  `IssOrbit.qml`, `IssLayer.qml`, `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
   `SkyLabels.qml`, `SkyBodies.qml`, `SkyBodyNames.qml`), the settings page (`config.qml` and the six
   section files in `contents/ui/settings/`), the astronomy, sky, sky-layout, sky-bodies, shadow,
   Earth & Moon, ISS (`sgp4.mjs`, `iss.mjs`, `isspasses.mjs`, `issorbit.mjs`), body-look, camera, pacing, clouds,
@@ -98,8 +98,8 @@ end even when another one fails; the gate then exits non-zero with
 with `gate: PASS (<seconds>s)`. An interrupt or termination of the gate stops every running step
 together with everything it started (X servers, test runners, the loopback server): each step runs
 in its own process group, and the gate signals the groups. On this project's 16-CPU development host,
-with other work running on it, the gate measured 370 s; the render step (e) takes nearly all of it, and
-steps (h) and (i) 200 s and 227 s.
+with other work running on it, the gate measured 361 s; the render step (e) takes nearly all of it, and
+steps (h) and (i) 194 s and 233 s.
 
 A single step runs alone with its own command in the dev shell (for (b) to (d), the commands in the
 list above); every step but (c), (f) and (g) needs `build/package` from `tools/build.sh` first:
@@ -133,8 +133,9 @@ creates a `WallpaperView` pins `Auroras: false` in its configuration or points
 `tests/settings/tst_settingspage.qml` use the refused port `http://127.0.0.1:9/…`,
 `tests/clouds/tst_aurorawallpaper.qml` the loopback server). No test reaches `celestrak.org`: the orbit
 agent's Node tests use 127.0.0.1 URLs and answer them themselves, `EarthView`'s `iss` and `issWanted` are
-off by default and `WallpaperView` sets neither, and the only views that turn them on, those of
-`tests/clouds/tst_iss.qml`, have `issUrl` on the loopback server or on a refused loopback port.
+off by default and `WallpaperView` sets neither, and the views that turn them on have `issUrl` on the
+loopback server (`tests/clouds/tst_iss.qml`) or on a refused loopback port with `issElementsOverride` in
+place of a request (`tests/render/tst_iss.qml`, `tests/pacing/tst_issmarker.qml`).
 
 `nix flake check` runs the same `tools/verify.sh` in the Nix build sandbox (`checks.gate`, whose
 output holds the gate log) and also builds the package (`checks.package`). Unlike the dev shell
@@ -361,6 +362,17 @@ found by the limb rule, as for the live image.
 Its scenarios are listed in [renderer.md](renderer.md#render-tests); its reference cases save
 `build/render/sun-<case>-<orientation>.png`, compared like the others.
 
+`tests/render/tst_iss.qml` asserts the space station's marker, label and path in a window for 1920×1080 and
+1080×1920 frames. It imports `camera.mjs`, `earthmoon.mjs`, `iss.mjs`, `sgp4.mjs` and `issorbit.mjs` from
+the assembled package and takes its elements from `tests/node/fixtures/iss-reference.mjs` (the set with the
+source `celestrak-1.raw`) through `issElementsOverride`, with `issUrl` on the refused port
+`http://127.0.0.1:9/…`. It finds the instants it needs by searching two days of the station's places, computes
+the path's curve itself from `iss.mjs` `pathPoints`, and sets `IssLayer.sizeScale` to stand in for another
+device pixel ratio. Any warning fails it but the one KI18n logs in this harness, which does not preload
+KI18n's library ([Settings page](#settings-page)). Its scenarios are listed in
+[renderer.md](renderer.md#render-tests); its reference cases save
+`build/render/iss-<case>-<orientation>.png` at 960×540 and 540×960, compared like the others.
+
 The script then compares every grab with `tests/render/reference/<case>-<orientation>.png`: the
 sizes must match, and at most 0.5 % of the pixels may differ by more than 2 % in any channel. A
 reference without a grab and a grab without a reference both fail. On failure it leaves a
@@ -372,7 +384,8 @@ To regenerate the references after an intended visual change:
 nix develop --command tools/render-test.sh --update-reference
 ```
 
-This replaces every reference image with the fresh grabs; restore the references of cases whose
+This replaces every reference image with the fresh grabs. To add a new case, run the script without the
+option and copy the new grabs from `build/render/` into `tests/render/reference/`. After an update, restore the references of cases whose
 picture did not change on purpose (`git checkout -- tests/render/reference/<file>`), so their bytes
 stay as they were. Look at each new image before committing it: the globe where the case expects it, terminator and twilight where the Sun puts them, city lights
 only on the night side and fading through the transition without faint-terrain speckle, the glint
@@ -430,7 +443,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
 - `tests/node/pacing.test.mjs` tests `package/contents/ui/pacing.mjs` in Node,
   `tests/node/pacing.sky.test.mjs` its sky section ([pacing.md](pacing.md#sky-motion)) and
   `tests/node/pacing.bodies.test.mjs` its bodies section ([pacing.md](pacing.md#other-bodies)) and
-  `tests/node/pacing.sun.test.mjs` its Sun section ([pacing.md](pacing.md#the-sun)) (gate step (f)); `tests/node/bodylook.test.mjs` tests `package/contents/ui/bodylook.mjs` against
+  `tests/node/pacing.sun.test.mjs` its Sun section ([pacing.md](pacing.md#the-sun)) and
+  `tests/node/pacing.iss.test.mjs` its ISS section ([pacing.md](pacing.md#the-iss-markers-term)) (gate step (f)); `tests/node/bodylook.test.mjs` tests `package/contents/ui/bodylook.mjs` against
   upstream's `planets.js` and `main.swift`.
 - `tools/pacing-test.sh` (gate step (h)) generates its fixtures in `build/pacing/fixtures/` (the
   grey day map, the black night map and the flat normal-specular map of the render tests;
@@ -535,6 +549,13 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `auroraCheckOffsetMs`; every counted or zero-frame window starts after `drainFrames`, and
   `cleanupTestCase` checks that every request of the aurora agent was a `GET` to the loopback
   server.
+- `tests/pacing/tst_issmarker.qml` tests the marker of the space station in the redraw interval
+  ([pacing.md](pacing.md#the-iss-markers-term)): counted updates and frames as the station enters Whole
+  Earth, Close-up and Horizon at both 4K orientations against the rule stepped through the same window,
+  Earth & Moon, two device pixels per logical pixel, no station, one update per change, the pause, Mars
+  and the Sun. Its elements come through `issElementsOverride`, its `issUrl` is the refused port
+  `http://127.0.0.1:9/…`, and every counted or zero-frame window starts after `drainFrames`. It logs
+  what an update of the layer and an evaluation of the term cost in Qt's JavaScript engine.
 - `tests/pacing/tst_skylabels.qml` tests the constellations' cost in updates, layouts and frames: one
   layout per scheduler update in a running night orbit at the night sky's interval, nothing in a
   settled view, switching them on, pausing with them on and switching them off while paused, and no
@@ -628,7 +649,12 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `parseCsv`, in place of a request. The read-only `issElements` changes only with the scheduler's updates
   ([iss-data.md](iss-data.md#tests)). Every test view that turns `iss` or `issWanted` on points `issUrl` at
   127.0.0.1 or sets `issElementsOverride`; `tests/pacing/tst_wallpaperview.qml` checks in
-  `cleanupTestCase` that the wallpaper made no orbit request.
+  `cleanupTestCase` that the wallpaper made no orbit request. With `iss` on and usable elements the view
+  draws the station's marker, label and path, and the marker's motion enters the redraw interval; helpers
+  that assert the globe's own rates leave `iss` at its default. `issPath` (default `true`) switches the
+  path alone. Two inputs of the parts, found by object name, stand in for another device pixel ratio:
+  `sizeScale` of `issLayer` (device pixels per logical pixel of what is drawn) and `issPixelScale` of
+  `redrawScheduler` (of the marker's step); both are the device pixel ratio unless a test sets them.
 - `bandAnimation` (default false) lets the bands of Jupiter and Saturn flow; only the band cases of
   the body tests set it. The flow's phase follows the scheduler's simulated instant, so a pinned
   `clockStart` with `timeScale: 0` pins it.
@@ -769,7 +795,8 @@ The orbit's request policy and its commit are described in [iss-data.md](iss-dat
 `tests/node/issorbit.test.mjs` tests the agent (`package/contents/ui/issorbit.mjs`) in Node (gate step (f))
 with fake views on a simulated clock and logs the largest numbers of requests of its 30-day simulations.
 `tools/clouds-test.sh` (gate step (i)) also runs `tests/clouds/tst_iss.qml`, in the same `qmltestrunner`
-process and against the same loopback server as the live-cloud, Sun image and aurora tests:
+process and against the same loopback server as the live-cloud, Sun image and aurora tests. Its views
+draw the station from the elements they receive ([renderer.md](renderer.md#the-space-stations-marker-label-and-path)):
 
 - The server answers `GET` and `HEAD` `/<prefix>/NORAD/elements/gp.php?<query>` (CelesTrak's path) with
   CelesTrak's headers (`Content-Type: text/plain; charset=UTF-8`, `Vary: Accept-Encoding`, no validators
@@ -912,7 +939,7 @@ Every test calls `failOnWarning` for any message, and the script also fails on a
 log, on a failing or skipped test and on a test file that does not load. Logs, the template and the
 pseudo catalog are kept in `build/settings/`.
 
-The script, `tools/pacing-test.sh` and gate step (g) preload KI18n's QML library (`LD_PRELOAD` with
+The script, `tools/pacing-test.sh`, `tools/clouds-test.sh` and gate step (g) preload KI18n's QML library (`LD_PRELOAD` with
 `EARTHLIVE_KI18N_QML_LIBRARY`). KI18n constructs a static language-change watcher when the library is
 loaded (ki18n `src/i18n-qml/klocalizedqmlcontext.cpp`); `qmltestrunner` loads it lazily on its QML
 type-loader thread, and the first `KI18nContext` then logs `QObject::installEventFilter(): Cannot
@@ -923,8 +950,8 @@ Settings link the library and load it on their main thread at start.
 
 The package ships in English. Every user-visible text of the settings page and the info line (its
 solar- and lunar-eclipse notices and its night-side note near inferior conjunction included), and every
-constellation name and common name of a deep-sky object in the night sky, is a message of the
-translation domain `plasma_wallpaper_io.github.m5x.earthlive`, so a translation is a compiled catalog
+constellation name and common name of a deep-sky object in the night sky and the label of the space
+station's marker, is a message of the translation domain `plasma_wallpaper_io.github.m5x.earthlive`, so a translation is a compiled catalog
 dropped into place, without code changes.
 
 **Domain.** plasmashell loads a wallpaper with a `KLocalizedQmlContext` whose domain is
@@ -1009,6 +1036,10 @@ hand-written `package/contents/ui/BodyNames.qml`, built the same way: `bodies` (
 read through `bodyName(id)` and `placeName(id)` by the Body and Place sections and the info line; no
 other file spells these messages.
 
+**The station's label.** `IssLayer.qml` has its own `KI18nContext` in the package's domain and one message,
+`tr.i18nc("@info label of the International Space Station's marker", "ISS")`, for languages that use
+another abbreviation. A longer text needs no change: the label's place follows its width.
+
 **Numbers, dates and coordinates** follow the system locale through `Qt.locale()`. Measured with
 `qmltestrunner` in the dev shell: numbers follow `LC_NUMERIC` (`LANG=de_DE.UTF-8
 LC_NUMERIC=en_US.UTF-8` gives `1,234.5`), dates `LC_TIME` (`LANG=de_DE.UTF-8 LC_TIME=en_GB.UTF-8` gives
@@ -1049,7 +1080,8 @@ extracted one, and a name the extraction missed would stay untranslated), that `
 the bodies' anchors shows `⟦Moon⟧` in mixed case, that
 `SkyLabels.qml` created without a frame logs no warning, shows `⟦Orion⟧` in capitals and
 `M57 ⟦Ring Nebula⟧`, keeps a designation-only object's bare designation and translates no
-designation. `SkyNames.qml` and `SkyLabels.qml` run there without a Plasma host or wallpaper domain, as
+designation. The template holds the station's label with its context, and `IssLayer.qml` shows `⟦ISS⟧`.
+`SkyNames.qml` and `SkyLabels.qml` run there without a Plasma host or wallpaper domain, as
 in the lock-screen greeter, so the names translate on the lock screen too. This proves the domain, the template's extraction of the qualified calls and the locale
 handling in one run. The test's catalog is a build product in `build/settings/`; the repository holds
 no catalog.
@@ -1916,8 +1948,10 @@ Qt Quick evaluates `earthMoonParams` to Node's values (relative 1e-9, gate step 
 
 `package/contents/ui/sgp4.mjs`, `iss.mjs` and `isspasses.mjs` compute where the International Space
 Station is, how the two ISS views see it and when it can be seen from the ground. What they compute, the
-frames, the accuracy and the age limits are in [iss.md](iss.md). Outside the three only the request agent
-`issorbit.mjs` ([iss-data.md](iss-data.md)) imports one of them, `sgp4.mjs`. They have the [module form](#module-form): `sgp4.mjs` imports nothing, `iss.mjs` imports
+frames, the accuracy and the age limits are in [iss.md](iss.md). Outside the three the request agent
+`issorbit.mjs` ([iss-data.md](iss-data.md)) imports `sgp4.mjs`, and `EarthView.qml`, `IssLayer.qml`
+([renderer.md](renderer.md#the-space-stations-marker-label-and-path)) and `pacing.mjs`
+([pacing.md](pacing.md#the-iss-markers-term)) import `iss.mjs`. They have the [module form](#module-form): `sgp4.mjs` imports nothing, `iss.mjs` imports
 `astronomy.mjs`, `camera.mjs` and `sgp4.mjs`, and `isspasses.mjs` imports `astronomy.mjs` and `iss.mjs`.
 Time arguments are as in the astronomy module ([Time argument](#time-argument)): a `Date` or a finite
 number of milliseconds, anything else throws `TypeError`; no function reads the clock.
@@ -1939,11 +1973,18 @@ raan, ecc, argp, ma, n }`, angles in degrees, `n` in revolutions a day:
 `iss.mjs`, vectors in the Earth-fixed frame in Earth radii:
 
 - `stationAt(orbit, time)`: the true `{ pos, vel }`; `stationShown(orbit, time)`: the same over the
-  globe's maps. Both are `null` for a decayed orbit.
+  globe's maps; `placeShown(orbit, time)`: the place of `stationShown` alone, for callers that need no
+  velocity. All are `null` for a decayed orbit.
 - `geodetic(pos)`: the WGS 84 `{ lat, lon, altKm }`. `WGS84_E2` is the square of the ellipsoid's
   eccentricity.
 - `localFrame(station)`: `{ up, forward, right }`, orthonormal.
 - `sunDirection(time)`, `sunlit(pos, sunDir)` (0 to 1) and `hiddenByGlobe(eye, p)`.
+- `markerAt(orbit, time, camera, width, height, pixelScale)`: the marker's centre `{ x, y, shown }` in a
+  frame of `width` × `height` pixels with `pixelScale` of them to a logical pixel; `pathPoints(orbit,
+  time)`: the path's 32 points as 96 numbers, `null` when the orbit has no position at one of them;
+  `labelPlace(marker, labelWidth, labelHeight, width, height, scale)`: the label's top-left corner and side
+  `{ x, y, flipped }`. `MARKER_PX`, `LABEL_GAP_PX` (logical pixels), `PATH_BACK_MIN`, `PATH_AHEAD_MIN`
+  and `PATH_POINTS` are their constants.
 - `ISS_VIEWS`, keyed by `issChase` and `issAbove`, and `issViewParams(view, station, width, height)`: the
   camera as `camera.mjs` parameters through `paramsFromBasis`. `station` is `stationShown(…)`. A size that
   is not positive and finite stands for 1920 × 1080, as in the Earth & Moon module; an unknown view throws
@@ -2002,14 +2043,19 @@ largest terms of the nutation).
 - `tests/node/sgp4.test.mjs`: the verification cases within 0.001 m, 20 states of NASA's trajectory within
   5 km, the CSV reader and what it refuses, orbits outside the model, a decayed one.
 - `tests/node/iss.test.mjs`: the points under the station within 5 km of Horizons', geodetic places,
-  velocities, the shadow, the globe in front of the station, both cameras over a day on both screens, the
-  fallback orbit over 20 years, the age limit.
+  velocities, the shadow, the globe in front of the station, the marker's place and when it is shown (half
+  a marker over each edge, behind the globe, behind the camera), the label's side and its place at the top
+  and bottom edge, the path's curve within 9.5 km of the propagation at 420 places from 40 instants of a
+  day, both cameras over a day on both screens, the fallback orbit over 20 years, the age limit.
 - `tests/node/isspasses.test.mjs`: the reference passes (ends within 10 s, highest elevation within 1°); the
   first pass against a plain scan of every 5 s all over the Earth, in three seasons, for the station's orbit
   and for the lowest, highest and most eccentric orbits `parseCsv` accepts; a pass in progress, the end of
   the search, places without night, the poles.
 - `tests/qml/tst_iss.qml`: the same references with the same bounds in Qt's JavaScript engine, and Node's
   values of `stationShown`, `geodetic` and `issViewParams` within 1e-9 (gate step (g)).
+- `tests/node/pacing.iss.test.mjs`, `tests/pacing/tst_issmarker.qml` ([Pacing tests](#pacing-tests)) and
+  `tests/render/tst_iss.qml` ([Headless rendering](#headless-rendering)): the marker's pacing, and marker,
+  label and path as drawn.
 
 ## Sky bodies module
 
@@ -2080,14 +2126,16 @@ texts), `bodyTextItems(anchors, translations, scale)` builds one item per body f
 `skybodies.mjs` `bodyLabelAnchors` (`kind` `"body"`, the object texts' tint, priority `ORDER_BODY`
 below every constellation rank, `shown` from the anchor, and `offset`, `OBJECT_TEXT_OFFSET · scale`
 plus the Moon's disc radius; `translations` is `SkyBodyNames.qml`'s `bodies`), `layoutLabels(items,
-widths, view)` gives each its box and whether it shows (or the first rule that hid it: `hidden` for an
+widths, view, taken)` gives each its box and whether it shows (or the first rule that hid it: `hidden` for an
 item with `shown: false`, `behind`, `offscreen`, `earth`, `overlap`; a non-centred item starts its
-`offset`, or `OBJECT_TEXT_OFFSET · scale` without one, right of its anchor), `symbolPlacements(dso,
+`offset`, or `OBJECT_TEXT_OFFSET · scale` without one, right of its anchor; `taken`, empty when left out,
+lists boxes `[x0, y0, x1, y1]` in item pixels that are taken before any text, those of the space station's
+marker and label), `symbolPlacements(dso,
 view)` places the
 symbols, and `labelOpacity(dark)` and `lineOpacity(dark)` give upstream's opacities; `view` is
 `{ camera, width, height, skyMatrix, scale }`. It has the [module form](#module-form), imports
 `camera.mjs` and `astronomy.mjs`, and only `SkyLabels.qml` imports it. Every function is pure; a
-non-finite size, scale or width, a sky matrix that is not 9 finite numbers or a missing camera throws
+non-finite size, scale, width or taken box, a sky matrix that is not 9 finite numbers or a missing camera throws
 `TypeError`.
 
 Step (f) runs `tests/node/skylayout.test.mjs`. Its reference, `tests/node/sky-labels-reference.mjs`,
@@ -2110,7 +2158,10 @@ fed with upstream's `sky.json` and the sky turned by −GMST after `sky.mjs` `pr
 - the bodies' names: they win an overlap against a rank-1 constellation name, a hidden body gets the
   reason `hidden` and shows no text, the Moon's text starts `OBJECT_TEXT_OFFSET` plus its radius right
   of its centre, the Earth-edge, off-screen and behind rules apply to them, and an item without
-  `offset` lays out exactly as before.
+  `offset` lays out exactly as before;
+- taken boxes: a name, an object text and a body's name are hidden with the reason `overlap` when a taken
+  box reaches 0.01 px into their padded box from any side and stay when it ends 0.01 px beside it, a text
+  whose rival gave way shows, symbols do not change, and an empty list changes nothing in any case.
 
 ## Release tarball
 

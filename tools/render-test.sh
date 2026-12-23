@@ -30,7 +30,11 @@
 # seams, the Earth & Moon view, the other bodies) in 3840×2160 and 2160×3840 frames on grid
 # pictures this script writes (build/render/fixtures/aurora-k0.bmp, aurora-k7.bmp and their cap
 # bounds in aurora-fixtures.mjs), saves its 4K grabs in build/render/aurora-4k/, not compared, and
-# one grab per reference case and orientation as build/render/aurora-<case>-<orientation>.png. The script then compares every grab directly in
+# one grab per reference case and orientation as build/render/aurora-<case>-<orientation>.png;
+# tests/render/tst_iss.qml asserts the space station's marker, label and path (their places, the
+# globe in front of them, the frame's edges, the names that give way, nothing without an orbit) with a
+# fixed element set and saves one grab per reference case and orientation as
+# build/render/iss-<case>-<orientation>.png. The script then compares every grab directly in
 # build/render/ with tests/render/reference/<case>-<orientation>.png. The X screen is
 # 3840×3840 at 24 bits, large enough for the 4K frames in both orientations. The X server
 # picks its own free display, so runs in several worktrees at the same time do not share or

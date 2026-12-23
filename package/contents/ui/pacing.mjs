@@ -3,8 +3,8 @@
 // Frame pacing for Earth Live: where the camera looks in each motion mode, how long the
 // picture can stand still before it moves one device pixel, how fast the sky moves against
 // the camera (the sky section), how fast the solar eclipse's shadow moves in the frame (the
-// eclipse section), how fast the Earth & Moon view's picture moves (the Earth & Moon section),
-// and when the view is paused. With another body shown instead of the Earth (EarthView.body), the
+// eclipse section), how fast the Earth & Moon view's picture moves (the Earth & Moon section), how
+// fast the space station's marker moves in the frame (the ISS section), and when the view is paused. With another body shown instead of the Earth (EarthView.body), the
 // motion and the sky terms use that body's rotation and sub-solar point (the bodies section); with
 // the Sun shown, the still camera has no motion term and the granulation's image speed enters the
 // one-pixel rule (the Sun section).
@@ -13,7 +13,8 @@
 // with the globe interval (redrawIntervalMs) or, with the night sky on, with
 // redrawIntervalWithSkyMs (with the Moon's day term while the Moon is in frame by day), and with
 // the eclipse on, with the shorter of that and eclipseIntervalMs. In the Earth & Moon view it
-// arms it with earthMoonIntervalMs (and the eclipse's term) instead.
+// arms it with earthMoonIntervalMs (and the eclipse's term) instead. With an orbit of the ISS to show,
+// all of that is the base interval of issMarkerIntervalMs, which it arms the timer with.
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006): desiredFps, targetLon and targetLat in the
@@ -36,13 +37,15 @@
 // Moon section) and BODY_IDS, bodyState and bodyRotationDegPerDay (the bodies section) from
 // ./astronomy.mjs, and
 // shadowGeometry and shadowContour from ./shadow.mjs (the eclipse section), and BAND_CYCLE_MS,
-// bodyLook and SUN_GRANULATION from ./bodylook.mjs (the band term, the Sun section). No top-level
+// bodyLook and SUN_GRANULATION from ./bodylook.mjs (the band term, the Sun section), and markerAt and
+// placeShown from ./iss.mjs (the ISS section). No top-level
 // await, no `import.meta`.
 
 import { BODY_IDS, GMST_HOURS_PER_DAY, bodyRotationDegPerDay, bodyState, moonPositionEarthFixed } from "./astronomy.mjs";
 import { cameraBasis, frameGeometry, projectToScreen } from "./camera.mjs";
 import { BAND_CYCLE_MS, SUN_GRANULATION, bodyLook } from "./bodylook.mjs";
 import { shadowGeometry, shadowContour } from "./shadow.mjs";
+import { markerAt, placeShown } from "./iss.mjs";
 
 // --- Constants ----------------------------------------------------------------------
 
@@ -806,6 +809,114 @@ export function earthMoonIntervalMs({ timeMs, camera, cameraLater, pixelWidth, p
     }) * Math.abs(timeScale);
     const raw = pxPerRealSec > 0 ? 1000 * rule.thresholdPx / pxPerRealSec : Infinity;
     return Math.min(maxIntervalMs, Math.max(1000 / maxFps, raw));
+}
+
+// --- The ISS marker --------------------------------------------------------------------
+// The marker of the International Space Station (iss.mjs, IssLayer.qml) moves in steps: while it is
+// shown, the picture is renewed when it has moved a few logical pixels, so the motion of a small mark
+// costs few redraws. While it is hidden (behind the globe, outside the frame) it asks for none, but the
+// wait until the next redraw is searched for the instant at which it appears.
+
+/**
+ * The marker's pacing rule, the only place that holds it: the shown marker may move thresholdPx
+ * logical pixels between two redraws; its speed is the distance its image moves over stepMs of
+ * simulated time, the camera of each instant included. While it is hidden, its appearance is looked for
+ * at the inner boundaries of searchSteps equal parts of the base interval. Confirmed in
+ * docs/decisions.md, "ISS" and "Frame pacing".
+ */
+export const ISS_PACING = Object.freeze({ thresholdPx: 4, stepMs: 1000, searchSteps: 8 });
+
+function checkIssRule(rule) {
+    if (rule === null || typeof rule !== "object")
+        throw new TypeError("rule must be an object { thresholdPx, stepMs, searchSteps }");
+    positive("rule.thresholdPx", rule.thresholdPx);
+    positive("rule.stepMs", rule.stepMs);
+    if (!Number.isInteger(rule.searchSteps) || rule.searchSteps < 1)
+        throw new TypeError("rule.searchSteps must be a positive whole number, got " + rule.searchSteps);
+    return rule;
+}
+
+function checkIssView(orbit, timeMs, cameraAt, pixelWidth, pixelHeight, pixelScale) {
+    if (orbit === null || typeof orbit !== "object")
+        throw new TypeError("orbit must be an orbit of sgp4.mjs initOrbit()");
+    finite("timeMs", timeMs);
+    if (typeof cameraAt !== "function")
+        throw new TypeError("cameraAt must be a function of the instant");
+    positive("pixelWidth", pixelWidth);
+    positive("pixelHeight", pixelHeight);
+    positive("pixelScale", pixelScale);
+}
+
+/**
+ * How far the shown marker's image moves from its place from ({ x, y }, at timeMs) in stepMs, device
+ * pixels per simulated second; 0 when the orbit ends there, Infinity when the station is behind the
+ * camera then.
+ */
+function issSpeedFrom(from, orbit, timeMs, cameraAt, pixelWidth, pixelHeight, stepMs) {
+    const later = timeMs + stepMs, place = placeShown(orbit, later);
+    if (place === null)
+        return 0;
+    const to = projectToScreen(place, checkCamera(cameraAt(later)), pixelWidth, pixelHeight);
+    return to.inFront ? Math.hypot(to.x - from.x, to.y - from.y) / (stepMs / 1000) : Infinity;
+}
+
+/**
+ * The image speed of the station's marker, device pixels per second of simulated time, 0 while the
+ * marker is not shown (iss.mjs markerAt). orbit is sgp4.mjs initOrbit(); cameraAt(t) gives the
+ * camera.mjs parameters at the instant t; pixelWidth and pixelHeight are the view's full size in device
+ * pixels, pixelScale the device pixels per logical pixel. Infinity when the station passes through the
+ * plane of the camera within rule.stepMs: its image then has no bound.
+ */
+export function issMarkerPxPerSec({ orbit, timeMs, cameraAt, pixelWidth, pixelHeight, pixelScale, rule = ISS_PACING }) {
+    checkIssView(orbit, timeMs, cameraAt, pixelWidth, pixelHeight, pixelScale);
+    checkIssRule(rule);
+    const from = markerAt(orbit, timeMs, checkCamera(cameraAt(timeMs)), pixelWidth, pixelHeight, pixelScale);
+    return from.shown ? issSpeedFrom(from, orbit, timeMs, cameraAt, pixelWidth, pixelHeight, rule.stepMs) : 0;
+}
+
+/**
+ * The marker's term with the speed it follows from: { intervalMs, pxPerSec }, the results of
+ * issMarkerIntervalMs and issMarkerPxPerSec for the same arguments in one evaluation; pxPerSec is 0
+ * where the speed was not needed (a frozen clock, or a base interval at the frame-rate limit).
+ */
+export function issMarkerTerm({ orbit, timeMs, cameraAt, pixelWidth, pixelHeight, pixelScale, baseMs, maxFps, timeScale = 1, rule = ISS_PACING }) {
+    checkIssView(orbit, timeMs, cameraAt, pixelWidth, pixelHeight, pixelScale);
+    positive("baseMs", baseMs);
+    positive("maxFps", maxFps);
+    finite("timeScale", timeScale);
+    checkIssRule(rule);
+    const minMs = 1000 / maxFps;
+    if (timeScale === 0 || baseMs <= minMs)
+        return { intervalMs: baseMs, pxPerSec: 0 };
+    const at = (t) => markerAt(orbit, t, checkCamera(cameraAt(t)), pixelWidth, pixelHeight, pixelScale);
+    const from = at(timeMs);
+    if (from.shown) {
+        const pxPerSec = issSpeedFrom(from, orbit, timeMs, cameraAt, pixelWidth, pixelHeight, rule.stepMs);
+        const wait = pxPerSec > 0 ? 1000 * rule.thresholdPx * pixelScale / (pxPerSec * Math.abs(timeScale)) : baseMs;
+        return { intervalMs: Math.min(baseMs, Math.max(minMs, wait)), pxPerSec: pxPerSec };
+    }
+    for (let i = 1; i < rule.searchSteps; ++i) {
+        const wait = baseMs * i / rule.searchSteps;
+        if (at(timeMs + wait * timeScale).shown)
+            return { intervalMs: Math.max(minMs, wait), pxPerSec: 0 };
+    }
+    return { intervalMs: baseMs, pxPerSec: 0 };
+}
+
+/**
+ * The redraw interval with the marker, real milliseconds, for baseMs, the interval of every other
+ * term: never longer than baseMs and never shorter than 1000 / maxFps (unless baseMs is). While the
+ * marker is shown and moves, the time in which it moves rule.thresholdPx · pixelScale device pixels at
+ * issMarkerPxPerSec times |timeScale|; while it is hidden, the first of the waits baseMs · i /
+ * rule.searchSteps (0 < i < rule.searchSteps) after which it is shown; otherwise baseMs. The search
+ * follows the clock: backwards with a negative timeScale. With a frozen clock, and where baseMs is
+ * 1000 / maxFps already, nothing is computed. The other arguments as for issMarkerPxPerSec. Unrounded.
+ */
+export function issMarkerIntervalMs({ orbit, timeMs, cameraAt, pixelWidth, pixelHeight, pixelScale, baseMs, maxFps, timeScale = 1, rule = ISS_PACING }) {
+    return issMarkerTerm({
+        orbit: orbit, timeMs: timeMs, cameraAt: cameraAt, pixelWidth: pixelWidth, pixelHeight: pixelHeight, pixelScale: pixelScale,
+        baseMs: baseMs, maxFps: maxFps, timeScale: timeScale, rule: rule,
+    }).intervalMs;
 }
 
 // --- Pause --------------------------------------------------------------------------

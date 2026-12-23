@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 //
 // The International Space Station in Earth Live's frames: where it is at an instant, where it stands
-// over the globe's maps, whether the Sun lights it and the globe hides it, the cameras of the two ISS
-// views, the orbit flown without live data, and how old an element set may be.
+// over the globe's maps, whether the Sun lights it and the globe hides it, where its marker, its label
+// and its path stand in a picture, the cameras of the two ISS views, the orbit flown without live data,
+// and how old an element set may be.
 //
 // Ported in parts from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006): at, update (the Earth's shadow) and frame in
 // web/iss.js, updateIssCamera and placeIssLabel (the globe in front of the station) in
-// web/index.html. Copyright (c) 2026 Henning Sobota, MIT License. The full licence text is in the
+// web/index.html; the marker's size and the path's span are from web/iss.js lines 29–62, the label's
+// place from web/index.html placeIssLabel. Copyright (c) 2026 Henning Sobota, MIT License. The full licence text is in the
 // repository's LICENSE file.
 //
 // Deliberate deviations (docs/decisions.md "ISS", docs/iss.md):
@@ -16,6 +18,8 @@
 //   station's direction from the Earth's centre, which upstream uses, is up to about 20 km off.
 // - The field of view of the ISS views spans the shorter side of the frame, as in every view of this
 //   project; upstream's spans the height.
+// - The path is a curve through 32 points instead of 140 straight pieces, and the label goes to the
+//   marker's left where it would leave the frame and stays inside the frame vertically.
 // - The orbit comes from this project's sgp4.mjs, and the orbit flown without live data has no drag.
 //
 // Frame: Earth-fixed, the layout of astronomy.mjs latLonToVec (y = north pole, lon 0 → +x, lon +90°
@@ -30,7 +34,7 @@
 // throws TypeError. See docs/development.md "ISS modules".
 
 import { BODY_RADII_KM, DEG, GMST_HOURS_PER_DAY, gmstDegOfDate, latLonToVec, subsolarOfDate } from "./astronomy.mjs";
-import { paramsFromBasis } from "./camera.mjs";
+import { cameraBasis, paramsFromBasis, projectToScreen } from "./camera.mjs";
 import { initOrbit, propagate } from "./sgp4.mjs";
 
 // --- Constants ------------------------------------------------------------------------
@@ -95,6 +99,12 @@ function mapPlace(pos) {
     return scale(latLonToVec(g.lat, g.lon), 1 + g.altKm / RADIUS_KM);
 }
 
+/** The place (Earth radii) of stationShown() alone, without the velocity; null as stationAt. */
+export function placeShown(orbit, time) {
+    const s = stationAt(orbit, time);
+    return s === null ? null : mapPlace(s.pos);
+}
+
 /**
  * The station as the globe shows it at the instant, { pos, vel }, or null as stationAt: over its
  * geodetic latitude and longitude, at its height above the unit sphere. For everything that is drawn;
@@ -147,6 +157,73 @@ export function hiddenByGlobe(eye, p) {
         return false;
     const t = -b - Math.sqrt(disc);
     return t > 0 && t < distance;
+}
+
+// --- Marker, label and path ----------------------------------------------------------------
+// Lengths named PX are logical pixels (upstream's CSS pixels). A frame is width × height pixels of the
+// caller's choice, item or device pixels; the scale says how many of them one logical pixel has.
+
+/** The side of the marker's square, logical px. */
+export const MARKER_PX = 16;
+/** The label's distance from the marker's centre, logical px. */
+export const LABEL_GAP_PX = 11;
+/** The free space the label keeps from the frame's right edge before it goes to the left, logical px. */
+const LABEL_EDGE_PX = 4;
+/** The path's span: minutes before and after the instant. */
+export const PATH_BACK_MIN = 45, PATH_AHEAD_MIN = 95;
+/** The path's points: the drawn ones and one beyond each end, which the curve needs. */
+export const PATH_POINTS = 32;
+/** The time between two of the path's points, minutes. */
+const PATH_STEP_MIN = (PATH_BACK_MIN + PATH_AHEAD_MIN) / (PATH_POINTS - 3);
+
+/**
+ * The marker at the instant in a frame of width × height pixels: { x, y, shown }, its centre in the
+ * frame's pixels. camera is a camera.mjs params object, pixelScale the frame's pixels per logical
+ * pixel. shown is true while the station is in front of the camera, the marker's square meets the
+ * frame and the globe does not hide the station. Where the station is not in front of the camera or
+ * the orbit has none (decayed), x and y are 0.
+ */
+export function markerAt(orbit, time, camera, width, height, pixelScale) {
+    const place = placeShown(orbit, time), p = place === null ? null : projectToScreen(place, camera, width, height);
+    if (p === null || !p.inFront)
+        return { x: 0, y: 0, shown: false };
+    const half = MARKER_PX / 2 * pixelScale;
+    const inFrame = p.x + half > 0 && p.x - half < width && p.y + half > 0 && p.y - half < height;
+    return { x: p.x, y: p.y, shown: inFrame && !hiddenByGlobe(cameraBasis(camera).position, place) };
+}
+
+/**
+ * The points of the station's path around the instant as 3 · PATH_POINTS numbers (x, y, z of each,
+ * Earth radii, as stationShown places the station), evenly spaced in time: the second point is the
+ * path's start, PATH_BACK_MIN before the instant, the last but one its end, PATH_AHEAD_MIN after it.
+ * null when the orbit has no position at one of them.
+ */
+export function pathPoints(orbit, time) {
+    const ms = time instanceof Date ? time.getTime() : time, out = [];
+    for (let i = 0; i < PATH_POINTS; ++i) {
+        const p = placeShown(orbit, ms + (-PATH_BACK_MIN + (i - 1) * PATH_STEP_MIN) * 60000);
+        if (p === null)
+            return null;
+        out.push(p.x, p.y, p.z);
+    }
+    return out;
+}
+
+/**
+ * Where the label of labelWidth × labelHeight stands beside the marker { x, y } in a frame of
+ * width × height, all in the same pixels, scale of them to a logical pixel: { x, y, flipped }, its
+ * top-left corner. It starts LABEL_GAP_PX right of the marker's centre; where it would come nearer than
+ * LABEL_EDGE_PX to the right edge it ends LABEL_GAP_PX left of it (flipped). It is centred on the
+ * marker vertically and kept inside the frame.
+ */
+export function labelPlace(marker, labelWidth, labelHeight, width, height, scale) {
+    const gap = LABEL_GAP_PX * scale;
+    const flipped = marker.x + gap + labelWidth + LABEL_EDGE_PX * scale > width;
+    return {
+        x: flipped ? marker.x - gap - labelWidth : marker.x + gap,
+        y: Math.max(0, Math.min(height - labelHeight, marker.y - labelHeight / 2)),
+        flipped: flipped,
+    };
 }
 
 // --- The ISS views ---------------------------------------------------------------------------

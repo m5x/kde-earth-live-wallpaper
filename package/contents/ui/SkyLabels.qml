@@ -12,7 +12,9 @@
 //   come from SkyNames.qml, the package's translation messages; designations are not messages.
 // - The names of the Moon and the planets: one Text per body (SkyBodyNames.qml), at the anchors
 //   SkyBodies.qml gives (bodyAnchors), laid out in the same pass with the object texts' rules and
-//   tint; they win every overlap, and a body that is not drawn has no name.
+//   tint; they win every overlap with the texts above, and a body that is not drawn has no name.
+// - Boxes taken by something else (takenBoxes: the space station's marker and label) hide every text
+//   that would overlap them, the bodies' names too; symbols and lines pass behind them.
 // The item exists only while the constellations and the night sky are both on (NightSky.qml's
 // loader); off, nothing of it is loaded, drawn or computed. What it draws changes only in update(),
 // which NightSky calls on each scheduler update: it owns no timer, animation or clock read, and
@@ -46,6 +48,8 @@ Item {
     // The anchors of the bodies' names (skybodies.mjs bodyLabelAnchors, SkyBodies.labelAnchors as of
     // the last update; empty before the first).
     property var bodyAnchors: []
+    // Boxes [x0, y0, x1, y1] in item pixels that no text may overlap (skylayout.mjs layoutLabels).
+    property var takenBoxes: []
 
     // --- Constants and state ----------------------------------------------------------------
 
@@ -104,7 +108,7 @@ Item {
                 const text = bodyTexts.itemAt(SkyLayout.BODY_NAME_IDS.indexOf(labels.bodyItems[i].id.substring(5))) as Text;
                 widths.push(text ? text.implicitWidth : 0);
             }
-            const placements = SkyLayout.layoutLabels(all, widths, view);
+            const placements = SkyLayout.layoutLabels(all, widths, view, labels.takenBoxes);
             const symbols = SkyLayout.symbolPlacements(SkyData.DSO, view);
             priv.placements = placements.slice(0, labels.items.length);
             const bodyPlacements = {};

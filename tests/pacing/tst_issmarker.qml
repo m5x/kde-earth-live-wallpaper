@@ -15,7 +15,8 @@
 // - a frozen clock: one update and one frame for each new element set and each switch of iss and issPath;
 // - paused with the marker in view: nothing for 2 s and for changed inputs, one update on resume;
 // - Mars and the Sun: no layer, no evaluation, the body's own rule;
-// - the cost of an update of the layer and of the term in this engine, as log lines;
+// - an update of the layer keeps the marker shown or hidden, and the interval with the station is never
+//   longer than without it; what both cost in this engine is only logged;
 // - no orbit and no cloud map was requested.
 // The elements come from tests/node/fixtures/iss-reference.mjs through issElementsOverride, and issUrl is a
 // closed loopback port. Every counted or zero-frame window starts after drainFrames (docs/pacing.md
@@ -285,13 +286,20 @@ Item {
 
         // --- Updates and frames ----------------------------------------------------------------------
 
+        // Waits for the update after the count updates and for a frame since framesSeen was set to 0, however
+        // long they take, then for quietMs, in which any further ones would come.
+        function awaitUpdateAndFrame(r, updates, quietMs, label) {
+            tryVerify(() => r.scheduler.updateCount > updates && framesSeen >= 1, 30000, label + ": no update or no frame");
+            wait(quietMs);
+        }
+
         // Runs change and checks that it costs exactly one update and one frame.
         function checkOne(r, label, change) {
             drainFrames(r.window);
             const updates = r.scheduler.updateCount;
             framesSeen = 0;
             change();
-            wait(400);
+            awaitUpdateAndFrame(r, updates, 400, label);
             compare(r.scheduler.updateCount, updates + 1, label + ": updates");
             compare(framesSeen, 1, label + ": frames");
         }
@@ -350,7 +358,7 @@ Item {
             r.view.timeScale = 0;
             wait(150);
             r.view.pauseRequested = false;
-            wait(500);
+            awaitUpdateAndFrame(r, updates, 500, "resume");
             compare(r.scheduler.updateCount, updates + 1, "one update on resume");
             compare(framesSeen, 1, "one frame on resume");
             verify(!findChild(r.view, "issPath").visible, "the path as switched while paused");
@@ -389,8 +397,9 @@ Item {
             return rows;
         }
 
-        // The time of one update of the layer and of one evaluation of the term (the interval with it less
-        // the interval without), the mean of 200.
+        // An update of the layer leaves the marker shown or hidden, and the station never lengthens the
+        // interval. The times of an update and of the term (the interval with it less the interval without),
+        // means of 200, are logged only: they vary with the machine's load, and the difference can be negative.
         function test_cost(data) {
             const r = create(landscape4k, { view: data.view, clockStart: data.shown ? shownAt : hiddenAt, timeScale: 1 });
             if (data.view === "earthMoon") {
@@ -412,7 +421,12 @@ Item {
             const update = mean(() => item.update()), all = mean(() => r.scheduler.computeInterval(inputs)), others = mean(() => r.scheduler.intervalWithoutIss(inputs));
             console.log("iss cost " + data.tag + ": an update of the layer " + update.toFixed(2) + " ms, the term " + (all - others).toFixed(2)
                 + " ms (the other terms " + others.toFixed(2) + " ms)");
-            verify(update > 0 && all >= others);
+            compare(findChild(r.view, "issMarker").visible, data.shown, "the marker after updates of the layer");
+            const withIss = r.scheduler.computeInterval(inputs), without = r.scheduler.intervalWithoutIss(inputs);
+            const intervals = "interval with the station " + withIss + " ms, without " + without + " ms";
+            verify(isFinite(withIss) && withIss > 0, intervals);
+            verify(isFinite(without) && without > 0, intervals);
+            verify(withIss <= without, intervals);
         }
     }
 }

@@ -6,8 +6,8 @@
 // scheduler update (docs/decisions.md "ISS"). No view of the wallpaper creates the model: here it lies
 // over an EarthView whose camera orbits so fast that it updates about 10 times a second, and is updated on
 // that view's RedrawScheduler.frameRequested as its owner will. Cases:
-// - both views over 10 s: the poses are those of the rule replayed over the recorded updates, and the
-//   frames are at most updates + poses + 2;
+// - both views over 10 s of the clock and more than 50 updates, however long they take: the poses are those
+//   of the rule replayed over the recorded updates, and the frames are at most updates + poses + 2;
 // - the way into the Earth's shadow: more poses, each after a change of more than 0.02, the same bound;
 // - an update between two poses changes nothing of the mesh and draws one frame;
 // - paused: no update and no frame for 2 s, nor when the orbit, the view and the instant change; one update
@@ -171,14 +171,20 @@ Item {
             window.frameSwapped.disconnect(onSwap);
         }
 
+        // Waits for the update after the count updates and for a frame since framesSeen was set to 0, however
+        // long they take, then for quietMs, in which any further ones would come.
+        function awaitUpdateAndFrame(r, updates, quietMs) {
+            tryVerify(() => r.scheduler.updateCount > updates && framesSeen >= 1, 30000, "no update or no frame");
+            wait(quietMs);
+        }
+
         // One update and the frames it draws: the number of frames.
         function oneUpdate(r) {
             drainFrames(r.window);
             const updates = r.scheduler.updateCount;
             framesSeen = 0;
             r.view.boost(0);
-            tryVerify(() => r.scheduler.updateCount > updates, 5000);
-            wait(300);
+            awaitUpdateAndFrame(r, updates, 300);
             compare(r.scheduler.updateCount, updates + 1);
             return framesSeen;
         }
@@ -187,9 +193,11 @@ Item {
             return Iss.sunlit(Iss.stationShown(o, ms).pos, Iss.sunDirection(ms));
         }
 
-        // Lets the view run for realMs from the pose held and checks the poses of the recorded updates
-        // against the rule and the frames against their bound: { updates, byTime, byLight }.
-        function run(r, viewId, timeScale, realMs, label) {
+        // Lets the view run from the pose held until an update spanMs of clock time later, and for more than 50
+        // updates, and checks the poses of the recorded updates against the rule and the frames against their
+        // bound: { updates, byTime, byLight, spanMs, gapMs, gapLit }, the last three the clock time from the
+        // first pose to the last update and the largest steps of the clock and of the light between updates.
+        function run(r, viewId, timeScale, spanMs, label) {
             r.view.orbitSpeed = speedFor(timeScale);
             drainFrames(r.window);
             let held = r.model.poseMs, heldLit = litAt(orbit, held);
@@ -197,13 +205,18 @@ Item {
             records = [];
             framesSeen = 0;
             r.view.timeScale = timeScale;
-            wait(realMs);
+            tryVerify(() => records.length > 50 && records[records.length - 1].t - held >= spanMs, 120000, label + ": the updates of the window");
             r.view.timeScale = 0;
             wait(500);
-            const seen = { updates: r.scheduler.updateCount - updates, byTime: 0, byLight: 0 }, frames = framesSeen;
+            const seen = { updates: r.scheduler.updateCount - updates, byTime: 0, byLight: 0, spanMs: records[records.length - 1].t - held, gapMs: 0, gapLit: 0 };
+            const frames = framesSeen;
+            let last = { t: held, lit: heldLit };
             compare(records.length, seen.updates, "the model was updated with every update");
             for (const e of records) {
                 const lit = litAt(orbit, e.t);
+                seen.gapMs = Math.max(seen.gapMs, e.t - last.t);
+                seen.gapLit = Math.max(seen.gapLit, Math.abs(lit - last.lit));
+                last = { t: e.t, lit: lit };
                 if (Math.abs(e.t - held) >= stepMs[viewId])
                     seen.byTime += 1;
                 else if (Math.abs(lit - heldLit) > 0.02)
@@ -218,7 +231,7 @@ Item {
             }
             const drawn = r.model.poseCount - poses;
             console.log("iss model " + label + ": " + seen.updates + " updates and " + drawn + " poses (" + seen.byLight + " by the light) in "
-                + (realMs / 1000) + " s at " + timeScale + "×, " + frames + " frames");
+                + (seen.spanMs / 1000).toFixed(1) + " s of the clock at " + timeScale + "×, " + frames + " frames");
             compare(drawn, seen.byTime + seen.byLight, label);
             verify(frames <= seen.updates + drawn + 2, label + ": " + frames + " frames for " + seen.updates + " updates and " + drawn + " poses");
             return seen;
@@ -227,22 +240,25 @@ Item {
         // --- Poses and frames ---------------------------------------------------------------------
 
         function test_poses_data() {
-            return [{ tag: "issChase", poses: 3 }, { tag: "issAbove", poses: 2 }];
+            return [{ tag: "issChase" }, { tag: "issAbove" }];
         }
 
         function test_poses(data) {
-            const seen = run(create(sunlit, data.tag), data.tag, 1, 10000, data.tag);
-            verify(seen.updates > 50, "about 10 updates a second: " + seen.updates);
+            const seen = run(create(sunlit, data.tag), data.tag, 1, 10000, data.tag), step = stepMs[data.tag];
             compare(seen.byLight, 0, "in the Sun");
-            verify(Math.abs(seen.byTime - data.poses) <= 1, seen.byTime + " poses");
+            // Each pose comes with the first update a step after the one before.
+            const fewest = Math.floor(seen.spanMs / (step + seen.gapMs)), most = Math.floor(seen.spanMs / step);
+            verify(seen.byTime >= fewest && seen.byTime <= most, seen.byTime + " poses, not " + fewest + " to " + most);
         }
 
         // At twice the clock's rate, from 2 s before the soft edge to beyond it.
         function test_shadowEdge() {
-            const seen = run(create(shadowEdge - 2000, "issChase"), "issChase", 2, 12000, "issChase into the shadow");
+            const seen = run(create(shadowEdge - 2000, "issChase"), "issChase", 2, 23000, "issChase into the shadow");
             compare(litAt(orbit, sunlit), 1);
             compare(litAt(orbit, shadowEdge + 21000), 0);
-            verify(seen.byLight > 15, "poses by the light: " + seen.byLight);
+            // The share falls from 1 to 0, in each pose by at most 0.02 and the step to the update that draws it.
+            const fewest = 0.98 / (0.02 + seen.gapLit) - seen.byTime;
+            verify(seen.byLight > 0 && seen.byLight >= fewest, "poses by the light: " + seen.byLight + ", at least " + fewest.toFixed(1));
         }
 
         function test_betweenPoses() {
@@ -289,7 +305,7 @@ Item {
             wait(150);
             compare(framesSeen, 0, "frames while paused");
             r.view.pauseRequested = false;
-            wait(500);
+            awaitUpdateAndFrame(r, updates, 500);
             compare(r.scheduler.updateCount, updates + 1, "one update on resume");
             verify(framesSeen >= 1 && framesSeen <= 2, "one frame and one for the layer on resume, not " + framesSeen);
         }

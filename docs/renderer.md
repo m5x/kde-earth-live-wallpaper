@@ -1274,8 +1274,9 @@ pixel ratio.
 
 **Cost.** The path has 842 vertices and 844 indices; at 1920×1080 it lights 4,900 to 5,100 pixels in Whole
 Earth and at most 7,400 in the views and instants of the render tests. Memory: [Textures](#textures). An
-update of the layer takes 0.4 ms with the marker shown and 0.3 ms with it hidden in Whole Earth, 0.7 and
-0.4 ms in Earth & Moon (Qt's JavaScript engine, mean of 200, `tests/pacing/tst_issmarker.qml`).
+update of the layer takes 0.2 ms in Whole Earth and in Earth & Moon, with the marker shown and with it hidden
+(Qt's JavaScript engine, mean of 200 in one run of `tests/pacing/tst_issmarker.qml`, on the 16-CPU development
+host at a load average of 4).
 
 ## The space station's model
 
@@ -1333,10 +1334,10 @@ the update hides the item. `shown`, `poseMs` and `poseCount` tell the state. In 
 at most 1.02 pixels on a 4K screen on 2026-12-23, and at most 1.28 on the day the Sun stands farthest
 (77°) from the fallback orbit's plane (`tests/node/issmodel.test.mjs`).
 
-**Cost.** An update takes 0.01 ms without a new pose and 0.1 ms with one (Qt's JavaScript engine, mean of 200,
-`tests/pacing/tst_issmodel.qml`). At 10 updates a second, 10 s of ISS Chase draw 3 poses and 104 frames for 101
-updates. The mesh is 65082 vertices in one draw call, each with 4 texel fetches, drawn only for a new pose. Memory:
-[Textures](#textures).
+**Cost.** An update takes 0.015 ms without a new pose and 0.15 ms with one (Qt's JavaScript engine, mean of 200 in
+one run of `tests/pacing/tst_issmodel.qml`, on the 16-CPU development host at a load average of 4). At 10 updates a
+second, 10 s of ISS Chase draw 3 poses and 104 frames for 102 updates. The mesh is 65082 vertices in one draw
+call, each with 4 texel fetches, drawn only for a new pose. Memory: [Textures](#textures).
 
 **Limits.**
 

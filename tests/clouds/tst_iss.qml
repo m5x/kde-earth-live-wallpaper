@@ -5,7 +5,8 @@
 // build/clouds/server.mjs). Each case uses its own prefix, so its URL (and the agent's state for it) is
 // its own. The views show the Earth with iss on; their clocks stand still (timeScale 0) and the cases
 // move them by setting clockStart. Every counted or zero-frame window starts after drainFrames
-// (docs/pacing.md "Tests"). Cases:
+// (docs/pacing.md "Tests"). A case that checks the state before an answer has the server hold the
+// answer (hold) until it has checked it. Cases:
 // - joining: one GET of CelesTrak's path and query without conditional headers, gzip accepted; the
 //   elements are parseCsv's of the text served; the next GET at the next window's offset, not a second
 //   before; never a HEAD;
@@ -103,6 +104,11 @@ Item {
         // Sets the prefix's behaviour; returns the whole behaviour now in force.
         function control(prefix, behaviour) {
             return JSON.parse(http("POST", "/_control/" + prefix, behaviour));
+        }
+
+        // Sends the answers the server has held for the prefix, and holds none from then on.
+        function release(prefix) {
+            control(prefix, { hold: false });
         }
 
         // The server's default answer with another epoch.
@@ -235,21 +241,23 @@ Item {
             ];
         }
 
-        // The answer is delayed, so that the clock change's own update is drained before the window.
+        // The answer is held until the clock change's own update has been drained before the window.
         function test_newElements(data) {
             const p = data.prefix;
             const r = createWithElements(p);
             const held = r.view.issElements;
             const commits = r.orbit.commits;
-            control(p, { issText: textOfEpoch(p, data.epoch), delayMs: 2000 });
+            control(p, { issText: textOfEpoch(p, data.epoch), hold: true });
             frameSpy.target = r.window;
             setTime(r, nextDue);
             drainFrames(r.window);
             const updates = r.scheduler.updateCount;
             frameSpy.clear();
             verify(OrbitAgent.sharedAgent.inFlight() !== null, "not answered yet");
+            release(p);
             tryVerify(() => r.orbit.lastCheckMs === nextDue, 10000, "answered: a success");
             tryCompare(r.orbit, "commits", commits + data.commits);
+            tryVerify(() => frameSpy.count >= data.commits, 30000, "the frame of the new elements");
             wait(500);
             expectRequests(p, 2, "one check");
             compare(r.scheduler.updateCount, updates + data.commits, "updates");
@@ -284,9 +292,9 @@ Item {
             const url = orbitUrl(p);
             const r = createWithElements(p);
             const held = r.view.issElements;
-            control(p, { issText: textOfEpoch(p, "2026-12-22T06:00:00.000000"), delayMs: 1500 });
+            control(p, { issText: textOfEpoch(p, "2026-12-22T06:00:00.000000"), hold: true });
             setTime(r, nextDue);
-            expectRequests(p, 2, "the slow check");
+            expectRequests(p, 2, "the check held by the server");
             verify(OrbitAgent.sharedAgent.inFlight() !== null, "the GET is in flight");
             verify(r.orbit.requestTimerRunning, "the time limit runs");
 
@@ -298,7 +306,8 @@ Item {
             drainFrames(r.window);
             const updates = r.scheduler.updateCount;
             frameSpy.clear();
-            wait(2500);
+            release(p);
+            wait(1000);
             compare(frameSpy.count, 0, "no frame while paused");
             compare(r.scheduler.updateCount, updates, "no update while paused");
             verify(r.view.issElements === held, "the late answer is ignored");
@@ -357,7 +366,7 @@ Item {
 
         function test_ownerDestroyedHandsOver() {
             const p = "iss-owner";
-            control(p, { delayMs: 1500 });
+            control(p, { hold: true });
             const a = create(p, start);
             tryVerify(() => OrbitAgent.sharedAgent.inFlight() !== null, 5000, "the first view's GET");
             const seq = OrbitAgent.sharedAgent.inFlight().seq;
@@ -367,7 +376,8 @@ Item {
             tryVerify(() => {
                 const f = OrbitAgent.sharedAgent.inFlight();
                 return f !== null && f.seq !== seq;
-            }, 1000, "handed over");
+            }, 10000, "handed over");
+            release(p);
             tryVerify(() => b.view.issElements !== null, 10000, "the other view commits");
             expectRequests(p, 2, "the aborted GET and the second view's");
             compare(failures(orbitUrl(p)), 0);
@@ -418,13 +428,14 @@ Item {
             const held = r.view.issElements;
             const text = data.malformed ? textOfEpoch(p, "2026-12-22T06:00:00.000000").replace("51.6325", "")
                 : "GP data has not updated since your last successful download.";
-            control(p, { issText: text, delayMs: 2000 });
+            control(p, { issText: text, hold: true });
             frameSpy.target = r.window;
             setTime(r, nextDue);
             drainFrames(r.window);
             const updates = r.scheduler.updateCount;
             frameSpy.clear();
             verify(OrbitAgent.sharedAgent.inFlight() !== null, "not answered yet");
+            release(p);
             tryVerify(() => refusals(url) === 1, 10000, "a refusal");
             wait(500);
             compare(r.scheduler.updateCount, updates, "no update");
@@ -467,13 +478,20 @@ Item {
             compare(r.view.issElements, null);
         }
 
+        // The view is paused until it has joined the agent, so the GET starts with the resume.
         function test_hungRequestTimesOut() {
             const p = "iss-hung";
             const url = orbitUrl(p);
             control(p, { hang: true });
-            const r = create(p, start, { issRequestTimeoutMs: 1500 });
-            tryVerify(() => r.orbit.requestTimerRunning, 5000, "the time limit runs");
-            compare(failures(url), 0);
+            const r = create(p, start, { issRequestTimeoutMs: 1500, pauseRequested: true });
+            tryVerify(() => state(url) !== null, 30000, "the paused view joins the agent");
+            expectRequests(p, 0, "paused");
+            r.view.pauseRequested = false;
+            // Checked without a wait in between: the short limit is running.
+            const inFlight = OrbitAgent.sharedAgent.inFlight();
+            verify(inFlight !== null && inFlight.url === url, "the GET is in flight");
+            verify(r.orbit.requestTimerRunning, "the time limit runs");
+            compare(failures(url), 0, "no failure yet");
             tryVerify(() => failures(url) === 1, 10000, "the time limit is a failure");
             verify(!r.orbit.requestTimerRunning);
             compare(OrbitAgent.sharedAgent.inFlight(), null);
@@ -540,15 +558,16 @@ Item {
             tryVerify(() => !r.view.bodySwitchPending, 10000);
 
             // The same during a request.
-            control(p, { delayMs: 1500 });
+            control(p, { hold: true });
             setTime(r, nextDue);
-            expectRequests(p, 2, "the slow check");
+            expectRequests(p, 2, "the check held by the server");
             verify(OrbitAgent.sharedAgent.inFlight() !== null, "the GET is in flight");
             Object.assign(r.view, data.away);
-            tryVerify(() => r.view.issElements === null, 1000, "released");
+            tryVerify(() => r.view.issElements === null, 10000, "released");
             compare(OrbitAgent.sharedAgent.inFlight(), null, "the GET was aborted");
             verify(!r.orbit.requestTimerRunning);
-            wait(2000);
+            release(p);
+            wait(1000);
             compare(failures(url), 0, "an abort is not a failure");
             compare(state(url).lastSuccessMs, start, "the late answer is ignored");
             setTime(r, nextDue + day);

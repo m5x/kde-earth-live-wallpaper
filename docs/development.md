@@ -566,13 +566,16 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   Earth, Close-up and Horizon at both 4K orientations against the rule stepped through the same window,
   Earth & Moon, two device pixels per logical pixel, no station, one update per change, the pause, Mars
   and the Sun. Its elements come through `issElementsOverride`, its `issUrl` is the refused port
-  `http://127.0.0.1:9/…`, and every counted or zero-frame window starts after `drainFrames`. It logs
-  what an update of the layer and an evaluation of the term cost in Qt's JavaScript engine.
+  `http://127.0.0.1:9/…`, and every counted or zero-frame window starts after `drainFrames`. A case that
+  expects one update and one frame waits for both, however long they take, before the quiet window in which no
+  more may come. The intervals with and without the station are compared; what an update of the layer and an
+  evaluation of the term cost in Qt's JavaScript engine is only logged.
 - `tests/pacing/tst_issmodel.qml` tests when the station's model draws a new pose and how many frames that costs
   ([pacing.md](pacing.md#tests)). No view creates the model, so the test puts an `IssModel` over an `EarthView`, sets
   its instant and calls its `update()` on `redrawScheduler`'s `frameRequested`. The view orbits at a speed that gives
   about 10 updates a second. The table loaded while paused is the shipped one under a URL with a query, another
-  picture for Qt's pixmap cache. Every counted or zero-frame window starts after `drainFrames`.
+  picture for Qt's pixmap cache. Every counted or zero-frame window starts after `drainFrames`. A run of the poses
+  ends with an update after a span of the clock, and its expected number of poses follows from the updates recorded.
 - `tests/pacing/tst_skylabels.qml` tests the constellations' cost in updates, layouts and frames: one
   layout per scheduler update in a running night orbit at the night sky's interval, nothing in a
   settled view, switching them on, pausing with them on and switching them off while paused, and no
@@ -819,9 +822,12 @@ draw the station from the elements they receive ([renderer.md](renderer.md#the-s
   CelesTrak's headers (`Content-Type: text/plain; charset=UTF-8`, `Vary: Accept-Encoding`, no validators
   and no cache headers), gzip-encoded when `Accept-Encoding` has gzip. `POST /_control/<prefix>` sets
   `issText` (the body, by default an archived answer of CelesTrak), `issRedirect` (the address of a 301,
-  `""` for none), `status`, `hang` and `delayMs`. `/<prefix>/moved/gp.php` serves the same text and never
-  redirects: a target for `issRedirect`. `GET /_log/<prefix>` lists each request of both paths with its
-  query, `If-None-Match`, `If-Modified-Since` and `Accept-Encoding`. The script prints how many orbit
+  `""` for none), `status`, `hang`, `delayMs` and `hold`. While `hold` is true the server logs the requests of
+  both paths and keeps their answers, each with the behaviour in force when its request arrived; the control
+  request that sets it to false sends them in order. A case that checks the state before an answer, or an answer
+  that comes too late, holds the answer until it has checked that state. `/<prefix>/moved/gp.php` serves the same
+  text and never redirects: a target for `issRedirect`. `GET /_log/<prefix>` lists each request of both paths
+  with its query, `If-None-Match`, `If-Modified-Since` and `Accept-Encoding`. The script prints how many orbit
   requests reached the server.
 - The views show the Earth with the fixture globe maps, `iss: true`, `issUrl` on their case's prefix and
   `issCheckOffsetMs` of one hour. Their clocks stand still and the cases move them by setting `clockStart`;

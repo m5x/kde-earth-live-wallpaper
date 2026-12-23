@@ -32,7 +32,10 @@
 //            sdoEtag and sdoLastModified ("" sends none); for the aurora forecast noaaFile
 //            ("ovation1" | "ovation2" | "garbage", the latter a truncated file), noaaEtag and
 //            noaaLastModified ("" sends none); for the ISS's elements issText (the body; by default
-//            a CSV answer of CelesTrak) and issRedirect ("" for none, or the Location of a 301)
+//            a CSV answer of CelesTrak), issRedirect ("" for none, or the Location of a 301) and
+//            hold (true: a request for them or their redirect's target is logged and its answer,
+//            with the behaviour of the request's arrival, kept until a control request after which
+//            hold is false; that one sends the prefix's kept answers in order)
 //   GET      /_log/<prefix>       JSON list of the prefix's requests: { method, path } for a map;
 //            { method, path, ifNoneMatch, ifModifiedSince, userAgent, acceptLanguage } for the
 //            Sun's image; { method, path, ifNoneMatch, ifModifiedSince, acceptEncoding, encoding }
@@ -117,8 +120,10 @@ const ISS_CSV = "OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATIO
 const DEFAULT_BEHAVIOUR = { etag: "\"map1\"", status: 200, hang: false, delayMs: 0, body: "map1",
     sdoBody: "sun1", sdoEtag: "\"319ed-6629680d69b83\"", sdoLastModified: "Mon, 14 Dec 2026 11:40:06 GMT",
     noaaFile: "ovation1", noaaEtag: "W/\"e089e-6632efcbfd897\"", noaaLastModified: "Tue, 22 Dec 2026 01:35:20 GMT",
-    issText: ISS_CSV, issRedirect: "" };
+    issText: ISS_CSV, issRedirect: "", hold: false };
 const behaviours = new Map();
+// The answers kept by hold: prefix → functions that send them, in the order of the requests.
+const kept = new Map();
 const logs = new Map();
 const sockets = new Set();
 
@@ -132,6 +137,13 @@ function log(prefix) {
     if (!logs.has(prefix))
         logs.set(prefix, []);
     return logs.get(prefix);
+}
+
+function sendKept(prefix) {
+    const answers = kept.get(prefix) || [];
+    kept.delete(prefix);
+    for (const answer of answers)
+        answer();
 }
 
 function answerMap(req, res, b) {
@@ -256,6 +268,8 @@ const server = http.createServer((req, res) => {
         req.on("end", () => {
             try {
                 Object.assign(behaviour(m[1]), text ? JSON.parse(text) : {});
+                if (!behaviour(m[1]).hold)
+                    sendKept(m[1]);
                 res.writeHead(200, { "content-type": "application/json" });
                 res.end(JSON.stringify(behaviour(m[1])));
             } catch (e) {
@@ -335,6 +349,12 @@ const server = http.createServer((req, res) => {
         const moved = m[2] === "moved";
         if (b.hang)
             return; // never answered; the client aborts or times out
+        if (b.hold) {
+            if (!kept.has(m[1]))
+                kept.set(m[1], []);
+            kept.get(m[1]).push(() => answerIss(req, res, b, moved));
+            return;
+        }
         if (b.delayMs > 0)
             setTimeout(() => answerIss(req, res, b, moved), b.delayMs);
         else

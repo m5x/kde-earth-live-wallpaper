@@ -782,9 +782,10 @@ update that draws it, so the first interval after the elements arrive has the te
 (`iss` off, `issWanted` alone, no elements or too old ones) and with another body nothing is evaluated, and
 the interval is exactly the one without the station.
 
-Cost per evaluation in Qt's JavaScript engine (mean of 200, `tests/pacing/tst_issmarker.qml`): 0.05 ms with
-the marker shown and 0.18 ms with it hidden in Whole Earth, 0.6 and 1.1 ms in Earth & Moon, whose camera is
-computed for each instant.
+Cost per evaluation in Qt's JavaScript engine (mean of 200 in one run of `tests/pacing/tst_issmarker.qml`, on the
+16-CPU development host at a load average of 4): 0.05 ms with the marker shown and 0.18 ms with it hidden in
+Whole Earth, 0.2 and 1.2 ms in Earth & Moon, whose camera is computed for each instant. On a loaded machine the
+times are longer and vary by more than the term costs.
 
 ### Rates with the marker
 
@@ -1185,11 +1186,12 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   give the globe's interval exactly, without an evaluation; new elements, `issPath` and `iss` cost one
   update and one frame each; paused with the marker in view nothing happens for 2 s nor for changed inputs,
   and the resume makes one update; with Mars and the Sun there is no layer, no evaluation and the body's
-  own interval. It logs the costs given above and checks that no orbit was requested.
+  own interval. Updates of the layer keep the marker shown or hidden, and the interval with the station is
+  never longer than without it; the costs given above are logged, not compared. No orbit was requested.
 - `tests/pacing/tst_issmodel.qml`: the station's model ([renderer.md](renderer.md#the-space-stations-model)) over an
-  `EarthView` that updates about 10 times a second. Over 10 s in each view and through the edge of the Earth's
-  shadow the poses are those of the pose rule replayed over the recorded updates, and the frames are at most
-  updates + poses + 2; an update between two poses changes no uniform and draws one frame; paused nothing
+  `EarthView` that updates about 10 times a second. Over 10 s of the clock and more than 50 updates, however long
+  they take, in each view and through the edge of the Earth's shadow, the poses are those of the pose rule replayed
+  over the recorded updates, and the frames are at most updates + poses + 2; an update between two poses changes no uniform and draws one frame; paused nothing
   happens for 2 s nor for a changed orbit, view and instant, and the resume draws the new state in one update; a table
   loaded while paused shows with the resume; a clock set back by a minute draws a new pose; a new size and a frozen
   clock draw none. It logs what an update costs.

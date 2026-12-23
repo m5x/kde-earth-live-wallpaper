@@ -55,9 +55,9 @@
 // the auroras from the committed grid while the auroras are on, a fresh grid with a cell of at least
 // 4 % is committed and the Earth is shown, also in the Earth & Moon view (aurora.mjs auroraUniforms,
 // latched with each scheduler update; docs/renderer.md "Auroras").
-// With the station on (iss, issWanted; both off in the wallpaper's views), the IssOrbit child fetches
-// the ISS's orbit from CelesTrak while the Earth is shown and holds its elements (issElements), committed
-// only by the scheduler's updates (docs/iss-data.md). With iss on, the Earth drawn and elements young
+// With the station on (iss; off here, the wallpaper passes its Iss entry) or an ISS view chosen
+// (issWanted), the IssOrbit child fetches the ISS's orbit from CelesTrak while the Earth is shown and
+// holds its elements (issElements), committed only by the scheduler's updates (docs/iss-data.md). With iss on, the Earth drawn and elements young
 // enough for the instant (iss.mjs orbitInAge), an IssLayer item above the night sky and the Earth & Moon
 // view's Moon draws the station's marker with its label and, with issPath, its path; it is loaded only
 // then. Each update sets the orbit shown first, then the layer, then the night sky, whose names keep clear
@@ -184,13 +184,13 @@ Item {
     // window) and held in issElements. iss is the station in the Earth's views: its marker and its label,
     // drawn while there are elements at most 14 days from the instant shown. issWanted is a view that
     // needs its orbit whatever iss says, by default the ISS views; alone it draws nothing. Both are off by
-    // default outside those views, so that a bare EarthView never contacts CelesTrak; the wallpaper sets
-    // neither.
+    // default outside those views, so that a bare EarthView never contacts CelesTrak; the wallpaper passes
+    // its Iss entry (on by default) as iss and leaves issWanted at its default.
     property bool iss: false
     property bool issWanted: root.issView !== ""
     // Whether the station's path is drawn: with the marker while iss is on, and in the view issAbove
-    // whatever iss says; never in issChase. A change of iss or issPath takes effect with the next scheduler
-    // update, which it asks for.
+    // whatever iss says; never in issChase. The wallpaper passes its IssPath entry. A change of iss or
+    // issPath takes effect with the next scheduler update, which it asks for.
     property bool issPath: true
     // The elements' URL (CelesTrak's by default; tests point it at a loopback server).
     property string issUrl: OrbitAgent.ORBIT_URL

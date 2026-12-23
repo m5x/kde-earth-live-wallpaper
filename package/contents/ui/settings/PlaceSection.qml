@@ -5,9 +5,9 @@
 // places, manual latitude and longitude, and the way back to the default place. The city list
 // (../../data/cities.mjs) is imported only here, so it is loaded only while the page is open; the
 // search index is built on the first query and released with the page. The default place is
-// resolved by DefaultPlace.qml, loaded only while no place is chosen. No network. In the Earth & Moon
-// view, which places its own camera, a note says that the place does not move it; the controls stay
-// enabled (the place still names the info line's place and applies again in the other views).
+// resolved by DefaultPlace.qml, loaded only while no place is chosen. No network. In the ISS views
+// and the Earth & Moon view, which place their own cameras, a note says that the place does not move
+// them; the controls stay enabled (the place still names the info line's place and applies again in the other views).
 // With another body shown (Body section) the section offers that body's named places
 // (bodylook.mjs BODY_PLACES, upstream's list) and coordinates, written as the body's entry of
 // BodyPlaces (settingslogic.mjs chooseBodyPlace, useBodyCoordinates); the city search, the quick
@@ -55,8 +55,10 @@ Kirigami.FormLayout {
     readonly property bool earthShown: root.body === Config.DEFAULT_BODY
     // Whether the shown body has places and coordinates (not the Sun).
     readonly property bool placesApply: Logic.placesApply(root.values)
-    // The Earth & Moon view places its own camera: the place does not move it.
-    readonly property bool earthMoon: root.settings.view === "earthMoon"
+    // The ISS views and the Earth & Moon view (only with the Earth) place their own cameras: the place
+    // does not move them.
+    readonly property bool issView: Logic.issViewShown(root.values)
+    readonly property bool earthMoon: root.settings.viewId === "earthMoon"
     // The default place { name, country, lat, lon, source } while none is chosen.
     readonly property var defaultPlace: defaultPlaceLoader.status === Loader.Ready && readings.place
         ? readings.place : Place.defaultPlace(null, null)
@@ -154,8 +156,10 @@ Kirigami.FormLayout {
         Layout.fillWidth: true
         Layout.maximumWidth: root.textWidth
         wrapMode: Text.WordWrap
-        visible: root.earthMoon && root.earthShown
-        text: tr.i18nc("@info", "The Earth & Moon view places its own camera: the place does not move it.")
+        visible: root.earthMoon || root.issView
+        text: root.issView
+            ? tr.i18nc("@info", "The ISS views place their own camera: the place does not move it.")
+            : tr.i18nc("@info", "The Earth & Moon view places its own camera: the place does not move it.")
     }
 
     QQC2.Label {

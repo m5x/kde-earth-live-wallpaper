@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import * as config from "../../package/contents/ui/config.mjs";
-import { VIEWS, shaderUniforms, globeScreenRect, EARTH_MOON_VIEW } from "../../package/contents/ui/camera.mjs";
+import { VIEWS, shaderUniforms, globeScreenRect, EARTH_MOON_VIEW, ISS_VIEW_IDS, placesOwnCamera } from "../../package/contents/ui/camera.mjs";
 import { redrawIntervalMs, cameraLonAt, DEFAULT_ORBIT_SPEED, DEFAULT_MAX_FPS, MAXIMUM_QUALITY_FPS } from "../../package/contents/ui/pacing.mjs";
 import { BODY_IDS } from "../../package/contents/ui/astronomy.mjs";
 import { BODY_PLACES } from "../../package/contents/ui/bodylook.mjs";
@@ -44,12 +44,13 @@ test("absent entries give the defaults: Whole Earth, not tuned, no place, orbit 
 });
 
 test("each configuration view selects its camera values", () => {
-    assert.deepEqual(config.CONFIG_VIEWS, ["wholeEarth", "closeUp", "horizon", "sideView", "farOut", "earthMoon"]);
+    assert.deepEqual(config.CONFIG_VIEWS, ["wholeEarth", "closeUp", "horizon", "sideView", "farOut", "issChase", "issAbove",
+        "earthMoon"]);
     for (const view of config.CONFIG_VIEWS) {
         const s = config.settingsFromValues({ View: view });
         assert.equal(s.view, view);
         assert.equal(s.viewId, view);
-        assert.deepEqual(s.camera, cameraOf(view === EARTH_MOON_VIEW ? "wholeEarth" : view));
+        assert.deepEqual(s.camera, cameraOf(placesOwnCamera(view) ? "wholeEarth" : view));
     }
 });
 
@@ -69,6 +70,35 @@ test("the Earth & Moon view: never fine-tuned, the Whole Earth values kept unuse
     const back = config.settingsFromValues(Object.assign({}, stored, { View: "closeUp" }));
     assert.equal(back.fineTuned, true);
     assert.equal(back.camera.zoom, 3);
+});
+
+test("the ISS views: never fine-tuned, the Whole Earth values kept unused; another body shows Whole Earth", () => {
+    assert.deepEqual(ISS_VIEW_IDS, ["issChase", "issAbove"]);
+    for (const view of ISS_VIEW_IDS) {
+        const stored = { View: view, FineTuned: true, Zoom: 3, Pitch: 40, Heading: 90, Tilt: -10, Fov: 50, ShiftX: 1, ShiftY: -1,
+            SideViewLeft: true };
+        for (const values of [{ View: view }, stored, Object.assign({}, stored, { Zoom: "abc", Fov: Infinity }),
+            Object.assign({}, stored, { Iss: false, IssPath: false })]) {
+            const s = config.settingsFromValues(values);
+            assert.equal(s.view, view);
+            assert.equal(s.viewId, view, "SideViewLeft does not mirror it");
+            assert.equal(s.fineTuned, false, "FineTuned is ignored in the view");
+            assert.deepEqual(s.camera, cameraOf("wholeEarth"));
+        }
+        assert.deepEqual(config.selectViewWrites(view), { View: view, FineTuned: false });
+        // Leaving the view restores the stored fine-tuning.
+        const back = config.settingsFromValues(Object.assign({}, stored, { View: "closeUp" }));
+        assert.equal(back.fineTuned, true);
+        assert.deepEqual(back.camera, { zoom: 3, pitch: 40, heading: 90, tilt: -10, fov: 50, shiftX: 1, shiftY: -1 });
+
+        for (const body of config.CONFIG_BODIES.filter((id) => id !== "earth")) {
+            const s = config.settingsFromValues(Object.assign({}, stored, { Body: body }));
+            assert.equal(s.view, view, body + ": the stored view is kept");
+            assert.equal(s.viewId, "wholeEarth", body);
+            assert.equal(s.fineTuned, false, body);
+            assert.deepEqual(s.camera, cameraOf("wholeEarth"), body);
+        }
+    }
 });
 
 test("Body: the Earth by default, the ten bodies accepted exactly, anything else the Earth", () => {
@@ -118,7 +148,9 @@ test("Body leaves every other field as without it", () => {
 });
 
 test("unknown or non-string views fall back to Whole Earth", () => {
-    for (const view of ["sideViewMirrored", "WholeEarth", "earthmoon", "earthMoon ", "", 42, null, {}, ["closeUp"], ["earthMoon"]]) {
+    for (const view of ["sideViewMirrored", "WholeEarth", "earthmoon", "earthMoon ", "IssChase", "iss-chase", "isschase", "issAbove ",
+        "", 42, null, {}, ["closeUp"], ["earthMoon"],
+        ["issChase"]]) {
         const s = config.settingsFromValues({ View: view });
         assert.equal(s.view, "wholeEarth", String(view));
         assert.deepEqual(s.camera, cameraOf("wholeEarth"));
@@ -446,6 +478,26 @@ test("Auroras: on unless exactly false, read whatever the body", () => {
         assert.deepEqual(Object.assign({}, off, { auroras: true }), plain, body);
     }
     assert.equal(config.settingsFromValues({ Body: "mars", Auroras: false }).auroras, false, "kept with another body");
+});
+
+test("Iss and IssPath: on unless exactly false, independent, read whatever the body", () => {
+    for (const [entry, key] of [["Iss", "iss"], ["IssPath", "issPath"]]) {
+        for (const values of [{}, undefined, null])
+            assert.equal(config.settingsFromValues(values)[key], true, entry + " " + String(values));
+        assert.equal(config.settingsFromValues({ [entry]: true })[key], true, entry);
+        assert.equal(config.settingsFromValues({ [entry]: false })[key], false, entry);
+        for (const kept of ["false", 0, null, undefined, "", 1, {}])
+            assert.equal(config.settingsFromValues({ [entry]: kept })[key], true, entry + " " + JSON.stringify(kept));
+        // No other setting changes, the other of the two included, with any body and view.
+        for (const body of config.CONFIG_BODIES) {
+            for (const view of config.CONFIG_VIEWS) {
+                const plain = config.settingsFromValues({ Body: body, View: view });
+                const off = config.settingsFromValues({ Body: body, View: view, [entry]: false });
+                assert.equal(off[key], false, entry + " " + body + " " + view);
+                assert.deepEqual(Object.assign({}, off, { [key]: true }), plain, entry + " " + body + " " + view);
+            }
+        }
+    }
 });
 
 test("BodyPlaces: every stored state", () => {

@@ -47,9 +47,9 @@ finds the user-installed package is to be confirmed on real hardware.
 ## Configure the desktop
 
 Plasma's desktop scripting sets the wallpaper of every desktop (one per screen). Earth Live with a
-motion mode (`fixed`, `orbit` or `sun`), the frame counter on and the auroras off (they are on by
-default; the scenarios below price the Earth without NOAA's aurora forecast, whose costs are in
-[settings.md](settings.md#costs-at-a-glance)):
+motion mode (`fixed`, `orbit` or `sun`), the frame counter on and the auroras and the space station off
+(they are on by default; the scenarios below price the Earth without NOAA's aurora forecast and without the
+station's marker, whose costs are in [settings.md](settings.md#costs-at-a-glance)):
 
 ```sh
 busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
@@ -61,6 +61,7 @@ for (var i = 0; i < all.length; i++) {
     d.writeConfig("Motion", "fixed");
     d.writeConfig("DebugFrameCounter", true);
     d.writeConfig("Auroras", false);
+    d.writeConfig("Iss", false);
 }'
 ```
 
@@ -351,8 +352,8 @@ These scenarios price [the auroras](renderer.md#auroras) on the Earth's night si
 (GPU busy and power), the redraws they add ([pacing.md](pacing.md#auroras): one per committed forecast
 and one per removal of a stale forecast, nothing else), their GPU memory
 ([renderer.md](renderer.md#textures)) and their requests to NOAA ([aurora-data.md](aurora-data.md)).
-Each runs in the Earth with the frame counter on, `Motion` `fixed`, `NightSky` false and `Clouds`
-`bundled`, so that NOAA's server is the only one Earth Live connects to; `Auroras` is `true` or
+Each runs in the Earth with the frame counter on, `Motion` `fixed`, `NightSky` false, `Iss` false and
+`Clouds` `bundled`, so that NOAA's server is the only one Earth Live connects to; `Auroras` is `true` or
 `false` as the scenario says, and `View` is `wholeEarth` or `horizon`:
 
 ```sh
@@ -372,6 +373,7 @@ for (var i = 0; i < all.length; i++) {
     d.writeConfig("PlaceLongitude", 14.40);
     d.writeConfig("DebugFrameCounter", true);
     d.writeConfig("Auroras", true);
+    d.writeConfig("Iss", false);
 }'
 ```
 
@@ -415,7 +417,7 @@ The lock screen's own `Auroras` entry and a dark place, for
 [Configure the lock screen](#configure-the-lock-screen)):
 
 ```sh
-for kv in Body=earth View=wholeEarth Motion=fixed NightSky=false PlaceChosen=true PlaceLatitude=50.09 PlaceLongitude=14.40 Auroras=true DebugFrameCounter=true; do
+for kv in Body=earth View=wholeEarth Motion=fixed NightSky=false PlaceChosen=true PlaceLatitude=50.09 PlaceLongitude=14.40 Auroras=true Iss=false DebugFrameCounter=true; do
     kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive \
         --group General --key "${kv%%=*}" "${kv#*=}"
 done
@@ -430,8 +432,8 @@ sudo tcpdump -n -i any host services.swpc.noaa.gov
 
 tcpdump resolves the host name once, when it starts (libpcap compiles the addresses into the
 filter), so a connection to an address NOAA's content delivery network hands out later is missed.
-Cross-check with the connections of plasmashell, sampled once per second; with `Clouds` `bundled`
-and the Earth shown, Earth Live connects to no other server, so a new connection of plasmashell to
+Cross-check with the connections of plasmashell, sampled once per second; with `Clouds` `bundled`, `Iss`
+false and the Earth shown, Earth Live connects to no other server, so a new connection of plasmashell to
 port 443 at the time of a check is NOAA's (another widget on the desktop can open its own; tell them
 apart by the time):
 

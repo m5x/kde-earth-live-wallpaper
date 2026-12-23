@@ -4,7 +4,9 @@
 // texts (Motion.help(for:) in app/main.swift). The speed slider is logarithmic over 0.02 … 3
 // degrees per second and labelled in minutes per orbit, as upstream's. In the Earth & Moon view,
 // which places its own camera, a note says that the motion does not move it; the controls stay
-// enabled (the motion applies again in the other views). With another body shown (Body section)
+// enabled (the motion applies again in the other views). In the two ISS views, whose cameras fly with the
+// station, a note says the same and the radios, the speed and the direction are disabled; they keep
+// showing the stored choice (settingslogic.mjs motionApplies). With another body shown (Body section)
 // the radios and help texts are upstream's for a body, and a fourth motion, "As seen from the Earth"
 // (fromEarth: the camera over the body's sub-Earth point with the light-time), is offered; a stored
 // fromEarth acts as "Stay above your place" while the Earth is shown (config.mjs). With the Sun shown
@@ -40,6 +42,9 @@ Kirigami.FormLayout {
     readonly property var motions: Logic.motionsShown(section.values)
     // The Earth & Moon view places its own camera: the motion does not move it.
     readonly property bool earthMoon: section.settings.view === "earthMoon" && section.earthShown
+    // So do the ISS views, where the controls cannot be used either.
+    readonly property bool issView: Logic.issViewShown(section.values)
+    readonly property bool motionApplies: Logic.motionApplies(section.values)
     readonly property bool east: Logic.isEastward(section.settings.orbitSpeed)
     // The speed's magnitude for a change of direction (at least the slider's lowest speed, so that
     // a still orbit starts moving in the chosen direction).
@@ -64,13 +69,16 @@ Kirigami.FormLayout {
         Layout.fillWidth: true
         Layout.maximumWidth: section.textWidth
         wrapMode: Text.WordWrap
-        visible: section.earthMoon
-        text: tr.i18nc("@info", "The Earth & Moon view places its own camera: the motion does not move it.")
+        visible: section.earthMoon || section.issView
+        text: section.issView
+            ? tr.i18nc("@info", "The ISS views place their own camera: the motion does not move it.")
+            : tr.i18nc("@info", "The Earth & Moon view places its own camera: the motion does not move it.")
     }
 
     QQC2.RadioButton {
         objectName: "motionFixed"
         Kirigami.FormData.label: tr.i18nc("@label:chooser", "Camera:")
+        enabled: section.motionApplies
         QQC2.ButtonGroup.group: motionGroup
         text: section.earthShown ? tr.i18nc("@option:radio camera motion", "Stay above your place")
             : tr.i18nc("@option:radio camera motion over another body", "Stay above the place")
@@ -92,6 +100,7 @@ Kirigami.FormLayout {
 
     QQC2.RadioButton {
         objectName: "motionOrbit"
+        enabled: section.motionApplies
         QQC2.ButtonGroup.group: motionGroup
         text: tr.i18nc("@option:radio camera motion", "Orbit")
         checked: section.settings.motion === "orbit"
@@ -113,6 +122,7 @@ Kirigami.FormLayout {
     QQC2.RadioButton {
         objectName: "motionSun"
         visible: section.motions.indexOf("sun") >= 0
+        enabled: section.motionApplies
         QQC2.ButtonGroup.group: motionGroup
         text: tr.i18nc("@option:radio camera motion", "Follow the Sun")
         checked: section.settings.motion === "sun"
@@ -134,6 +144,7 @@ Kirigami.FormLayout {
     QQC2.RadioButton {
         objectName: "motionFromEarth"
         visible: section.motions.indexOf("fromEarth") >= 0
+        enabled: section.motionApplies
         QQC2.ButtonGroup.group: motionGroup
         text: tr.i18nc("@option:radio camera motion over another body", "As seen from the Earth")
         checked: section.settings.motion === "fromEarth"
@@ -153,7 +164,7 @@ Kirigami.FormLayout {
     RowLayout {
         Kirigami.FormData.label: tr.i18nc("@label:slider orbit speed", "Speed:")
         Layout.fillWidth: true
-        enabled: section.orbit
+        enabled: section.orbit && section.motionApplies
 
         QQC2.Slider {
             objectName: "orbitSpeedSlider"
@@ -176,7 +187,7 @@ Kirigami.FormLayout {
 
     RowLayout {
         Kirigami.FormData.label: tr.i18nc("@label:chooser orbit direction", "Direction:")
-        enabled: section.orbit
+        enabled: section.orbit && section.motionApplies
 
         QQC2.ButtonGroup {
             id: directionGroup

@@ -3,8 +3,8 @@
 // General) into the EarthView's inputs. Pure Qt Quick (no Plasma imports), so plain Qt Quick
 // tools can load it with a plain JavaScript object as the configuration. config.mjs validates
 // every entry (docs/camera.md); a change of the view, a fine-tuning value, the place or the
-// motion makes the camera fly to the new target; into and out of the Earth & Moon view, which places
-// its own camera, it is a cut. While no place is chosen, DefaultPlace.qml
+// motion makes the camera fly to the new target; into and out of the ISS views and the Earth & Moon
+// view, which place their own cameras, it is a cut. While no place is chosen, DefaultPlace.qml
 // (loaded only then) derives one offline (docs/place.md). The EarthView is created once the
 // place is known, so the first frame shows it and no flight follows start-up. The info line
 // (InfoLine.qml) is loaded above it only while it is switched on. With another body shown instead
@@ -13,7 +13,9 @@
 // and a change of the body is a cut; the Earth's place stays in its own entries for when the Earth is
 // shown again. With the Auroras entry on (its default) the view loads NOAA's aurora forecast while the
 // Earth is shown (docs/aurora-data.md), as it loads NASA's live picture of the Sun while the Sun is
-// shown (docs/sun-image.md).
+// shown (docs/sun-image.md). With the Iss entry on (its default), and in the two ISS views whatever it
+// says, the view loads the orbit of the International Space Station from CelesTrak while the Earth is
+// shown (docs/iss-data.md); IssPath (on by default) is the station's path.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -21,6 +23,7 @@ import "config.mjs" as Config
 import "place.mjs" as Place
 import "sunimage.mjs" as SunImage
 import "aurora.mjs" as Aurora
+import "issorbit.mjs" as OrbitAgent
 
 Item {
     id: root
@@ -35,6 +38,9 @@ Item {
     // Test input: the URL of the aurora forecast ("" = EarthView's default, NOAA's server). Tests point
     // it at 127.0.0.1; the wallpaper leaves it empty.
     property string auroraUrl: ""
+    // Test input: the URL of the ISS's orbit ("" = EarthView's default, CelesTrak's server). Tests point
+    // it at 127.0.0.1; the wallpaper leaves it empty.
+    property string issUrl: ""
 
     // The validated settings (config.mjs settingsFromValues).
     readonly property var settings: {
@@ -65,7 +71,9 @@ Item {
             BandAnimation: c.BandAnimation,
             SunLiveImage: c.SunLiveImage,
             SunCheckInterval: c.SunCheckInterval,
-            Auroras: c.Auroras
+            Auroras: c.Auroras,
+            Iss: c.Iss,
+            IssPath: c.IssPath
         } : null);
     }
 
@@ -179,6 +187,9 @@ Item {
             sunImageUrl: root.sunImageUrl !== "" ? root.sunImageUrl : SunImage.IMAGE_URL
             auroras: root.settings.auroras
             auroraUrl: root.auroraUrl !== "" ? root.auroraUrl : Aurora.OVATION_URL
+            iss: root.settings.iss
+            issPath: root.settings.issPath
+            issUrl: root.issUrl !== "" ? root.issUrl : OrbitAgent.ORBIT_URL
             debugFrameCounter: root.configuration ? root.configuration.DebugFrameCounter === true : false
         }
     }

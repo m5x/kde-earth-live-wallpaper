@@ -18,7 +18,7 @@
 // `import "config.mjs" as Config`. No top-level await, no `import.meta`.
 
 import { BODY_IDS } from "./astronomy.mjs";
-import { VIEWS, viewPreset, EARTH_MOON_VIEW, placesOwnCamera } from "./camera.mjs";
+import { VIEWS, viewPreset, EARTH_MOON_VIEW, ISS_VIEW_IDS, placesOwnCamera } from "./camera.mjs";
 import { wrap180, DEFAULT_ORBIT_SPEED, motionsFor, DEFAULT_MOTION, DEFAULT_SUN_OFFSET, DEFAULT_MAX_FPS,
     MAXIMUM_QUALITY_FPS, DEFAULT_MAX_INTERVAL_MS } from "./pacing.mjs";
 import { BODY_PLACES, SUN, bodyLook, bodyPlace, firstPlace } from "./bodylook.mjs";
@@ -30,9 +30,12 @@ const freeze = Object.freeze;
 
 /**
  * The views the configuration entry View may name (the mirrored Side View is SideViewLeft). The
- * Earth & Moon view (camera.mjs EARTH_MOON_VIEW) places its own camera (earthmoon.mjs).
+ * ISS views (camera.mjs ISS_VIEW_IDS: issChase, issAbove) and the Earth & Moon view (EARTH_MOON_VIEW)
+ * place their own cameras (iss.mjs, earthmoon.mjs; camera.mjs placesOwnCamera). The order is the settings
+ * page's.
  */
-export const CONFIG_VIEWS = freeze(["wholeEarth", "closeUp", "horizon", "sideView", "farOut", EARTH_MOON_VIEW]);
+export const CONFIG_VIEWS = freeze(["wholeEarth", "closeUp", "horizon", "sideView", "farOut"]
+    .concat(ISS_VIEW_IDS, [EARTH_MOON_VIEW]));
 /** The default view. */
 export const DEFAULT_VIEW = "wholeEarth";
 
@@ -145,23 +148,24 @@ function parseBodyPlaces(raw) {
  * { Body, BodyPlaces, View, SideViewLeft, FineTuned, Zoom, Pitch, Heading, Tilt, Fov, ShiftX,
  *   ShiftY, PlaceChosen, PlaceName, PlaceLatitude, PlaceLongitude, OrbitSpeed, Motion,
  *   MaximumQuality, InfoLine, NightSky, SkyLabels, BandAnimation, SunLiveImage, SunCheckInterval,
- *   Auroras }:
+ *   Auroras, Iss, IssPath }:
  * { body, bodyPlace, view, viewId, camera: { zoom, pitch, heading, tilt, fov, shiftX, shiftY },
  *   fineTuned, place: { chosen, name, lat, lon }, orbitSpeed, motion, maxFps, infoLine, nightSky,
- *   skyLabels, bandAnimation, sunLiveImage, sunCheckIntervalMin, auroras }. Every number is finite.
+ *   skyLabels, bandAnimation, sunLiveImage, sunCheckIntervalMin, auroras, iss, issPath }. Every number is
+ *   finite.
  * An entry that does not apply to the body shown has no effect, and is kept for when it applies
  * again.
  *
  * - body is Body when it is one of CONFIG_BODIES exactly (case-sensitive), otherwise earth.
  * - View outside CONFIG_VIEWS → wholeEarth; viewId is sideViewMirrored for sideView with
- *   SideViewLeft === true, otherwise the view. With a body other than the Earth, the Earth & Moon
- *   view gives viewId wholeEarth (view keeps the stored value, so the settings page still shows it).
+ *   SideViewLeft === true, otherwise the view. With a body other than the Earth, a view that places its
+ *   own camera (placesOwnCamera: issChase, issAbove, earthMoon) gives viewId wholeEarth (view keeps the
+ *   stored value, so it returns with the Earth).
  * - FineTuned !== true → camera = the view's values; the stored values are ignored.
  *   FineTuned === true → each stored value clamped to RANGES; a rejected value falls back to
  *   the view's value of that parameter.
- * - View earthMoon (EARTH_MOON_VIEW) → fineTuned false whatever FineTuned says, and camera = the
- *   Whole Earth values: that view places its own camera, so these only keep the scheduler's camera
- *   inputs defined.
+ * - A view that places its own camera → fineTuned false whatever FineTuned says, and camera = the
+ *   Whole Earth values: these only keep the scheduler's camera inputs defined.
  * - PlaceChosen === true with both coordinates accepted → the place (latitude clamped,
  *   longitude wrapped into [−180, 180)); otherwise not chosen (lat/lon 0, the default place
  *   applies).
@@ -194,6 +198,10 @@ function parseBodyPlaces(raw) {
  * - auroras (NOAA's aurora forecast, docs/aurora-data.md) is false only for Auroras === false; any
  *   other value (missing included) keeps them on, their default. It is read whatever the body and
  *   acts only while the Earth is shown (the view requests the forecast only then).
+ * - iss (the space station's marker, docs/iss-data.md) is false only for Iss === false, issPath (its
+ *   path) only for IssPath === false; any other value (missing included) keeps them on, their defaults.
+ *   They are read whatever the body and independently of each other, and act only while the Earth is
+ *   shown. An ISS view requests the orbit whatever Iss says (EarthView.issWanted).
  */
 export function settingsFromValues(values) {
     const rawBody = entry(values, "Body");
@@ -250,6 +258,8 @@ export function settingsFromValues(values) {
         sunLiveImage: entry(values, "SunLiveImage") !== false,
         sunCheckIntervalMin: effectiveCheckIntervalMin(toFiniteNumber(entry(values, "SunCheckInterval"))),
         auroras: entry(values, "Auroras") !== false,
+        iss: entry(values, "Iss") !== false,
+        issPath: entry(values, "IssPath") !== false,
     };
 }
 
@@ -284,7 +294,7 @@ export function bodyPlacesWith(values, body, place) {
 
 /**
  * Entries written when a view is selected: the view (and side), and FineTuned off (also for the
- * Earth & Moon view, which ignores the camera values).
+ * views that place their own camera, which ignore the camera values).
  */
 export function selectViewWrites(view, sideViewLeft) {
     const writes = { View: CONFIG_VIEWS.indexOf(view) >= 0 ? view : DEFAULT_VIEW, FineTuned: false };

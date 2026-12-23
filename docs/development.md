@@ -99,8 +99,8 @@ end even when another one fails; the gate then exits non-zero with
 with `gate: PASS (<seconds>s)`. An interrupt or termination of the gate stops every running step
 together with everything it started (X servers, test runners, the loopback server): each step runs
 in its own process group, and the gate signals the groups. On this project's 16-CPU development host,
-with other work running on it, the gate measured 390 s; the render step (e) takes nearly all of it, and
-steps (h) and (i) 194 s and 220 s.
+with other work running on it, the gate measured 392 s; the render step (e) takes nearly all of it, and
+steps (h) and (i) 194 s and 244 s.
 
 A single step runs alone with its own command in the dev shell (for (b) to (d), the commands in the
 list above); every step but (c), (f) and (g) needs `build/package` from `tools/build.sh` first:
@@ -134,9 +134,12 @@ creates a `WallpaperView` pins `Auroras: false` in its configuration or points
 `WallpaperView.auroraUrl` at 127.0.0.1 (`tests/pacing/tst_wallpaperview.qml` and
 `tests/settings/tst_settingspage.qml` use the refused port `http://127.0.0.1:9/…`,
 `tests/clouds/tst_aurorawallpaper.qml` the loopback server). No test reaches `celestrak.org`: the orbit
-agent's Node tests use 127.0.0.1 URLs and answer them themselves, `EarthView`'s `iss` is off by default and
-`issWanted` outside the ISS views, `WallpaperView` sets neither and offers no ISS view, and the views that turn
-them on or are an ISS view have `issUrl` on the loopback server (`tests/clouds/tst_iss.qml`, cases of
+agent's Node tests use 127.0.0.1 URLs and answer them themselves, a bare `EarthView` has `iss` off and
+`issWanted` off outside the ISS views, every test that creates a `WallpaperView` pins `Iss: false` in its
+configuration and shows no ISS view, or points `WallpaperView.issUrl` at 127.0.0.1
+(`tests/pacing/tst_wallpaperview.qml` and `tests/settings/tst_settingspage.qml` use the refused port
+`http://127.0.0.1:9/…`, `tests/clouds/tst_isswallpaper.qml` the loopback server), and the `EarthView`s that turn
+either on or are an ISS view have `issUrl` on the loopback server (`tests/clouds/tst_iss.qml`, cases of
 `tests/pacing/tst_iss.qml`) or on a refused loopback port, mostly with `issElementsOverride` in place of a request
 (`tests/render/tst_iss.qml`, `tests/render/tst_issviews.qml`, `tests/pacing/tst_issmarker.qml`,
 `tests/pacing/tst_iss.qml`).
@@ -679,14 +682,17 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tst_eclipse.qml` and `tst_earthmoon.qml` `wallpaperConfig()`); the aurora cases of
   `tst_wallpaperview.qml` turn it on with `WallpaperView.auroraUrl` at `http://127.0.0.1:9/…`. Those
   files check in `cleanupTestCase` that the aurora agent made no request, or only to 127.0.0.1.
-- `iss` (default false) and `issWanted` (default: on in an ISS view; the wallpaper sets neither) fetch the ISS's elements from
-  CelesTrak while the Earth is shown; `issUrl` (CelesTrak's URL by default), `issCheckOffsetMs` and
+- `iss` (default false here; the wallpaper passes `Iss`, default true) and `issWanted` (default: on in an ISS view)
+  fetch the ISS's elements from CelesTrak while the Earth is shown; `issUrl` (CelesTrak's URL by default), `issCheckOffsetMs` and
   `issRequestTimeoutMs` (NaN: the agent's random offset and its 30 s limit) are the request's test inputs,
   and `issElementsOverride` (default `null`) gives the view elements, an object with the fields of
   `parseCsv`, in place of a request. The read-only `issElements` changes only with the scheduler's updates
   ([iss-data.md](iss-data.md#tests)). Every test view that turns `iss` or `issWanted` on or has the `view` `issChase` or
-  `issAbove` points `issUrl` at 127.0.0.1 or sets `issElementsOverride`; `tests/pacing/tst_wallpaperview.qml` checks in
-  `cleanupTestCase` that the wallpaper made no orbit request. With `iss` on and usable elements the view
+  `issAbove` points `issUrl` at 127.0.0.1 or sets `issElementsOverride`. The configuration helpers named above that pin
+  `Auroras: false` pin `Iss: false` too, and so do `config()` of `tests/clouds/tst_aurorawallpaper.qml` and the
+  raw configuration of the live Sun image's default case in `tst_wallpaperview.qml`; the ISS cases of
+  `tst_wallpaperview.qml` and the auroras' default case set `WallpaperView.issUrl` to `http://127.0.0.1:9/…`. Those
+  files check in `cleanupTestCase` that the orbit's agent made no request, or only to 127.0.0.1. With `iss` on and usable elements the view
   draws the station's marker, label and path, and the marker's motion enters the redraw interval; helpers
   that assert the globe's own rates leave `iss` at its default. The read-only `issView`, `shownIssView` and `issLive`
   tell the ISS view chosen, the one drawn, and whether it flies live elements; `issWaitTimer`, `issModelLoader` and
@@ -855,6 +861,13 @@ draw the station from the elements they receive ([renderer.md](renderer.md#the-s
   redirect to an address out of reach use `http://127.0.0.1:9/…`, where nothing listens.
 - Every case fails on any warning except the one the stop after two refusals is expected to log, and
   `cleanupTestCase` checks that every request of the agent was a `GET` to 127.0.0.1.
+- `tests/clouds/tst_isswallpaper.qml` runs the assembled `WallpaperView` against the same server, with
+  `WallpaperView.issUrl` on its case's prefix, `issText` set to an element set of 2026-12-22 and the inner view's
+  clock stopped at 2026-12-23T09:46Z over Prague Castle, where the marker is in front of the globe, before it is
+  shown: with `Iss` at its default nothing while paused, then exactly one GET, the marker, its label and the path;
+  with `IssPath` off the marker without the path; with `Iss` off, with Mars, the Sun or the Moon (a stored ISS view
+  included), and while paused no request; switched on or back to the Earth exactly one GET; with `Iss` off in
+  each ISS view one GET, the live orbit and no marker or label.
 
 ## Aurora data tests
 
@@ -929,8 +942,8 @@ nix develop --command tools/settings-test.sh
 ```
 
 `tools/settings-test.sh` (gate step (j)) runs `qmltestrunner` on its own `xvfb-run --auto-display`
-display (screen 1280×3500, so the whole page fits and every control can be clicked; the harness window
-is 3400 px high, as the page reaches 3164 px right after it loads in the Earth & Moon view) with the xcb
+display (screen 1280×4100, so the whole page fits and every control can be clicked; the harness window
+is 4000 px high, as the page reaches 3556 px right after it loads in the Earth & Moon view) with the xcb
 platform, the OpenGL RHI and Mesa llvmpipe, `TZ=UTC`, `QML_XHR_ALLOW_FILE_READ=1` (the harness and the
 shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable unset. Two passes:
 
@@ -944,11 +957,15 @@ shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable un
    constellations chosen (its live clouds pointed at a loopback address where nothing listens), and
    with the night sky switched off on the page it loads nothing of the night sky, with the
    constellations switched on it loads them; Defaults restores the documented defaults in the page and
-   its controls, the night sky on and the constellations off included; the place search finds
+   its controls, the night sky on and the constellations off included; ISS Chase and Above the ISS are offered with
+   their help for the Earth only, and in each, in both protocols, the sliders, the reset, the motions, the speed and
+   the direction are disabled with their notes and show the stored choices, clicks on them write nothing, the place
+   stays enabled with its note, and Whole Earth brings all back; with another body a stored one shows as Whole
+   Globe, and Tab from Far Out reaches both; the place search finds
    Prague (Down, Return), `praha` chooses Prague (Return), `münchen` finds Munich, `lodz` and `łódź` find Łódź, a nonsense query says so, Escape clears; quick
    places and manual coordinates (`91`, `abc`, empty and `50,5` rejected); the EUMETSAT notice, the
    Earth Now credit, the sky data credit, the SDO credit, the aurora forecast credit ("Aurora forecast:
-   NOAA SWPC"), the "not affiliated" paragraph of `CREDITS.md` and `clouds.matteason.co.uk` are
+   NOAA SWPC"), the credit of the ISS's orbit and model, the "not affiliated" paragraph of `CREDITS.md` and `clouds.matteason.co.uk` are
    visible in every cloud mode; nothing extends beyond the page at 30 grid units (the desktop dialog's
    minimum) and at 640 px; for each of the ten bodies at both widths the sections show what applies
    (no Earth-only item or form label left for another body, the body's places in upstream's order,
@@ -966,7 +983,13 @@ shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable un
    Defaults restores it on, Tab from the night-sky switch reaches it and Space toggles it, and a
    `WallpaperView` fed with the applied configuration has the auroras on by default and off after the
    switch is clicked (its `auroraUrl` on the refused port `http://127.0.0.1:9/no-noaa`; every aurora
-   request of the file went to 127.0.0.1); the body radios, a body's
+   request of the file went to 127.0.0.1); the station's switch and its path's are shown with their help for the
+   Earth only, write `Iss` and `IssPath` in both protocols and keep their values while hidden, the path's switch can
+   be used only while the station is on or an ISS view is chosen, Defaults restores both on, Tab from the auroras
+   switch reaches them and Space toggles them, and a `WallpaperView` fed with the applied configuration has
+   both on by default, makes no request for the orbit after the station is switched off and one in ISS Chase
+   whatever the switch says (its `issUrl` on the refused port; every such request of the file went to 127.0.0.1);
+   the body radios, a body's
    place buttons and the band switch work through both protocols and from the keyboard (Tab, Space),
    selecting a body writes `Body` only, each body keeps its last place across switches, and a
    `WallpaperView` fed with an applied Jupiter configuration shows Jupiter over its sub-Earth point
@@ -974,7 +997,8 @@ shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable un
    `build/screenshots/settings-{body,view,place,motion,clouds,display,about}.png`, and the sections
    that change with another body with Jupiter shown,
    `build/screenshots/settings-{place,motion,clouds,display}-jupiter.png`, and with the Sun shown,
-   `build/screenshots/settings-{place,motion,display}-sun.png`.
+   `build/screenshots/settings-{place,motion,display}-sun.png`, and with ISS Chase chosen,
+   `build/screenshots/settings-{view,place,motion}-iss.png`.
 2. `tests/settings/tst_translation.qml`, see [Translations](#translations).
 
 Every test calls `failOnWarning` for any message, and the script also fails on any `QWARN` line in a
@@ -1099,7 +1123,9 @@ first in `XDG_DATA_DIRS` and `LOCALE_ARCHIVE` set to `EARTHLIVE_TEST_LOCALE_ARCH
 `⟦`, that the info line's separator, Sun and live-clouds parts are translated, that coordinates and
 the date use the German formats (`50,09° N`, `20.03.26 14:05`) and that the latitude field accepts
 `50,5`. With the Earth it checks the auroras switch, its form label `⟦Auroras:⟧`, its help and the
-About section's aurora credit. The page is also checked with Jupiter and with the Moon shown: every visible text, the body
+About section's aurora credit, and in ISS Chase and Above the ISS too: there the exact texts of both radios and their
+help, the notes of Fine-tuning, Place and Motion, the station's two switches with their form label
+`⟦Space station:⟧` and help, and the About section's ISS credit. The page is also checked with Jupiter and with the Moon shown: every visible text, the body
 radios, the body's place buttons, "Whole Globe", "Globe position:", "As seen from the Earth", the
 clouds note and the band switch are translated, and the info line for Jupiter and for the Moon (at a
 lunar eclipse) has its name, Sun and distance parts translated with the German number format
@@ -1112,7 +1138,7 @@ translated, the Sun's name, the Place note, the two Motion help texts and the in
 them, the live-image switch, its interval's label and three choices, its help and the SDO credit
 too, and the info line for the Sun reads `⟦Sun⟧⟦  ·  ⟧14.03.25 06:58⟦  ·  ⟧⟦0,99 AU from the Earth⟧`,
 with the live image shown `⟦Sun (live image: NASA SDO)⟧⟦  ·  ⟧…`. With Jupiter, the Moon and the Sun
-the auroras switch is hidden.
+the auroras and station switches are hidden.
 With the night sky off it checks that the two night-sky switches (the unavailable
 constellations switch included), their explanations, their form labels and the sky data credit are
 translated, and so is the About section's Moon map credit. For the night sky it checks that every

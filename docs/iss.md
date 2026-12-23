@@ -5,11 +5,11 @@ its two cameras are placed, and when it can next be seen from a place. The decis
 are in [decisions.md](decisions.md#iss); the modules' functions, fixture and tests are in
 [development.md](development.md#iss-modules).
 
-The station is not switched on in the wallpaper: it offers no ISS setting and no ISS view, draws no station and
-requests no orbit. `EarthView` can do all of it: with its input `iss`, off by default, it fetches and holds the
-station's current elements ([iss-data.md](iss-data.md)) and draws the station's [marker, label and
-path](#marker-label-and-path); in its two [ISS views](camera.md#the-iss-views) it flies with the station and shows
-its [3D model](#the-model). These modules hold the mathematics:
+The wallpaper shows the station by default: `WallpaperView` passes the entries `Iss` and `IssPath` (both on by
+default) and the view to `EarthView` ([settings.md](settings.md#space-station)). With its input `iss`, `EarthView`
+fetches and holds the station's current elements ([iss-data.md](iss-data.md)) and draws the station's [marker, label
+and path](#marker-label-and-path); in its two [ISS views](camera.md#the-iss-views) it flies with the station and
+shows its [3D model](#the-model). These modules hold the mathematics:
 
 - `package/contents/ui/sgp4.mjs`: from an element set to the position in space (SGP4), and the reader
   of CelesTrak's CSV answer.

@@ -2,7 +2,7 @@
 // Aurora tests of the assembled WallpaperView (build/package) against the loopback server started by
 // tools/clouds-test.sh (tests/clouds/server.mjs, NOAA's OVATION path under a per-case prefix; its
 // address comes from the generated build/clouds/server.mjs). The configuration is a plain JavaScript
-// object with the clouds, the Sun's live image and the night sky off and Prague as the chosen place;
+// object with the clouds, the Sun's live image, the night sky and the ISS off and Prague as the chosen place;
 // the Auroras entry is set per case or left to its default. The wallpaper's aurora URL test input
 // points at the case's prefix, so each case's URL (and the agent's state for it) is its own. Before
 // a view is shown its clock is stopped (timeScale 0) at an instant inside the fixture's freshness, so
@@ -14,10 +14,11 @@
 // - another body (Mars, the Sun, the Moon) with the auroras on: no request; switched to the Earth,
 //   exactly one GET;
 // - the auroras on but never shown (paused): no request;
-// - every request of the agent went to 127.0.0.1.
+// - every request of the aurora agent went to 127.0.0.1, and none was made for the ISS's orbit.
 import QtQuick
 import QtTest
 import "../../build/package/contents/ui/aurora.mjs" as Aurora
+import "../../build/package/contents/ui/issorbit.mjs" as OrbitAgent
 import "../../build/clouds/server.mjs" as Server
 import "../../build/clouds/fixtures/aurora-fixtures.mjs" as Expected
 
@@ -96,8 +97,8 @@ Item {
         }
 
         function config(entries) {
-            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, PlaceChosen: true, PlaceName: "Prague",
-                PlaceLatitude: 50.09, PlaceLongitude: 14.42 }, entries);
+            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, Iss: false, PlaceChosen: true,
+                PlaceName: "Prague", PlaceLatitude: 50.09, PlaceLongitude: 14.42 }, entries);
         }
 
         // A WallpaperView inside a holder (shown: whether the holder is visible; hidden, the view is
@@ -207,11 +208,12 @@ Item {
             verify(!r.view.auroraGridShown);
         }
 
-        // Every request of the agent went to the loopback server.
+        // Every aurora request went to the loopback server, and none was made for the ISS's orbit.
         function cleanupTestCase() {
             const log = Aurora.sharedAgent.requestLog;
             for (const e of log)
                 verify(e.url.indexOf(Server.BASE + "/") === 0, "a request left the loopback server: " + JSON.stringify(e));
+            compare(JSON.stringify(OrbitAgent.sharedAgent.requestLog), "[]", "requests for the ISS's orbit were made");
         }
     }
 }

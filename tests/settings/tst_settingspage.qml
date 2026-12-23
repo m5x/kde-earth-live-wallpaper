@@ -10,6 +10,13 @@
 //   the night sky and the constellations included;
 // - the Earth & Moon view: fine-tuning disabled with its note, the Place and Motion notes, nothing
 //   written by a slide attempt, the radio's text with its ampersand;
+// - the ISS views: offered for the Earth only, each with its help; fine-tuning and the motion controls
+//   disabled with their notes and the stored choices kept, the place enabled with its note, nothing
+//   written by clicks on disabled controls; a stored one shows as Whole Globe with another body;
+// - the space station: its switch and the path's (usable while the station is on or an ISS view is
+//   shown) for the Earth only, their writes in both protocols, the stored choices kept while hidden or
+//   disabled, Defaults, the keyboard, and the wallpaper's view honouring them (its orbit's URL on a closed
+//   loopback port; every request for the orbit in this test went to 127.0.0.1);
 // - the Body section and the sections per body: what each section shows for each body at both
 //   widths (no leftover Earth-only item or form label), the band switch for Jupiter and Saturn
 //   only, keyboard use, the last place per body across switches, and the wallpaper showing the
@@ -24,7 +31,7 @@
 //   the wallpaper's view honouring the switch (its aurora URL on a closed loopback port; every aurora
 //   request of this test went to 127.0.0.1);
 // - shipped copy: the EUMETSAT notice, the Earth Now credit, the sky data credit, the SDO credit,
-//   the aurora forecast credit, the "not affiliated" statement of CREDITS.md and the live-cloud server, in every cloud mode;
+//   the aurora forecast credit, the credit of the ISS's orbit and model, the "not affiliated" statement of CREDITS.md and the live-cloud server, in every cloud mode;
 // - no horizontal overflow at the desktop dialog's minimum width;
 // - screenshots of each section in build/screenshots/.
 import QtQuick
@@ -35,6 +42,7 @@ import "../../build/package/contents/ui/camera.mjs" as Camera
 import "../../build/package/contents/ui/citysearch.mjs" as CitySearch
 import "../../build/package/contents/ui/clouds.mjs" as Clouds
 import "../../build/package/contents/ui/aurora.mjs" as Aurora
+import "../../build/package/contents/ui/issorbit.mjs" as OrbitAgent
 import "../../build/package/contents/ui/settingslogic.mjs" as Logic
 import "../../build/package/contents/ui/bodylook.mjs" as BodyLook
 import "../../build/package/contents/ui/pacing.mjs" as Pacing
@@ -44,7 +52,7 @@ Item {
     id: root
 
     width: 640
-    height: 3400
+    height: 4000
 
     TestCase {
         id: testCase
@@ -230,6 +238,8 @@ Item {
                 { tag: "view horizon", initial: { FineTuned: true }, click: "viewHorizon", expect: { View: "horizon", FineTuned: false } },
                 { tag: "view side", initial: { FineTuned: true }, click: "viewSideView", expect: { View: "sideView", FineTuned: false } },
                 { tag: "view far out", initial: { FineTuned: true }, click: "viewFarOut", expect: { View: "farOut", FineTuned: false } },
+                { tag: "view iss chase", initial: { FineTuned: true }, click: "viewIssChase", expect: { View: "issChase", FineTuned: false }, only: true },
+                { tag: "view iss above", initial: { FineTuned: true }, click: "viewIssAbove", expect: { View: "issAbove", FineTuned: false }, only: true },
                 { tag: "view earth moon", initial: { FineTuned: true }, click: "viewEarthMoon", expect: { View: "earthMoon", FineTuned: false } },
                 { tag: "view whole earth", initial: { View: "closeUp" }, click: "viewWholeEarth", expect: { View: "wholeEarth" } },
                 { tag: "earth left", initial: { View: "sideView" }, click: "earthLeft", expect: { SideViewLeft: true } },
@@ -257,6 +267,10 @@ Item {
                 { tag: "night sky on", initial: { NightSky: false }, click: "nightSkySwitch", expect: { NightSky: true } },
                 { tag: "auroras off", click: "aurorasSwitch", expect: { Auroras: false }, only: true },
                 { tag: "auroras on", initial: { Auroras: false }, click: "aurorasSwitch", expect: { Auroras: true }, only: true },
+                { tag: "iss off", click: "issSwitch", expect: { Iss: false }, only: true },
+                { tag: "iss on", initial: { Iss: false }, click: "issSwitch", expect: { Iss: true }, only: true },
+                { tag: "iss path off", click: "issPathSwitch", expect: { IssPath: false }, only: true },
+                { tag: "iss path on", initial: { IssPath: false }, click: "issPathSwitch", expect: { IssPath: true }, only: true },
                 { tag: "sky labels on", click: "skyLabelsSwitch", expect: { SkyLabels: true } },
                 { tag: "sky labels off", initial: { SkyLabels: true }, click: "skyLabelsSwitch", expect: { SkyLabels: false } },
                 { tag: "frame counter", click: "frameCounterSwitch", expect: { DebugFrameCounter: true } },
@@ -328,7 +342,7 @@ Item {
                         compare(after[key], before[key], key + " unchanged");
                 }
                 if (data.protocol === "kcm")
-                    compare(host.mapWrites.join(","), Object.keys(expect).join(","), "the entries written");
+                    compare(host.mapWrites.slice().sort().join(","), Object.keys(expect).sort().join(","), "the entries written");
             }
         }
 
@@ -415,7 +429,8 @@ Item {
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
             compare(component.status, Component.Ready, component.errorString());
             const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values,
-                sunImageUrl: "http://127.0.0.1:9/no-sdo", auroraUrl: "http://127.0.0.1:9/no-noaa" });
+                sunImageUrl: "http://127.0.0.1:9/no-sdo", auroraUrl: "http://127.0.0.1:9/no-noaa",
+                issUrl: "http://127.0.0.1:9/no-celestrak" });
             const view = findChild(wallpaper, "earthView");
             verify(view);
             verify(view.paused);
@@ -438,6 +453,8 @@ Item {
             verify(view.skyLabels, "the constellations switch reaches the view");
             verify(view.auroras, "the page's default reaches the view");
             compare(view.auroraUrl, "http://127.0.0.1:9/no-noaa");
+            verify(view.iss && view.issPath, "the page's defaults keep the station and its path on");
+            compare(view.issUrl, "http://127.0.0.1:9/no-celestrak");
             verify(findChild(wallpaper, "infoLineLoader").active);
             wait(300);
             holder.visible = false;
@@ -465,7 +482,8 @@ Item {
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
             compare(component.status, Component.Ready, component.errorString());
             const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values,
-                sunImageUrl: "http://127.0.0.1:9/no-sdo", auroraUrl: "http://127.0.0.1:9/no-noaa" });
+                sunImageUrl: "http://127.0.0.1:9/no-sdo", auroraUrl: "http://127.0.0.1:9/no-noaa",
+                issUrl: "http://127.0.0.1:9/no-celestrak" });
             const view = findChild(wallpaper, "earthView");
             verify(view);
             compare(view.nightSky, data.nightSky);
@@ -504,7 +522,8 @@ Item {
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
             compare(component.status, Component.Ready, component.errorString());
             const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values,
-                sunImageUrl: "http://127.0.0.1:9/no-sdo", auroraUrl: "http://127.0.0.1:9/no-noaa" });
+                sunImageUrl: "http://127.0.0.1:9/no-sdo", auroraUrl: "http://127.0.0.1:9/no-noaa",
+                issUrl: "http://127.0.0.1:9/no-celestrak" });
             const view = findChild(wallpaper, "earthView");
             verify(view);
             verify(!view.auroras, "the switch reaches the view");
@@ -579,6 +598,130 @@ Item {
             verify(!find(host, "placeOwnCameraNote").visible);
         }
 
+        // --- The ISS views ------------------------------------------------------------------
+
+        function issViewRows() {
+            const rows = [];
+            for (const protocol of ["desktop", "kcm"]) {
+                for (const v of [{ view: "issChase", radio: "viewIssChase", text: "ISS Chase" },
+                        { view: "issAbove", radio: "viewIssAbove", text: "Above the ISS" }])
+                    rows.push(Object.assign({ tag: protocol + " " + v.view, protocol: protocol }, v));
+            }
+            return rows;
+        }
+
+        function test_issViews_data() {
+            return issViewRows();
+        }
+
+        // The views place their own camera: fine-tuning and the motion controls disabled with their
+        // notes, showing the stored choices; the place enabled with its note; nothing written by clicks
+        // on the disabled controls; Whole Earth brings all back.
+        function test_issViews(data) {
+            const sliders = ["zoomSlider", "pitchSlider", "headingSlider", "tiltSlider", "fovSlider", "shiftXSlider", "shiftYSlider"];
+            const motionControls = ["motionFixed", "motionOrbit", "motionSun", "motionFromEarth", "orbitSpeedSlider", "orbitEast", "orbitWest"];
+            const stored = { View: data.view, FineTuned: true, Zoom: 3, Motion: "orbit", OrbitSpeed: -1 };
+            const host = createHost(data.protocol, stored);
+            const radio = find(host, data.radio);
+            verify(radio.visible && radio.checked);
+            compare(radio.text, data.text);
+            for (const name of ["viewIssChaseHelp", "viewIssAboveHelp"])
+                verify(find(host, name).visible && find(host, name).height > 0, name);
+            verify(find(host, "viewIssChaseHelp").text.indexOf("The station is shown enlarged.") >= 0);
+
+            for (const name of sliders)
+                verify(find(host, name).visible && !find(host, name).enabled, name + " is disabled");
+            verify(!find(host, "resetToView").enabled, "the reset is disabled");
+            compare(find(host, "fineTunedNote").text, "The ISS views place their own camera; fine-tuning does not apply to them.");
+
+            const motionNote = find(host, "motionOwnCameraNote"), placeNote = find(host, "placeOwnCameraNote");
+            verify(motionNote.visible && motionNote.height > 0, "the Motion note is shown");
+            compare(motionNote.text, "The ISS views place their own camera: the motion does not move it.");
+            for (const name of motionControls)
+                verify(!find(host, name).enabled, name + " is disabled");
+            verify(find(host, "motionOrbit").checked, "the stored motion stays shown");
+            verify(find(host, "orbitWest").checked, "the stored direction stays shown");
+            verify(Math.abs(find(host, "orbitSpeedSlider").value - Logic.sliderFromSpeed(-1)) < 1e-9, "the stored speed stays shown");
+            verify(placeNote.visible && placeNote.height > 0, "the Place note is shown");
+            compare(placeNote.text, "The ISS views place their own camera: the place does not move it.");
+            for (const name of ["placeSearch", "quickPlaces", "placeLatitude", "placeLongitude"])
+                verify(find(host, name).visible && find(host, name).enabled, name + " stays enabled");
+
+            // Clicks on the disabled controls write nothing.
+            const before = JSON.stringify(host.page.values);
+            for (const name of sliders.concat(["orbitSpeedSlider"])) {
+                const slider = find(host, name);
+                const value = slider.value;
+                mouseClick(slider, slider.width * 0.8, slider.height / 2);
+                compare(slider.value, value, name + " did not move");
+            }
+            for (const name of ["motionFixed", "motionSun", "orbitEast", "resetToView"])
+                mouseClick(find(host, name));
+            verify(find(host, "motionOrbit").checked && find(host, "orbitWest").checked);
+            compare(JSON.stringify(host.page.values), before, "no entry changed");
+            compare(host.mapWrites.length, 0, "no write into the configuration");
+            verify(!host.unsavedChanges, "no unsaved change");
+            for (const key in stored)
+                compare(cfg(host, key), stored[key], key + " kept");
+
+            // The place can be chosen.
+            click(host, "quick_europe");
+            compare(cfg(host, "PlaceChosen"), true);
+
+            // Another view: the motion and fine-tuning back, the notes gone.
+            click(host, "viewWholeEarth");
+            compare(cfg(host, "View"), "wholeEarth");
+            verify(!radio.checked);
+            for (const name of sliders.concat(["motionFixed", "motionOrbit", "motionSun", "orbitSpeedSlider", "orbitEast", "orbitWest"]))
+                verify(find(host, name).enabled, name + " is enabled again");
+            compare(cfg(host, "Motion"), "orbit");
+            compare(cfg(host, "OrbitSpeed"), -1);
+            compare(cfg(host, "Zoom"), 3, "the stored fine-tuning value is kept");
+            verify(!placeNote.visible && !motionNote.visible, "the notes are hidden in Whole Earth");
+            compare(find(host, "fineTunedNote").text, "Moving a slider fine-tunes the selected view.");
+        }
+
+        // With another body a stored ISS view shows as Whole Globe, which the wallpaper shows; its radio,
+        // help and notes are hidden, fine-tuning and the motion apply, and the Earth brings it back.
+        function test_bodyWithIssView(data) {
+            const host = createHost(data.protocol, { Body: "venus", View: data.view });
+            verify(find(host, "viewWholeEarth").checked);
+            for (const name of ["viewIssChase", "viewIssChaseHelp", "viewIssAbove", "viewIssAboveHelp", "placeOwnCameraNote",
+                    "motionOwnCameraNote"])
+                verify(!find(host, name).visible, name + " is hidden");
+            verify(find(host, "motionOrbit").enabled, "the motion applies to Whole Globe");
+            verify(find(host, "zoomSlider").enabled, "fine-tuning applies to Whole Globe");
+            click(host, "body_earth");
+            verify(find(host, data.radio).visible && find(host, data.radio).checked, "back with the Earth");
+            verify(!find(host, "motionOrbit").enabled);
+            click(host, "body_venus");
+            slide(host, "pitchSlider", 0.6);
+            compare(cfg(host, "View"), "wholeEarth");
+            compare(cfg(host, "FineTuned"), true);
+        }
+
+        function test_bodyWithIssView_data() {
+            return issViewRows();
+        }
+
+        // The keyboard reaches both ISS radios from Far Out's (screen locker protocol: the write lands at
+        // once).
+        function test_keyboardIssViews() {
+            const host = createHost("kcm");
+            const start = find(host, "viewFarOut");
+            start.forceActiveFocus();
+            verify(start.activeFocus);
+            for (const v of [{ radio: "viewIssChase", view: "issChase" }, { radio: "viewIssAbove", view: "issAbove" }]) {
+                const radio = find(host, v.radio);
+                for (let i = 0; i < 4 && !radio.activeFocus; ++i)
+                    keyClick(Qt.Key_Tab);
+                verify(radio.activeFocus, "Tab reaches " + v.radio);
+                keyClick(Qt.Key_Space);
+                compare(host.map.value("View"), v.view);
+                verify(radio.checked);
+            }
+        }
+
         function test_bodyKeptOnApply_data() {
             return [{ tag: "desktop" }, { tag: "kcm" }];
         }
@@ -604,7 +747,8 @@ Item {
         function test_defaults() {
             const host = createHost("kcm", { Body: "jupiter", BandAnimation: true,
                 BodyPlaces: '{"jupiter":{"id":"equator","lat":0,"lon":0}}', View: "horizon", Motion: "sun", Clouds: "off", InfoLine: true, PlaceChosen: true,
-                PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03, NightSky: false, SkyLabels: true, Auroras: false });
+                PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03, NightSky: false, SkyLabels: true, Auroras: false,
+                Iss: false, IssPath: false });
             slide(host, "pitchSlider", 0.3);
             click(host, "maximumQualitySwitch");
             click(host, "frameCounterSwitch");
@@ -621,6 +765,8 @@ Item {
             compare(cfg(host, "NightSky"), true);
             compare(cfg(host, "SkyLabels"), false);
             compare(cfg(host, "Auroras"), true);
+            compare(cfg(host, "Iss"), true);
+            compare(cfg(host, "IssPath"), true);
             verify(find(host, "viewWholeEarth").checked);
             verify(find(host, "motionFixed").checked);
             verify(find(host, "cloudsLive").checked);
@@ -639,6 +785,8 @@ Item {
             verify(!find(host, "skyLabelsSwitch").checked);
             verify(find(host, "skyLabelsSwitch").enabled);
             verify(find(host, "aurorasSwitch").visible && find(host, "aurorasSwitch").checked, "the auroras on, with the Earth");
+            verify(find(host, "issSwitch").visible && find(host, "issSwitch").checked, "the station on, with the Earth");
+            verify(find(host, "issPathSwitch").enabled && find(host, "issPathSwitch").checked, "its path on");
             verify(!find(host, "resetToView").enabled);
             verify(!find(host, "useDefaultPlace").visible);
             compare(cfg(host, "Body"), "earth");
@@ -688,6 +836,10 @@ Item {
             compare(has("Globe position:"), !earth, "Globe position: label");
             compare(find(host, "viewEarthMoon").visible, earth, "the Earth & Moon radio");
             compare(has("Earth & Moon"), earth);
+            for (const name of ["viewIssChase", "viewIssChaseHelp", "viewIssAbove", "viewIssAboveHelp"])
+                compare(find(host, name).visible, earth, name);
+            compare(has("ISS Chase"), earth);
+            compare(has("Above the ISS"), earth);
 
             // Place.
             for (const name of ["useDefaultPlace", "placeSearch", "quickPlaces"])
@@ -755,9 +907,16 @@ Item {
             compare(has("Auroras:"), earth, "the auroras switch's form label");
             compare(has("Show auroras (live from NOAA)"), earth);
 
+            // The space station: its switches and their help for the Earth only, with the form label.
+            for (const name of ["issSwitch", "issPathSwitch", "issHelp"])
+                compare(find(host, name).visible, earth, name);
+            compare(has("Space station:"), earth, "the station switch's form label");
+            compare(has("Show the ISS (live position)"), earth);
+            compare(has("Show its orbit"), earth);
+
             // About: the credit lines for every body.
             for (const name of ["earthNowCredit", "imageryCredit", "skyCredit", "citiesCredit", "moonCredit", "sdoCredit", "auroraCredit",
-                    "notAffiliated", "licence"])
+                    "issCredit", "notAffiliated", "licence"])
                 verify(find(host, name).visible, name);
 
             compare(host.page.width, width);
@@ -964,6 +1123,155 @@ Item {
             compare(host.map.value("Auroras"), true);
         }
 
+        // --- The space station ------------------------------------------------------------------
+
+        function test_iss_data() {
+            return [{ tag: "desktop" }, { tag: "kcm" }];
+        }
+
+        // The switches and their help with the Earth (on by default, the help names CelesTrak's server); a
+        // click writes its own entry; another body hides both, the help and the form label and keeps the
+        // stored values without writing them; back with the Earth they show the stored choices.
+        function test_iss(data) {
+            const host = createHost(data.tag);
+            const station = find(host, "issSwitch"), path = find(host, "issPathSwitch"), help = find(host, "issHelp");
+            verify(station.visible && station.checked, "the station on by default with the Earth");
+            verify(path.visible && path.enabled && path.checked, "the path on by default");
+            verify(help.visible && help.text.indexOf("celestrak.org") >= 0, "the help names the server: " + help.text);
+            click(host, "issPathSwitch");
+            compare(cfg(host, "IssPath"), false);
+            compare(cfg(host, "Iss"), true, "the path's switch writes only its entry");
+            click(host, "issSwitch");
+            compare(cfg(host, "Iss"), false);
+            verify(!station.checked && !path.checked);
+            if (data.tag === "kcm") {
+                compare(host.mapWrites.join(","), "IssPath,Iss", "written at once");
+            } else {
+                verify(host.unsavedChanges);
+                host.saveConfig();
+            }
+            compare(host.map.value("Iss"), false);
+            compare(host.map.value("IssPath"), false);
+            const writes = host.mapWrites.length;
+            click(host, "body_mars");
+            verify(!station.visible && !path.visible && !help.visible, "hidden for another body");
+            compare(visibleTexts(host.page).map(t => t.text).indexOf("Space station:"), -1, "no form label left");
+            compare(cfg(host, "Iss"), false, "kept while hidden");
+            compare(cfg(host, "IssPath"), false, "kept while hidden");
+            if (data.tag === "kcm")
+                verify(host.mapWrites.slice(writes).every(key => key === "Body"), "the body change writes only Body");
+            else
+                host.saveConfig();
+            compare(host.map.value("Iss"), false, "kept in the configuration");
+            click(host, "body_earth");
+            verify(station.visible && !station.checked && path.visible && !path.checked, "back with the Earth, as stored");
+            verify(help.visible);
+        }
+
+        function test_issPathNeedsTheStation_data() {
+            const rows = [];
+            for (const protocol of ["desktop", "kcm"]) {
+                for (const v of [{ view: "wholeEarth", usable: false }, { view: "earthMoon", usable: false },
+                        { view: "issChase", usable: true }, { view: "issAbove", usable: true }])
+                    rows.push(Object.assign({ tag: protocol + " " + v.view, protocol: protocol }, v));
+            }
+            return rows;
+        }
+
+        // With the station off the path's switch can be used only in an ISS view; disabled it keeps showing
+        // its choice and a click writes nothing. The station's switch keeps the path's choice.
+        function test_issPathNeedsTheStation(data) {
+            for (const chosen of [true, false]) {
+                const host = createHost(data.protocol, { View: data.view, Iss: false, IssPath: chosen });
+                const path = find(host, "issPathSwitch");
+                verify(path.visible);
+                compare(path.enabled, data.usable, "usable with the station off");
+                compare(path.checked, chosen, "it shows the stored choice");
+                if (data.usable) {
+                    click(host, "issPathSwitch");
+                    compare(cfg(host, "IssPath"), !chosen);
+                    click(host, "issPathSwitch");
+                } else {
+                    mouseClick(path);
+                    verify(!host.unsavedChanges);
+                    compare(host.mapWrites.length, 0, "nothing written");
+                }
+                compare(cfg(host, "IssPath"), chosen);
+                click(host, "issSwitch");
+                verify(path.enabled, "usable with the station on");
+                click(host, "issSwitch");
+                compare(path.enabled, data.usable);
+                compare(path.checked, chosen);
+                compare(cfg(host, "IssPath"), chosen, "the station's switch keeps the path's choice");
+                host.visible = false;
+            }
+        }
+
+        // Defaults in the lock-screen host restore the station, its path and Whole Earth.
+        function test_issDefaults() {
+            const host = createHost("kcm", { Iss: false, IssPath: false, View: "issChase" });
+            verify(!find(host, "issSwitch").checked && !find(host, "issPathSwitch").checked);
+            verify(!find(host, "motionOrbit").enabled);
+            host.defaults(11);
+            compare(cfg(host, "Iss"), true);
+            compare(cfg(host, "IssPath"), true);
+            compare(cfg(host, "View"), "wholeEarth");
+            verify(find(host, "issSwitch").checked && find(host, "issPathSwitch").checked);
+            verify(find(host, "issPathSwitch").enabled);
+            verify(find(host, "viewWholeEarth").checked && !find(host, "viewIssChase").checked);
+            verify(find(host, "motionOrbit").enabled && find(host, "zoomSlider").enabled);
+        }
+
+        // The keyboard reaches both switches from the auroras switch; Space toggles them.
+        function test_keyboardIss() {
+            const host = createHost("kcm");
+            const start = find(host, "aurorasSwitch");
+            start.forceActiveFocus();
+            verify(start.activeFocus);
+            for (const s of [{ name: "issSwitch", entry: "Iss" }, { name: "issPathSwitch", entry: "IssPath" }]) {
+                const toggle = find(host, s.name);
+                keyClick(Qt.Key_Tab);
+                verify(toggle.activeFocus, "Tab reaches " + s.name);
+                keyClick(Qt.Key_Space);
+                compare(host.map.value(s.entry), false);
+                keyClick(Qt.Key_Space);
+                compare(host.map.value(s.entry), true);
+            }
+        }
+
+        function test_runtimeHonoursTheStation_data() {
+            return [{ tag: "station off", click: "issSwitch", iss: false, issView: "", requests: 0 },
+                { tag: "ISS Chase", click: "viewIssChase", iss: true, issView: "issChase", requests: 1 },
+                { tag: "ISS Chase, station off", off: true, click: "viewIssChase", iss: false, issView: "issChase", requests: 1 }];
+        }
+
+        // The page's switch and view reach the wallpaper's view: the station off makes no request for its
+        // orbit, an ISS view makes one whatever the switch says (to a closed loopback port, one per row).
+        function test_runtimeHonoursTheStation(data) {
+            const host = createHost("desktop", { Clouds: "off", Auroras: false, NightSky: false, Iss: data.off !== true });
+            click(host, data.click);
+            host.saveConfig();
+            const url = "http://127.0.0.1:9/no-celestrak-" + data.tag.replace(/[ ,]+/g, "-");
+            const holder = Qt.createQmlObject("import QtQuick; Item { visible: false; width: 192; height: 108 }", root, "holder");
+            const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
+            compare(component.status, Component.Ready, component.errorString());
+            const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: host.values(),
+                sunImageUrl: "http://127.0.0.1:9/no-sdo", auroraUrl: "http://127.0.0.1:9/no-noaa", issUrl: url });
+            const view = findChild(wallpaper, "earthView");
+            verify(view);
+            compare(view.iss, data.iss);
+            compare(view.issView, data.issView);
+            holder.visible = true;
+            tryVerify(() => !view.paused, 2000);
+            tryVerify(() => view.ready, 30000, "the view is ready");
+            const requests = () => OrbitAgent.sharedAgent.requestLog.filter(e => e.url === url).length;
+            tryVerify(() => requests() >= data.requests, 5000, "the orbit is requested");
+            wait(500);
+            compare(requests(), data.requests, "requests for the orbit");
+            holder.visible = false;
+            holder.destroy();
+        }
+
         // Defaults in the lock-screen host restore the Earth from the Sun.
         function test_sunDefaults() {
             const host = createHost("kcm", { Body: "sun", Motion: "orbit" });
@@ -1095,7 +1403,8 @@ Item {
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
             compare(component.status, Component.Ready, component.errorString());
             const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: values,
-                sunImageUrl: "http://127.0.0.1:9/no-sdo", auroraUrl: "http://127.0.0.1:9/no-noaa" });
+                sunImageUrl: "http://127.0.0.1:9/no-sdo", auroraUrl: "http://127.0.0.1:9/no-noaa",
+                issUrl: "http://127.0.0.1:9/no-celestrak" });
             const view = findChild(wallpaper, "earthView");
             verify(view);
             holder.visible = true;
@@ -1262,6 +1571,9 @@ Item {
             verify(all.indexOf("Aurora forecast: NOAA SWPC") >= 0, "the aurora forecast is credited");
             const aurora = find(host, "auroraCredit");
             verify(aurora.visible && aurora.height > 0, "the aurora credit is visible in mode " + data.mode);
+            verify(all.indexOf("ISS orbit: CelesTrak (T. S. Kelso). ISS model: NASA, reduced.") >= 0, "the ISS's orbit and model are credited");
+            const iss = find(host, "issCredit");
+            verify(iss.visible && iss.height > 0, "the ISS credit is visible in mode " + data.mode);
         }
 
         // --- Layout ---------------------------------------------------------------------------
@@ -1318,12 +1630,23 @@ Item {
                 const item = findChild(sunHost.page, s.objectName);
                 grabImage(item).save(localPath("../../build/screenshots/settings-" + s.file + "-sun.png"));
             }
+            // The sections that change with an ISS view.
+            sunHost.visible = false;
+            const issHost = createHost("desktop", { View: "issChase", Motion: "orbit", PlaceChosen: true, PlaceName: "Prague",
+                PlaceLatitude: 50.09, PlaceLongitude: 14.42 });
+            for (const s of [{ objectName: "viewSection", file: "view" }, { objectName: "placeSection", file: "place" },
+                    { objectName: "motionSection", file: "motion" }]) {
+                const item = findChild(issHost.page, s.objectName);
+                grabImage(item).save(localPath("../../build/screenshots/settings-" + s.file + "-iss.png"));
+            }
         }
 
-        // Every aurora request of the wallpaper views of this test went to 127.0.0.1.
+        // Every request of the wallpaper views of this test for the auroras and the ISS's orbit went to 127.0.0.1.
         function cleanupTestCase() {
             for (const e of Aurora.sharedAgent.requestLog)
                 verify(e.url.indexOf("http://127.0.0.1") === 0, "an aurora request left the loopback interface: " + JSON.stringify(e));
+            for (const e of OrbitAgent.sharedAgent.requestLog)
+                verify(e.url.indexOf("http://127.0.0.1") === 0, "a request for the ISS's orbit left the loopback interface: " + JSON.stringify(e));
         }
     }
 }

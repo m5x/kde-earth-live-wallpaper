@@ -24,7 +24,10 @@
 //   with the auroras on makes exactly one request (to a closed loopback port), the entry switched off
 //   and another body make none, the default is on with NOAA's URL; every aurora request of this test
 //   went to 127.0.0.1.
-// - no wallpaper of this test requested the ISS's orbit.
+// - the Iss and IssPath entries: only false is off, the shown Earth with the station on makes exactly
+//   one request for its orbit (to a closed loopback port), the entry switched off and another body make
+//   none, the defaults are on with CelesTrak's URL; the ISS views request the orbit with Iss off, are a
+//   cut away, and act as Whole Earth with another body; every such request went to 127.0.0.1.
 import QtQuick
 import QtQuick.Window
 import QtTest
@@ -57,10 +60,10 @@ Item {
 
         // --- Helpers ------------------------------------------------------------------
 
-        // Clouds, the Sun's live image and the auroras off in every configuration: no view may reach the
-        // live cloud server, NASA's SDO server or NOAA's SWPC server.
+        // Clouds, the Sun's live image, the auroras and the ISS off in every configuration: no view may
+        // reach the live cloud server, NASA's SDO server, NOAA's SWPC server or CelesTrak.
         function config(entries) {
-            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, Auroras: false }, entries);
+            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, Auroras: false, Iss: false }, entries);
         }
 
         function create(configuration, props) {
@@ -564,7 +567,7 @@ Item {
 
         // The default configuration: the live image on, every 30 minutes, NASA's URL.
         function test_sunLiveImageDefaults() {
-            const r = create({ Clouds: "off", NightSky: false, Auroras: false, Body: "earth" });
+            const r = create({ Clouds: "off", NightSky: false, Auroras: false, Iss: false, Body: "earth" });
             verify(r.view.sunLiveImage, "on by default");
             compare(r.view.sunCheckIntervalMin, 30);
             compare(r.view.sunImageUrl, "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_HMIIC.jpg");
@@ -632,11 +635,114 @@ Item {
         // pinned off, so that no request is made).
         function test_aurorasDefaults() {
             expectAuroraWorker();
-            const r = create({ Clouds: "off", NightSky: false }, { auroraUrl: "http://127.0.0.1:9/no-noaa-defaults" });
+            const r = create({ Clouds: "off", NightSky: false }, { auroraUrl: "http://127.0.0.1:9/no-noaa-defaults",
+                issUrl: "http://127.0.0.1:9/no-celestrak" });
             verify(r.view.auroras, "on by default");
             const pinned = create(config({}));
             compare(pinned.view.auroraUrl, Aurora.OVATION_URL);
             compare(pinned.view.auroraUrl, "https://services.swpc.noaa.gov/json/ovation_aurora_latest.json");
+        }
+
+        // The Iss entry reaches the EarthView (only false is off), and so does the orbit's URL test input;
+        // here it points at a closed loopback port (one per row, so that each row's URL has no earlier
+        // failure), so the request is refused and nothing is drawn. With the station on, the shown Earth
+        // makes exactly one request; the entry switched off reaches the view.
+        function test_issEntries_data() {
+            return [{ tag: "true", value: true, expected: true }, { tag: "missing", value: undefined, expected: true },
+                { tag: "string false", value: "false", expected: true }, { tag: "false", value: false, expected: false }];
+        }
+
+        function issRequests(url) {
+            return OrbitAgent.sharedAgent.requestLog.filter((e) => e.url === url).length;
+        }
+
+        function test_issEntries(data) {
+            const url = "http://127.0.0.1:9/no-celestrak-" + data.tag.replace(" ", "-");
+            const configuration = config({ Iss: data.value });
+            if (data.value === undefined)
+                delete configuration.Iss;
+            const r = create(configuration, { issUrl: url });
+            compare(r.view.iss, data.expected);
+            compare(r.view.issUrl, url);
+            compare(r.view.issView, "");
+            waitShown(r);
+            if (data.expected) {
+                tryVerify(() => issRequests(url) >= 1, 5000, "the orbit is requested");
+                wait(500);
+                compare(issRequests(url), 1, "exactly one request");
+                compare(r.view.issElements, null, "nothing from a closed port");
+                r.wallpaper.configuration = config({ Iss: false });
+                verify(!r.view.iss, "the switch reaches the view");
+            } else {
+                wait(500);
+                compare(issRequests(url), 0, "no request with the station off");
+            }
+            compare(findChild(r.view, "issLayer"), null, "no marker without an orbit");
+        }
+
+        // The IssPath entry reaches the EarthView by the same rule, whatever Iss says.
+        function test_issPathEntry_data() {
+            return [{ tag: "true", value: true, expected: true }, { tag: "missing", value: undefined, expected: true },
+                { tag: "string false", value: "false", expected: true }, { tag: "false", value: false, expected: false }];
+        }
+
+        function test_issPathEntry(data) {
+            const r = create(config(data.value === undefined ? {} : { IssPath: data.value }));
+            compare(r.view.issPath, data.expected);
+            verify(!r.view.iss, "the path's entry leaves the station's");
+            r.wallpaper.configuration = config({ IssPath: !data.expected });
+            compare(r.view.issPath, !data.expected, "a change reaches the view");
+        }
+
+        // The default configuration: the station and its path on. The default URL is CelesTrak's (read
+        // with the station pinned off, so that no request is made).
+        function test_issDefaults() {
+            const r = create({ Clouds: "off", SunLiveImage: false, NightSky: false, Auroras: false },
+                { issUrl: "http://127.0.0.1:9/no-celestrak-defaults" });
+            verify(r.view.iss, "on by default");
+            verify(r.view.issPath, "the path on by default");
+            const pinned = create(config({}));
+            verify(!pinned.view.iss);
+            compare(pinned.view.issUrl, "https://celestrak.org/NORAD/elements/gp.php?CATNR=25544&FORMAT=CSV");
+        }
+
+        // The ISS views with Iss off: the view needs the orbit, so it makes one request, and selecting it
+        // from Whole Earth is a cut. After the refused request the view flies the fallback orbit.
+        function test_issViewEntries_data() {
+            return [{ tag: "issChase" }, { tag: "issAbove" }];
+        }
+
+        function test_issViewEntries(data) {
+            const url = "http://127.0.0.1:9/no-celestrak-" + data.tag;
+            const r = create(config({}), { issUrl: url });
+            waitShown(r);
+            compare(issRequests(url), 0, "none in Whole Earth");
+            flyingSpy.target = r.scheduler;
+            flyingSpy.clear();
+            r.wallpaper.configuration = config({ View: data.tag });
+            compare(r.view.issView, data.tag);
+            verify(!r.view.iss);
+            tryVerify(() => r.view.shownIssView === data.tag, 10000, "the view is drawn");
+            wait(500);
+            compare(issRequests(url), 1, "exactly one request");
+            verify(!r.view.issLive, "the fallback orbit after the refusal");
+            compare(flyingSpy.count, 0, "a cut, no flight");
+        }
+
+        // A stored ISS view and the station on with Mars: Mars in Whole Globe, no request.
+        function test_issOtherBody_data() {
+            return [{ tag: "issChase" }, { tag: "issAbove" }];
+        }
+
+        function test_issOtherBody(data) {
+            const url = "http://127.0.0.1:9/no-celestrak-mars-" + data.tag;
+            const r = create(config({ Body: "mars", View: data.tag, Iss: true }), { issUrl: url });
+            verify(r.view.iss, "the entry is read whatever the body");
+            compare(r.view.view, "wholeEarth");
+            compare(r.view.issView, "");
+            waitBodyShown(r);
+            wait(500);
+            compare(issRequests(url), 0, "no request with Mars");
         }
 
         // Mars over a remembered place → the Sun → Mars: Mars's place returns, each switch a cut.
@@ -681,12 +787,14 @@ Item {
             compare(off.view.bandAnimation, false);
         }
 
-        // No view of this test made a live-cloud request, and every aurora request went to 127.0.0.1.
+        // No view of this test made a live-cloud request, and every request for the auroras and the ISS's
+        // orbit went to 127.0.0.1.
         function cleanupTestCase() {
             compare(JSON.stringify(Clouds.sharedHub.requestLog), "[]", "live-cloud requests were made");
             for (const e of Aurora.sharedAgent.requestLog)
                 verify(e.url.indexOf("http://127.0.0.1") === 0, "an aurora request left the loopback interface: " + JSON.stringify(e));
-            compare(JSON.stringify(OrbitAgent.sharedAgent.requestLog), "[]", "the wallpaper requested the ISS's orbit");
+            for (const e of OrbitAgent.sharedAgent.requestLog)
+                verify(e.url.indexOf("http://127.0.0.1") === 0, "a request for the ISS's orbit left the loopback interface: " + JSON.stringify(e));
         }
     }
 }

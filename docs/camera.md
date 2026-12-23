@@ -23,7 +23,7 @@ Files:
 | Entry | Type | Default | Valid values |
 |---|---|---|---|
 | `Body` | String | `earth` | `earth`, `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, `uranus`, `neptune`, `sun`, exactly as written; anything else acts as `earth` ([Views for another body](#views-for-another-body), [Views for the Sun](#views-for-the-sun)) |
-| `View` | String | `wholeEarth` | `wholeEarth`, `closeUp`, `horizon`, `sideView`, `farOut`, `earthMoon`; anything else acts as `wholeEarth` |
+| `View` | String | `wholeEarth` | `wholeEarth`, `closeUp`, `horizon`, `sideView`, `farOut`, `issChase`, `issAbove`, `earthMoon`; anything else acts as `wholeEarth`, and so do the last three with another body than the Earth |
 | `SideViewLeft` | Bool | false | with `sideView`, `true` selects `sideViewMirrored` (the globe on the left); no effect on other views |
 | `FineTuned` | Bool | false | `true` uses the seven values below; anything else uses the view's values |
 | `Zoom` | Double | 0.62 | 0.15 … 8 |
@@ -49,6 +49,8 @@ Files:
 | `SunLiveImage` | Bool | true | only `false` switches NASA's live image of the Sun off; any other value keeps it on; acts only while the Sun is shown ([sun-image.md](sun-image.md#the-setting)) |
 | `SunCheckInterval` | Int | 30 | `30`, `60` or `180` minutes between checks for a new image of the Sun; anything else acts as 30; acts only while the Sun is shown with `SunLiveImage` on ([sun-image.md](sun-image.md#the-setting)) |
 | `Auroras` | Bool | true | only `false` switches the auroras off; any other value keeps them on; read whatever the body, acts only while the Earth is shown ([aurora-data.md](aurora-data.md#the-setting)) |
+| `Iss` | Bool | true | only `false` switches the space station's marker off; any other value keeps it on; read whatever the body, acts only while the Earth is shown ([iss-data.md](iss-data.md#the-setting)) |
+| `IssPath` | Bool | true | only `false` switches the station's path off, drawn with the marker and in `issAbove`; any other value keeps it on; acts only while the Earth is shown ([settings.md](settings.md#space-station)) |
 | `DebugFrameCounter` | Bool | false | [pacing.md](pacing.md#frame-counter) |
 
 The fine-tuning defaults are the Whole Earth view's values. The ranges are upstream's slider ranges
@@ -60,18 +62,18 @@ slider covers 0.02 … 3 and this port adds the sign for the direction. The rang
 
 `config.mjs` `settingsFromValues(values)` turns the raw entries into
 `{ body, bodyPlace, view, viewId, camera, fineTuned, place, orbitSpeed, motion, maxFps, infoLine,
-nightSky, skyLabels, bandAnimation, sunLiveImage, sunCheckIntervalMin, auroras }`; every number in it
-is finite.
+nightSky, skyLabels, bandAnimation, sunLiveImage, sunCheckIntervalMin, auroras, iss, issPath }`; every
+number in it is finite.
 
 - **Body:** `Body` is the body when it is one of `config.mjs` `CONFIG_BODIES` exactly (case-sensitive:
   `Earth`, `MARS` and `Sun` are not bodies), and `earth` otherwise, also for numbers and `null`.
-- **View:** `View` outside the six ids (or not a string) is `wholeEarth`. `viewId`, the
+- **View:** `View` outside the eight ids of `CONFIG_VIEWS` (or not a string) is `wholeEarth`. `viewId`, the
   `EarthView.view` it selects, is `sideViewMirrored` for `sideView` with `SideViewLeft === true`,
-  `wholeEarth` for `earthMoon` with a body other than the Earth, and `View` otherwise. `view` keeps the
-  stored value, so the settings page still shows it.
-- **Earth & Moon** (`View` `earthMoon`, `camera.mjs` `EARTH_MOON_VIEW`): `fineTuned` is false whatever
-  `FineTuned` says, and `camera` holds the Whole Earth values. The view places its own camera, so these
-  values only keep the scheduler's camera inputs defined; the stored `Zoom` … `ShiftY` and `FineTuned`
+  `wholeEarth` for `issChase`, `issAbove` and `earthMoon` with a body other than the Earth, and `View`
+  otherwise. `view` keeps the stored value, so the view returns with the Earth.
+- **Views that place their own camera** (`camera.mjs` `placesOwnCamera`: `issChase`, `issAbove`,
+  `earthMoon`): `fineTuned` is false whatever `FineTuned` says, and `camera` holds the Whole Earth
+  values. These values only keep the scheduler's camera inputs defined; the stored `Zoom` … `ShiftY` and `FineTuned`
   stay and apply again when another view is selected.
 - **Fine-tuning off** (`FineTuned` not exactly `true`): the camera is the view's seven values exactly;
   the stored `Zoom` … `ShiftY` are ignored.
@@ -93,6 +95,8 @@ is finite.
   (Jupiter, Saturn: `bodylook.mjs` `flow`), false otherwise.
 - **Frame-rate cap and info line:** `maxFps` is 60 with `MaximumQuality === true` and 30 otherwise;
   `infoLine` is `InfoLine === true`.
+- **The space station:** `iss` and `issPath` are false only for `Iss === false` and `IssPath === false`,
+  each for itself and whatever the body and the view. An ISS view requests the orbit whatever `iss` says.
 
 Numbers are accepted by `toFiniteNumber`: finite numbers and trimmed, non-empty numeric strings.
 `NaN`, ±Infinity, `null`, `undefined`, booleans, objects, arrays and other strings are rejected.
@@ -104,13 +108,13 @@ each as an entry map, and the page applies them through `settingslogic.mjs` ([se
 
 - **Select a view** (`selectViewWrites(view, sideViewLeft)`): writes `View` (and `SideViewLeft`) and
   `FineTuned = false`, as upstream's `ViewPreset.apply` overwrites the camera values; also for
-  `earthMoon`.
+  the views that place their own camera.
 - **Reset to the view** (`resetToViewWrites()`): writes `FineTuned = false`. The stored values stay
   and are ignored; the camera flies back to the view's values.
 - **Start fine-tuning** (`startFineTuningWrites(values)`): from a non-tuned state, writes the current
   view's seven values into `Zoom` … `ShiftY`, then `FineTuned = true`, so untouched parameters keep
   the view's values and the camera does not move. From a tuned state it writes only `FineTuned = true`.
-  With another body and a stored `earthMoon`, which acts as Whole Earth there, the first move also
+  With another body and a stored `issChase`, `issAbove` or `earthMoon`, which acts as Whole Earth there, the first move also
   writes `View = wholeEarth` (`settingslogic.mjs` `fineTune`).
 - **Select a body** (`settingslogic.mjs` `selectBody(id)`): writes `Body` only. The Earth's place,
   `BodyPlaces`, the motion and every other entry stay.
@@ -141,7 +145,8 @@ When the camera's target changes, the camera glides to it instead of jumping. A 
 change of the place (`lat`, `lon`), of a view parameter (`zoom`, `pitch`, `heading`, `tilt`, `fov`,
 `shiftX`, `shiftY`, and with them `view`), of `motion` or of `sunOffset`: through the configuration,
 a default-place change, or a direct `EarthView` assignment. Entering and leaving the
-[Earth & Moon view](#the-earth--moon-view) is a cut instead, and inside it these changes do nothing.
+[Earth & Moon view](#the-earth--moon-view) or an [ISS view](#the-iss-views) is a cut instead, and inside these
+views these changes do nothing.
 
 The model is upstream's camera smoothing (`updateCamera` and `settling` in
 `reference/earth-now/web/index.html`), ported in `flight.mjs`:
@@ -344,9 +349,8 @@ view re-targets with one update, which is a cut by construction.
 ## The ISS views
 
 `EarthView` has two views that fly with the International Space Station, `issChase` (ISS Chase) and
-`issAbove` (Above the ISS). The configuration does not offer them: `config.mjs` `CONFIG_VIEWS` does not
-name them, so a stored `issChase` acts as Whole Earth in the wallpaper. Like Earth & Moon they place their
-own cameras; `camera.mjs` `placesOwnCamera(view)` is true for these three views, and `viewPreset` gives
+`issAbove` (Above the ISS), chosen with the entry `View` ([settings.md](settings.md#view)). Like Earth & Moon they
+place their own cameras; `camera.mjs` `placesOwnCamera(view)` is true for these three views, and `viewPreset` gives
 Whole Earth's parameters for them. The decisions are in [decisions.md](decisions.md#iss).
 
 **The cameras** (`iss.mjs` `ISS_VIEWS`, upstream's numbers; the table with the look directions is in
@@ -371,7 +375,8 @@ the pixel size while `issView` is set.
 
 **What has no effect there:** the place, the motion, the orbit speed, the sun offset and the seven camera
 parameters. A change of any of them makes no flight and no redraw, and all of them apply again when another
-view is selected. A size or orientation change re-fits the camera with one update.
+view is selected. The settings page disables the fine-tuning and the motion controls in these views and says in
+Place that the place does not move the camera. A size or orientation change re-fits the camera with one update.
 
 **The cut:** entering, leaving and changing between the two views, also from and to Earth & Moon, is a cut
 with one update, which cancels a flight in progress or requested in the same event-loop turn; while paused, the
@@ -409,8 +414,9 @@ The redraw interval is in [pacing.md](pacing.md#the-iss-views), the cloud map in
   anywhere, the place rules, orbit speed and motion, the settings-page writes, and `safeInputs`
   giving finite shader uniforms and redraw intervals for NaN, ±Infinity, 0, negative and huge inputs;
   `Body`: the default, the ten values, rejected values (wrong case such as `Sun` and `SUN`, numbers,
-  `null`), `earthMoon` acting as Whole Earth with another body and the Sun, and every other field
-  unchanged by it; `fromEarth` per body and with the Earth, `sun` and `fromEarth` acting as `fixed` with
+  `null`), `earthMoon` and the ISS views acting as Whole Earth with another body and the Sun, and every other field
+  unchanged by it; the ISS views never fine-tuned; `Iss` and `IssPath` off only for `false`, for every body
+  and view; `fromEarth` per body and with the Earth, `sun` and `fromEarth` acting as `fixed` with
   the Sun, the Sun's place (0, 0), `BandAnimation` per body, every `BodyPlaces` state and
   `bodyPlacesWith`.
 - `tests/node/bodylook.test.mjs`: each body's look against upstream's `planets.js` `BODIES`, the

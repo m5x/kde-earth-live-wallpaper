@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The About section of the settings page: Earth Live as a port of Earth Now, the credits of the
-// imagery, the sky data, the city list, the Moon and planet maps, NASA's live image of the Sun and
-// NOAA's aurora forecast, the "not affiliated" statement, the licence and where the full credits are
+// imagery, the sky data, the city list, the Moon and planet maps, NASA's live image of the Sun,
+// NOAA's aurora forecast and the space station's orbit and model, the "not affiliated" statement, the licence and where the full credits are
 // (all as in CREDITS.md), and an advanced switch for the frame-counter log (docs/pacing.md "Frame
 // counter"). Links open the browser only when clicked. See docs/settings.md.
 import QtQuick
@@ -94,6 +94,14 @@ Kirigami.FormLayout {
         Layout.maximumWidth: section.textWidth
         wrapMode: Text.WordWrap
         text: tr.i18nc("@info", "Aurora forecast: NOAA SWPC (NOAA Space Weather Prediction Center), public domain.")
+    }
+
+    QQC2.Label {
+        objectName: "issCredit"
+        Layout.fillWidth: true
+        Layout.maximumWidth: section.textWidth
+        wrapMode: Text.WordWrap
+        text: tr.i18nc("@info", "ISS orbit: CelesTrak (T. S. Kelso). ISS model: NASA, reduced.")
     }
 
     QQC2.Label {

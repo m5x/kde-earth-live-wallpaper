@@ -1224,10 +1224,10 @@ out once per redraw.
 
 ## The space station's marker, label and path
 
-With `EarthView.iss` on (off by default; the wallpaper does not set it), the International Space Station
+With `EarthView.iss` on (off by default; the wallpaper passes its `Iss` entry, on by default), the International Space Station
 is drawn over every Earth view and over Earth & Moon as Earth Now draws it (`web/iss.js` lines 29–62 and
 `placeIssLabel` in `web/index.html`): a marker at its place, the label "ISS" beside it and, with
-`issPath` (on by default), its path from 45 minutes back to 95 minutes ahead. Where the station is comes
+`issPath` (on by default; the wallpaper's `IssPath` entry), its path from 45 minutes back to 95 minutes ahead. Where the station is comes
 from [iss.md](iss.md), its elements from [iss-data.md](iss-data.md).
 
 **When it exists.** Each scheduler update takes the orbit to show, after it has committed new elements:
@@ -2041,8 +2041,7 @@ three peaks with every dummy texture held). In main memory each view keeps its o
 committed picture, 311296 bytes, and a second one while a new picture is loaded and not yet committed;
 a released one is freed at once.
 
-The [space station](#the-space-stations-marker-label-and-path) adds, while it is shown (the installed wallpaper does
-not switch it on):
+The [space station](#the-space-stations-marker-label-and-path) adds, while it is shown (by default, with the Earth):
 
 | Station item | Size | Bytes |
 |---|---|---|

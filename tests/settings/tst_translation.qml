@@ -17,7 +17,7 @@ Item {
     id: root
 
     width: 640
-    height: 3400
+    height: 4000
 
     TestCase {
         id: testCase
@@ -56,6 +56,8 @@ Item {
 
         function test_everyPageTextIsTranslated_data() {
             return [{ tag: "earth", values: {} },
+                { tag: "earth, ISS Chase", values: { View: "issChase" } },
+                { tag: "earth, Above the ISS", values: { View: "issAbove" } },
                 { tag: "jupiter", values: { Body: "jupiter", View: "sideView", Motion: "fromEarth", BandAnimation: true } },
                 { tag: "moon", values: { Body: "moon", View: "sideView", Motion: "sun",
                     BodyPlaces: '{"moon":{"id":"apollo11","lat":0.67,"lon":23.47}}' } },
@@ -83,7 +85,7 @@ Item {
             compare(findChild(host.page, "body_saturn").text, "⟦Saturn⟧");
             compare(findChild(host.page, "body_sun").text, "⟦Sun⟧");
             const active = findChild(host.page, "activePlace").text;
-            if (data.tag === "earth") {
+            if (data.tag.indexOf("earth") === 0) {
                 verify(active.indexOf("50,09° N") >= 0 && active.indexOf("14,42° E") >= 0,
                     "coordinates in the German number format: " + active);
                 compare(findChild(host.page, "viewWholeEarth").text, "⟦Whole Earth⟧");
@@ -94,12 +96,13 @@ Item {
                     aurorasHelp);
                 verify(texts.some(t => t.text === "⟦Auroras:⟧"), "the form label Auroras: is translated");
             } else {
+                verify(!findChild(host.page, "issSwitch").visible, "the station's switch only with the Earth");
                 verify(!findChild(host.page, "aurorasSwitch").visible, "the auroras switch only with the Earth");
                 compare(findChild(host.page, "viewWholeEarth").text, "⟦Whole Globe⟧");
                 compare(findChild(host.page, "motionFromEarth").text, "⟦As seen from the Earth⟧");
                 compare(findChild(host.page, "cloudsEarthOnly").text, "⟦Clouds are shown on the Earth only.⟧");
             }
-            if (data.values.View === "sideView" && data.tag !== "earth")
+            if (data.values.View === "sideView")
                 verify(visibleTexts(host.page).some(t => t.text === "⟦Globe position:⟧"), "the Side View row's label");
             if (data.tag.indexOf("sun") === 0) {
                 compare(findChild(host.page, "placeSunNote").text, "⟦The Sun looks the same from every side, so it has no places.⟧");
@@ -150,6 +153,35 @@ Item {
                 "⟦The Earth & Moon view places its own camera: the place does not move it.⟧");
             compare(findChild(host.page, "motionOwnCameraNote").text,
                 "⟦The Earth & Moon view places its own camera: the motion does not move it.⟧");
+        }
+
+        // The ISS views: their radios and help, the fine-tuning note and the notes of Place and Motion; and
+        // the station's switches with their form label and help, and the credit.
+        function test_issTextsAreTranslated_data() {
+            return [{ tag: "issChase" }, { tag: "issAbove" }];
+        }
+
+        function test_issTextsAreTranslated(data) {
+            const host = createHost({ View: data.tag });
+            const expected = {
+                viewIssChase: "ISS Chase",
+                viewIssChaseHelp: "The camera flies behind the space station along its real orbit, the horizon ahead. The station is shown enlarged. The ground moves all the time, so this view redraws up to about 11 times a second on a landscape and 18 times on a portrait 4K screen. Without a network and on the lock screen the station flies a typical orbit, not its live position.",
+                viewIssAbove: "Above the ISS",
+                viewIssAboveHelp: "The camera floats high above the space station and follows it around the Earth. The station is shown enlarged. This view redraws about 7 times a second on a 4K screen. Without a network and on the lock screen the station flies a typical orbit, not its live position.",
+                fineTunedNote: "The ISS views place their own camera; fine-tuning does not apply to them.",
+                placeOwnCameraNote: "The ISS views place their own camera: the place does not move it.",
+                motionOwnCameraNote: "The ISS views place their own camera: the motion does not move it.",
+                issSwitch: "Show the ISS (live position)",
+                issPathSwitch: "Show its orbit",
+                issHelp: "Marks where the International Space Station is right now, with its path 45 minutes back and 95 minutes ahead. Loads the orbit from CelesTrak (celestrak.org) about twice a day while the Earth is shown: one small request. While the station is in view, a still camera redraws more often. Without a network and on the lock screen it is not shown.",
+                issCredit: "ISS orbit: CelesTrak (T. S. Kelso). ISS model: NASA, reduced."
+            };
+            for (const name in expected) {
+                const item = findChild(host.page, name);
+                verify(item.visible, name + " is shown");
+                compare(item.text, "⟦" + expected[name] + "⟧", name);
+            }
+            verify(visibleTexts(host.page).some(t => t.text === "⟦Space station:⟧"), "the form label Space station: is translated");
         }
 
         function test_manualCoordinatesFollowTheLocale() {

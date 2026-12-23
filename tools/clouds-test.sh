@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Headless live-cloud, live Sun image, aurora and ISS orbit tests: runs tests/clouds/ (qmltestrunner:
-# tst_liveclouds.qml, tst_sunimage.qml, tst_aurora.qml, tst_iss.qml, and tst_aurorawallpaper.qml with the
-# assembled WallpaperView's aurora cases: the Auroras entry on, off, with another body and paused)
+# tst_liveclouds.qml, tst_sunimage.qml, tst_aurora.qml, tst_iss.qml, and with the assembled
+# WallpaperView tst_aurorawallpaper.qml, the Auroras entry on, off, with another body and paused, and
+# tst_isswallpaper.qml, the same for the Iss entry and the ISS views)
 # against the assembled EarthView (build/package, see tools/build.sh) and a loopback HTTP server (tests/clouds/server.mjs, bound
 # to 127.0.0.1 only) that stands in for the live cloud server, for NASA's SDO image server,
 # for NOAA's OVATION aurora forecast and for CelesTrak's elements of the ISS; no request goes to any other host. The tests move the

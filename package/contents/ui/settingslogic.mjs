@@ -17,9 +17,9 @@
 // The file is an ECMAScript module that Node imports natively and QML imports with
 // `import "settingslogic.mjs" as Logic`. No top-level await, no `import.meta`.
 
-import { RANGES, CAMERA_KEYS, CAMERA_ENTRIES, CONFIG_BODIES, DEFAULT_BODY, selectViewWrites, resetToViewWrites,
+import { RANGES, CAMERA_KEYS, CAMERA_ENTRIES, CONFIG_BODIES, CONFIG_VIEWS, DEFAULT_BODY, selectViewWrites, resetToViewWrites,
     startFineTuningWrites, settingsFromValues, toFiniteNumber, bodyPlacesWith } from "./config.mjs";
-import { EARTH_MOON_VIEW } from "./camera.mjs";
+import { ISS_VIEW_IDS, placesOwnCamera } from "./camera.mjs";
 import { motionsFor } from "./pacing.mjs";
 import { SUN, bodyLook, bodyPlace } from "./bodylook.mjs";
 import { CHECK_INTERVALS_MIN } from "./sunimage.mjs";
@@ -135,6 +135,37 @@ export function cloudsApply(values) {
 // --- View and fine-tuning --------------------------------------------------------------------
 
 /**
+ * The views the page offers for the shown body, in the page's order: config.mjs CONFIG_VIEWS for the
+ * Earth; without the views that place their own camera (the ISS views and Earth & Moon) for another
+ * body, since the wallpaper shows them only with the Earth.
+ */
+export function viewsShown(values) {
+    return earthShown(values) ? CONFIG_VIEWS : CONFIG_VIEWS.filter(view => !placesOwnCamera(view));
+}
+
+/** Whether an ISS view (ISS Chase, Above the ISS) is shown: only with the Earth. */
+export function issViewShown(values) {
+    return earthShown(values) && ISS_VIEW_IDS.indexOf(settingsFromValues(values).view) >= 0;
+}
+
+/**
+ * Whether fine-tuning applies: not while a view that places its own camera (camera.mjs
+ * placesOwnCamera) is shown with the Earth. With another body such a stored view acts as Whole Earth,
+ * which can be fine-tuned.
+ */
+export function fineTuningApplies(values) {
+    return !(earthShown(values) && placesOwnCamera(settingsFromValues(values).view));
+}
+
+/**
+ * Whether the Motion section's controls can be used: always but in an ISS view, whose camera flies
+ * with the station (in the Earth & Moon view they stay available, with a note).
+ */
+export function motionApplies(values) {
+    return !issViewShown(values);
+}
+
+/**
  * Selecting a view: View, FineTuned false, and SideViewLeft when left is a boolean (the Side
  * View's Earth position); other views leave SideViewLeft as it is.
  */
@@ -147,19 +178,18 @@ export function selectView(values, viewId, left) {
  * value: clamped to RANGES. Not yet fine-tuned: the current view's seven values first (so the
  * other parameters keep them), the moved parameter, and FineTuned true. Already fine-tuned: only
  * the moved parameter. An unknown parameter or a non-finite value writes nothing, and so does
- * any move in the Earth & Moon view while the Earth is shown, since that view places its own
- * camera. With another body shown a stored Earth & Moon view acts as Whole Earth (config.mjs), so
- * a move there fine-tunes Whole Earth: View wholeEarth is written with the first values.
+ * any move in a view that places its own camera while the Earth is shown (fineTuningApplies). With
+ * another body shown such a stored view acts as Whole Earth (config.mjs), so a move there fine-tunes
+ * Whole Earth: View wholeEarth is written with the first values.
  */
 export function fineTune(values, param, value) {
     const number = toFiniteNumber(value);
     const settings = settingsFromValues(values);
-    if (CAMERA_KEYS.indexOf(param) < 0 || number === null
-        || (settings.view === EARTH_MOON_VIEW && settings.body === DEFAULT_BODY))
+    if (CAMERA_KEYS.indexOf(param) < 0 || number === null || !fineTuningApplies(values))
         return {};
     const clamped = Math.min(RANGES[param][1], Math.max(RANGES[param][0], number));
     const writes = settings.fineTuned ? {} : startFineTuningWrites(values);
-    if (settings.view === EARTH_MOON_VIEW)
+    if (placesOwnCamera(settings.view))
         writes.View = settings.viewId;
     writes[CAMERA_ENTRIES[param]] = clamped;
     return writes;
@@ -328,4 +358,34 @@ export function aurorasAvailable(values) {
  */
 export function aurorasOn(values) {
     return settingsFromValues(values).auroras;
+}
+
+/**
+ * Whether the space station's controls apply: the Earth is the body shown, in every view (the wallpaper
+ * requests the station's orbit only then; docs/iss-data.md).
+ */
+export function issAvailable(values) {
+    return earthShown(values);
+}
+
+/**
+ * Whether the station switch shows on: the wallpaper's own rule (config.mjs), so only Iss false is off
+ * and a missing or other value keeps it on. The stored choice is kept while the switch is hidden.
+ */
+export function issOn(values) {
+    return settingsFromValues(values).iss;
+}
+
+/** Whether the switch of the station's path shows on: only IssPath false is off (config.mjs). */
+export function issPathOn(values) {
+    return settingsFromValues(values).issPath;
+}
+
+/**
+ * Whether the switch of the station's path can be used: with the Earth, while the station is on or an
+ * ISS view is shown (Above the ISS draws the path whatever Iss says). It shows its stored choice either
+ * way.
+ */
+export function issPathAvailable(values) {
+    return issAvailable(values) && (issOn(values) || issViewShown(values));
 }

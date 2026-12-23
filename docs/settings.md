@@ -20,32 +20,35 @@ per section), `package/contents/ui/settingslogic.mjs` (what each control writes)
 
 ## Costs at a glance
 
-Earth Live redraws only when the picture has moved by one pixel, and draws nothing while the
-wallpaper is covered or paused ([pacing.md](pacing.md)). Redraws per minute for each view, motion and
-screen are computed in [pacing.md](pacing.md#redraw-interval); for the default (Whole Earth, stay
-above your place) they are 1.46 on a 1920×1080 screen and 2.92 on a 3840×2160 screen by day or with
-the night sky off. While the view is dark the night sky's stars set the pace in most views: 9.30 on
-1920×1080 and 18.60 on 3840×2160. Over a whole day at Prague Castle that averages 4.92 and 9.83
-redraws per minute (from 6.92 at midsummer to 12.49 at midwinter on 3840×2160), because the view is
-dark for 44 % of the day on average ([pacing.md](pacing.md#rates-with-the-sky)). During a solar
-eclipse, for the few hours a year the Moon's shadow is in frame, the default view on 3840×2160 redraws
-5.67 times a minute at the greatest eclipse of 2024-04-08 instead of 2.92, and 12.1 on average while
-the shadow of that eclipse was in frame (18.7 for the eclipse of 2026-08-12), so that the shadow
-glides by one pixel at a time; at every other time the rates are unchanged
-([pacing.md](pacing.md#rates-with-the-eclipse)). The Earth & Moon view redraws about once a minute
-(1.22 to 1.39 times on 3840×2160, once on 2160×3840), and 7.9 to 9.6 times while its camera is over
-the night side with the night sky on ([pacing.md](pacing.md#the-earth--moon-view)). Settings that
-change the cost:
+Earth Live redraws only when the picture has moved by one pixel, and draws nothing while the wallpaper is
+covered or paused ([pacing.md](pacing.md)). Redraws per minute for each view, motion and screen are computed in
+[pacing.md](pacing.md#redraw-interval); for the default (Whole Earth, stay above your place), while the space
+station is switched off or out of view, they are 1.46 on a 1920×1080 screen and 2.92 on a 3840×2160 screen by
+day or with the night sky off. While the view is dark the night sky's stars set the pace in most views: 9.30 on
+1920×1080 and 18.60 on 3840×2160. Over a whole day at Prague Castle that averages 4.92 and 9.83 redraws per
+minute (from 6.92 at midsummer to 12.49 at midwinter on 3840×2160), because the view is dark for 44 % of the day
+on average ([pacing.md](pacing.md#rates-with-the-sky)). The space station, on by default, adds redraws while its
+marker is in view by day: over the day from 2026-12-22 12:00 UTC the default view on 3840×2160 averages 14.10
+with it and 12.50 without it ([pacing.md](pacing.md#rates-with-the-marker)). During a solar eclipse, for the few
+hours a year the Moon's shadow is in frame, the default view on 3840×2160 redraws 5.67 times a minute at the
+greatest eclipse of 2024-04-08 instead of 2.92, and 12.1 on average while the shadow of that eclipse was in
+frame (18.7 for the eclipse of 2026-08-12), so that the shadow glides by one pixel at a time; at every other
+time the rates are unchanged ([pacing.md](pacing.md#rates-with-the-eclipse)). Without the station in view, the
+Earth & Moon view redraws about once a minute (1.22 to 1.39 times on 3840×2160, once on 2160×3840), and 7.9 to
+9.6 times while its camera is over the night side with the night sky on
+([pacing.md](pacing.md#the-earth--moon-view)). Settings that change the cost:
 
 | Setting | Effect on the cost |
 |---|---|
 | View | Closer views move faster across the screen and redraw more often (on 3840×2160 standing still, by day or with the night sky off: Close-up 17.46 per minute, Horizon 55.95; while dark: Close-up 21.98, Horizon unchanged). Earth & Moon redraws 1.22 to 1.39 times a minute on 3840×2160 and once on 2160×3840 (7.93 to 9.61 and 4.56 to 5.42 while its camera is over the night side with the night sky on), and holds the Moon's map and a small placeholder texture, 2.86 MB of graphics memory ([renderer.md](renderer.md#textures)). |
+| ISS Chase, Above the ISS (View) | The ground moves through the picture all the time, so these views redraw many times a second, day and night, with no cap of their own: ISS Chase 10.2 to 10.9 times a second on 3840×2160, 17.7 to 18.4 on 2160×3840 and 5.1 to 5.5 on 1920×1080; Above the ISS 7.0 to 7.2 on both 4K orientations and 3.5 to 3.6 on 1920×1080 ([pacing.md](pacing.md#the-iss-views)). The night sky adds no redraws there, and "Maximum quality" changes nothing. The station's model holds 23.2 MB of graphics memory in ISS Chase and 9.3 MB in Above the ISS on a 4K screen; the live cloud map is the 2048×1024 one ([renderer.md](renderer.md#textures)). They request the station's orbit whether its switch is on or off ([below](#space-station)). |
 | Motion | Orbit redraws far more often than the other two (Whole Earth on 3840×2160: 280.48 per minute by day or with the night sky off, up to the cap of 30 per second while dark). Follow the Sun redraws as often with the night sky as without it: against a camera that follows the Sun the sky barely moves. |
 | Orbit speed | Proportional to the speed until the frame-rate cap is reached. |
 | Clouds | Live clouds make a few small requests a day ([clouds.md](clouds.md#requests-and-bytes-per-day)); no redraw unless a new map arrives. |
 | Info line | At most one extra redraw per minute ([below](#info-line)). |
 | Night sky | On by default. While the view is dark, the turning stars make the default view redraw 9.30 instead of 1.46 times a minute on 1920×1080 and 18.60 instead of 2.92 on 3840×2160; over a day at Prague Castle that averages 4.92 and 9.83. An orbit in Whole Earth redraws about 30 times per second (1799.62 per minute on 3840×2160, just under the cap of 1800) while the camera is over the dark side, so a full orbit on 3840×2160 averages 972.53 instead of 280.48 per minute. Follow the Sun and Horizon are unchanged. In deep night the Milky Way adds one more pass over the visible sky to each redraw; the graphics memory of the stars and the Milky Way is listed in [renderer.md](renderer.md#textures). By day, while the Moon is in view, its motion sets the pace instead: the default view redraws 13.69 to 20.15 instead of 2.92 times a minute on 3840×2160 (15.79 at 2026-01-06 14:20 UTC over 0° N 0° E), for 2.2 to 4.6 % of the time in January 2026 at 0° N 0° E and Sydney, which adds 0.30 and 0.57 redraws a minute on average; Horizon is unchanged and an orbit by day redraws 1564.27 instead of 280.48 times a minute while the Moon is in view. The Moon's map and a small placeholder texture add 2.86 MB of graphics memory once the Moon has been in view. Switched off, the wallpaper redraws as without it ([below](#night-sky)). |
 | Auroras | On by default, only while the Earth is shown. No extra redraws of their own: they stand still and change only with a new forecast, one redraw per new forecast (at most 48 a day) and one when a forecast older than half an hour past its time is removed ([pacing.md](pacing.md#auroras)). One request per 30-minute window to NOAA's server: NOAA publishes a new forecast every few minutes, so typically each check downloads about 0.15 MB, 48 requests and 7.39 MB a day; with a failing server at most 245 requests a day plus 5 per return to the Earth, and the largest simulated day 7.54 MB ([aurora-data.md](aurora-data.md#requests-and-bytes-per-day)). The grid picture holds 0.31 MB of graphics memory per screen, 0.62 MB from the commit of a new forecast to the view's next redraw ([renderer.md](renderer.md#textures)). The download, parsing and encoding (about 0.15 s per new forecast on the development computer) run off the GUI thread ([aurora-data.md](aurora-data.md#costs)). |
+| Space station | On by default, only while the Earth is shown. Its marker moves in steps of 4 logical pixels while it is in view, so a still camera redraws more often by day: at most about 14 times a minute instead of 2.92 in the default view on 3840×2160, where it is in view for 61 % of the day; over the day from 2026-12-22 12:00 UTC 14.10 instead of 12.50 redraws a minute on average (2160×3840: 14.16 instead of 12.56), Earth & Moon 3.24 instead of 1.25 (1.93 instead of 1.00). By night the stars redraw the default view more often than the marker needs, and an orbit is unchanged. The path adds no redraws ([pacing.md](pacing.md#rates-with-the-marker)). Usually 2 requests a day of about 0.3 kB each to CelesTrak's server, at most 3 answered ones in 24 hours ([iss-data.md](iss-data.md#requests-a-day)). Marker, label and path hold 0.02 MB of graphics memory per screen ([renderer.md](renderer.md#textures)). |
 | Constellations & deep-sky objects | Off by default. No extra redraws: they are laid out in the redraws the night sky makes anyway, at about 2 ms of processor time each (1.75 and 1.80 ms on average, measured on the development computer in night Horizon at 1920×1080); their graphics memory is listed in [renderer.md](renderer.md#textures) ([below](#constellations-and-deep-sky-objects)). |
 | Maximum quality | Raises the cap from 30 to 60 redraws per second during camera flights and fast motion; a still camera is unaffected ([below](#maximum-quality)). |
 | Body | Only the shown body's maps are held ([renderer.md](renderer.md#textures)). The Moon, Mercury and Venus turn slowly: a still camera redraws once a minute on 3840×2160 in every view but Horizon. The giant planets turn in about 10 to 17 hours, so a still camera redraws more often than over the Earth: Jupiter in Whole Globe 7.1 times a minute and in Close-up 42.2 on 3840×2160, against 2.92 and 17.46 for the Earth ([pacing.md](pacing.md#other-bodies)). |
@@ -77,7 +80,7 @@ flight. The radio buttons wrap onto a second row on a narrow page; **Tab** moves
 With another body the other sections change:
 
 - **View:** the built-in views apply to the body; Whole Earth reads **Whole Globe** and the Side View's
-  row **Globe position:**. The Earth & Moon view is hidden (a stored Earth & Moon view shows as Whole
+  row **Globe position:**. The two ISS views and the Earth & Moon view are hidden (a stored one shows as Whole
   Globe, which the wallpaper then shows).
 - **Place:** the body's named places and coordinates; no city search, quick places or default place
   ([below](#place)).
@@ -85,7 +88,8 @@ With another body the other sections change:
   ([below](#motion)).
 - **Clouds:** disabled, with the note "Clouds are shown on the Earth only." ([below](#clouds)).
 - **Display:** the info line, the night sky, the constellations and maximum quality as for the Earth,
-  and for Jupiter and Saturn the band animation ([below](#band-animation)).
+  and for Jupiter and Saturn the band animation ([below](#band-animation)); the auroras and the space station
+  are the Earth's and are hidden.
 - **About:** unchanged; the credits cover every body.
 
 With the Sun the sections change in the same way, except:
@@ -100,16 +104,29 @@ With the Sun the sections change in the same way, except:
 
 | Control | Entry | Default |
 |---|---|---|
-| View: Whole Earth, Close-up, Horizon, Side View, Far Out, Earth & Moon | `View` | Whole Earth |
+| View: Whole Earth, Close-up, Horizon, Side View, Far Out, ISS Chase, Above the ISS, Earth & Moon | `View` | Whole Earth |
 | Earth position: Left, Right (Side View only) | `SideViewLeft` | Right |
 | Fine-tuning sliders: Zoom, Pitch, Heading, Rotation, Field of view, Horizontal, Vertical | `Zoom`, `Pitch`, `Heading`, `Tilt`, `Fov`, `ShiftX`, `ShiftY` | the view's own values |
 | Reset to View | `FineTuned` | — |
 
-The six views and their camera values are described in [renderer.md](renderer.md#camera). The
-sliders always show the camera the wallpaper uses. Moving one fine-tunes the selected view: the first
-move copies the view's seven values and switches fine-tuning on (`FineTuned`), so the other sliders
-keep their positions; **Reset to View** switches it off again, and selecting a view does too. The
-zoom slider is logarithmic (0.15× to 8×); the ranges are those of [camera.md](camera.md#configuration-entries).
+The first five views and their camera values are described in [renderer.md](renderer.md#camera); the other three
+place their own cameras (below). The sliders always show the camera the wallpaper uses. Moving one fine-tunes
+the selected view: the first move copies the view's seven values and switches fine-tuning on (`FineTuned`), so
+the other sliders keep their positions; **Reset to View** switches it off again, and selecting a view does too.
+The zoom slider is logarithmic (0.15× to 8×); the ranges are those of
+[camera.md](camera.md#configuration-entries).
+
+**ISS Chase** and **Above the ISS** fly with the International Space Station
+([camera.md](camera.md#the-iss-views)). ISS Chase flies behind the station along its real orbit with the horizon
+ahead; Above the ISS floats high above it and follows it around the Earth. Both show the station as a 3D model,
+much enlarged, with its solar arrays towards the Sun, and neither shows the marker; Above the ISS also shows the
+station's path while **Show its orbit** is on ([below](#space-station)). The help under each radio button says how often
+the view redraws. The views place their own camera: the fine-tuning sliders and **Reset to View** are disabled
+with the note "The ISS views place their own camera; fine-tuning does not apply to them.", the [motion](#motion)'s
+controls are disabled, and the [place](#place) does not move the camera. The stored values are kept and apply again
+in the other views. Switching into, out of or between the views is a cut. They need the station's orbit, so they
+request it whether **Show the ISS** is on or off. Without a network, on the lock screen, and with an orbit more than 14 days
+old, the station flies a typical orbit, not its live position.
 
 **Earth & Moon** shows the Earth and the Moon side by side from far out, both as they are now: the
 Moon at its true size, distance, phase and orientation, in landscape and portrait with north up
@@ -121,9 +138,9 @@ Switching into or out of the view is a cut, without a camera flight.
 
 With another body (the [Body](#body) section) the views apply to that body, with the zoom halved for
 Saturn so that its rings fit ([camera.md](camera.md#views-for-another-body)). **Whole Earth** reads
-**Whole Globe** and **Earth position:** reads **Globe position:**; the Earth & Moon view is not
-offered, and a stored Earth & Moon view shows as Whole Globe. The sliders and **Reset to View** work
-as for the Earth; a slider moved while a stored Earth & Moon view shows as Whole Globe fine-tunes
+**Whole Globe** and **Earth position:** reads **Globe position:**; the ISS views and the Earth & Moon view are not
+offered, and a stored one shows as Whole Globe. The sliders and **Reset to View** work
+as for the Earth; a slider moved while such a stored view shows as Whole Globe fine-tunes
 Whole Globe.
 
 ## Place
@@ -154,7 +171,8 @@ derived one.
 
 In the Earth & Moon view the section says "The Earth & Moon view places its own camera: the place
 does not move it." Its controls stay available: the place still names the info line's place and
-moves the camera again in the other views.
+moves the camera again in the other views. So do they in ISS Chase and Above the ISS, where the section says "The
+ISS views place their own camera: the place does not move it."
 
 **Another body.** With the Moon or a planet selected in the [Body](#body) section the section offers
 that body's places instead of the Earth's:
@@ -224,6 +242,10 @@ and is kept for the other bodies. Standing still, the slowly seething surface se
 
 In the Earth & Moon view the section says "The Earth & Moon view places its own camera: the motion
 does not move it." Its controls stay available and apply again in the other views.
+
+In ISS Chase and Above the ISS, unlike in Earth & Moon, the motions, the speed and the direction are disabled; they
+keep showing the stored choice, which applies again in the other views. The section says "The ISS views place
+their own camera: the motion does not move it."
 
 ## Clouds
 
@@ -335,6 +357,31 @@ memory, requests, the lock screen and their look are checked in sections
 [20](hardware-checklist.md#20-auroras-no-added-redraws) to
 [25](hardware-checklist.md#25-auroras-the-look-on-the-4k-screens) of the hardware checklist.
 
+### Space station
+
+| Control | Entry | Default |
+|---|---|---|
+| Space station: Show the ISS (live position) (the Earth only) | `Iss` | on |
+| Show its orbit (the Earth only) | `IssPath` | on |
+
+A small marker with the label "ISS" where the International Space Station is right now, and its path over the turning
+Earth from 45 minutes back to 95 minutes ahead ([renderer.md](renderer.md#the-space-stations-marker-label-and-path)).
+The position is computed on your computer from the station's current orbit, which the wallpaper loads from CelesTrak
+(`celestrak.org`) about twice a day while the Earth is shown, the Earth & Moon view included. The marker is shown while
+the station is in view: not behind the globe and not outside the picture. Without a network, on the lock screen (which
+refuses such requests) and with an orbit more than 14 days old no marker and no path are shown, with no error message.
+
+**Show its orbit** switches the path alone. It can be used while the station is on or an [ISS view](#view) is chosen, because
+Above the ISS draws the path whatever the station's switch says; otherwise it is disabled and keeps showing its value.
+Both switches are shown only while the Earth is selected in the [Body](#body) section; for every other body and the
+Sun they are hidden, nothing is requested, and they keep their values while hidden.
+
+**To stop the requests** to CelesTrak, switch **Show the ISS** off and choose no ISS view, or show another body. What is sent,
+when and how often: [README](../README.md#network-and-privacy), [iss-data.md](iss-data.md).
+
+Cost: see [Costs at a glance](#costs-at-a-glance). Off, or with another body shown, the wallpaper draws and redraws as
+without the station.
+
 ### Constellations and deep-sky objects
 
 | Control | Entry | Default |
@@ -406,8 +453,9 @@ requested and no picture is held.
 The credits (Earth Now by Henning Sobota, NASA imagery, three.js textures, the night sky's data: the
 Yale Bright Star Catalogue, the NASA/Goddard Milky Way map with Gaia DR2 and d3-celestial, GeoNames,
 the Moon map from Solar System Scope under CC BY 4.0, NASA's live image of the Sun: "Sun: Courtesy
-of NASA/SDO and the AIA, EVE, and HMI science teams.", and NOAA's aurora forecast: "Aurora forecast:
-NOAA SWPC (NOAA Space Weather Prediction Center), public domain."), the "not affiliated" statement and the
+of NASA/SDO and the AIA, EVE, and HMI science teams.", NOAA's aurora forecast: "Aurora forecast:
+NOAA SWPC (NOAA Space Weather Prediction Center), public domain.", and the space station: "ISS orbit: CelesTrak
+(T. S. Kelso). ISS model: NASA, reduced."), the "not affiliated" statement and the
 licence, as in [`CREDITS.md`](../CREDITS.md), with links that open in the browser when clicked.
 
 | Control | Entry | Default |

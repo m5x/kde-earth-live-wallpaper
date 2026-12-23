@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import * as logic from "../../package/contents/ui/settingslogic.mjs";
-import { settingsFromValues, RANGES, CONFIG_BODIES } from "../../package/contents/ui/config.mjs";
+import { settingsFromValues, RANGES, CONFIG_BODIES, CONFIG_VIEWS } from "../../package/contents/ui/config.mjs";
 import { VIEWS } from "../../package/contents/ui/camera.mjs";
 import { QUICK_PLACES } from "../../package/contents/ui/place.mjs";
 
@@ -70,6 +70,38 @@ test("in the Earth & Moon view a fine-tune writes nothing", () => {
             assert.deepEqual(logic.fineTune(values, key, 1), {}, key);
     }
     assert.deepEqual(logic.selectView({ View: "closeUp", FineTuned: true }, "earthMoon"), { View: "earthMoon", FineTuned: false });
+});
+
+test("in the ISS views a fine-tune writes nothing", () => {
+    for (const view of ["issChase", "issAbove"]) {
+        for (const values of [{ View: view }, { View: view, FineTuned: true, Zoom: 2 }, { Body: "earth", View: view, Iss: false }]) {
+            for (const key of KEYS)
+                assert.deepEqual(logic.fineTune(values, key, 1), {}, view + " " + key);
+        }
+        assert.deepEqual(logic.selectView({ View: "closeUp", FineTuned: true }, view), { View: view, FineTuned: false });
+    }
+});
+
+test("the views offered, fine-tuning and the motion controls per body and view", () => {
+    const own = ["issChase", "issAbove", "earthMoon"];
+    assert.deepEqual(logic.viewsShown({}), CONFIG_VIEWS);
+    for (const body of CONFIG_BODIES) {
+        const earth = body === "earth";
+        for (const view of CONFIG_VIEWS) {
+            const values = { Body: body, View: view };
+            const label = body + " " + view;
+            const iss = view === "issChase" || view === "issAbove";
+            assert.deepEqual(logic.viewsShown(values), earth ? CONFIG_VIEWS : ["wholeEarth", "closeUp", "horizon", "sideView", "farOut"], label);
+            assert.equal(logic.issViewShown(values), earth && iss, label);
+            assert.equal(logic.fineTuningApplies(values), !(earth && own.includes(view)), label);
+            assert.equal(logic.motionApplies(values), !(earth && iss), label);
+        }
+    }
+    for (const values of [{}, null, { View: "IssChase" }, { View: 3 }]) {
+        assert.equal(logic.issViewShown(values), false, JSON.stringify(values));
+        assert.equal(logic.fineTuningApplies(values), true, JSON.stringify(values));
+        assert.equal(logic.motionApplies(values), true, JSON.stringify(values));
+    }
 });
 
 test("reset to the view writes FineTuned false and the runtime shows the view's values again", () => {
@@ -281,16 +313,18 @@ test("clouds apply to the Earth only", () => {
     assert.equal(logic.cloudsApply({ Body: "Venus" }), true, "a wrongly cased body shows the Earth");
 });
 
-test("with another body a stored Earth & Moon view fine-tunes Whole Earth", () => {
-    const values = { Body: "mars", View: "earthMoon", FineTuned: true, Zoom: 2 };
-    const w = logic.fineTune(values, "pitch", 10);
-    assert.deepEqual(w, Object.assign({ View: "wholeEarth", FineTuned: true }, {
-        Zoom: VIEWS.wholeEarth.zoom, Pitch: 10, Heading: VIEWS.wholeEarth.heading, Tilt: VIEWS.wholeEarth.tilt,
-        Fov: VIEWS.wholeEarth.fov, ShiftX: VIEWS.wholeEarth.shiftX, ShiftY: VIEWS.wholeEarth.shiftY }));
-    const after = settingsFromValues(logic.applyWrites(values, w));
-    assert.equal(after.viewId, "wholeEarth");
-    assert.equal(after.fineTuned, true);
-    assert.equal(after.camera.pitch, 10);
+test("with another body a stored view that places its own camera fine-tunes Whole Earth", () => {
+    for (const view of ["earthMoon", "issChase", "issAbove"]) {
+        const values = { Body: "mars", View: view, FineTuned: true, Zoom: 2 };
+        const w = logic.fineTune(values, "pitch", 10);
+        assert.deepEqual(w, Object.assign({ View: "wholeEarth", FineTuned: true }, {
+            Zoom: VIEWS.wholeEarth.zoom, Pitch: 10, Heading: VIEWS.wholeEarth.heading, Tilt: VIEWS.wholeEarth.tilt,
+            Fov: VIEWS.wholeEarth.fov, ShiftX: VIEWS.wholeEarth.shiftX, ShiftY: VIEWS.wholeEarth.shiftY }), view);
+        const after = settingsFromValues(logic.applyWrites(values, w));
+        assert.equal(after.viewId, "wholeEarth", view);
+        assert.equal(after.fineTuned, true, view);
+        assert.equal(after.camera.pitch, 10, view);
+    }
 });
 
 // --- The Sun's live image -------------------------------------------------------------------------
@@ -334,4 +368,38 @@ test("the auroras switch: shown only for the Earth; on unless exactly false, kep
         assert.equal(logic.aurorasOn({ Auroras: kept }), true, JSON.stringify(kept));
     assert.equal(logic.aurorasOn({ Body: "mars", Auroras: false }), false, "kept while hidden");
     assert.equal(logic.aurorasOn({ Body: "sun", Auroras: false }), false, "kept while hidden");
+});
+
+// --- The space station ------------------------------------------------------------------------------
+
+test("the station's switches: shown only for the Earth; on unless exactly false, kept while hidden", () => {
+    for (const id of CONFIG_BODIES)
+        assert.equal(logic.issAvailable({ Body: id }), id === "earth", id);
+    assert.equal(logic.issAvailable({}), true, "the default body is the Earth");
+    for (const view of CONFIG_VIEWS)
+        assert.equal(logic.issAvailable({ Body: "earth", View: view }), true, view);
+
+    for (const [on, entry] of [[logic.issOn, "Iss"], [logic.issPathOn, "IssPath"]]) {
+        assert.equal(on({}), true, entry);
+        assert.equal(on({ [entry]: true }), true, entry);
+        assert.equal(on({ [entry]: false }), false, entry);
+        for (const kept of ["false", 0, null, "", 1])
+            assert.equal(on({ [entry]: kept }), true, entry + " " + JSON.stringify(kept));
+        assert.equal(on({ Body: "mars", [entry]: false }), false, entry + " kept while hidden");
+    }
+    assert.equal(logic.issPathOn({ Iss: false }), true, "the station's switch leaves the path's choice");
+    assert.equal(logic.issOn({ IssPath: false }), true, "the path's switch leaves the station's choice");
+});
+
+test("the path's switch: usable with the Earth while the station is on or an ISS view is shown", () => {
+    for (const view of CONFIG_VIEWS) {
+        const iss = view === "issChase" || view === "issAbove";
+        assert.equal(logic.issPathAvailable({ View: view, Iss: true }), true, view);
+        assert.equal(logic.issPathAvailable({ View: view, Iss: false }), iss, view + ", station off");
+        for (const body of CONFIG_BODIES.filter((id) => id !== "earth")) {
+            for (const on of [true, false])
+                assert.equal(logic.issPathAvailable({ Body: body, View: view, Iss: on }), false, body + " " + view);
+        }
+    }
+    assert.equal(logic.issPathAvailable({}), true, "the defaults");
 });

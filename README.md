@@ -20,10 +20,11 @@ wallpaper for macOS by Henning Sobota, written in pure QML and GLSL.
 *Horizon above 45° N, 10° E, 2024-06-20 18:00 UTC.*
 
 The pictures are software-rendered, headless, by Earth Live's own renderer (Mesa llvmpipe) with the
-built-in cloud map and otherwise the default settings (the night sky on, the constellations off), at
-1280×720. They are regenerated with
-`nix develop --command tools/readme-pictures.sh --update`, and the project's checks fail unless the
-renderer produces them byte for byte ([docs/development.md](docs/development.md#readme-pictures)).
+built-in cloud map and otherwise the default settings (the night sky on, the constellations off),
+but without auroras and without the space station, which need live data, at 1280×720. They are
+regenerated with `nix develop --command tools/readme-pictures.sh --update`, and the project's checks
+fail unless the renderer produces them byte for byte
+([docs/development.md](docs/development.md#readme-pictures)).
 
 ## Features
 
@@ -39,6 +40,10 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   forecast expects them, and none where NOAA sees none. They stand still and change only with a new
   forecast. On by default, with a switch to turn them off; shown on the Earth only, and not on the
   lock screen or without a network.
+- **The space station:** a small marker with the label "ISS" shows where the International Space
+  Station is right now, with its path 45 minutes back and 95 minutes ahead, computed on your computer
+  from its current orbit. On by default, with a switch for the station and one for its path; shown on the Earth
+  only, and not on the lock screen or without a network. Two views fly with the station (below).
 - **The night sky:** 9096 stars of the Yale Bright Star Catalogue around the Earth, at their true
   places for the date and each in its colour; few show by day and all of them by night, and they
   glide smoothly as the sky turns with the real sky. In deep night the Milky Way shows behind them.
@@ -60,12 +65,15 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
 - **Lunar eclipses:** during a lunar eclipse the Earth's shadow darkens the Moon and makes it glow
   red, wherever the Moon shows; the info line says "Lunar eclipse in progress" while the Earth's dark
   shadow touches the Moon.
-- **Six views:** Whole Earth, Close-up, Horizon, Side View (globe on the left or right), Far Out and
-  Earth & Moon. The first five are fine-tunable (zoom, pitch, heading, rotation, field of view,
-  horizontal and vertical framing); Earth & Moon shows the Earth and the Moon side by side from far
-  out, as they are now, and places its own camera, so it is not fine-tunable. Landscape and portrait
+- **Eight views:** Whole Earth, Close-up, Horizon, Side View (globe on the left or right), Far Out, ISS
+  Chase, Above the ISS and Earth & Moon. The first five are fine-tunable (zoom, pitch, heading, rotation,
+  field of view, horizontal and vertical framing). The other three place their own cameras, so they are
+  not fine-tunable: ISS Chase flies behind the space station along its real orbit with the horizon ahead,
+  Above the ISS floats high above the station and follows it around the Earth, both with an enlarged 3D
+  model of the station; Earth & Moon shows the Earth and the Moon side by side from far
+  out, as they are now. Landscape and portrait
   screens show the same globe with the same perspective. When you change the view or the place, the
-  camera flies there smoothly; into and out of Earth & Moon the picture cuts.
+  camera flies there smoothly; into and out of the ISS views and Earth & Moon the picture cuts.
 - **The Moon and the planets as the wallpaper:** instead of the Earth, show the Moon, Mercury, Venus,
   Mars, Jupiter, Saturn (with its rings), Uranus or Neptune, lit by the Sun as they are now. Each has
   its own famous places, such as Olympus Mons on Mars or the Great Red Spot on Jupiter, or you enter
@@ -119,7 +127,8 @@ renderer produces them byte for byte ([docs/development.md](docs/development.md#
   Plasma5Support is optional for Earth Live: it only provides the time zone for the default place.
   Without it the default place follows your region, or is Prague Castle when the region is not
   known either ([docs/place.md](docs/place.md#default-place)).
-- An internet connection only for live clouds ([Network and privacy](#network-and-privacy)).
+- An internet connection only for the live data: live clouds, auroras, the space station and the Sun's
+  live image ([Network and privacy](#network-and-privacy)).
 
 ## Install on NixOS
 
@@ -242,7 +251,8 @@ release's ([docs/release.md](docs/release.md)).
 **Lock screen:** **System Settings → Screen Locking → Configure Appearance…** → Wallpaper type
 **Earth Live**, then **Apply**. The lock screen keeps its own settings. Its process refuses network
 requests to other machines, so live clouds cannot load there and the built-in clouds are shown, and
-no auroras are shown.
+no auroras and no marker of the space station are shown; the two ISS views fly a typical orbit there, not
+the station's live position.
 
 These paths and the lock screen's network block are taken from the Plasma 6.8 sources
 (plasma-desktop, kscreenlocker); they are not yet confirmed on a real desktop.
@@ -252,17 +262,20 @@ setting, its default and its cost.
 
 - **Body:** the Earth (default), the Moon, one of the seven planets or the Sun. The sections below
   show what applies to the body chosen.
-- **View:** the six views, the side of the globe in Side View, and fine-tuning sliders with
-  **Reset to View** (not for Earth & Moon, which places its own camera). For another body Whole Earth
-  reads Whole Globe and there is no Earth & Moon view.
+- **View:** the eight views, the side of the globe in Side View, and fine-tuning sliders with
+  **Reset to View** (not for ISS Chase, Above the ISS and Earth & Moon, which place their own cameras).
+  For another body Whole Earth reads Whole Globe, and there are no ISS views and no Earth & Moon view.
 - **Place:** the active place, city search, quick places, coordinates and **Use the Default Place**;
-  for another body its named places and coordinates; for the Sun only a note, as it has no places.
+  for another body its named places and coordinates; for the Sun only a note, as it has no places. The
+  place does not move the camera of the ISS views and of Earth & Moon.
 - **Motion:** stay above your place, orbit (speed and direction) or follow the Sun; for another body
-  also **As seen from the Earth**; for the Sun only stay above the place and orbit.
+  also **As seen from the Earth**; for the Sun only stay above the place and orbit. Not available in the
+  ISS views.
 - **Clouds:** Live, Built-in or Off, with the notice the live maps require; for another body the
   choice is disabled, as clouds are shown on the Earth only.
 - **Display:** the info line, **Night sky** (the stars, the Milky Way, the Moon and the planets, on
-  by default), **Auroras** (live from NOAA, on by default, the Earth only), **Show constellations &
+  by default), **Auroras** (live from NOAA, on by default, the Earth only), **Show the ISS (live
+  position)** and **Show its orbit** (both on by default, the Earth only), **Show constellations &
   deep-sky objects** (with the names of the Moon and the
   planets; off by default; available while the night sky is on) and the "maximum quality" switch;
   for Jupiter and Saturn also **Let the cloud bands flow** (off by default).
@@ -271,38 +284,46 @@ setting, its default and its cost.
 ## Efficiency
 
 Earth Live draws a new frame only when the picture has moved by one device pixel, timed from the
-clock, and draws nothing in between. With the default Whole Earth view above your place that is
-1.461 frames per minute on a 1920×1080 screen and 2.922 on a 3840×2160 screen by day or with the
-night sky off; while the view is dark the stars of the night sky set the pace, 9.302 and 18.603
-frames per minute, so that they glide instead of jumping. Over a day at Prague Castle that averages
-4.92 and 9.83 frames per minute, depending on the season ([docs/settings.md](docs/settings.md#costs-at-a-glance),
+clock, and draws nothing in between. With the default Whole Earth view above your place, while the
+space station is not in view, that is 1.461 frames per minute on a 1920×1080 screen and 2.922 on a
+3840×2160 screen by day or with the night sky off; while the view is dark the stars of the night sky
+set the pace, 9.302 and 18.603 frames per minute, so that they glide instead of jumping. Over a day
+at Prague Castle that averages 4.92 and 9.83 frames per minute, depending on the season
+([docs/settings.md](docs/settings.md#costs-at-a-glance),
 [docs/pacing.md](docs/pacing.md#rates-with-the-sky)). By day, while the Moon is in view, its motion
-sets the pace instead: 13.69 to 20.15 frames per minute on a 3840×2160 screen in the default view, for
-a few percent of the time ([docs/pacing.md](docs/pacing.md#the-moons-day-term)). Switching the night
-sky off keeps the rate of the day without the Moon; the constellations add no redraws. Each new
-aurora forecast adds one frame, at most 48 a day, and so does a forecast's removal when it has become
-older than half an hour past its time ([docs/pacing.md](docs/pacing.md#auroras)). During a solar eclipse, while the Moon's shadow is in
-frame, its motion sets the pace too, so that it glides: 5.67 instead of 2.922 frames per minute on a
-3840×2160 screen at the greatest eclipse of 2024-04-08, for a few hours a year
-([docs/pacing.md](docs/pacing.md#rates-with-the-eclipse)). An orbit or a close
-view draws more often, and camera flights draw at up to 30 frames per second (60 with "maximum
-quality") for a few seconds. The giant planets turn faster than the Earth, so a still camera over
-Jupiter draws 7.1 frames per minute on a 3840×2160 screen in Whole Globe; with the cloud bands flowing
-61.2 ([docs/pacing.md](docs/pacing.md#band-term)). In front of the drawn Sun the slowly seething
-surface sets the pace: 13.39 frames per minute on a 3840×2160 screen in Whole Earth, 6.70 on 1920×1080;
-with NASA's live image shown the Sun stands still and is drawn once per new picture and otherwise only
-at the maximum interval ([docs/pacing.md](docs/pacing.md#the-sun)). When the wallpaper's window is hidden, the redraw timer stops entirely.
-When the desktop is covered, locked or the screens are off, no Qt Quick signal says so: a Wayland
-compositor stops the frame callbacks of a surface it does not show, Qt then renders nothing, and the
-timer still wakes at the computed interval (that KWin does this for the desktop is to be confirmed on
-real hardware).
+sets the pace instead: 13.69 to 20.15 frames per minute on a 3840×2160 screen in the default view,
+for a few percent of the time ([docs/pacing.md](docs/pacing.md#the-moons-day-term)). Switching the
+night sky off keeps the rate of the day without the Moon; the constellations add no redraws. Each
+new aurora forecast adds one frame, at most 48 a day, and so does a forecast's removal when it has
+become older than half an hour past its time ([docs/pacing.md](docs/pacing.md#auroras)). The space
+station's marker, on by default, moves in steps of four pixels while it is in view, which is 61 % of
+the time in the default view: over the day from 2026-12-22 12:00 UTC that view averages 14.10 frames
+per minute on a 3840×2160 screen with the station and 12.50 without it. By night the stars redraw
+the picture more often than the marker needs
+([docs/pacing.md](docs/pacing.md#rates-with-the-marker)). In the two ISS views the ground moves all
+the time: ISS Chase draws up to 10.9 frames per second on a 3840×2160 screen and 18.4 on 2160×3840,
+Above the ISS 7.2 on both ([docs/pacing.md](docs/pacing.md#the-iss-views)). During a solar eclipse,
+while the Moon's shadow is in frame, its motion sets the pace too, so that it glides: 5.67 instead
+of 2.922 frames per minute on a 3840×2160 screen at the greatest eclipse of 2024-04-08, for a few
+hours a year ([docs/pacing.md](docs/pacing.md#rates-with-the-eclipse)). An orbit or a close view
+draws more often, and camera flights draw at up to 30 frames per second (60 with "maximum quality")
+for a few seconds. The giant planets turn faster than the Earth, so a still camera over Jupiter
+draws 7.1 frames per minute on a 3840×2160 screen in Whole Globe; with the cloud bands flowing 61.2
+([docs/pacing.md](docs/pacing.md#band-term)). In front of the drawn Sun the slowly seething surface
+sets the pace: 13.39 frames per minute on a 3840×2160 screen in Whole Earth, 6.70 on 1920×1080; with
+NASA's live image shown the Sun stands still and is drawn once per new picture and otherwise only at
+the maximum interval ([docs/pacing.md](docs/pacing.md#the-sun)). When the wallpaper's window is
+hidden, the redraw timer stops entirely. When the desktop is covered, locked or the screens are off,
+no Qt Quick signal says so: a Wayland compositor stops the frame callbacks of a surface it does not
+show, Qt then renders nothing, and the timer still wakes at the computed interval (that KWin does
+this for the desktop is to be confirmed on real hardware).
 
 The rates for every view, motion and screen size are computed in
 [docs/pacing.md](docs/pacing.md#redraw-interval). The headless tests count the frames actually drawn
 under Mesa software rendering: every motion mode and screen size came within 5 % of the computed rate,
 and with the wallpaper paused no frame was drawn ([docs/pacing.md](docs/pacing.md#tests)). The info
-line adds at most one redraw per minute: 2 instead of 1.461 per minute at 1920×1080, computed and
-confirmed by a headless measurement ([docs/pacing.md](docs/pacing.md#info-line)).
+line adds at most one redraw per minute: 2 instead of 1.461 per minute at 1920×1080 by day without the
+station in view, computed and confirmed by a headless measurement ([docs/pacing.md](docs/pacing.md#info-line)).
 
 **Nothing has been measured on real hardware:** no CPU, GPU, memory, power or battery figure
 exists for Earth Live. The procedure for measuring it on a Plasma desktop is in
@@ -311,8 +332,9 @@ exists for Earth Live. The procedure for measuring it on a Plasma desktop is in
 
 ## Network and privacy
 
-Earth Live makes network requests to three servers: for **live clouds**, the default cloud mode, for
-**the Sun's live image**, while the Sun is shown, and for **auroras**, while the Earth is shown.
+Earth Live makes network requests to four servers: for **live clouds**, the default cloud mode, for
+**the Sun's live image**, while the Sun is shown, and for **auroras** and **the orbit of the ISS**, while
+the Earth is shown.
 
 **Live clouds:**
 
@@ -384,13 +406,33 @@ Earth Live makes network requests to three servers: for **live clouds**, the def
   [docs/aurora-data.md](docs/aurora-data.md).
 - **To switch them off:** in the settings, **Display → Auroras** off, or show another body.
 
-Nothing else contacts the network: the wallpaper talks only to these three servers, the live cloud
-server, NASA's SDO server and NOAA's Space Weather Prediction Center, and the settings page, the city
-search (the city list is built in) and the default place (no location service) make no request. The links on the settings
-page open in your browser only when you click them. On the lock screen, the lock screen's process
-refuses network requests to other machines (from the Plasma sources; to be confirmed on real
-hardware), so neither live clouds, nor the Sun's live image, nor the aurora forecast leave the
-machine there. Desktop and lock screen have separate settings.
+**The orbit of the ISS:**
+
+- **To whom:** `celestrak.org`, the orbital data service of T. S. Kelso.
+- **What:** a plain `GET` of `https://celestrak.org/NORAD/elements/gp.php?CATNR=25544&FORMAT=CSV`, the
+  current orbit of the space station (catalogue number 25544), about 0.3 kB. The request carries no
+  settings, place or other data of yours, only what Qt sends with every request, as for the Sun's live
+  image; your place is never sent. The server sees your IP address and the time of the request.
+- **When:** only while the Earth is the body shown and either **Show the ISS** is on (its default) or an ISS
+  view is chosen; never while the Moon, a planet or the Sun is shown, and never while the wallpaper is
+  paused. On the lock screen the request is refused.
+- **How often:** once at the start and then once in every 12 hours, at a random time into each 12-hour
+  window chosen once per process: usually 2 requests a day, at most 3 answered ones in 24 hours. Without a
+  connection the retries wait 1, 2, 4 … up to 60 minutes. If CelesTrak refuses a request, Earth Live
+  asks nothing for 24 hours, and if it refuses twice in a row, no more until the wallpaper's process is
+  started again. The counts cover all screens together when Plasma runs their wallpapers in one QML engine,
+  otherwise each screen. Nothing is stored on disk. Details: [docs/iss-data.md](docs/iss-data.md).
+- **To stop these requests:** in the settings, **Display → Show the ISS** off **and** no ISS view chosen (ISS
+  Chase and Above the ISS need the orbit whatever the switch says), or show another body.
+
+Nothing else contacts the network: the wallpaper talks only to these four servers, the live cloud
+server, NASA's SDO server, NOAA's Space Weather Prediction Center and CelesTrak, and the settings
+page, the city search (the city list is built in) and the default place (no location service) make
+no request. The links on the settings page open in your browser only when you click them. On the
+lock screen, the lock screen's process refuses network requests to other machines (from the Plasma
+sources; to be confirmed on real hardware), so no request for live clouds, the Sun's live image, the
+aurora forecast or the orbit of the ISS leaves the machine there. Desktop and lock screen have
+separate settings.
 
 ## Credits and notices
 
@@ -415,6 +457,8 @@ Thank you, Henning, for making it and for publishing it under a licence that all
 - Auroras: Aurora forecast: NOAA SWPC. The OVATION aurora forecast of NOAA's
   [Space Weather Prediction Center](https://www.swpc.noaa.gov) (public domain), loaded while the Earth
   is shown with auroras on.
+- Space station: ISS orbit from [CelesTrak](https://celestrak.org) (T. S. Kelso), loaded while the Earth is
+  shown with the station on or in an ISS view. ISS model: NASA, reduced.
 
 Earth Live is an independent open-source project. It is not affiliated with, endorsed or sponsored
 by NASA, EUMETSAT, NOAA, CelesTrak, Solar System Scope, GeoNames, KDE or the Earth Now project.

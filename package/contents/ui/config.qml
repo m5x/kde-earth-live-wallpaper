@@ -57,6 +57,8 @@ ColumnLayout {
     property bool cfg_SunLiveImage: true
     property int cfg_SunCheckInterval: 30
     property bool cfg_Auroras: true
+    property bool cfg_Iss: true
+    property bool cfg_IssPath: true
     property bool cfg_DebugFrameCounter: false
 
     // The current values under their entry names, as the sections and settingslogic.mjs read them.
@@ -88,6 +90,8 @@ ColumnLayout {
             SunLiveImage: page.cfg_SunLiveImage,
             SunCheckInterval: page.cfg_SunCheckInterval,
             Auroras: page.cfg_Auroras,
+            Iss: page.cfg_Iss,
+            IssPath: page.cfg_IssPath,
             DebugFrameCounter: page.cfg_DebugFrameCounter
         })
 

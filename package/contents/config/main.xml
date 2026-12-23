@@ -19,7 +19,7 @@
       <default></default>
     </entry>
     <entry name="View" type="String">
-      <label>Built-in view: wholeEarth, closeUp, horizon, sideView, farOut or earthMoon (docs/camera.md).</label>
+      <label>Built-in view: wholeEarth, closeUp, horizon, sideView, farOut, issChase, issAbove (both with the International Space Station) or earthMoon (docs/camera.md).</label>
       <default>wholeEarth</default>
     </entry>
     <entry name="SideViewLeft" type="Bool">
@@ -112,6 +112,14 @@
     </entry>
     <entry name="Auroras" type="Bool">
       <label>With the Earth shown, show the auroras on its night side from NOAA's 30-minute aurora forecast (services.swpc.noaa.gov), loaded only while the Earth is shown (docs/aurora-data.md).</label>
+      <default>true</default>
+    </entry>
+    <entry name="Iss" type="Bool">
+      <label>With the Earth shown, mark where the International Space Station is, from its orbit at CelesTrak (celestrak.org), loaded only while the Earth is shown (docs/iss-data.md).</label>
+      <default>true</default>
+    </entry>
+    <entry name="IssPath" type="Bool">
+      <label>Show the path of the International Space Station, with its marker and in the view issAbove (docs/settings.md).</label>
       <default>true</default>
     </entry>
     <entry name="DebugFrameCounter" type="Bool">

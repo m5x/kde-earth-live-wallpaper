@@ -14,6 +14,7 @@ import QtQuick.Window
 import QtTest
 import "../../build/package/contents/ui/pacing.mjs" as Pacing
 import "../../build/package/contents/ui/aurora.mjs" as Aurora
+import "../../build/package/contents/ui/issorbit.mjs" as OrbitAgent
 
 Item {
     id: root
@@ -56,10 +57,10 @@ Item {
             return line;
         }
 
-        // The live clouds, the Sun's live image and the auroras off: no view may reach the live cloud
-        // server, NASA's SDO server or NOAA's SWPC server.
+        // The live clouds, the Sun's live image, the auroras and the ISS off: no view may reach the live
+        // cloud server, NASA's SDO server, NOAA's SWPC server or CelesTrak.
         function config(entries) {
-            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, Auroras: false,
+            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, Auroras: false, Iss: false,
                 PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09, PlaceLongitude: 14.42 }, entries);
         }
 
@@ -479,9 +480,10 @@ Item {
             wait(200); // the test window is gone before the next test counts frames
         }
 
-        // No view of this test made an aurora request.
+        // No view of this test made an aurora request or one for the ISS's orbit.
         function cleanupTestCase() {
             compare(JSON.stringify(Aurora.sharedAgent.requestLog), "[]", "aurora requests were made");
+            compare(JSON.stringify(OrbitAgent.sharedAgent.requestLog), "[]", "requests for the ISS's orbit were made");
         }
     }
 }

@@ -34,6 +34,7 @@ import "../../build/package/contents/ui/sky.mjs" as Sky
 import "../../build/package/contents/ui/clouds.mjs" as Clouds
 import "../../build/package/contents/ui/shadow.mjs" as Shadow
 import "../../build/package/contents/ui/aurora.mjs" as Aurora
+import "../../build/package/contents/ui/issorbit.mjs" as OrbitAgent
 
 Item {
     id: root
@@ -256,10 +257,11 @@ Item {
             verify(Pacing.skyEntersPacing(Sky.exposureAt(camera.lat, camera.lon, crescent).dark), "the crescent's camera is dark");
         }
 
-        // No view of this test made a live-cloud or an aurora request.
+        // No view of this test made a live-cloud or an aurora request or one for the ISS's orbit.
         function cleanupTestCase() {
             compare(JSON.stringify(Clouds.sharedHub.requestLog), "[]", "live-cloud requests were made");
             compare(JSON.stringify(Aurora.sharedAgent.requestLog), "[]", "aurora requests were made");
+            compare(JSON.stringify(OrbitAgent.sharedAgent.requestLog), "[]", "requests for the ISS's orbit were made");
         }
 
         // --- The rate -----------------------------------------------------------------------
@@ -572,10 +574,10 @@ Item {
         // How late after its boundary a text change may come, real milliseconds (tst_infoline.qml).
         readonly property real lateToleranceMs: 150
 
-        // The live clouds, the Sun's live image and the auroras off: no view may reach the live cloud
-        // server, NASA's SDO server or NOAA's SWPC server.
+        // The live clouds, the Sun's live image, the auroras and the ISS off: no view may reach the live
+        // cloud server, NASA's SDO server, NOAA's SWPC server or CelesTrak.
         function wallpaperConfig(entries) {
-            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, Auroras: false,
+            return Object.assign({ Clouds: "off", SunLiveImage: false, NightSky: false, Auroras: false, Iss: false,
                 PlaceChosen: true, PlaceName: "Prague", PlaceLatitude: 50.09, PlaceLongitude: 14.42, Motion: "fixed" }, entries);
         }
 

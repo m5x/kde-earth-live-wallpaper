@@ -18,9 +18,24 @@ Two files implement it:
 
 A view takes part while the Earth is the body shown, in every view of it, and `EarthView`'s `iss` or
 `issWanted` is on. `iss` is off by default; `issWanted` is on in the two [ISS views](camera.md#the-iss-views) and off
-otherwise, so an ISS view requests the orbit with `iss` off too. The wallpaper sets neither and offers no ISS view, so
-the installed wallpaper makes no request to CelesTrak and shows no station. With `iss` on, the view draws the station's marker,
+otherwise, so an ISS view requests the orbit with `iss` off too. The wallpaper passes [its setting](#the-setting) as
+`iss`. With `iss` on, the view draws the station's marker,
 label and path from the elements ([renderer.md](renderer.md#the-space-stations-marker-label-and-path)).
+
+## The setting
+
+| Entry | Type | Default | Settings page |
+|---|---|---|---|
+| `Iss` | Bool | `true` | Display, "Space station:" switch ("Show the ISS (live position)"), shown only for the Earth, in both the desktop's and the lock screen's settings |
+
+`config.mjs` reads `Iss` as off only for `false`; any other value, a missing one included, keeps the station on
+([settings.md](settings.md#space-station)). It is read whatever the body and kept while another body is shown.
+`WallpaperView.qml` passes it to `EarthView.iss`, and forwards a non-empty `WallpaperView.issUrl` (a test input,
+default `""`) to `EarthView.issUrl`, whose default is CelesTrak's URL ([The file](#the-file)).
+
+So the installed wallpaper asks CelesTrak by default while the Earth is shown. The requests stop with `Iss` off
+**and** no ISS view chosen (`View` `issChase` or `issAbove`), with another body, and while the wallpaper is paused;
+then no view joins the agent. The path's switch (`IssPath`) changes no request.
 
 ## The file
 
@@ -183,7 +198,12 @@ first retries come more than once a day; they reach nobody.
 - `tests/pacing/tst_iss.qml` (gate step (h), against the pacing run's loopback server): the ISS views request the
   orbit with `iss` off, release it on leaving, and fly the fallback orbit after a failure, without an answer and with
   too old elements.
-- `tests/pacing/tst_wallpaperview.qml` (gate step (h)): the wallpaper requests no orbit.
+- `tests/clouds/tst_isswallpaper.qml` (gate step (i), against the same loopback server): the assembled
+  `WallpaperView` with `Iss` at its default makes one GET of CelesTrak's path and query once shown and draws marker,
+  label and path; no request with `Iss` off, another body or while paused; one with `Iss` off in each ISS view.
+- `tests/pacing/tst_wallpaperview.qml` (gate step (h)): `Iss` and `IssPath` reach the view, off only for `false`; the
+  defaults and CelesTrak's URL; one request to a refused loopback port with the station on or an ISS view chosen, none
+  with `Iss` off or with Mars.
 - `EarthView`'s inputs for tests: `issUrl` (the file's URL), `issElementsOverride` (elements used instead
   of a request), `issCheckOffsetMs` (the offset within each window, NaN for the random one) and
   `issRequestTimeoutMs` (the time limit, NaN for 30 s).

@@ -135,14 +135,14 @@ creates a `WallpaperView` pins `Auroras: false` in its configuration or points
 `tests/settings/tst_settingspage.qml` use the refused port `http://127.0.0.1:9/…`,
 `tests/clouds/tst_aurorawallpaper.qml` the loopback server). No test reaches `celestrak.org`: the orbit
 agent's Node tests use 127.0.0.1 URLs and answer them themselves, a bare `EarthView` has `iss` off and
-`issWanted` off outside the ISS views, every test that creates a `WallpaperView` pins `Iss: false` in its
-configuration and shows no ISS view, or points `WallpaperView.issUrl` at 127.0.0.1
-(`tests/pacing/tst_wallpaperview.qml` and `tests/settings/tst_settingspage.qml` use the refused port
-`http://127.0.0.1:9/…`, `tests/clouds/tst_isswallpaper.qml` the loopback server), and the `EarthView`s that turn
-either on or are an ISS view have `issUrl` on the loopback server (`tests/clouds/tst_iss.qml`, cases of
-`tests/pacing/tst_iss.qml`) or on a refused loopback port, mostly with `issElementsOverride` in place of a request
-(`tests/render/tst_iss.qml`, `tests/render/tst_issviews.qml`, `tests/pacing/tst_issmarker.qml`,
-`tests/pacing/tst_iss.qml`).
+`issWanted` off outside the ISS views, a `WallpaperView` with the default configuration asks nothing for the orbit,
+and every test that creates one pins `Iss: false` in its configuration and shows no ISS view, or points
+`WallpaperView.issUrl` at 127.0.0.1 (`tests/pacing/tst_wallpaperview.qml` and `tests/settings/tst_settingspage.qml`
+use the refused port `http://127.0.0.1:9/…`, `tests/clouds/tst_isswallpaper.qml` the loopback server), and the
+`EarthView`s that turn either on or are an ISS view have `issUrl` on the loopback server
+(`tests/clouds/tst_iss.qml`, cases of `tests/pacing/tst_iss.qml`) or on a refused loopback port, mostly with
+`issElementsOverride` in place of a request (`tests/render/tst_iss.qml`, `tests/render/tst_issviews.qml`,
+`tests/pacing/tst_issmarker.qml`, `tests/pacing/tst_iss.qml`).
 
 `nix flake check` runs the same `tools/verify.sh` in the Nix build sandbox (`checks.gate`, whose
 output holds the gate log) and also builds the package (`checks.package`). Unlike the dev shell
@@ -707,7 +707,7 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tst_eclipse.qml` and `tst_earthmoon.qml` `wallpaperConfig()`); the aurora cases of
   `tst_wallpaperview.qml` turn it on with `WallpaperView.auroraUrl` at `http://127.0.0.1:9/…`. Those
   files check in `cleanupTestCase` that the aurora agent made no request, or only to 127.0.0.1.
-- `iss` (default false here; the wallpaper passes `Iss`, default true) and `issWanted` (default: on in an ISS view)
+- `iss` (default false; the wallpaper passes `Iss`, default false too) and `issWanted` (default: on in an ISS view)
   fetch the ISS's elements from CelesTrak while the Earth is shown; `issUrl` (CelesTrak's URL by default), `issCheckOffsetMs` and
   `issRequestTimeoutMs` (NaN: the agent's random offset and its 30 s limit) are the request's test inputs,
   and `issElementsOverride` (default `null`) gives the view elements, an object with the fields of
@@ -889,10 +889,11 @@ draw the station from the elements they receive ([renderer.md](renderer.md#the-s
 - `tests/clouds/tst_isswallpaper.qml` runs the assembled `WallpaperView` against the same server, with
   `WallpaperView.issUrl` on its case's prefix, `issText` set to an element set of 2026-12-22 and the inner view's
   clock stopped at 2026-12-23T09:46Z over Prague Castle, where the marker is in front of the globe, before it is
-  shown: with `Iss` at its default nothing while paused, then exactly one GET, the marker, its label and the path;
-  with `IssPath` off the marker without the path; with `Iss` off, with Mars, the Sun or the Moon (a stored ISS view
-  included), and while paused no request; switched on or back to the Earth exactly one GET; with `Iss` off in
-  each ISS view one GET, the live orbit and no marker or label.
+  shown: with the default configuration no request and nothing of the station drawn, paused or shown, and with `Iss`
+  then switched on exactly one GET, the marker, its label and the path; with `Iss` on from the start nothing while
+  paused, then the same; with `IssPath` off the marker without the path; with `Iss` off, with Mars, the Sun or the
+  Moon (a stored ISS view included), and while paused no request; switched on or back to the Earth exactly one GET;
+  with `Iss` off or without its entry in each ISS view one GET, the live orbit and no marker or label.
 
 ## Aurora data tests
 
@@ -968,7 +969,7 @@ nix develop --command tools/settings-test.sh
 
 `tools/settings-test.sh` (gate step (j)) runs `qmltestrunner` on its own `xvfb-run --auto-display`
 display (screen 1280×4100, so the whole page fits and every control can be clicked; the harness window
-is 4000 px high, as the page reaches 3516 px right after it loads in the Earth & Moon view) with the xcb
+is 4000 px high, as the page reaches 3528 px right after it loads in the Earth & Moon view) with the xcb
 platform, the OpenGL RHI and Mesa llvmpipe, `TZ=UTC`, `QML_XHR_ALLOW_FILE_READ=1` (the harness and the
 shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable unset. Two passes:
 
@@ -1010,10 +1011,12 @@ shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable un
    switch is clicked (its `auroraUrl` on the refused port `http://127.0.0.1:9/no-noaa`; every aurora
    request of the file went to 127.0.0.1); the station's switch and its path's are shown with their help for the
    Earth only, write `Iss` and `IssPath` in both protocols and keep their values while hidden, the path's switch can
-   be used only while the station is on or an ISS view is chosen, Defaults restores both on, Tab from the auroras
-   switch reaches them and Space toggles them, and a `WallpaperView` fed with the applied configuration has
-   both on by default, makes no request for the orbit after the station is switched off and one in ISS Chase
-   whatever the switch says (its `issUrl` on the refused port; every such request of the file went to 127.0.0.1);
+   be used only while the station is on or an ISS view is chosen (by default the station is off and the path's switch
+   on and disabled; one click on the station's switch makes it usable), Defaults restores the station off and its path
+   on, Tab from the auroras switch reaches them and Space toggles them, and a `WallpaperView` fed with the applied
+   configuration has the station off and its path on by default, makes no request for the orbit with the untouched
+   defaults or after the station is switched off, one after it is switched on and one in ISS Chase whatever the
+   switch says (its `issUrl` on the refused port; every such request of the file went to 127.0.0.1);
    the body radios, a body's
    place buttons and the band switch work through both protocols and from the keyboard (Tab, Space),
    selecting a body writes `Body` only, each body keeps its last place across switches, and a

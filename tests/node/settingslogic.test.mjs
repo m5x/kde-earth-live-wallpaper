@@ -372,23 +372,24 @@ test("the auroras switch: shown only for the Earth; on unless exactly false, kep
 
 // --- The space station ------------------------------------------------------------------------------
 
-test("the station's switches: shown only for the Earth; on unless exactly false, kept while hidden", () => {
+test("the station's switches: shown only for the Earth; the station on only for true, its path unless false, kept while hidden", () => {
     for (const id of CONFIG_BODIES)
         assert.equal(logic.issAvailable({ Body: id }), id === "earth", id);
     assert.equal(logic.issAvailable({}), true, "the default body is the Earth");
     for (const view of CONFIG_VIEWS)
         assert.equal(logic.issAvailable({ Body: "earth", View: view }), true, view);
 
-    for (const [on, entry] of [[logic.issOn, "Iss"], [logic.issPathOn, "IssPath"]]) {
-        assert.equal(on({}), true, entry);
+    for (const [on, entry, byDefault] of [[logic.issOn, "Iss", false], [logic.issPathOn, "IssPath", true]]) {
+        assert.equal(on({}), byDefault, entry);
         assert.equal(on({ [entry]: true }), true, entry);
         assert.equal(on({ [entry]: false }), false, entry);
-        for (const kept of ["false", 0, null, "", 1])
-            assert.equal(on({ [entry]: kept }), true, entry + " " + JSON.stringify(kept));
-        assert.equal(on({ Body: "mars", [entry]: false }), false, entry + " kept while hidden");
+        for (const kept of ["true", "false", 0, null, "", 1])
+            assert.equal(on({ [entry]: kept }), byDefault, entry + " " + JSON.stringify(kept));
+        for (const stored of [true, false])
+            assert.equal(on({ Body: "mars", [entry]: stored }), stored, entry + " " + stored + " kept while hidden");
     }
     assert.equal(logic.issPathOn({ Iss: false }), true, "the station's switch leaves the path's choice");
-    assert.equal(logic.issOn({ IssPath: false }), true, "the path's switch leaves the station's choice");
+    assert.equal(logic.issOn({ Iss: true, IssPath: false }), true, "the path's switch leaves the station's choice");
 });
 
 test("the path's switch: usable with the Earth while the station is on or an ISS view is shown", () => {
@@ -401,5 +402,7 @@ test("the path's switch: usable with the Earth while the station is on or an ISS
                 assert.equal(logic.issPathAvailable({ Body: body, View: view, Iss: on }), false, body + " " + view);
         }
     }
-    assert.equal(logic.issPathAvailable({}), true, "the defaults");
+    assert.equal(logic.issPathAvailable({}), false, "the defaults: the station off");
+    for (const view of ["issChase", "issAbove"])
+        assert.equal(logic.issPathAvailable({ View: view }), true, "the default station, " + view);
 });

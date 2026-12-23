@@ -51,9 +51,10 @@ finds the user-installed package is to be confirmed on real hardware.
 ## Configure the desktop
 
 Plasma's desktop scripting sets the wallpaper of every desktop (one per screen). Earth Live with a
-motion mode (`fixed`, `orbit` or `sun`), the frame counter on and the auroras and the space station off
-(they are on by default; the scenarios below price the Earth without NOAA's aurora forecast and without the
-station's marker, whose costs are in [settings.md](settings.md#costs-at-a-glance)):
+motion mode (`fixed`, `orbit` or `sun`), the frame counter on and the auroras and the space station off. The
+auroras are on by default; the station is off by default, but an earlier scenario or the settings page may have
+switched it on. The scenarios below price the Earth without NOAA's aurora forecast and without the station's
+marker, whose costs are in [settings.md](settings.md#costs-at-a-glance):
 
 ```sh
 busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
@@ -357,8 +358,8 @@ These scenarios price [the auroras](renderer.md#auroras) on the Earth's night si
 and one per removal of a stale forecast, nothing else), their GPU memory
 ([renderer.md](renderer.md#textures)) and their requests to NOAA ([aurora-data.md](aurora-data.md)).
 Each runs in the Earth with the frame counter on, `Motion` `fixed`, `NightSky` false, `Iss` false and
-`Clouds` `bundled`, so that NOAA's server is the only one Earth Live connects to; `Auroras` is `true` or
-`false` as the scenario says, and `View` is `wholeEarth` or `horizon`:
+`Clouds` `bundled`, so that NOAA's server is the only one Earth Live connects to, whatever was set before; `Auroras`
+is `true` or `false` as the scenario says, and `View` is `wholeEarth` or `horizon`:
 
 ```sh
 busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
@@ -511,8 +512,9 @@ The info line is off because its minute tick adds redraws ([pacing.md](pacing.md
 an ISS view chosen sends one request at once ([iss-data.md](iss-data.md#no-disk-cache)). Switching the station, the
 views or the body within one plasmashell sends none while the orbit is held. So restart plasmashell only where the
 table says so, before 14h, and with the station off: writing the set-up with the station on and then restarting would
-send two requests. Leave at least 2 hours between two requests, here between the last one of 14b to 14g and the start
-of 14i.
+send two requests. Leave at least 2 hours between two requests, here between an earlier one (for example of the
+settings page's check, [hardware-checklist.md section 1](hardware-checklist.md#1-the-page-in-desktop-and-wallpaper))
+and 14b, and between the last one of 14b to 14g and the start of 14i.
 
 **Expected rates, Whole Earth.** This steps the pacing model through the 24 hours from now, by day or with the night
 sky off, for the place `LAT`, `LON` and the screen scale `SCALE` (2 for 200 %) (`pacing.mjs`, `iss.mjs`). It uses the
@@ -557,14 +559,14 @@ default lengths are 600 s, ten periods of the frame counter.
 
 | # | Scenario | Set-up | Command | Expected `fpm` (landscape / portrait) |
 |---|---|---|---|---|
-| 14a | Whole Earth by day, ISS off | the script as printed, at a place by day (`dark` 0.00 in the first command of the [night-sky scenarios](#night-sky-scenarios)) | `tools/measure.sh iss-day-off 600 > iss-day-off.md` | 2.92 / 2.92, as 2b by day ([pacing.md](pacing.md#rates-with-the-sky)) |
+| 14a | Whole Earth by day, ISS off | the script as printed (`iss = false`), at a place by day (`dark` 0.00 in the first command of the [night-sky scenarios](#night-sky-scenarios)) | `tools/measure.sh iss-day-off 600 > iss-day-off.md` | 2.92 / 2.92, as 2b by day ([pacing.md](pacing.md#rates-with-the-sky)) |
 | 14b | Whole Earth by day, ISS on | as 14a with `iss = true`; start when the marker has just come into view | `tools/measure.sh iss-day-on 600 > iss-day-on.md` | changes from minute to minute: 2.92 while the marker is hidden, at most about 14 while it is shown ([settings.md](settings.md#costs-at-a-glance)); 3.1 to 11.0 in the mean of the run, 9.2 over whole appearances of about an hour, as the command above prints. The CPU, GPU busy and power rows against 14a price the station in the default view |
-| 14c | Whole Earth by night, ISS off | the script with `nightSky = true` at a dark place (`dark` above 0.01 in the same command) | `tools/measure.sh iss-night-off 600 > iss-night-off.md` | 18.60 / 18.71 ([pacing.md](pacing.md#rates-with-the-sky)) |
+| 14c | Whole Earth by night, ISS off | the script with `iss = false`, `nightSky = true` at a dark place (`dark` above 0.01 in the same command) | `tools/measure.sh iss-night-off 600 > iss-night-off.md` | 18.60 / 18.71 ([pacing.md](pacing.md#rates-with-the-sky)) |
 | 14d | Whole Earth by night, ISS on | as 14c with `iss = true` | `tools/measure.sh iss-night-on 600 > iss-night-on.md` | 18.60 / 18.71 as 14c, the marker shown or hidden: the stars redraw the view more often than the marker needs ([pacing.md](pacing.md#rates-with-the-marker)) |
 | 14e | ISS Chase, landscape screen | the script with `view = "issChase"`, `iss = true`, `nightSky = true`, `screens = "landscape"` | `tools/measure.sh iss-chase-landscape 600 > iss-chase-landscape.md` | 638 updates a minute in the mean of a day (610 to 656) and about 22 frames for new poses: about 660 on the landscape screen, no line for the other ([pacing.md](pacing.md#the-iss-views)) |
-| 14f | ISS Chase, portrait screen | as 14e with `screens = "portrait"` | `tools/measure.sh iss-chase-portrait 600 > iss-chase-portrait.md` | 1085 updates a minute (1060 to 1102) and about 22 frames for new poses: about 1107 on the portrait screen |
-| 14g | Above the ISS, both screens | as 14e with `view = "issAbove"`, `screens = "both"` | `tools/measure.sh iss-above 600 > iss-above.md` | 427 / 427 updates a minute (422 to 431) and about 13 frames for new poses: about 440 / 440 |
-| 14h | The reference for memory and power: Whole Earth in `orbit`, ISS off, with everything else that is held | the script with `motion = "orbit"`, `nightSky = true`, `skyLabels = true`, `clouds = "live"`; then restart plasmashell (no request to CelesTrak: the station is off) and wait 20 minutes, one full orbit and the live map | `tools/measure.sh iss-memory-reference 900 > iss-memory-reference.md` (one orbit) | 280.48 by day and near 1800 over the dark side; 972.53 / 972.71 over an orbit that is dark for 45.6 % of its way (8f), more in winter and less in summer. GPU memory: below |
+| 14f | ISS Chase, portrait screen | as 14e (`iss = true`) with `screens = "portrait"` | `tools/measure.sh iss-chase-portrait 600 > iss-chase-portrait.md` | 1085 updates a minute (1060 to 1102) and about 22 frames for new poses: about 1107 on the portrait screen |
+| 14g | Above the ISS, both screens | as 14e (`iss = true`) with `view = "issAbove"`, `screens = "both"` | `tools/measure.sh iss-above 600 > iss-above.md` | 427 / 427 updates a minute (422 to 431) and about 13 frames for new poses: about 440 / 440 |
+| 14h | The reference for memory and power: Whole Earth in `orbit`, ISS off, with everything else that is held | the script with `iss = false`, `motion = "orbit"`, `nightSky = true`, `skyLabels = true`, `clouds = "live"`; then restart plasmashell (no request to CelesTrak: the station is off) and wait 20 minutes, one full orbit and the live map | `tools/measure.sh iss-memory-reference 900 > iss-memory-reference.md` (one orbit) | 280.48 by day and near 1800 over the dark side; 972.53 / 972.71 over an orbit that is dark for 45.6 % of its way (8f), more in winter and less in summer. GPU memory: below |
 | 14i | ISS Chase on both screens, otherwise as 14h | in the same plasmashell, at least 2 hours after the last request to CelesTrak, the script as in 14h with `view = "issChase"`, `iss = true` (one request, because the restart of 14h has dropped the orbit); wait a minute | `tools/measure.sh iss-memory 900 > iss-memory.md` | about 660 / 1107, as 14e and 14f. GPU memory: below. The GPU busy and power rows against 14h price the view; no figure for the power is known |
 
 **GPU memory in 14h and 14i.** [renderer.md](renderer.md#textures) counts per screen, in MB of 10⁶ bytes;

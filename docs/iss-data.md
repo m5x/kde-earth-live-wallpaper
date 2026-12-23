@@ -26,16 +26,17 @@ label and path from the elements ([renderer.md](renderer.md#the-space-stations-m
 
 | Entry | Type | Default | Settings page |
 |---|---|---|---|
-| `Iss` | Bool | `true` | Display, "Space station:" switch ("Show the ISS (live position)"), shown only for the Earth, in both the desktop's and the lock screen's settings |
+| `Iss` | Bool | `false` | Display, "Space station:" switch ("Show the ISS (live position)"), shown only for the Earth, in both the desktop's and the lock screen's settings |
 
-`config.mjs` reads `Iss` as off only for `false`; any other value, a missing one included, keeps the station on
+`config.mjs` reads `Iss` as on only for `true`; any other value, a missing one included, keeps the station off
 ([settings.md](settings.md#space-station)). It is read whatever the body and kept while another body is shown.
 `WallpaperView.qml` passes it to `EarthView.iss`, and forwards a non-empty `WallpaperView.issUrl` (a test input,
 default `""`) to `EarthView.issUrl`, whose default is CelesTrak's URL ([The file](#the-file)).
 
-So the installed wallpaper asks CelesTrak by default while the Earth is shown. The requests stop with `Iss` off
-**and** no ISS view chosen (`View` `issChase` or `issAbove`), with another body, and while the wallpaper is paused;
-then no view joins the agent. The path's switch (`IssPath`) changes no request.
+So the installed wallpaper asks CelesTrak only with `Iss` on or an ISS view chosen (`View` `issChase` or
+`issAbove`), while the Earth is shown and the wallpaper is not paused, and never by default. The requests stop with
+`Iss` off **and** no ISS view chosen, with another body, and while the wallpaper is paused; then no view joins the
+agent or is active in it. The path's switch (`IssPath`) changes no request.
 
 ## The file
 
@@ -157,7 +158,8 @@ hardware in [hardware-checklist.md section 31](hardware-checklist.md#31-iss-the-
 
 ### No disk cache
 
-Nothing is written to disk. A plasmashell restart starts with one request.
+Nothing is written to disk. A plasmashell restart starts with one request while the orbit is
+wanted (`Iss` on or an ISS view chosen, with the Earth), and with none otherwise.
 
 ### Clock rules
 
@@ -202,11 +204,12 @@ first retries come more than once a day; they reach nobody.
   orbit with `iss` off, release it on leaving, and fly the fallback orbit after a failure, without an answer and with
   too old elements.
 - `tests/clouds/tst_isswallpaper.qml` (gate step (i), against the same loopback server): the assembled
-  `WallpaperView` with `Iss` at its default makes one GET of CelesTrak's path and query once shown and draws marker,
-  label and path; no request with `Iss` off, another body or while paused; one with `Iss` off in each ISS view.
-- `tests/pacing/tst_wallpaperview.qml` (gate step (h)): `Iss` and `IssPath` reach the view, off only for `false`; the
-  defaults and CelesTrak's URL; one request to a refused loopback port with the station on or an ISS view chosen, none
-  with `Iss` off or with Mars.
+  `WallpaperView` with the default configuration makes no request and draws nothing of the station; `Iss` switched on
+  makes one GET of CelesTrak's path and query and draws marker, label and path; no request with `Iss` off, another
+  body or while paused; one in each ISS view with `Iss` off or without its entry.
+- `tests/pacing/tst_wallpaperview.qml` (gate step (h)): `Iss` (on only for `true`) and `IssPath` (off only for
+  `false`) reach the view; CelesTrak's URL; one request to a refused loopback port with the station on or an ISS view
+  chosen, none with the default configuration, with `Iss` off or with Mars.
 - `EarthView`'s inputs for tests: `issUrl` (the file's URL), `issElementsOverride` (elements used instead
   of a request), `issCheckOffsetMs` (the offset within each window, NaN for the random one) and
   `issRequestTimeoutMs` (the time limit, NaN for 30 s).

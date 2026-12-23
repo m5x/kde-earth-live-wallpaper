@@ -188,7 +188,7 @@ Item {
     // drawn while there are elements at most 14 days from the instant shown. issWanted is a view that
     // needs its orbit whatever iss says, by default the ISS views; alone it draws nothing. Both are off by
     // default outside those views, so that a bare EarthView never contacts CelesTrak; the wallpaper passes
-    // its Iss entry (on by default) as iss and leaves issWanted at its default.
+    // its Iss entry (off by default) as iss and leaves issWanted at its default.
     property bool iss: false
     property bool issWanted: root.issView !== ""
     // Whether the station's path is drawn: with the marker while iss is on, and in the view issAbove

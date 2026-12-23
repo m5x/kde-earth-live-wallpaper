@@ -42,11 +42,16 @@ systemctl --user restart plasma-plasmashell
    out at once and keeps its tick; apply: the stars, the Milky Way and the constellations disappear.
    Switch the night sky on again and apply: the stars and the constellations come back, and the
    constellations switch is available and still ticked.
-9. With the Earth selected, Display also shows **Auroras: Show auroras (live from NOAA)** and **Space station: Show the
-   ISS (live position)** with **Show its orbit** below it, all on. Switch the station off and apply: marker, label and
-   path disappear, and **Show its orbit** greys out and keeps its tick; on again: they come back. Select **ISS Chase**
+9. With the Earth selected, Display also shows **Auroras: Show auroras (live from NOAA)**, on, and **Space station:
+   Show the ISS (live position)**, off, with **Show its orbit** below it, greyed out with its tick. Switch the
+   station on: **Show its orbit** can be used, still ticked; apply: with this one click the path appears within
+   seconds, and marker and label with it where the station is in view. Switch the station off and apply: they
+   disappear, and **Show its orbit** greys out and keeps its tick. With the station still off, select **ISS Chase**
    or **Above the ISS** in the View section: the fine-tuning sliders and the Motion section's controls grey out, and
-   **Show its orbit** can be used with the station off too ([settings.md](settings.md#space-station)).
+   **Show its orbit** can be used ([settings.md](settings.md#space-station)); select Whole Earth again before you
+   apply. Switching the station on sends CelesTrak one request if none was sent since plasmashell started, so
+   [section 32](#32-iss-the-one-real-request-to-celestrak) has to be at least 2 hours away from this step. Leave the
+   station off, so that a restart of plasmashell in another section sends none.
 
 ## 2. The page in System Settings → Screen Locking → Configure Appearance…
 
@@ -58,10 +63,11 @@ systemctl --user restart plasma-plasmashell
    goes off.
 4. Press **Defaults**, then **Apply**: the page shows Whole Earth, the default place line, Stay above
    your place, Live clouds, info line off, night sky on, constellations off (and available), **Auroras** on,
-   **Show the ISS (live position)** on, **Show its orbit** on, maximum quality off and frame counter off, and
+   **Show the ISS (live position)** off, **Show its orbit** on and greyed out, maximum quality off and frame counter
+   off, and
    `kreadconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive --group General --key View`
    prints `wholeEarth` (or nothing, which means the default); the same command with `--key NightSky`,
-   `--key Auroras`, `--key Iss` and `--key IssPath` prints `true` and with `--key SkyLabels` prints `false` (or
+   `--key Auroras` and `--key IssPath` prints `true` and with `--key Iss` and `--key SkyLabels` prints `false` (or
    nothing for any of them).
 5. Expected: the page loads without errors (`journalctl --user -b | grep -i earthlive` shows no QML
    warning from `config.qml` or `contents/ui/settings/`).
@@ -71,9 +77,10 @@ systemctl --user restart plasma-plasmashell
 1. Switch **Show the info line** on and apply.
 2. Expected: bottom left, 32 px from the left and 28 px from the bottom edge (logical pixels), the
    line `<place>  ·  <date and time>  ·  Sun overhead at …` in the formats of **System Settings →
-   Region & Language**, followed by "Live clouds" while a live map is shown and, with the space station on, by the next
-   visible pass ([section 33](#33-iss-a-visible-pass)); the time changes exactly when the clock's minute changes; on
-   the portrait screen the line stays inside the screen and wraps upwards if it is wider than the screen.
+   Region & Language**, followed by "Live clouds" while a live map is shown and, only with **Show the ISS** switched
+   on (it is off by default), by the next visible pass ([section 33](#33-iss-a-visible-pass)); the time changes
+   exactly when the clock's minute changes; on the portrait screen the line stays inside the screen and wraps
+   upwards if it is wider than the screen.
 3. The redraws a minute: switch the frame counter on ([measurement.md](measurement.md#check-the-frame-counter)), choose
    Whole Earth and Stay above your place, and set the switches of each row. Expected `updates_pm` on a 3840×2160 and a
    2160×3840 screen at 100 %:
@@ -90,7 +97,9 @@ systemctl --user restart plasma-plasmashell
    rates](pacing.md#rates-with-the-marker)). The first row needs the night sky off also by day: with it on, the Moon in
    view by day raises the rate to between 13.69 and 20.15, 18.20 in portrait
    ([pacing.md](pacing.md#the-moons-day-term)). A minute in which a new aurora forecast or a new live cloud map arrives
-   can count one redraw more for each.
+   can count one redraw more for each. The rows with **Show the ISS** on need the station's orbit: run them in the
+   plasmashell of [section 1](#1-the-page-in-desktop-and-wallpaper), which holds it, or at least 2 hours after the
+   last request to CelesTrak, and switch the station off again afterwards.
 
 ## 4. The info line on the lock screen
 
@@ -156,8 +165,8 @@ systemctl --user restart plasma-plasmashell
 2. Expected: `updates_pm` near 3600 (60 per second) while orbiting on a 3840×2160 screen, near 1800
    with the setting off ([settings.md](settings.md#maximum-quality)); a camera flight after a view
    change runs at the display's smoothness up to 60 updates per second also on a display faster than
-   60 Hz; with Stay above your place and the space station switched off, `updates_pm` is the same with the setting on
-   and off.
+   60 Hz; with Stay above your place and the space station off (the default; switch it off if it was
+   switched on), `updates_pm` is the same with the setting on and off.
 
 ## 9. The Milky Way map
 
@@ -278,8 +287,8 @@ of 2025-03-14) show what to expect.
 1. **The cut,** on both 4K screens with the frame counter on: select **Earth & Moon** in the settings
    page and apply, then Whole Earth again. Expected: the picture changes at once, with no camera
    flight in either direction; the Moon appears a moment after the Earth, once its map has loaded;
-   the frame counter, with the space station off, shows no burst of frames (scenario 10d of
-   [measurement.md](measurement.md#earth--moon-scenarios)).
+   the frame counter, with the space station off (the default; switch it off if it was switched on), shows no burst of
+   frames (scenario 10d of [measurement.md](measurement.md#earth--moon-scenarios)).
 2. **Landscape and portrait:** on the landscape screen the Earth and the Moon side by side, on the
    portrait screen fitted to the width; both bodies wholly in frame with a margin, north up on both
    (the Earth's north pole towards the top of the screen, no rolled picture).
@@ -287,8 +296,8 @@ of 2025-03-14) show what to expect.
    the maria in their places, the dark side faintly blue-grey; its size against the Earth (about a
    quarter of the Earth's diameter); the stars, the planets and the constellation lines never showing
    through the Moon's disc.
-4. **The rate:** with the frame counter on and the space station off (scenarios 10a and 10b), the logged frames per
-   minute match the printed figures; while paused the log shows no frames.
+4. **The rate:** with the frame counter on and the space station off as in step 1 (scenarios 10a and 10b), the
+   logged frames per minute match the printed figures; while paused the log shows no frames.
 5. **The settings page in both hosts** (sections 1 and 2): the radio button reads "Earth & Moon" with
    its ampersand (no underlined letter, no doubled "&&"); with it selected the fine-tuning sliders and
    **Reset to View** are greyed out with the note "The Earth & Moon view places its own camera;
@@ -482,8 +491,8 @@ under llvmpipe only. Compare Earth Live with upstream side by side:
 
 2. Pick a place in deep night over a lit region (India or the eastern United States, depending on
    the hour) and set Earth Live to View **Far Out**, Motion **Stay above your place**, Clouds **Off**,
-   the space station switched off (upstream's page runs without it too), with `PlaceChosen` true and
-   `PlaceLatitude`, `PlaceLongitude` set to that place
+   the space station off (the default; switch it off if it was switched on; upstream's page runs without it too),
+   with `PlaceChosen` true and `PlaceLatitude`, `PlaceLongitude` set to that place
    ([camera.md](camera.md#configuration-entries)).
 3. Open
    `http://127.0.0.1:8765/index.html?motion=fixed&lat=<lat>&lon=<lon>&zoom=0.3&pitch=0&tilt=18&fov=30&clouds=off&fx=0&iss=0&issPath=0&dpr=<screen scale>`
@@ -735,10 +744,10 @@ Left to real hardware: the rates in plasmashell, and whether the steps disturb.
 1. **The rates:** run the scenarios 14a to 14d of [measurement.md](measurement.md#iss-scenarios). Expected, on both 4K
    screens at 100 %: by day 2.92 redraws a minute without the station and while the marker is hidden, at most about
    14 while it is shown; by night 18.60 (3840×2160) and 18.71 (2160×3840), with and without the station.
-2. **The steps:** in Whole Earth by day at 100 %, watch the marker while it crosses the middle of the globe, where it is
-   fastest: at up to 0.92 px/s it makes a step of 4 px about every 4 s; near the globe's edge the steps come much more
-   slowly. Watch it from the usual distance and from close by. Then set the screen to 200 %: a step is 8 device pixels,
-   twice as far on the panel, and comes half as often.
+2. **The steps:** in Whole Earth by day at 100 % with the station on (the set-up of 14b), watch the marker while it
+   crosses the middle of the globe, where it is fastest: at up to 0.92 px/s it makes a step of 4 px about every 4 s;
+   near the globe's edge the steps come much more slowly. Watch it from the usual distance and from close by. Then
+   set the screen to 200 %: a step is 8 device pixels, twice as far on the panel, and comes half as often.
 3. **The appearance:** the marker comes into view at the globe's edge at most an eighth of the wait between two
    redraws late, 2.6 s in Whole Earth.
 4. Record, per scale, whether the steps disturb. A finer step costs more redraws by day.
@@ -807,7 +816,9 @@ scenario 14i can serve as this check.
 
 1. Both screens on Earth Live, the set-up of the [ISS scenarios](measurement.md#iss-scenarios) as printed (`iss = false`);
    restart plasmashell, so that no orbit is held. Start that section's traffic log (tcpdump and the `ss` loop), then write
-   the set-up with `iss = true`. (The other way round, writing it and then restarting, sends two requests.)
+   the set-up with `iss = true`, at least 2 hours after the last request before it, for example that of [section
+   1](#1-the-page-in-desktop-and-wallpaper). (The other way round, writing it and then restarting, sends two
+   requests.)
 2. Expected: one burst to `celestrak.org:443` in total, not one per screen, within seconds; the marker with its label and
    path on both screens, as soon as the station is in view (the path shows at once); no message about the orbit in
    `journalctl --user -b | grep -i earthlive`. TLS hides the answer's status; the path on the screen proves a usable
@@ -832,9 +843,11 @@ station is at least 10° above the horizon, the Sun is lower than −6° at the 
 these ends ([iss.md](iss.md#visible-passes)); the search is compared headless with an independent prediction. Left to
 the real sky:
 
-1. Choose your own place in the settings page, and switch the info line on (the station on, Whole Earth). Expected: the
-   line contains, for example, `ISS visible from Prague: Wed 04:54, up to 66° high`, and in the last hour "in 5 min";
-   no such text when no pass comes in the next 3 days: wait for one, and prefer a pass above 40°.
+1. Choose your own place in the settings page, choose Whole Earth, and switch **Show the info line** and **Show the
+   ISS** on, in a plasmashell that holds the orbit already (for example after [section
+   32](#32-iss-the-one-real-request-to-celestrak)) or at least 2 hours after the last request. Expected: the line
+   contains, for example, `ISS visible from Prague: Wed 04:54, up to 66° high`, and in the last hour "in 5 min"; no
+   such text when no pass comes in the next 3 days: wait for one, and prefer a pass above 40°.
 2. Before the start go outside with a free view of the sky. Expected: within a minute of the time given the station can
    be seen, a steady bright point that moves quickly and does not blink: either climbing through 10°, or, on many
    passes, lighting up high in the sky as it leaves the Earth's shadow.
@@ -885,7 +898,8 @@ the same with a real driver, and a suspended machine.
 
 The design follows Earth Now's cameras, sizes and colours ([decisions.md](decisions.md#iss)). The headless references are
 small and rendered by llvmpipe; the look on the real screens decides. View ISS Chase, Above the ISS and the Earth's views
-on the 3840×2160 and the 2160×3840 screen, with live data and with the night sky on. For each item, confirm it or note
+on the 3840×2160 and the 2160×3840 screen, with live data and with the night sky on, in a plasmashell that holds the
+orbit already or at least 2 hours after the last request to CelesTrak. For each item, confirm it or note
 the change wanted:
 
 1. **The station's size** in ISS Chase and in Above the ISS (4300 and 3800 times its true size,
@@ -898,7 +912,8 @@ the change wanted:
 5. **The horizon** in ISS Chase: the curved edge of the Earth with the thin glow of the atmosphere, the stars above it, by
    day and by night, and the city lights below at night.
 6. **Marker, label and path** in Whole Earth, Close-up, Horizon, Side View, Far Out and Earth & Moon, at 100 % and at 200 %
-   scale: the marker easy to find and not too large, "ISS" legible beside it and never cut at the frame's edge, the path
-   thin and even, brighter ahead of the station than behind it, hidden behind the globe. In Horizon the station is
-   almost never in the picture ([pacing.md](pacing.md#rates-with-the-marker)).
+   scale, with **Show the ISS** switched on: the marker easy to find and not too large, "ISS" legible beside it and
+   never cut at the frame's edge, the path thin and even, brighter ahead of the station than behind it, hidden
+   behind the globe. In Horizon the station is almost never in the picture
+   ([pacing.md](pacing.md#rates-with-the-marker)).
 7. **The path in Above the ISS** runs straight up the picture through the station, behind the model.

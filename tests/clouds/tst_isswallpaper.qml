@@ -8,12 +8,15 @@
 // for it) is its own. The server serves an element set of the day before the test's instant, at which
 // each view's clock is stopped (timeScale 0) before it is shown: then the marker is in front of the globe
 // in Whole Earth, and the elements' age does not depend on the host's date. Cases:
-// - Iss at its default (on): nothing while hidden (paused); shown, exactly one GET of CelesTrak's path and
-//   query, and the marker, its label and the path are drawn;
-// - IssPath off: the marker without the path;
+// - no Iss and no IssPath entry (the default): no request and nothing drawn, hidden (paused) and shown;
+//   Iss switched on alone, exactly one GET of CelesTrak's path and query, and the marker, its label and the
+//   path are drawn;
+// - Iss on from the start: nothing while hidden; shown, exactly one GET and the same three items;
+// - Iss on with IssPath off: the marker without the path; IssPath back at its default, the path without
+//   a further request;
 // - Iss off: no request and nothing drawn; switched on, one GET and the marker; switched off again,
 //   nothing drawn and no further request;
-// - Iss off with an ISS view: exactly one GET and the live orbit, no marker and no label; back in Whole
+// - Iss off, or without its entry, with an ISS view: exactly one GET and the live orbit, no marker and no label; back in Whole
 //   Earth nothing drawn and no further request;
 // - another body (Mars, the Sun, the Moon) with the station on, in Whole Earth and with a stored ISS view:
 //   no request; switched to the Earth, exactly one GET;
@@ -155,10 +158,31 @@ Item {
 
         // --- Cases ----------------------------------------------------------------------
 
+        // An install whose user has not asked for the station: CelesTrak is not contacted and nothing is
+        // drawn. One switch then brings the station and its path.
+        function test_defaultMakesNoneUntilSwitchedOn() {
+            const p = "isswp-default";
+            const r = create(p, {}, false);
+            verify(!r.view.iss, "the station off by default");
+            verify(r.view.issPath, "its path on by default");
+            expectNone(p, 1000, "no request while hidden");
+            show(r);
+            tryVerify(() => r.view.ready, 30000, "the Earth is shown");
+            expectNone(p, 1000, "no request with the default configuration");
+            verifyNothing(r);
+            configure(r, { Iss: true });
+            expectRequests(p, 1, "switched on");
+            compare(serverLog(p)[0].method, "GET");
+            compare(serverLog(p)[0].path, "/" + p + orbitPath);
+            verifyMarker(r, true);
+            wait(1000);
+            compare(serverLog(p).length, 1, "still exactly one request");
+        }
+
         function test_onMakesOneRequestAndShowsTheStation() {
             const p = "isswp-on";
-            const r = create(p, {}, false);
-            verify(r.view.iss && r.view.issPath, "on by default");
+            const r = create(p, { Iss: true }, false);
+            verify(r.view.iss && r.view.issPath);
             expectNone(p, 1000, "no request while hidden");
             show(r);
             expectRequests(p, 1, "shown");
@@ -171,11 +195,11 @@ Item {
 
         function test_pathOff() {
             const p = "isswp-nopath";
-            const r = create(p, { IssPath: false }, true);
+            const r = create(p, { Iss: true, IssPath: false }, true);
             verify(r.view.iss && !r.view.issPath);
             verifyMarker(r, false);
             expectRequests(p, 1, "the marker alone");
-            configure(r, {});
+            configure(r, { Iss: true });
             tryVerify(() => drawn(r, "issPath"), 10000, "the path switched on");
             verify(drawn(r, "issMarker"));
             expectRequests(p, 1, "the path's switch requests nothing");
@@ -199,22 +223,28 @@ Item {
         }
 
         function test_issViewWithTheStationOff_data() {
-            return [{ tag: "issChase", path: false }, { tag: "issAbove", path: true }];
+            const rows = [];
+            for (const [view, path] of [["issChase", false], ["issAbove", true]]) {
+                rows.push({ tag: view, view: view, path: path, station: { Iss: false } });
+                rows.push({ tag: view + "-default", view: view, path: path, station: {} });
+            }
+            return rows;
         }
 
-        // An ISS view needs the orbit whatever Iss says and draws the station itself, not the marker.
+        // An ISS view needs the orbit whatever Iss says (off or without an entry) and draws the station
+        // itself, not the marker.
         function test_issViewWithTheStationOff(data) {
             const p = "isswp-" + data.tag;
-            const r = create(p, { Iss: false, View: data.tag }, true);
+            const r = create(p, Object.assign({ View: data.view }, data.station), true);
             verify(!r.view.iss);
-            compare(r.view.issView, data.tag);
+            compare(r.view.issView, data.view);
             expectRequests(p, 1, "the view's orbit");
-            tryVerify(() => r.view.shownIssView === data.tag && r.view.issLive, 30000, "the view flies the live orbit");
+            tryVerify(() => r.view.shownIssView === data.view && r.view.issLive, 30000, "the view flies the live orbit");
             tryVerify(() => findChild(r.view, "issModel") !== null, 30000, "the station itself is drawn");
             verify(!drawn(r, "issMarker"), "no marker");
             verify(!drawn(r, "issLabel"), "no label");
             compare(drawn(r, "issPath"), data.path, "the path only in Above the ISS");
-            configure(r, { Iss: false });
+            configure(r, data.station);
             tryVerify(() => r.view.shownIssView === "", 10000, "back in Whole Earth");
             verifyNothing(r);
             wait(1000);

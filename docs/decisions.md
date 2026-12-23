@@ -198,7 +198,7 @@ A fresh install starts with:
 - Night sky (stars, Milky Way, Moon and planets): on.
 - Constellations and deep-sky objects: off.
 - Auroras: on (live from NOAA).
-- ISS: marker and orbit on (live from CelesTrak).
+- ISS: off; its orbit switch on.
 
 ## Languages
 
@@ -328,7 +328,8 @@ The decisions of the ISS milestone. Upstream is Earth Now.
   Chase" and "Above the ISS"; the next visible pass over your place in the info line; the settings
   "Show the ISS (live position)" and "Show its orbit". Not part of it: an info line of the ISS views'
   own (height, speed, the place below), the Cupola's glow, and the station's shadow on itself.
-- **Defaults:** both settings on, so the fourth network host is contacted by default.
+- **Defaults:** "Show the ISS" off, so that no install contacts CelesTrak, the fourth network host, until the
+  user switches it on or chooses an ISS view; "Show its orbit" on, so that one switch shows marker and path.
 - **Position:** an own SGP4 for near-Earth orbits, without the deep-space part. The station stands
   over its geodetic latitude and longitude, so that it lies on the map ([iss.md](iss.md)).
 - **Age limit:** elements more than 14 days from the instant shown are not used for the marker, the

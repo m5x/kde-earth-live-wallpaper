@@ -480,21 +480,21 @@ test("Auroras: on unless exactly false, read whatever the body", () => {
     assert.equal(config.settingsFromValues({ Body: "mars", Auroras: false }).auroras, false, "kept with another body");
 });
 
-test("Iss and IssPath: on unless exactly false, independent, read whatever the body", () => {
-    for (const [entry, key] of [["Iss", "iss"], ["IssPath", "issPath"]]) {
+test("Iss on only for true, IssPath on unless exactly false, independent, read whatever the body", () => {
+    for (const [entry, key, byDefault] of [["Iss", "iss", false], ["IssPath", "issPath", true]]) {
         for (const values of [{}, undefined, null])
-            assert.equal(config.settingsFromValues(values)[key], true, entry + " " + String(values));
+            assert.equal(config.settingsFromValues(values)[key], byDefault, entry + " " + String(values));
         assert.equal(config.settingsFromValues({ [entry]: true })[key], true, entry);
         assert.equal(config.settingsFromValues({ [entry]: false })[key], false, entry);
-        for (const kept of ["false", 0, null, undefined, "", 1, {}])
-            assert.equal(config.settingsFromValues({ [entry]: kept })[key], true, entry + " " + JSON.stringify(kept));
+        for (const kept of ["true", "false", 0, null, undefined, "", 1, {}])
+            assert.equal(config.settingsFromValues({ [entry]: kept })[key], byDefault, entry + " " + JSON.stringify(kept));
         // No other setting changes, the other of the two included, with any body and view.
         for (const body of config.CONFIG_BODIES) {
             for (const view of config.CONFIG_VIEWS) {
                 const plain = config.settingsFromValues({ Body: body, View: view });
-                const off = config.settingsFromValues({ Body: body, View: view, [entry]: false });
-                assert.equal(off[key], false, entry + " " + body + " " + view);
-                assert.deepEqual(Object.assign({}, off, { [key]: true }), plain, entry + " " + body + " " + view);
+                const changed = config.settingsFromValues({ Body: body, View: view, [entry]: !byDefault });
+                assert.equal(changed[key], !byDefault, entry + " " + body + " " + view);
+                assert.deepEqual(Object.assign({}, changed, { [key]: byDefault }), plain, entry + " " + body + " " + view);
             }
         }
     }

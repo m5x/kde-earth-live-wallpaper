@@ -369,8 +369,8 @@ export function issAvailable(values) {
 }
 
 /**
- * Whether the station switch shows on: the wallpaper's own rule (config.mjs), so only Iss false is off
- * and a missing or other value keeps it on. The stored choice is kept while the switch is hidden.
+ * Whether the station switch shows on: the wallpaper's own rule (config.mjs), so only Iss true is on
+ * and a missing or other value keeps it off. The stored choice is kept while the switch is hidden.
  */
 export function issOn(values) {
     return settingsFromValues(values).iss;

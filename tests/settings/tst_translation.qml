@@ -175,7 +175,7 @@ Item {
                 motionOwnCameraNote: "The ISS views place their own camera: the motion does not move it.",
                 issSwitch: "Show the ISS (live position)",
                 issPathSwitch: "Show its orbit",
-                issHelp: "Marks where the International Space Station is right now, with its path 45 minutes back and 95 minutes ahead. Loads the orbit from CelesTrak (celestrak.org) about twice a day while the Earth is shown: one small request. With the info line on, it also tells when the station can next be seen from your place. While the station is in view, a still camera redraws more often. Without a network and on the lock screen it is not shown.",
+                issHelp: "Marks where the International Space Station is right now, with its path 45 minutes back and 95 minutes ahead. Switched on, or with an ISS view chosen, it loads the orbit from CelesTrak (celestrak.org) about twice a day while the Earth is shown: one small request. With the info line on, it also tells when the station can next be seen from your place. While the station is in view, a still camera redraws more often. Without a network and on the lock screen it is not shown.",
                 issCredit: "ISS orbit: CelesTrak (T. S. Kelso). ISS model: NASA, reduced."
             };
             for (const name in expected) {

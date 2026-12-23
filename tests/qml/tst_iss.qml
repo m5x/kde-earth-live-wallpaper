@@ -97,6 +97,37 @@ TestCase {
         });
     }
 
+    // passWatch finds Prague's first pass, and returns its state while no search is due.
+    function test_passWatch() {
+        const inputs = { orbit: orbitOf(Reference.PASSES.set), lat: 50.09, lon: 14.42, timeMs: Reference.PASSES.from };
+        const state = IssPasses.passWatch(null, inputs);
+        verify(Math.abs(state.pass.startMs - Date.UTC(2026, 11, 23, 4, 54, 39.5)) <= 1000, new Date(state.pass.startMs).toISOString());
+        verify(Math.abs(state.pass.endMs - Date.UTC(2026, 11, 23, 4, 58, 15)) <= 1000, new Date(state.pass.endMs).toISOString());
+        compare(Math.round(state.pass.maxElevation), 66);
+        verify(IssPasses.passWatch(state, inputs) === state, "the same state while no search is due");
+        compare(IssPasses.passWatch(state, Object.assign({}, inputs, { orbit: null })), null);
+    }
+
+    // What a search costs in this engine, only logged: places every 10° of latitude and 45° of longitude.
+    function test_searchCost() {
+        const orbit = orbitOf(Reference.PASSES.set), times = [];
+        let found = 0;
+        for (let lat = -90; lat <= 90; lat += 10) {
+            for (let lon = -180; lon < 180; lon += 45) {
+                const begun = Date.now();
+                // Date.now() counts whole milliseconds: ten searches are timed together.
+                for (let i = 0; i < 10; ++i)
+                    IssPasses.nextPass(orbit, lat, lon, Reference.PASSES.from);
+                times.push((Date.now() - begun) / 10);
+                found += IssPasses.nextPass(orbit, lat, lon, Reference.PASSES.from) !== null ? 1 : 0;
+            }
+        }
+        times.sort((a, b) => a - b);
+        console.log("iss-passes: nextPass over " + times.length + " places (" + found + " with a pass): median "
+            + times[times.length >> 1].toFixed(1) + " ms, longest " + times[times.length - 1].toFixed(1) + " ms");
+        verify(found > 0 && found < times.length, "places with and without a pass: " + found);
+    }
+
     function test_csv() {
         const header = "OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,ARG_OF_PERICENTER,"
             + "MEAN_ANOMALY,EPHEMERIS_TYPE,CLASSIFICATION_TYPE,NORAD_CAT_ID,ELEMENT_SET_NO,REV_AT_EPOCH,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT";

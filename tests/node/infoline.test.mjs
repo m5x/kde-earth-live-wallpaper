@@ -2,23 +2,32 @@
 // Checks of package/contents/ui/infoline.mjs: the composition of the info line (with and
 // without the place, with and without live clouds and the solar- and lunar-eclipse notices, the separator and
 // texts from the translator; another body's line through the chain InfoLine.qml uses, with the
-// night-side note near inferior conjunction and around new Moon as seen from the Earth), the
+// night-side note near inferior conjunction and around new Moon as seen from the Earth; the next visible
+// pass of the ISS and the note of an ISS view without the live position), the
 // distance's unit (km below 0.02 AU)
 // and the coordinate format (one decimal, hemisphere from the value as shown, the locale's
 // number format passed in).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { composeInfoLine, distanceParts, formatCoordinate, KM_BELOW_AU } from "../../package/contents/ui/infoline.mjs";
+import { composeInfoLine, distanceParts, formatCoordinate, KM_BELOW_AU, passWhen } from "../../package/contents/ui/infoline.mjs";
 import { AU_KM, BODY_IDS, bodyState, earthSunDistanceAu } from "../../package/contents/ui/astronomy.mjs";
 import { bodyStateForMotion, litFromEarth, seesNightSide } from "../../package/contents/ui/bodylook.mjs";
 import { lunarEclipseInProgress } from "../../package/contents/ui/shadow.mjs";
 
+const hhmm = (ms) => new Date(ms).toTimeString().slice(0, 5);
 // A stub translator: English texts, as the package ships them.
 const EN = {
     separator: "  ·  ",
     sunOverhead: (lat, lon) => "Sun overhead at " + lat + ", " + lon,
     liveClouds: "Live clouds",
+    issVisible: (place, when, degrees) => "ISS visible from " + place + ": " + when + ", up to " + degrees + "° high",
+    issVisibleUnnamed: (when, degrees) => "ISS visible from your place: " + when + ", up to " + degrees + "° high",
+    issNow: "now",
+    issInMinutes: (n) => "in " + n + " min",
+    issToday: (ms) => hhmm(ms),
+    issOtherDay: (ms) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(ms).getDay()] + " " + hhmm(ms),
+    issNotLive: "ISS: not the live position",
     solarEclipse: "Solar eclipse in progress",
     lunarEclipse: "Lunar eclipse in progress",
     distanceAu: (text) => text + " AU from the Earth",
@@ -31,6 +40,13 @@ const MARKED = {
     separator: " | ",
     sunOverhead: (lat, lon) => "[sun " + lat + " " + lon + "]",
     liveClouds: "[live]",
+    issVisible: (place, when, degrees) => "[iss " + place + " " + when + " " + degrees + "]",
+    issVisibleUnnamed: (when, degrees) => "[iss here " + when + " " + degrees + "]",
+    issNow: "[now]",
+    issInMinutes: (n) => "[min " + n + "]",
+    issToday: (ms) => "[today " + hhmm(ms) + "]",
+    issOtherDay: (ms) => "[day " + hhmm(ms) + "]",
+    issNotLive: "[not live]",
     solarEclipse: "[eclipse]",
     lunarEclipse: "[lunar]",
     distanceAu: (text) => "[au " + text + "]",
@@ -96,6 +112,88 @@ test("the Earth: a missing or non-object body part gives the same line", () => {
             assert.equal(composeInfoLine(Object.assign({}, parts, { body: body }), EN), line, String(body));
     }
 });
+
+// --- The ISS ----------------------------------------------------------------------------------------
+
+// Instants from local date parts, so that the cases hold in every time zone: a Wednesday in winter.
+const at = (day, h, min, s) => new Date(2026, 11, day, h, min, s || 0).getTime();
+// A pass from 04:54:39 to 04:58:15.
+const PASS = { startMs: at(23, 4, 54, 39), endMs: at(23, 4, 58, 15), maxElevation: 65.98 };
+const withPass = (minuteMs, more) => Object.assign({}, PARTS, { minuteMs: minuteMs, issPass: PASS }, more);
+const issOf = (minuteMs, more) => composeInfoLine(withPass(minuteMs, more), EN).split("  ·  ").slice(3).join("  ·  ");
+
+test("a pass of the ISS: now, in minutes, later today, on another day", () => {
+    const line = (when) => "ISS visible from Prague: " + when + ", up to 66° high";
+    // Now: in the minute of the start, during the pass, to the minute of the end.
+    for (const min of [54, 55, 56, 57, 58])
+        assert.equal(issOf(at(23, 4, min)), line("now"), "04:" + min);
+    // Found while in progress: it starts at the instant of the search, within the minute shown.
+    assert.equal(issOf(at(23, 4, 56), { issPass: Object.assign({}, PASS, { startMs: at(23, 4, 56, 41) }) }), line("now"));
+    assert.equal(issOf(at(23, 4, 53)), line("in 1 min"));
+    assert.equal(issOf(at(23, 4, 49)), line("in 5 min"));
+    assert.equal(issOf(at(23, 3, 55)), line("in 59 min"));
+    assert.equal(issOf(at(23, 3, 54)), line("04:54"));
+    assert.equal(issOf(at(23, 1, 0)), line("04:54"));
+    assert.equal(issOf(at(23, 0, 0)), line("04:54"));
+    assert.equal(issOf(at(22, 23, 59)), line("Wed 04:54"));
+    assert.equal(issOf(at(20, 5, 0)), line("Wed 04:54"));
+});
+
+test("a pass in less than an hour across midnight is given in minutes", () => {
+    const pass = { startMs: at(23, 0, 5, 20), endMs: at(23, 0, 9), maxElevation: 12.4 };
+    assert.equal(issOf(at(22, 23, 45), { issPass: pass }), "ISS visible from Prague: in 20 min, up to 12° high");
+    assert.equal(issOf(at(22, 22, 0), { issPass: pass }), "ISS visible from Prague: Wed 00:05, up to 12° high");
+});
+
+test("no pass, or one that has ended at the minute shown, gives nothing", () => {
+    const plain = composeInfoLine(PARTS, EN);
+    for (const issPass of [null, undefined])
+        assert.equal(composeInfoLine(withPass(at(23, 4, 49), { issPass: issPass }), EN), plain);
+    assert.equal(composeInfoLine(withPass(at(23, 4, 59)), EN), plain);
+    const onTheMinute = Object.assign({}, PASS, { endMs: at(23, 4, 58) });
+    assert.equal(composeInfoLine(withPass(at(23, 4, 58), { issPass: onTheMinute }), EN), plain);
+    assert.equal(passWhen(null, at(23, 4, 49)), null);
+    assert.deepEqual(passWhen(PASS, at(23, 4, 49)), { kind: "minutes", minutes: 5 });
+});
+
+test("a pass over a place without a name", () => {
+    for (const placeName of ["", "   ", undefined, null])
+        assert.equal(composeInfoLine(withPass(at(23, 4, 49), { placeName: placeName }), EN),
+            "20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W  ·  ISS visible from your place: in 5 min, up to 66° high");
+    assert.equal(issOf(at(23, 4, 49), { placeName: " Łódź " }), "ISS visible from Łódź: in 5 min, up to 66° high");
+});
+
+test("an ISS view on the fallback orbit says so; a pass comes first", () => {
+    assert.equal(composeInfoLine(Object.assign({}, PARTS, { issNotLive: true }), EN),
+        "Prague  ·  20 03 2026 14:05  ·  Sun overhead at 0.1° S, 32.6° W  ·  ISS: not the live position");
+    assert.equal(issOf(at(23, 4, 49), { issNotLive: true }), "ISS visible from Prague: in 5 min, up to 66° high");
+    assert.equal(issOf(at(23, 4, 59), { issNotLive: true }), "ISS: not the live position");
+    for (const value of [false, "yes", 1, undefined, null])
+        assert.equal(composeInfoLine(Object.assign({}, PARTS, { issNotLive: value }), EN), composeInfoLine(PARTS, EN), String(value));
+});
+
+test("the ISS stands after the live clouds and before the eclipse notices, every text from the translator", () => {
+    const all = { liveClouds: true, solarEclipse: true, lunarEclipse: true };
+    const line = (minuteMs, more) => composeInfoLine(withPass(minuteMs, Object.assign({}, all, more)), MARKED);
+    const around = (item) => "Prague | 20 03 2026 14:05 | [sun 0.1° S 32.6° W] | [live] | " + item + " | [eclipse] | [lunar]";
+    assert.equal(line(at(23, 4, 56)), around("[iss Prague [now] 66]"));
+    assert.equal(line(at(23, 4, 49)), around("[iss Prague [min 5] 66]"));
+    assert.equal(line(at(23, 1, 0)), around("[iss Prague [today 04:54] 66]"));
+    assert.equal(line(at(22, 20, 0)), around("[iss Prague [day 04:54] 66]"));
+    assert.equal(line(at(23, 4, 59), { issNotLive: true }), around("[not live]"));
+    assert.equal(composeInfoLine(withPass(at(23, 4, 49), { placeName: "" }), MARKED),
+        "20 03 2026 14:05 | [sun 0.1° S 32.6° W] | [iss here [min 5] 66]");
+});
+
+test("nothing about the ISS with another body or the Sun", () => {
+    for (const id of ["mars", "moon", "sun"]) {
+        const body = { body: { id: id, name: id, distanceText: "1", distanceUnit: "au" } };
+        assert.equal(composeInfoLine(withPass(at(23, 4, 49), Object.assign({ issNotLive: true }, body)), EN),
+            composeInfoLine(Object.assign({}, PARTS, body), EN), id);
+    }
+});
+
+// --- Another body -----------------------------------------------------------------------------------
 
 const MARS = { id: "mars", name: "Mars", distanceText: "1.52", distanceUnit: "au" };
 

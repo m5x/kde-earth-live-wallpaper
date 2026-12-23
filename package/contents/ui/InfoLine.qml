@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The info line on the wallpaper: the place, the date and time to the minute, where the Sun is
-// overhead, "Live clouds" while a live cloud map is shown, "Solar eclipse in progress" while a
+// overhead, "Live clouds" while a live cloud map is shown, when the ISS can next be seen from the place
+// ("ISS visible from Prague: in 5 min, up to 66° high"; issPass) or, in an ISS view that flies the
+// fallback orbit, "ISS: not the live position" (issNotLive), "Solar eclipse in progress" while a
 // solar eclipse is in progress anywhere on the Earth and "Lunar eclipse in progress" while the
 // Earth's umbra touches the Moon, from its first to its last contact (shadow.mjs, evaluated for the
 // shown minute in every view; infoline.mjs composes it). Laid
@@ -9,7 +11,7 @@
 // dark outline keeps it readable over clouds, and on a narrow (portrait) screen it wraps upwards
 // instead of being clipped. Dates and numbers follow the given locale (the system locale), texts
 // go through the package's translation domain. The text changes only when minuteMs (written by
-// the redraw scheduler on the minute), the place, the live-cloud or the live-image state changes: no
+// the redraw scheduler on the minute), the place, the live-cloud, the live-image or the ISS state changes: no
 // timer, no animation, no clock read; the eclipse notices switch on the minute ticks. With another
 // body shown instead of the Earth (body), it shows the body's name, the date and time, where the Sun is
 // overhead on the body and its distance from the Earth (bodylook.mjs bodyStateForMotion for the
@@ -39,6 +41,10 @@ Item {
     property real minuteMs: NaN
     // Whether a live cloud map is shown (EarthView liveCloudsShown).
     property bool liveCloudsShown: false
+    // The next visible pass of the ISS over the place (EarthView issPass: { startMs, endMs, maxElevation }, or
+    // null), and whether an ISS view is shown that does not fly the live orbit.
+    property var issPass: null
+    property bool issNotLive: false
     // Whether NASA's live image of the Sun is shown (EarthView sunLiveImageShown).
     property bool sunLiveImageShown: false
     // The body shown (EarthView effectiveBody): "earth", another body or "sun".
@@ -113,6 +119,7 @@ Item {
             });
         }
         const sun = Astronomy.subsolarOfDate(root.minuteMs);
+        const shortTime = (ms) => loc.toString(new Date(ms), loc.timeFormat(Locale.ShortFormat));
         const place = root.placeSource === "fallback" ? tr.i18nc("@info default place", "Prague Castle") : root.placeName;
         return InfoLineText.composeInfoLine({
             placeName: place,
@@ -120,12 +127,25 @@ Item {
             sunLatText: latText(sun.lat),
             sunLonText: lonText(sun.lon),
             liveClouds: root.liveCloudsShown,
+            minuteMs: root.minuteMs,
+            issPass: root.issPass,
+            issNotLive: root.issNotLive,
             solarEclipse: Shadow.solarEclipseInProgress(root.minuteMs),
             lunarEclipse: Shadow.lunarEclipseInProgress(root.minuteMs)
         }, {
             separator: separator,
             sunOverhead: sunOverhead,
             liveClouds: tr.i18nc("@info the cloud map shown is the live one", "Live clouds"),
+            issVisible: (name, when, degrees) => tr.i18nc("@info next visible pass of the ISS: %1 the place, %2 when, %3 whole degrees",
+                "ISS visible from %1: %2, up to %3° high", name, when, formatNumber(degrees, 0)),
+            issVisibleUnnamed: (when, degrees) => tr.i18nc("@info the same for a place without a name: %1 when, %2 whole degrees",
+                "ISS visible from your place: %1, up to %2° high", when, formatNumber(degrees, 0)),
+            issNow: tr.i18nc("@info the ISS pass is in progress", "now"),
+            issInMinutes: (n) => tr.i18ncp("@info time until the ISS pass", "in %1 min", "in %1 min", n),
+            issToday: shortTime,
+            issOtherDay: (ms) => tr.i18nc("@info %1 short weekday, %2 time", "%1 %2",
+                loc.dayName(new Date(ms).getDay(), Locale.ShortFormat), shortTime(ms)),
+            issNotLive: tr.i18nc("@info an ISS view shows the fallback orbit", "ISS: not the live position"),
             solarEclipse: tr.i18nc("@info the Moon's shadow is on the Earth now", "Solar eclipse in progress"),
             lunarEclipse: tr.i18nc("@info the Earth's shadow is on the Moon now", "Lunar eclipse in progress")
         });

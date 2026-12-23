@@ -173,7 +173,7 @@ Item {
                 motionOwnCameraNote: "The ISS views place their own camera: the motion does not move it.",
                 issSwitch: "Show the ISS (live position)",
                 issPathSwitch: "Show its orbit",
-                issHelp: "Marks where the International Space Station is right now, with its path 45 minutes back and 95 minutes ahead. Loads the orbit from CelesTrak (celestrak.org) about twice a day while the Earth is shown: one small request. While the station is in view, a still camera redraws more often. Without a network and on the lock screen it is not shown.",
+                issHelp: "Marks where the International Space Station is right now, with its path 45 minutes back and 95 minutes ahead. Loads the orbit from CelesTrak (celestrak.org) about twice a day while the Earth is shown: one small request. With the info line on, it also tells when the station can next be seen from your place. While the station is in view, a still camera redraws more often. Without a network and on the lock screen it is not shown.",
                 issCredit: "ISS orbit: CelesTrak (T. S. Kelso). ISS model: NASA, reduced."
             };
             for (const name in expected) {
@@ -287,6 +287,9 @@ Item {
             verify(template.indexOf("msgctxt \"@info the shown body stands almost exactly between the Earth and the Sun, %1 the lit percentage of its disc\"\n"
                 + "msgid \"almost exactly between the Earth and the Sun – we see its night side (%1 % lit)\"") >= 0,
                 "the template holds the night-side note");
+            // The plural message of the minutes until a pass of the ISS.
+            verify(xhr.responseText.indexOf("msgctxt \"@info time until the ISS pass\"\nmsgid \"in %1 min\"\nmsgid_plural \"in %1 min\"") >= 0,
+                "the template holds the plural message");
             // The label of the space station's marker, which IssLayer.qml shows from the domain.
             verify(xhr.responseText.indexOf("msgctxt \"@info label of the International Space Station's marker\"\nmsgid \"ISS\"") >= 0,
                 "the template holds the station's label");
@@ -295,6 +298,34 @@ Item {
             compare(findChild(createTemporaryObject(layerComponent, root), "issLabel").text, "⟦ISS⟧");
         }
     
+        // The info line's texts about the ISS: the next visible pass (from Thursday 2026-12-24 04:08 on), the
+        // time in the German format, and the note of an ISS view on the fallback orbit.
+        function test_issInfoIsTranslated_data() {
+            const from = (place, when) => "⟦ISS visible from " + place + ": " + when + ", up to 26° high⟧";
+            return [
+                { tag: "now", minute: Date.UTC(2026, 11, 24, 4, 8), text: from("Prague", "⟦now⟧") },
+                { tag: "in 1 minute", minute: Date.UTC(2026, 11, 24, 4, 7), text: from("Prague", "⟦in 1 min⟧") },
+                { tag: "in 5 minutes", minute: Date.UTC(2026, 11, 24, 4, 3), text: from("Prague", "⟦in 5 min⟧") },
+                { tag: "today", minute: Date.UTC(2026, 11, 24, 1, 0), text: from("Prague", "04:08") },
+                { tag: "another day", minute: Date.UTC(2026, 11, 23, 5, 0), text: from("Prague", "⟦Do. 04:08⟧") },
+                { tag: "a place without a name", minute: Date.UTC(2026, 11, 24, 4, 3), props: { placeName: "" },
+                    text: "⟦ISS visible from your place: ⟦in 5 min⟧, up to 26° high⟧" },
+                { tag: "the default place", minute: Date.UTC(2026, 11, 24, 4, 3), props: { placeSource: "fallback" },
+                    text: from("⟦Prague Castle⟧", "⟦in 5 min⟧") },
+                { tag: "not live", minute: Date.UTC(2026, 11, 24, 4, 3), props: { issPass: null, issNotLive: true },
+                    text: "⟦ISS: not the live position⟧" }
+            ];
+        }
+
+        function test_issInfoIsTranslated(data) {
+            const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/InfoLine.qml"));
+            compare(component.status, Component.Ready, component.errorString());
+            const pass = { startMs: Date.UTC(2026, 11, 24, 4, 8, 13), endMs: Date.UTC(2026, 11, 24, 4, 9, 51), maxElevation: 25.7 };
+            const line = createTemporaryObject(component, root,
+                Object.assign({ placeName: "Prague", placeSource: "chosen", minuteMs: data.minute, issPass: pass }, data.props || {}));
+            verify(line.text.endsWith("⟧⟧⟦  ·  ⟧" + data.text), line.text);
+        }
+
         // The night sky's names. Like the info line, SkyNames.qml and SkyLabels.qml run here without a
         // Plasma host or wallpaper domain, as in the lock-screen greeter, so the pass also shows that
         // the names translate on the lock screen through the files' own KI18nContext.

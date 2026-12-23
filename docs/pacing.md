@@ -68,6 +68,8 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `issElementsOverride`, `issCheckOffsetMs`, `issRequestTimeoutMs` | null, NaN, NaN | Test inputs: elements used instead of a request, the offset of the request within each 12-hour window and the request time limit ([iss-data.md](iss-data.md#tests)); the wallpaper leaves them at their defaults. |
 | `issElements` | — | Read-only, changed only by the scheduler's updates: the station's elements, `null` while none are held, with another body and with `iss` and `issWanted` off. |
 | `issLive` | — | Read-only, changed only by the scheduler's updates: whether the ISS view drawn flies the live elements; false on the fallback orbit, while the view waits for an orbit and outside the ISS views ([camera.md](camera.md#the-iss-views)). |
+| `issPass` | — | Read-only, changed only by the scheduler's updates: the station's next visible pass over the place, `{ startMs, endMs, maxElevation }` (Unix ms, degrees), or `null` when none starts within 3 days. Set only while `minuteTicks` and `iss` are on, the Earth is shown and the live elements are at most 14 days old; `null` otherwise. The search for it asks for no update ([below](#info-line)). |
+| `issPassSearchCount` | — | Read-only, for tests: how many searches for a pass have run. |
 | `effectiveBody`, `shownBody`, `bodySwitchPending` | — | Read-only: the body the input names (unknown → `earth`), the body drawn as of the last scheduler update, and whether a [body switch](renderer.md#other-bodies) is waiting for its frame without a globe. |
 | `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase` | the shipped files, `contents/textures/planets/` | Test inputs: the Earth's three maps and the directory of the body maps (ending in `/`); the wallpaper leaves them at their defaults. |
 | `skyLabels` | false | The constellation figures, names and deep-sky objects, drawn while the night sky is on ([renderer.md](renderer.md#constellations-and-deep-sky-objects)); laid out once per scheduler update, with no update of their own beyond the switch and their line table loading. Off, nothing of them exists. |
@@ -1062,6 +1064,38 @@ It switches on the minute ticks like the eclipse notices and adds no timer and n
 night side of Venus and Mercury that goes with it ([renderer.md](renderer.md#other-bodies)) follows
 the scheduler's instant and motion and adds no pacing term either.
 
+**ISS passes.** With the station on (`iss`) and the Earth shown, the line tells when the station can next be
+seen from the place ([iss.md](iss.md#visible-passes)). Each scheduler update that draws asks `isspasses.mjs`
+`passWatch` once, with the live orbit, the place and the update's instant, and `EarthView.issPass` holds the
+answer. It searches only when
+
+- there is no earlier search: at the start, and after the line, the station, the Earth or usable elements
+  come back;
+- the elements are new;
+- the place has moved to another 0.01° step;
+- the pass found ended a second or more ago;
+- the last search found nothing and is 6 hours old;
+- the clock stands before the last search.
+
+Everything else is a comparison of a few numbers. A search never asks for an update: it runs in one that is
+made anyway, at the latest on the next minute boundary, so it adds no update, no frame and no timer, and
+nothing runs while the view is paused. A change of the place posts an update itself except in the Earth & Moon
+view and the ISS views, where the next update picks it up. The minutes until a pass and "now" are part of the line's
+binding on `minuteMs`, so they switch on the minute ticks; the text changes to the next pass with the first
+update a second or more after the end of the last one. The orbit is the view's one shared object of the live
+elements, never the fallback orbit.
+
+A search takes 1.4 ms at the median and 5.4 ms at most in Qt's JavaScript engine on the development computer,
+measured over 152 places every 10° of latitude and 45° of longitude at one instant (`tests/qml/tst_iss.qml` logs
+both). It is slowest where it finds nothing in the 3 days. Prague with new elements every 12 hours makes 10 searches in 3
+days, 3.3 a day (`tests/node/isspasses.test.mjs`). Measured through `WallpaperView` with a standing clock
+(`tests/pacing/tst_infoline.qml`), each change that leads to a search makes one update and one frame, as the
+same change without a search does.
+
+**The note of the ISS views.** While an [ISS view](#the-iss-views) flies the fallback orbit (`shownIssView` not
+empty and `issLive` false), the line says "ISS: not the live position". Both change only with the scheduler's
+updates.
+
 ## Pause
 
 `pauseState` in `pacing.mjs` combines the signals below; any one pauses the view and adds its
@@ -1128,7 +1162,8 @@ In `RedrawScheduler.qml`, `CloudLayer.qml`, `SunImageLayer.qml`, `AuroraLayer.qm
 `EarthView.qml`; nothing else in the package has a `Timer`,
 `FrameAnimation`, `Behavior` or running animation. Camera flights add none: they run on the boost's
 `FrameAnimation`. The info line adds none either: it has no timer object of its own, and the redraw
-`Timer` fires on its minute boundaries (the row below). The night-sky items (`NightSky.qml`,
+`Timer` fires on its minute boundaries (the row below); the search for the station's next visible pass runs
+inside the scheduler's updates. The night-sky items (`NightSky.qml`,
 `StarField.qml`, `MilkyWay.qml`, `SkyBodies.qml`, `SkyLabels.qml`) add none: they change only on the
 scheduler's updates; the Moon's day term is evaluated inside the scheduler's update. The space station's
 layer (`IssLayer.qml`) adds none: marker, label and path change only on the scheduler's updates, and the
@@ -1440,7 +1475,17 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     and the real time since the previous update.
   - **Screenshots:** the line over the Close-up view in a 1280×720 and a 720×1280 window
     (`build/screenshots/wallpaper-infoline-landscape.png`, `…-portrait.png`), 32 px from the left
-    and 28 px above the bottom; narrower than the text, it wraps upwards and keeps its margins.
+    and 28 px above the bottom; narrower than the text, it wraps upwards and keeps its margins. The same
+    with a pass of the ISS in the line (`wallpaper-infoline-iss-landscape.png`, `…-iss-portrait.png`).
+  - **ISS passes:** the text over Prague before, during and after a pass, for a place without a name and with no pass
+    within 3 days. With a standing clock the updates, frames and searches of one change each: a pass ended, 6
+    hours without a result, the clock moved back, new elements, each next to a change of the same kind that
+    needs no search; a new place in the Earth & Moon view (nothing until the next update) and in Whole Earth
+    (one search in the whole flight); a pause (nothing, then one update with one search). With a clock at 60 simulated
+    seconds per real second across a pass, in the landscape Horizon view, where the station is never in view: the updates
+    stay those of the globe with the minute ticks, and one search runs, inside an update. No search with the
+    station or the line off, on Mars, on the Sun and with elements more than 14 days old.
+  - **ISS views:** both show the note on the fallback orbit and the pass on the live one.
 - `tests/pacing/tst_maxquality.qml`: the "maximum quality" setting through `WallpaperView` (the
   view's `solarEclipse` input off, as the still camera runs at the real clock): `maxFps`
   60 when on, 30 when off, absent or not a boolean; an orbit at 3°/s at a simulated 11520×6480 (raw

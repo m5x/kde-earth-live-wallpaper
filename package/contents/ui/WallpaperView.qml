@@ -15,7 +15,8 @@
 // Earth is shown (docs/aurora-data.md), as it loads NASA's live picture of the Sun while the Sun is
 // shown (docs/sun-image.md). With the Iss entry on (its default), and in the two ISS views whatever it
 // says, the view loads the orbit of the International Space Station from CelesTrak while the Earth is
-// shown (docs/iss-data.md); IssPath (on by default) is the station's path.
+// shown (docs/iss-data.md); IssPath (on by default) is the station's path. With the Iss entry on, the info
+// line also tells the station's next visible pass over the place (EarthView issPass).
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -149,6 +150,9 @@ Item {
             minuteMs: viewLoader.item ? (viewLoader.item as EarthView).minuteMs : NaN
             liveCloudsShown: viewLoader.item ? (viewLoader.item as EarthView).liveCloudsShown : false
             sunLiveImageShown: viewLoader.item ? (viewLoader.item as EarthView).sunLiveImageShown : false
+            issPass: viewLoader.item ? (viewLoader.item as EarthView).issPass : null
+            // issLive is false outside the ISS views too, where nothing claims a live position.
+            issNotLive: viewLoader.item ? (viewLoader.item as EarthView).shownIssView !== "" && !(viewLoader.item as EarthView).issLive : false
             // The body drawn as of the last scheduler update, so that the line changes with the picture.
             body: viewLoader.item ? (viewLoader.item as EarthView).shownBody : "earth"
             // The motion of the picture (fromEarth: the body's state with the light-time).

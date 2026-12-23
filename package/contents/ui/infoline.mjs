@@ -13,13 +13,51 @@
 // upstream's "0.0° S"; the night-side note says "the Earth" and "the Sun" as the module's other
 // texts do (upstream: "almost exactly between Earth and Sun").
 //
+// The text of the next visible pass of the ISS follows upstream's passText (web/index.html lines
+// 1412–1421). Deliberate deviations: the minutes until the pass count from the minute shown to the minute
+// in which the pass starts (upstream rounds the time left), so that the minute shown plus the number is the
+// time of the start, and the minute of the start reads "now"; the time of a later pass is the locale's
+// short time (upstream: hour and minute in one of two locales).
+//
 // The file is an ECMAScript module that Node imports natively and QML imports with
 // `import "infoline.mjs" as InfoLineText`. Self-contained: no imports, no top-level await, no
 // `import.meta`.
 
+const MINUTE_MS = 60000;
+
+/**
+ * When the pass { startMs, endMs } is, seen from the minute shown minuteMs (its start, Unix ms):
+ * { kind, minutes }, or null without a pass and for one that has ended by then. minutes is the minute in
+ * which the pass starts minus the minute shown. kind is "now" from the minute of the start on, "minutes"
+ * for less than 60, also across midnight, else "today" when the pass starts on the same local calendar date and
+ * "day" when it starts on another.
+ */
+export function passWhen(pass, minuteMs) {
+    if (!pass || !(pass.endMs > minuteMs))
+        return null;
+    const minutes = Math.floor(pass.startMs / MINUTE_MS) - Math.floor(minuteMs / MINUTE_MS);
+    if (minutes < 60)
+        return { kind: minutes <= 0 ? "now" : "minutes", minutes: Math.max(0, minutes) };
+    return { kind: new Date(pass.startMs).toDateString() === new Date(minuteMs).toDateString() ? "today" : "day", minutes: minutes };
+}
+
+/** The item about the ISS for the Earth's line, or "" for none: the pass, else the note of an ISS view. */
+function issItem(p, placeName, tr) {
+    const when = passWhen(p.issPass, p.minuteMs);
+    if (when === null)
+        return p.issNotLive === true ? tr.issNotLive : "";
+    const startMs = p.issPass.startMs, degrees = Math.round(p.issPass.maxElevation);
+    const whenText = when.kind === "now" ? tr.issNow : when.kind === "minutes" ? tr.issInMinutes(when.minutes)
+        : when.kind === "today" ? tr.issToday(startMs) : tr.issOtherDay(startMs);
+    return placeName !== "" ? tr.issVisible(placeName, whenText, degrees) : tr.issVisibleUnnamed(whenText, degrees);
+}
+
 /**
  * The info line: the place (omitted when empty), the date and time, where the Sun is overhead,
- * when a live cloud map is shown the live-clouds note, and while a solar eclipse is in progress
+ * when a live cloud map is shown the live-clouds note, the next visible pass of the ISS (issPass, when
+ * there is one that has not ended by minuteMs: from which place, when by passWhen, and its highest
+ * elevation in whole degrees) or else, while issNotLive is true, the note that an ISS view does not show the
+ * live position, and while a solar eclipse is in progress
  * the solar-eclipse notice (upstream's order), or while a lunar eclipse is in progress (the umbra
  * on the Moon) the lunar-eclipse notice at the same place (the two never coincide), joined with
  * tr.separator.
@@ -30,19 +68,22 @@
  * body.nightSideLitText is a non-empty string the night-side note tr.nightSide(nightSideLitText)
  * (the body almost exactly between the Earth and the Sun as seen from the Earth, the text its lit
  * percentage; upstream's note, before the eclipse notice), and the lunar-eclipse notice only when
- * body.id is "moon"; the place, the live-clouds note and the
+ * body.id is "moon"; the place, the live-clouds note, the ISS and the
  * solar-eclipse notice are omitted. With the Sun shown (body.id "sun") the line is its name, the
  * date and time and its distance from the Earth: no sub-solar point, no night-side note and no eclipse notice
  * (upstream's Sun line, with the real distance instead of upstream's constant 1.00 AU); while
  * NASA's live image of the Sun is shown (sunLiveImage true) its name is tr.sunLiveImage (upstream's
  * "Sun (live image: NASA SDO)").
- * parts: { placeName, dateTimeText, sunLatText, sunLonText, liveClouds, solarEclipse, lunarEclipse,
+ * parts: { placeName, dateTimeText, sunLatText, sunLonText, liveClouds, minuteMs,
+ * issPass: { startMs, endMs, maxElevation } or null, issNotLive, solarEclipse, lunarEclipse,
  * sunLiveImage, body: { id, name, distanceText, distanceUnit, nightSideLitText } or absent for the
  * Earth }.
- * tr: { separator, sunOverhead(latText, lonText), liveClouds, solarEclipse, lunarEclipse,
+ * tr: { separator, sunOverhead(latText, lonText), liveClouds, issVisible(place, when, degrees),
+ * issVisibleUnnamed(when, degrees), issNow, issInMinutes(n), issToday(startMs), issOtherDay(startMs),
+ * issNotLive, solarEclipse, lunarEclipse,
  * distanceAu(text), distanceKm(text), nightSide(text), sunLiveImage } with the translated texts (the
- * distance texts are needed only with a body, nightSide only with a night-side note, sunLiveImage
- * only with the Sun's live image).
+ * ISS texts are needed only with a pass or issNotLive, the distance texts only with a body, nightSide
+ * only with a night-side note, sunLiveImage only with the Sun's live image).
  */
 export function composeInfoLine(parts, tr) {
     const p = parts || {};
@@ -60,12 +101,16 @@ export function composeInfoLine(parts, tr) {
             items.push(tr.lunarEclipse);
         return items.join(tr.separator);
     }
-    if (typeof p.placeName === "string" && p.placeName.trim() !== "")
-        items.push(p.placeName.trim());
+    const placeName = typeof p.placeName === "string" ? p.placeName.trim() : "";
+    if (placeName !== "")
+        items.push(placeName);
     items.push(String(p.dateTimeText));
     items.push(tr.sunOverhead(p.sunLatText, p.sunLonText));
     if (p.liveClouds === true)
         items.push(tr.liveClouds);
+    const iss = issItem(p, placeName, tr);
+    if (iss !== "")
+        items.push(iss);
     if (p.solarEclipse === true)
         items.push(tr.solarEclipse);
     if (p.lunarEclipse === true)

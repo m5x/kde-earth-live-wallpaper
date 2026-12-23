@@ -4,13 +4,14 @@
 //   NASA's trajectory, tests/node/fixtures/iss-reference.mjs from tools/iss-reference.mjs);
 // - the first pass is the one a plain scan of every 5 s finds, all over the Earth, at the solstices
 //   and an equinox, for today's orbit and for orbits at the limits of what parseCsv accepts;
-// - a pass in progress, the end of the 3 days, places without night, the poles, a decayed orbit.
+// - a pass in progress, the end of the 3 days, places without night, the poles, a decayed orbit;
+// - passWatch searches once for each reason to search, and not otherwise.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { latLonToVec } from "../../package/contents/ui/astronomy.mjs";
 import { stationAt, sunDirection, sunlit } from "../../package/contents/ui/iss.mjs";
-import { DARK_ALTITUDE, MIN_ELEVATION, SEARCH_MS, nextPass } from "../../package/contents/ui/isspasses.mjs";
+import { DARK_ALTITUDE, MIN_ELEVATION, RETRY_MS, SEARCH_MS, nextPass, passWatch } from "../../package/contents/ui/isspasses.mjs";
 import { initOrbit } from "../../package/contents/ui/sgp4.mjs";
 import { ELEMENT_SETS, PASSES } from "./fixtures/iss-reference.mjs";
 
@@ -152,4 +153,106 @@ test("a place or an instant that is not finite throws", () => {
         assert.throws(() => nextPass(ORBIT, lat, lon, PASSES.from), TypeError);
     for (const from of [NaN, Infinity, new Date(NaN), undefined, "2026-12-22"])
         assert.throws(() => nextPass(ORBIT, 50.09, 14.4, from), TypeError);
+});
+
+// --- When to search ------------------------------------------------------------------------------
+
+const HOUR = 60 * MINUTE;
+const PRAGUE = { orbit: ORBIT, lat: 50.09, lon: 14.42, timeMs: Date.UTC(2026, 11, 23, 4) };
+const SINGAPORE = { orbit: ORBIT, lat: 1.29, lon: 103.85, timeMs: Date.UTC(2026, 11, 22, 14) };
+const day = (ms) => new Date(ms).toISOString().slice(5, 16);
+
+/** passWatch(state, …) with the changes to inputs; checks that a new state is that of one search at its instant. */
+function watch(state, inputs, changes) {
+    const now = Object.assign({}, inputs, changes), next = passWatch(state, now);
+    if (next !== null && next !== state) {
+        const p = nextPass(now.orbit, now.lat, now.lon, now.timeMs);
+        assert.deepEqual(next, { orbit: now.orbit, lat: now.lat, lon: now.lon, searchedMs: now.timeMs,
+            pass: p === null ? null : { startMs: p.start, endMs: p.end, maxElevation: p.maxElevation } });
+    }
+    return next;
+}
+
+test("a search is made at first, for new elements, another place, an ended pass and a clock before the last search", () => {
+    const first = watch(null, PRAGUE);
+    assert.equal(day(first.pass.startMs), "12-23T04:54");
+    const cases = {
+        "new elements": { orbit: initOrbit(LIVE) },
+        "the latitude in another 0.01° step": { lat: 50.096 },
+        "the longitude in another 0.01° step": { lon: 14.414 },
+        "a second after the pass": { timeMs: first.pass.endMs + 1000 },
+        "a clock before the last search": { timeMs: PRAGUE.timeMs - 1 },
+    };
+    for (const [name, changes] of Object.entries(cases)) {
+        const second = watch(first, PRAGUE, changes);
+        assert.notEqual(second, first, name);
+        assert.equal(watch(second, PRAGUE, changes), second, name + ": once");
+    }
+});
+
+test("no search for a place moved within 0.01°, until a second after the pass, or for a clock moved back to after the search", () => {
+    const first = watch(null, PRAGUE);
+    for (const changes of [{}, { lat: 50.0949, lon: 14.4151 }, { lat: 50.0851 }, { orbit: ORBIT }])
+        assert.equal(watch(first, PRAGUE, changes), first, JSON.stringify(Object.keys(changes)));
+    const { startMs, endMs } = first.pass;
+    for (const timeMs of [startMs - 1, startMs, endMs, endMs + 1, endMs + 999, startMs - 5 * MINUTE, PRAGUE.timeMs + 1, PRAGUE.timeMs])
+        assert.equal(watch(first, PRAGUE, { timeMs: timeMs }), first, new Date(timeMs).toISOString());
+});
+
+test("without a pass in three days the search is repeated after 6 hours", () => {
+    const first = watch(null, SINGAPORE);
+    assert.equal(first.pass, null);
+    assert.equal(watch(first, SINGAPORE, { timeMs: SINGAPORE.timeMs + 6 * HOUR - 1 }), first);
+    const second = watch(first, SINGAPORE, { timeMs: SINGAPORE.timeMs + 6 * HOUR });
+    assert.notEqual(second, first);
+    assert.equal(RETRY_MS, 6 * HOUR);
+});
+
+test("updates every 33 ms across the end of a pass search once and find the next day's pass", () => {
+    const first = watch(null, PRAGUE), end = first.pass.endMs;
+    let state = first, searches = 0;
+    for (let t = end - 2000; t <= end + 5000; t += 33) {
+        const next = watch(state, PRAGUE, { timeMs: t });
+        searches += next !== state ? 1 : 0;
+        state = next;
+    }
+    assert.equal(searches, 1);
+    assert.equal(day(state.pass.startMs), "12-24T04:08");
+});
+
+test("a search during a pass gives the pass from that instant to the same end", () => {
+    const whole = watch(null, PRAGUE).pass, during = whole.startMs + MINUTE, rest = watch(null, PRAGUE, { timeMs: during }).pass;
+    assert.equal(rest.startMs, during);
+    assert.ok(Math.abs(rest.endMs - whole.endMs) <= 200);
+});
+
+test("no orbit, place or instant gives nothing; one search follows when the orbit is back", () => {
+    const first = watch(null, PRAGUE);
+    for (const changes of [{ orbit: null }, { orbit: undefined }, { lat: NaN }, { lon: Infinity }, { lat: undefined }, { timeMs: NaN }]) {
+        assert.equal(passWatch(first, Object.assign({}, PRAGUE, changes)), null);
+        assert.equal(passWatch(null, Object.assign({}, PRAGUE, changes)), null);
+    }
+    const back = watch(passWatch(first, Object.assign({}, PRAGUE, { orbit: null })), PRAGUE);
+    assert.notEqual(back, null);
+    assert.equal(watch(back, PRAGUE), back);
+});
+
+test("three days with an evaluation a minute: a search at first, for each new element set and each pass ended", (t) => {
+    const from = Date.UTC(2026, 11, 22, 14);
+    let state = null, orbit = ORBIT, searches = 0, changes = 0, ended = 0;
+    for (let at = from; at < from + 3 * DAY; at += MINUTE) {
+        if (at > from && (at - from) % (12 * HOUR) === 0) {
+            orbit = initOrbit(LIVE);
+            ++changes;
+        } else if (state !== null && state.pass !== null && at >= state.pass.endMs + 1000) {
+            ++ended;
+        }
+        const next = passWatch(state, { orbit: orbit, lat: PRAGUE.lat, lon: PRAGUE.lon, timeMs: at });
+        searches += next !== state ? 1 : 0;
+        state = next;
+    }
+    t.diagnostic(`Prague: ${searches} searches in 3 days, ${(searches / 3).toFixed(1)} a day (${changes} new element sets, ${ended} passes ended)`);
+    assert.equal(changes, 5);
+    assert.ok(ended >= 3);
+    assert.equal(searches, 1 + changes + ended);
 });

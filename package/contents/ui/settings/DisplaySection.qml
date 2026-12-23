@@ -137,7 +137,7 @@ Kirigami.FormLayout {
         wrapMode: Text.WordWrap
         font: Kirigami.Theme.smallFont
         text: tr.i18nc("@info",
-            "Marks where the International Space Station is right now, with its path 45 minutes back and 95 minutes ahead. Loads the orbit from CelesTrak (celestrak.org) about twice a day while the Earth is shown: one small request. While the station is in view, a still camera redraws more often. Without a network and on the lock screen it is not shown.")
+            "Marks where the International Space Station is right now, with its path 45 minutes back and 95 minutes ahead. Loads the orbit from CelesTrak (celestrak.org) about twice a day while the Earth is shown: one small request. With the info line on, it also tells when the station can next be seen from your place. While the station is in view, a still camera redraws more often. Without a network and on the lock screen it is not shown.")
     }
 
     // A single "&" before a space: the Plasma style (Kirigami MnemonicData) shows it as a plain "&"

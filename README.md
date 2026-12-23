@@ -102,7 +102,7 @@ fail unless the renderer produces them byte for byte
   most 30 frames per second (60 with the "maximum quality" switch), and nothing drawn while the
   wallpaper is hidden ([Efficiency](#efficiency)).
 - **An optional info line** at the bottom left: your place, the date and time, where the Sun is
-  overhead, and a notice during a solar or lunar eclipse; for the Moon or a planet, its name, the date
+  overhead, when the ISS can next be seen from your place, and a notice during a solar or lunar eclipse; for the Moon or a planet, its name, the date
   and time, where the Sun is overhead on it and its distance from the Earth (seen from the Earth while it
   stands almost exactly between the Earth and the Sun, also a note that we see its night side); for the Sun, its name,
   the date and time and its distance from the Earth.
@@ -412,7 +412,8 @@ the Earth is shown.
 - **What:** a plain `GET` of `https://celestrak.org/NORAD/elements/gp.php?CATNR=25544&FORMAT=CSV`, the
   current orbit of the space station (catalogue number 25544), about 0.3 kB. The request carries no
   settings, place or other data of yours, only what Qt sends with every request, as for the Sun's live
-  image; your place is never sent. The server sees your IP address and the time of the request.
+  image; your place is never sent, the passes over it are computed on your computer. The server sees your
+  IP address and the time of the request.
 - **When:** only while the Earth is the body shown and either **Show the ISS** is on (its default) or an ISS
   view is chosen; never while the Moon, a planet or the Sun is shown, and never while the wallpaper is
   paused. On the lock screen the request is refused.

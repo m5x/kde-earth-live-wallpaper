@@ -16,12 +16,12 @@ shows its [3D model](#the-model). These modules hold the mathematics:
 - `package/contents/ui/iss.mjs`: the station's place over the Earth and on the map, its light, the places
   of its marker, label and path, the cameras of the two ISS views, the joints, the light and the camera of the
   station's model, the fallback orbit and the age limit.
-- `package/contents/ui/isspasses.mjs`: the next visible pass over a place. Nothing uses it.
+- `package/contents/ui/isspasses.mjs`: the next visible pass over a place, and when it has to be searched again.
 
 The request agent uses `parseCsv`, `EarthView` the age limit and the choice of the orbit an ISS view flies,
 `RedrawScheduler.qml` and `pacing.mjs` the cameras of the ISS views, `IssLayer.qml` and `pacing.mjs` the marker's
-place, `IssLayer.qml` the label's place and the path's points, and `IssModel.qml` the station's place, its light
-and everything of the model.
+place, `IssLayer.qml` the label's place and the path's points, `IssModel.qml` the station's place, its light
+and everything of the model, and `EarthView` the passes for the [info line](settings.md#info-line).
 
 ## Frames
 
@@ -183,3 +183,15 @@ have set far enough, or the station cannot have come near enough.
 
 The table gives the largest differences from an independent prediction, which finds the same passes: JPL
 Horizons' elevations and twilight, NASA's trajectory, and the Earth's shadow as a cone.
+
+**In the info line.** With the info line and the station on, `EarthView` keeps the next pass over the place in
+`issPass`, and the line shows it ([settings.md](settings.md#info-line)). `passWatch` decides on each redraw whether to search
+again: at first, with new elements, when the place has moved to another 0.01° step, a second after the end
+of the pass, 6 hours after a search that found nothing, and when the clock stands before the last search
+([pacing.md](pacing.md#info-line)). It waits a second after the end because that instant is refined from inside the
+pass, so that a search from it finds the pass's last moment again. Only the live elements are used,
+never the fallback orbit.
+
+The line counts in whole minutes. It says "now" from the minute in which the pass starts, and before that
+the number of minutes from the minute shown to that one, below 60; so the clock time shown plus the number
+is the clock time of the start. A pass found while it is in progress reads "now" too.

@@ -1138,6 +1138,7 @@ Item {
             verify(station.visible && station.checked, "the station on by default with the Earth");
             verify(path.visible && path.enabled && path.checked, "the path on by default");
             verify(help.visible && help.text.indexOf("celestrak.org") >= 0, "the help names the server: " + help.text);
+            verify(help.text.indexOf("With the info line on, it also tells when the station can next be seen from your place.") >= 0, help.text);
             click(host, "issPathSwitch");
             compare(cfg(host, "IssPath"), false);
             compare(cfg(host, "Iss"), true, "the path's switch writes only its entry");

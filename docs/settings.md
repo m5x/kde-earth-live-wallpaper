@@ -45,7 +45,7 @@ Earth & Moon view redraws about once a minute (1.22 to 1.39 times on 3840×2160,
 | Motion | Orbit redraws far more often than the other two (Whole Earth on 3840×2160: 280.48 per minute by day or with the night sky off, up to the cap of 30 per second while dark). Follow the Sun redraws as often with the night sky as without it: against a camera that follows the Sun the sky barely moves. |
 | Orbit speed | Proportional to the speed until the frame-rate cap is reached. |
 | Clouds | Live clouds make a few small requests a day ([clouds.md](clouds.md#requests-and-bytes-per-day)); no redraw unless a new map arrives. |
-| Info line | At most one extra redraw per minute ([below](#info-line)). |
+| Info line | At most one extra redraw per minute ([below](#info-line)). The next visible pass of the ISS adds none: it is searched on your computer in a redraw that is made anyway, 1.4 ms of processor time at the median and at most 5.4 ms (measured on the development computer), 3.3 times a day in Prague ([pacing.md](pacing.md#info-line)). |
 | Night sky | On by default. While the view is dark, the turning stars make the default view redraw 9.30 instead of 1.46 times a minute on 1920×1080 and 18.60 instead of 2.92 on 3840×2160; over a day at Prague Castle that averages 4.92 and 9.83. An orbit in Whole Earth redraws about 30 times per second (1799.62 per minute on 3840×2160, just under the cap of 1800) while the camera is over the dark side, so a full orbit on 3840×2160 averages 972.53 instead of 280.48 per minute. Follow the Sun and Horizon are unchanged. In deep night the Milky Way adds one more pass over the visible sky to each redraw; the graphics memory of the stars and the Milky Way is listed in [renderer.md](renderer.md#textures). By day, while the Moon is in view, its motion sets the pace instead: the default view redraws 13.69 to 20.15 instead of 2.92 times a minute on 3840×2160 (15.79 at 2026-01-06 14:20 UTC over 0° N 0° E), for 2.2 to 4.6 % of the time in January 2026 at 0° N 0° E and Sydney, which adds 0.30 and 0.57 redraws a minute on average; Horizon is unchanged and an orbit by day redraws 1564.27 instead of 280.48 times a minute while the Moon is in view. The Moon's map and a small placeholder texture add 2.86 MB of graphics memory once the Moon has been in view. Switched off, the wallpaper redraws as without it ([below](#night-sky)). |
 | Auroras | On by default, only while the Earth is shown. No extra redraws of their own: they stand still and change only with a new forecast, one redraw per new forecast (at most 48 a day) and one when a forecast older than half an hour past its time is removed ([pacing.md](pacing.md#auroras)). One request per 30-minute window to NOAA's server: NOAA publishes a new forecast every few minutes, so typically each check downloads about 0.15 MB, 48 requests and 7.39 MB a day; with a failing server at most 245 requests a day plus 5 per return to the Earth, and the largest simulated day 7.54 MB ([aurora-data.md](aurora-data.md#requests-and-bytes-per-day)). The grid picture holds 0.31 MB of graphics memory per screen, 0.62 MB from the commit of a new forecast to the view's next redraw ([renderer.md](renderer.md#textures)). The download, parsing and encoding (about 0.15 s per new forecast on the development computer) run off the GUI thread ([aurora-data.md](aurora-data.md#costs)). |
 | Space station | On by default, only while the Earth is shown. Its marker moves in steps of 4 logical pixels while it is in view, so a still camera redraws more often by day: at most about 14 times a minute instead of 2.92 in the default view on 3840×2160, where it is in view for 61 % of the day; over the day from 2026-12-22 12:00 UTC 14.10 instead of 12.50 redraws a minute on average (2160×3840: 14.16 instead of 12.56), Earth & Moon 3.24 instead of 1.25 (1.93 instead of 1.00). By night the stars redraw the default view more often than the marker needs, and an orbit is unchanged. The path adds no redraws ([pacing.md](pacing.md#rates-with-the-marker)). Usually 2 requests a day of about 0.3 kB each to CelesTrak's server, at most 3 answered ones in 24 hours ([iss-data.md](iss-data.md#requests-a-day)). Marker, label and path hold 0.02 MB of graphics memory per screen ([renderer.md](renderer.md#textures)). |
@@ -286,6 +286,22 @@ lunar eclipse of 2025-03-14 from 05:10 to 08:49 UT; NASA gives 05:09:33 and 08:4
 also when the Moon is not in view. Both appear and disappear on the minute. Dates and numbers follow your
 system's formats. On a narrow screen the line wraps upwards instead of being cut off.
 
+While the [space station](#space-station) is on, the line also tells when it can next be seen from your place with
+the naked eye and how high it climbs over the horizon, after "Live clouds", for example
+`ISS visible from Prague: in 5 min, up to 66° high`; for a place without a name it says "from your place". The
+time is
+
+- "now" from the minute in which the pass starts until it ends;
+- "in 5 min" when it starts in less than an hour: the minute shown plus this number is the minute of the start;
+- the time, `04:54`, later on the same day;
+- the weekday and the time, `Wed 04:54`, on another day.
+
+Nothing is shown when there is no visible pass in the next 3 days, while the station's orbit is not known or
+more than 14 days old (so never on the lock screen), and with another body.
+[iss.md](iss.md#visible-passes) says what counts as visible. Your place is used only on your computer. In
+[ISS Chase and Above the ISS](#view) the line says "ISS: not the live position" while the station flies a
+typical orbit because its real one is not known.
+
 With another body (the [Body](#body) section) the line shows what applies to it, as in Earth Now: the
 body's name, the date and time, where the Sun is overhead on the body and its distance from the Earth,
 in km below 0.02 AU (only the Moon) and otherwise in AU with two decimals, for example
@@ -308,7 +324,8 @@ name reads `Sun (live image: NASA SDO)`, as in Earth Now.
 Cost: the line changes once a minute, on the minute, in the same frame as a redraw of the globe, so
 a still camera redraws at least once a minute and at every minute boundary: by day or with the night
 sky off, 2 instead of 1.46 redraws per minute on a 1920×1080 screen, 3 instead of 2.92 on a
-3840×2160 screen ([pacing.md](pacing.md#info-line)). The eclipse notices add no redraw. While the line is off, or the wallpaper is covered or paused, it
+3840×2160 screen ([pacing.md](pacing.md#info-line)). The eclipse notices and the space station's texts add no
+redraw. While the line is off, or the wallpaper is covered or paused, it
 costs nothing: no timer runs for it and it is not even loaded.
 
 ### Night sky
@@ -370,6 +387,7 @@ The position is computed on your computer from the station's current orbit, whic
 (`celestrak.org`) about twice a day while the Earth is shown, the Earth & Moon view included. The marker is shown while
 the station is in view: not behind the globe and not outside the picture. Without a network, on the lock screen (which
 refuses such requests) and with an orbit more than 14 days old no marker and no path are shown, with no error message.
+With the [info line](#info-line) on, it also tells when the station can next be seen from your place.
 
 **Show its orbit** switches the path alone. It can be used while the station is on or an [ISS view](#view) is chosen, because
 Above the ISS draws the path whatever the station's switch says; otherwise it is disabled and keeps showing its value.

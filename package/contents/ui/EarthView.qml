@@ -73,6 +73,8 @@
 // waits and the picture before stays. The clouds are the 2048x1024 map there: a 4096x2048 map held on
 // entering is released with the update that enters, and the model is created only once none is held
 // (docs/camera.md "The ISS views").
+// With the info line (minuteTicks) and iss on, each update of the Earth asks isspasses.mjs passWatch for the
+// station's next visible pass over the place (issPass), which searches only when something relevant changed.
 // JavaScript runs only when an input changes and during a camera flight, never per frame
 // otherwise. See docs/renderer.md and docs/pacing.md.
 pragma ComponentBehavior: Bound
@@ -90,6 +92,7 @@ import "sunimage.mjs" as SunImage
 import "aurora.mjs" as Aurora
 import "issorbit.mjs" as OrbitAgent
 import "iss.mjs" as Iss
+import "isspasses.mjs" as IssPasses
 
 Item {
     id: root
@@ -207,6 +210,14 @@ Item {
     // Read-only: whether the ISS view drawn flies the live elements; false on the fallback orbit, while the
     // view waits for an orbit, and outside the ISS views. Changed only by the scheduler's updates.
     readonly property bool issLive: priv.issLive
+    // Read-only: the station's next visible pass over the place lat, lon, { startMs, endMs, maxElevation }
+    // (Unix ms, degrees; isspasses.mjs passWatch), null when none starts within 3 days. Changed only by the
+    // scheduler's updates, and only while minuteTicks and iss are on, the Earth is drawn and the live elements
+    // are young enough; null otherwise, never from the fallback orbit. A search runs inside an update that is
+    // made anyway and asks for none (docs/pacing.md "Info line").
+    readonly property var issPass: priv.issPassState !== null ? priv.issPassState.pass : null
+    // How many searches for a pass have run (for tests).
+    readonly property int issPassSearchCount: priv.issPassSearchCount
 
     // Place under the camera, degrees (upstream's default place).
     property real lat: 28
@@ -463,6 +474,7 @@ Item {
                 : priv.shownIssView !== "" ? priv.issViewOrbit : root.iss ? priv.issLiveOrbit : null;
             priv.issModelActive = priv.shownIssView !== "" && !closeMapHeld;
             priv.bandAnimationActive = root.bandAnimation;
+            root.updateIssPass(scheduler.timeMs);
             root.updateViewMoon();
             earthEffect.update();
             if (issLayerLoader.item) {
@@ -532,6 +544,10 @@ Item {
         // only with one. And the issPath input as of that update.
         property var issShownOrbit: null
         property bool issPathActive: true
+        // The search for the station's next visible pass as of the last scheduler update (isspasses.mjs
+        // passWatch; null while it is not wanted or there is no live orbit), and the searches made.
+        property var issPassState: null
+        property int issPassSearchCount: 0
         // The boxes of the station's marker and label as of the last scheduler update (IssLayer
         // takenBoxes; empty without them), which the night sky's texts keep clear of.
         property var issTakenBoxes: []
@@ -596,6 +612,19 @@ Item {
         priv.issViewOrbit = flown !== null ? flown.orbit : null;
         priv.issLive = flown !== null && flown.live;
         priv.issWaiting = issView !== "" && flown === null;
+    }
+
+    // The station's next visible pass at the instant timeMs, once per scheduler update that draws. The orbit is
+    // the shared one of chooseOrbits, the same object while the elements are, because another object counts as
+    // new elements.
+    function updateIssPass(timeMs) {
+        const state = root.minuteTicks && root.iss && priv.body === "earth"
+            ? IssPasses.passWatch(priv.issPassState, { orbit: priv.issLiveOrbit, lat: root.lat, lon: root.lon, timeMs: timeMs }) : null;
+        if (state === priv.issPassState)
+            return;
+        priv.issPassState = state;
+        if (state !== null)
+            priv.issPassSearchCount += 1;
     }
 
     // How long an ISS view waits for a live orbit in real time, before it flies the fallback orbit. It runs

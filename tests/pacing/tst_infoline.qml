@@ -8,13 +8,21 @@
 // - one change per minute, on the minute, and the scheduler's updates per simulated minute;
 // - zero cost when the line is off and while the view is paused;
 // - updates and frames per simulated minute with the line on and off at three screen sizes;
-// - screenshots of the wallpaper with the line (landscape and portrait) in build/screenshots/.
+// - the next visible pass of the ISS: its text, the note of an ISS view on the fallback orbit, and the
+//   search for it: one for each reason, inside updates that are made anyway, none while paused or off;
+// - screenshots of the wallpaper with the line (landscape and portrait), also with a pass of the ISS, in
+//   build/screenshots/.
+// The ISS cases take their elements from tests/node/fixtures/iss-reference.mjs through
+// issElementsOverride, set before the ISS is switched on, so that no request for them is ever started;
+// issUrl is a closed loopback port.
 import QtQuick
 import QtQuick.Window
 import QtTest
 import "../../build/package/contents/ui/pacing.mjs" as Pacing
 import "../../build/package/contents/ui/aurora.mjs" as Aurora
+import "../../build/package/contents/ui/camera.mjs" as Camera
 import "../../build/package/contents/ui/issorbit.mjs" as OrbitAgent
+import "../node/fixtures/iss-reference.mjs" as Reference
 
 Item {
     id: root
@@ -40,11 +48,20 @@ Item {
         // How late after its boundary a text change may come, real milliseconds.
         readonly property real lateToleranceMs: 150
 
+        // The ISS's elements, another set of the same week, and elements more than 14 days before every
+        // instant used here.
+        readonly property var elements: Reference.ELEMENT_SETS.find(s => s.source === "celestrak-1.raw").elements
+        readonly property var otherElements: Reference.ELEMENT_SETS[0].elements
+        readonly property var oldElements: Object.assign({}, elements, { epochMs: Date.UTC(2026, 11, 1) })
+        // Prague's first pass from these elements lasts from 2026-12-23 04:54:39 to 04:58:15.
+        readonly property real beforePass: Date.UTC(2026, 11, 23, 4, 49, 30)
+        readonly property real afterPass: Date.UTC(2026, 11, 23, 5, 0, 30)
+        readonly property string passText: "ISS visible from Prague: in 5 min, up to 66° high"
+
         SignalSpy {
             id: frameSpy
             signalName: "frameSwapped"
         }
-
 
         // --- Helpers ------------------------------------------------------------------
 
@@ -70,7 +87,7 @@ Item {
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
             compare(component.status, Component.Ready, "WallpaperView.qml failed to load: " + component.errorString());
             const wallpaper = createTemporaryObject(component, parent,
-                { width: parent.width, height: parent.height, configuration: configuration });
+                { width: parent.width, height: parent.height, configuration: configuration, issUrl: "http://127.0.0.1:9/no-celestrak" });
             verify(wallpaper, "WallpaperView could not be instantiated");
             const view = findChild(wallpaper, "earthView");
             verify(view, "EarthView 'earthView' not found");
@@ -118,6 +135,53 @@ Item {
             tryVerify(() => swapped, 30000, "the requested frame was not swapped");
             window.afterSynchronizing.disconnect(onSync);
             window.frameSwapped.disconnect(onSwap);
+        }
+
+        // The wallpaper with the line and the ISS on (and the entries), its clock standing at clock, once the
+        // globe is shown and every frame requested so far has been swapped. The elements are set before the
+        // ISS is switched on.
+        function createIss(entries, clock, elementSet, parentItem) {
+            const on = Object.assign({ InfoLine: true, Iss: true }, entries);
+            const r = create(config(Object.assign({}, on, { View: "wholeEarth", Iss: false })), parentItem);
+            r.view.issElementsOverride = elementSet === undefined ? elements : elementSet;
+            setClock(r, clock, 0);
+            waitReady(r);
+            compare(r.view.issPass, null, "no pass while the ISS is off");
+            compare(r.view.issPassSearchCount, 0, "no search while the ISS is off");
+            configure(r, on);
+            tryVerify(() => r.view.issElements !== null, 5000, "the elements were not committed");
+            tryVerify(() => r.view.shownIssView === r.view.issView, 5000, "the view chosen is not shown");
+            drainFrames(r.view.Window.window);
+            settle(200);
+            return r;
+        }
+
+        function configure(r, entries) {
+            r.wallpaper.configuration = config(entries);
+        }
+
+        // The line's items after the sub-solar point.
+        function issText(r) {
+            return findChild(r.wallpaper, "infoLine").text.split("  ·  ").slice(3).join("  ·  ");
+        }
+
+        // What change() costs with the clock standing still: the updates, frames and searches. Waits for the
+        // first update and the first frame, however long they take, then for more in a quiet window. With
+        // nothing expected there is only the quiet window.
+        function costOf(r, change, expectUpdate) {
+            drainFrames(r.view.Window.window);
+            settle(100);
+            const updates = r.scheduler.updateCount, searches = r.view.issPassSearchCount;
+            frameSpy.clear();
+            change();
+            if (expectUpdate)
+                tryVerify(() => r.scheduler.updateCount > updates && frameSpy.count > 0, 30000, "no update or no frame");
+            wait(400);
+            return { updates: r.scheduler.updateCount - updates, frames: frameSpy.count, searches: r.view.issPassSearchCount - searches };
+        }
+
+        function compareCost(cost, updates, frames, searches, what) {
+            compare(JSON.stringify(cost), JSON.stringify({ updates: updates, frames: frames, searches: searches }), what);
         }
 
         function inBand(count, expected) {
@@ -428,12 +492,194 @@ Item {
             verify(inBand(total, computed * minutes), "updates " + total + " in " + minutes + " minutes, computed " + computed);
         }
 
+        // --- The next visible pass of the ISS -------------------------------------------------------
+
+        function test_issPassContent() {
+            const r = createIss({}, beforePass);
+            compare(issText(r), passText);
+            compare(new Date(r.view.issPass.startMs).toISOString().slice(0, 19), "2026-12-23T04:54:39");
+            const cases = [
+                [Date.UTC(2026, 11, 23, 4, 56, 30), "ISS visible from Prague: now, up to 66° high"],
+                [Date.UTC(2026, 11, 23, 1, 0, 0), "ISS visible from Prague: 04:54, up to 66° high"],
+                [Date.UTC(2026, 11, 22, 20, 0, 0), "ISS visible from Prague: Wed 04:54, up to 66° high"],
+                [afterPass, "ISS visible from Prague: Thu 04:08, up to 26° high"]
+            ];
+            for (const [clock, text] of cases) {
+                setClock(r, clock, 0);
+                compare(issText(r), text, new Date(clock).toISOString());
+            }
+            setClock(r, beforePass, 0);
+            configure(r, { InfoLine: true, Iss: true, PlaceName: "" });
+            compare(findChild(r.wallpaper, "infoLine").text.split("  ·  ").slice(2).join("  ·  "),
+                "ISS visible from your place: in 5 min, up to 66° high", "a place without a name");
+        }
+
+        function test_issNoPassInThreeDays() {
+            const r = createIss({ PlaceName: "Singapore", PlaceLatitude: 1.29, PlaceLongitude: 103.85 }, Date.UTC(2026, 11, 22, 14));
+            compare(r.view.issPass, null);
+            compare(r.view.issPassSearchCount, 1);
+            compare(issText(r), "");
+            // Without a result the search is repeated 6 hours later, inside the update the clock's change makes.
+            compareCost(costOf(r, () => { r.view.clockStart = Date.UTC(2026, 11, 22, 19, 59, 30); }, true), 1, 1, 0, "before 6 hours");
+            compareCost(costOf(r, () => { r.view.clockStart = Date.UTC(2026, 11, 22, 20); }, true), 1, 1, 1, "after 6 hours");
+            compare(r.view.issPass, null);
+        }
+
+        // Each reason to search costs the update and the frame its change costs without a search.
+        function test_issSearchAddsNoUpdateAndNoFrame() {
+            const r = createIss({}, beforePass);
+            compare(r.view.issPassSearchCount, 1, "one search for the first pass");
+            const clock = (instant) => costOf(r, () => { r.view.clockStart = instant; }, true);
+            const orbit = (set) => costOf(r, () => { r.view.issElementsOverride = set; }, true);
+            compareCost(clock(beforePass + 60000), 1, 1, 0, "a minute later");
+            compareCost(clock(beforePass + 30000), 1, 1, 0, "the clock moved back to after the search");
+            compareCost(clock(beforePass - 60000), 1, 1, 1, "the clock moved back to before the search");
+            compareCost(clock(afterPass), 1, 1, 1, "the pass has ended");
+            compareCost(orbit(Object.assign({}, elements)), 1, 1, 0, "the same elements again");
+            compareCost(orbit(otherElements), 1, 1, 1, "new elements");
+            verify(r.view.issPass.startMs > afterPass, "the pass is the next one");
+        }
+
+        function test_issSearchForAPlace() {
+            const r = createIss({ View: "earthMoon" }, beforePass);
+            const moved = { InfoLine: true, Iss: true, PlaceLatitude: 48.2, PlaceLongitude: 16.37 };
+            compare(r.view.issPassSearchCount, 1);
+            compareCost(costOf(r, () => configure(r, Object.assign({ View: "earthMoon" }, moved)), false), 0, 0, 0,
+                "a place asks for nothing in Earth & Moon");
+            compareCost(costOf(r, () => { r.view.clockStart = beforePass + 60000; }, true), 1, 1, 1, "the next update searches");
+            compareCost(costOf(r, () => { r.view.clockStart = beforePass + 120000; }, true), 1, 1, 0, "the one after it does not");
+            // In Whole Earth the camera flies to the place: one search, however many updates the flight makes.
+            configure(r, moved);
+            tryVerify(() => r.view.issPassSearchCount === 2 && !r.view.earthMoon && !r.view.flying && r.view.ready, 5000);
+            const cost = costOf(r, () => {
+                configure(r, Object.assign({}, moved, { PlaceLatitude: 48.25 }));
+                tryVerify(() => r.view.flying, 5000, "the camera does not fly");
+                tryVerify(() => !r.view.flying, 10000, "the camera is still flying");
+            }, true);
+            verify(cost.updates > 3, "updates of the flight: " + cost.updates);
+            compare(cost.searches, 1, "one search in " + cost.updates + " updates");
+        }
+
+        // The clock runs across the pass at 60 simulated seconds a second. In the landscape Horizon view the
+        // station is never in view, so the globe sets the pace.
+        function test_issPassWithARunningClock() {
+            const r = createIss({ View: "horizon" }, Date.UTC(2026, 11, 23, 4, 50));
+            r.view.pixelWidth = 3840;
+            r.view.pixelHeight = 2160;
+            const scale = 60, start = Date.UTC(2026, 11, 23, 4, 50), until = Date.UTC(2026, 11, 23, 5, 0);
+            const globe = Pacing.redrawIntervalMs({ motion: "fixed", speed: Pacing.DEFAULT_ORBIT_SPEED, zoom: Camera.VIEWS.horizon.zoom,
+                pitch: Camera.VIEWS.horizon.pitch, pixelWidth: 3840, pixelHeight: 2160, maxFps: Pacing.DEFAULT_MAX_FPS,
+                maxIntervalMs: Pacing.DEFAULT_MAX_INTERVAL_MS, timeScale: scale });
+            const line = findChild(r.wallpaper, "infoLine");
+            const updatesAt = [], searchesAt = [], intervals = [], whens = [];
+            const instantOf = () => r.scheduler.updateCount + "@" + r.scheduler.timeMs;
+            const onFrame = () => { updatesAt.push(instantOf()); intervals.push(r.scheduler.intervalMs); };
+            const onSearch = () => searchesAt.push(instantOf());
+            const onText = () => {
+                const when = line.text.replace(/^.*ISS visible from Prague: (.*), up to .*$/, "$1");
+                if (whens[whens.length - 1] !== when)
+                    whens.push(when);
+            };
+            drainFrames(r.view.Window.window);
+            settle(200);
+            const searches = r.view.issPassSearchCount;
+            r.scheduler.frameRequested.connect(onFrame);
+            r.view.issPassSearchCountChanged.connect(onSearch);
+            line.textChanged.connect(onText);
+            onText();
+            r.view.timeScale = scale;
+            const rec = record(r, null, until, 20000);
+            r.scheduler.frameRequested.disconnect(onFrame);
+            r.view.issPassSearchCountChanged.disconnect(onSearch);
+            line.textChanged.disconnect(onText);
+            for (const interval of intervals.slice(2))
+                verify(Math.abs(interval / globe - 1) < 1e-9, "the globe sets the pace: " + interval + ", " + globe);
+            const minutes = 9, counts = perMinute(rec.updates, start, minutes + 1).slice(0, minutes);
+            const total = counts.reduce((a, b) => a + b, 0), expected = minutes * Pacing.framesPerMinuteWithMinuteTicks(globe * scale);
+            console.log("infoline-iss: updates per simulated minute " + counts.join(",") + " (computed " + expected / minutes + "), searches at "
+                + searchesAt.join(" ") + "; " + whens.join(" | "));
+            verify(inBand(total, expected), "updates " + total + ", computed " + expected);
+            compare(searchesAt.length, 1, "one search for the next pass");
+            compare(r.view.issPassSearchCount, searches + 1);
+            verify(updatesAt.indexOf(searchesAt[0]) >= 0, "the search runs inside an update: " + searchesAt[0]);
+            compare(whens.join(" | "), "in 4 min | in 3 min | in 2 min | in 1 min | now | Thu 04:08");
+        }
+
+        function test_issNoSearchWhilePaused() {
+            const r = createIss({}, beforePass);
+            r.view.pauseRequested = true;
+            compareCost(costOf(r, () => {
+                configure(r, { InfoLine: true, Iss: true, PlaceLatitude: 48.2, PlaceLongitude: 16.37 });
+                r.view.issElementsOverride = otherElements;
+                r.view.clockStart = afterPass;
+            }, false), 0, 0, 0, "paused");
+            const updates = r.scheduler.updateCount, searches = r.view.issPassSearchCount;
+            r.view.pauseRequested = false;
+            compare(r.scheduler.updateCount, updates + 1, "one update on resume");
+            compare(r.view.issPassSearchCount, searches + 1, "with one search");
+        }
+
+        function test_issNoSearchWhenOff_data() {
+            return [{ tag: "the ISS off", off: { Iss: false } }, { tag: "the info line off", off: { InfoLine: false } },
+                { tag: "Mars", off: { Body: "mars" } }, { tag: "the Sun", off: { Body: "sun" } }];
+        }
+
+        function test_issNoSearchWhenOff(data) {
+            const r = createIss({}, beforePass);
+            const on = { InfoLine: true, Iss: true };
+            configure(r, Object.assign({}, on, data.off));
+            // Instants at which a search would be due.
+            for (const clock of [afterPass, afterPass + 86400000, beforePass - 60000]) {
+                setClock(r, clock, 0);
+                compare(r.view.issPass, null, "no pass");
+                compare(r.view.issPassSearchCount, 1, "no search");
+            }
+            tryVerify(() => r.view.ready, 30000);
+            configure(r, on);
+            tryVerify(() => r.view.issPass !== null && r.view.ready, 30000, "no pass after switching back on");
+            drainFrames(r.view.Window.window);
+            settle(200);
+            compare(r.view.issPassSearchCount, 2, "one search after switching back on");
+            compare(issText(r), "ISS visible from Prague: in 6 min, up to 66° high");
+        }
+
+        function test_issElementsTooOld() {
+            const r = createIss({}, beforePass, oldElements);
+            compare(r.view.issPass, null);
+            compare(issText(r), "");
+            compareCost(costOf(r, () => { r.view.clockStart = afterPass; }, true), 1, 1, 0, "elements too old");
+        }
+
+        // The ISS views: on the fallback orbit the line says so, on the live one it tells the pass.
+        function test_issViews_data() {
+            return [{ tag: "issChase" }, { tag: "issAbove" }];
+        }
+
+        function test_issViews(data) {
+            const r = createIss({}, beforePass, oldElements);
+            compare(issText(r), "", "nothing in Whole Earth");
+            configure(r, { InfoLine: true, Iss: true, View: data.tag });
+            tryVerify(() => r.view.shownIssView === data.tag, 5000);
+            verify(!r.view.issLive);
+            compare(issText(r), "ISS: not the live position");
+            compare(r.view.issPassSearchCount, 0, "never a pass from the fallback orbit");
+            r.view.issElementsOverride = elements;
+            tryVerify(() => r.view.issLive, 5000);
+            compare(issText(r), passText);
+            compare(r.view.issPassSearchCount, 1);
+            configure(r, { InfoLine: true, Iss: false, View: data.tag });
+            tryVerify(() => r.view.issPass === null, 5000);
+            compare(issText(r), "", "the live position without the ISS switch: neither text");
+        }
+
         // --- Screenshots ----------------------------------------------------------------------
 
         function test_screenshots_data() {
             return [
-                { tag: "landscape", w: 1280, h: 720 },
-                { tag: "portrait", w: 720, h: 1280 }
+                { tag: "landscape", w: 1280, h: 720, iss: false },
+                { tag: "portrait", w: 720, h: 1280, iss: false },
+                { tag: "iss-landscape", w: 1280, h: 720, iss: true },
+                { tag: "iss-portrait", w: 720, h: 1280, iss: true }
             ];
         }
 
@@ -442,11 +688,17 @@ Item {
             window.width = data.w;
             window.height = data.h;
             window.show();
-            tryVerify(() => window.visibility !== Window.Hidden, 5000);
-            const r = create(config({ InfoLine: true, Clouds: "bundled", View: "closeUp" }), window.contentItem);
+            tryVerify(() => window.visibility !== Window.Hidden && window.contentItem.width === data.w && window.contentItem.height === data.h,
+                5000, "the window has its size");
+            const entries = { Clouds: "bundled", View: "closeUp" };
+            const r = data.iss ? createIss(entries, beforePass, elements, window.contentItem)
+                : create(config(Object.assign({ InfoLine: true }, entries)), window.contentItem);
             r.wallpaper.width = data.w;
             r.wallpaper.height = data.h;
-            setClock(r, instant, 0);
+            if (data.iss)
+                compare(issText(r), passText);
+            else
+                setClock(r, instant, 0);
             tryVerify(() => r.view.ready, 30000, "the view did not become ready");
             wait(200);
             const label = findChild(r.wallpaper, "infoLineText");

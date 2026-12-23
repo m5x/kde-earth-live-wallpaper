@@ -525,8 +525,12 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   loads `WallpaperView.qml` with plain JavaScript objects as configuration (chosen and default place,
   hostile values, fine-tuning). Both run in the same `tools/pacing-test.sh` run, each on its own display.
 - `tests/pacing/tst_infoline.qml` tests the info line (content, one change per minute, zero cost when
-  off or paused, frames per minute) and writes the screenshots
-  `build/screenshots/wallpaper-infoline-landscape.png` and `…-portrait.png`. Its frames-per-minute
+  off or paused, frames per minute, the ISS's next visible pass and the search for it) and writes the screenshots
+  `build/screenshots/wallpaper-infoline-landscape.png` and `…-portrait.png`, and with a pass
+  `wallpaper-infoline-iss-landscape.png` and `…-iss-portrait.png`. Its ISS cases create the wallpaper with `Iss: false`
+  and `WallpaperView.issUrl` on the refused port `http://127.0.0.1:9/…`, set `issElementsOverride` on its
+  `EarthView`, and switch `Iss` on or choose an ISS view only then (`createIss()`): in the other order the view
+  starts a request before it has the elements. Its frames-per-minute
   test counts updates over simulated minutes at 60 times real time, so a few real seconds in which
   the GUI thread cannot run would empty whole minutes: it starts recording only once the first frame
   after the view became ready (the decoded maps drawn for the first time, which on a loaded host can
@@ -943,7 +947,7 @@ nix develop --command tools/settings-test.sh
 
 `tools/settings-test.sh` (gate step (j)) runs `qmltestrunner` on its own `xvfb-run --auto-display`
 display (screen 1280×4100, so the whole page fits and every control can be clicked; the harness window
-is 4000 px high, as the page reaches 3556 px right after it loads in the Earth & Moon view) with the xcb
+is 4000 px high, as the page reaches 3584 px right after it loads in the Earth & Moon view) with the xcb
 platform, the OpenGL RHI and Mesa llvmpipe, `TZ=UTC`, `QML_XHR_ALLOW_FILE_READ=1` (the harness and the
 shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable unset. Two passes:
 
@@ -1106,6 +1110,11 @@ other file spells these messages.
 `tr.i18nc("@info label of the International Space Station's marker", "ISS")`, for languages that use
 another abbreviation. A longer text needs no change: the label's place follows its width.
 
+**The ISS in the info line.** `InfoLine.qml` has the sentence about the next visible pass with and without a place name,
+its "when" part as messages of their own (`now`, `in %1 min`, and `%1 %2` for the weekday and the time, so
+that a language can order them), and `ISS: not the live position`. `in %1 min` is a plural message
+(`tr.i18ncp(context, singular, plural, n)`), so a translation can give each of its language's plural forms.
+
 **Numbers, dates and coordinates** follow the system locale through `Qt.locale()`. Measured with
 `qmltestrunner` in the dev shell: numbers follow `LC_NUMERIC` (`LANG=de_DE.UTF-8
 LC_NUMERIC=en_US.UTF-8` gives `1,234.5`), dates `LC_TIME` (`LANG=de_DE.UTF-8 LC_TIME=en_GB.UTF-8` gives
@@ -1133,7 +1142,9 @@ lunar eclipse) has its name, Sun and distance parts translated with the German n
 conjunction of 2026-10-24 14:00 UTC ends with
 `⟦  ·  ⟧⟦almost exactly between the Earth and the Sun – we see its night side (0,6 % lit)⟧`, and the
 template holds that note with its context (xgettext wraps it over continuation lines, which the test
-joins). With the Sun shown (in `fixed` and in `orbit`) every visible text is
+joins). The info line's texts about the ISS are checked one by one: a pass now, in 1 and in 5 minutes (both forms of
+the plural message, which the template holds with `msgid_plural`), today with the time in the German format, on another day
+(`⟦Do. 04:08⟧`), for a place without a name and for the default place, and the note of the ISS views. With the Sun shown (in `fixed` and in `orbit`) every visible text is
 translated, the Sun's name, the Place note, the two Motion help texts and the info line's help among
 them, the live-image switch, its interval's label and three choices, its help and the SDO credit
 too, and the info line for the Sun reads `⟦Sun⟧⟦  ·  ⟧14.03.25 06:58⟦  ·  ⟧⟦0,99 AU from the Earth⟧`,
@@ -2140,7 +2151,14 @@ top, right and bottom around the station's point, pixels at a shorter side of 21
 - `nextPass(orbit, lat, lon, from)`: `{ start, end, maxElevation }`, Unix ms and degrees, or `null` when no
   pass starts before `from + SEARCH_MS` or the orbit has decayed. A pass in progress has `start` equal to
   `from`. A place that is not finite throws `TypeError`. The age of the elements is the caller's question.
-- `MIN_ELEVATION` (10), `DARK_ALTITUDE` (−6), `SEARCH_MS` (3 days).
+- `passWatch(state, { orbit, lat, lon, timeMs })`: keeps the next pass up to date; `EarthView.qml` calls it once per
+  scheduler update. `state` is what the last call returned, `null` at first. It returns `null` without an orbit or with a
+  place or an instant that is not finite, the same object while no search is due, and otherwise, after one
+  `nextPass` from `timeMs`, a new object `{ orbit, lat, lon, searchedMs, pass }` with `pass`
+  `{ startMs, endMs, maxElevation }` or `null`. When a search is due is in
+  [pacing.md](pacing.md#info-line). New elements are recognised by the orbit object, so the caller passes the same
+  object as long as the elements are the same.
+- `MIN_ELEVATION` (10), `DARK_ALTITUDE` (−6), `SEARCH_MS` (3 days), `RETRY_MS` (6 hours), `ENDED_AFTER_MS` (1 s).
 
 ### ISS fixture
 
@@ -2192,7 +2210,8 @@ largest terms of the nutation).
 - `tests/node/isspasses.test.mjs`: the reference passes (ends within 10 s, highest elevation within 1°); the
   first pass against a plain scan of every 5 s all over the Earth, in three seasons, for the station's orbit
   and for the lowest, highest and most eccentric orbits `parseCsv` accepts; a pass in progress, the end of
-  the search, places without night, the poles.
+  the search, places without night, the poles; `passWatch` searches once for each reason and not otherwise, and
+  how many searches three days make.
 - `tests/node/issmodel.test.mjs`: every wing's cells within 1e-12 of the Sun's direction at 2000 instants of
   2026-12-23 and of the day the Sun stands farthest from the fallback orbit's plane, the joints without a jump, the
   light through the soft edge, the model's camera within 0.01 px of the view's, the layer's rectangle; the shipped
@@ -2200,7 +2219,7 @@ largest terms of the nutation).
   range at 500 directions of the Sun, and how far a wing moves between two poses.
 - `tests/qml/tst_iss.qml`: the same references with the same bounds in Qt's JavaScript engine, and Node's
   values of `stationShown`, `geodetic`, `issViewParams`, the joints, the light and the camera of the model within 1e-9
-  (gate step (g)).
+  (gate step (g)). It logs what a search for a pass costs in that engine.
 - `tests/node/pacing.iss.test.mjs`, `tests/pacing/tst_issmarker.qml` ([Pacing tests](#pacing-tests)) and
   `tests/render/tst_iss.qml` ([Headless rendering](#headless-rendering)): the marker's pacing, and marker,
   label and path as drawn. The first also tests the ISS views' term.

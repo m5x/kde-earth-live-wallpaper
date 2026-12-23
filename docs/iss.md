@@ -5,11 +5,11 @@ its two cameras are placed, and when it can next be seen from a place. The decis
 are in [decisions.md](decisions.md#iss); the modules' functions, fixture and tests are in
 [development.md](development.md#iss-modules).
 
-The station is not switched on in the wallpaper: it offers no ISS setting, draws no station and requests no
-orbit. `EarthView` can do both with its input `iss`, off by default: it fetches and holds the station's
-current elements ([iss-data.md](iss-data.md)) and draws the station's [marker, label and
-path](#marker-label-and-path). The station's [3D model](#the-model) is in the package too; no view shows it. These
-modules hold the mathematics:
+The station is not switched on in the wallpaper: it offers no ISS setting and no ISS view, draws no station and
+requests no orbit. `EarthView` can do all of it: with its input `iss`, off by default, it fetches and holds the
+station's current elements ([iss-data.md](iss-data.md)) and draws the station's [marker, label and
+path](#marker-label-and-path); in its two [ISS views](camera.md#the-iss-views) it flies with the station and shows
+its [3D model](#the-model). These modules hold the mathematics:
 
 - `package/contents/ui/sgp4.mjs`: from an element set to the position in space (SGP4), and the reader
   of CelesTrak's CSV answer.
@@ -18,9 +18,10 @@ modules hold the mathematics:
   station's model, the fallback orbit and the age limit.
 - `package/contents/ui/isspasses.mjs`: the next visible pass over a place. Nothing uses it.
 
-The request agent uses `parseCsv`, `EarthView` `usableOrbit`, `IssLayer.qml` and `pacing.mjs` the marker's
-place, `IssLayer.qml` the label's place and the path's points, and `IssModel.qml`, which nothing creates, the
-station's place, its light and everything of the model.
+The request agent uses `parseCsv`, `EarthView` the age limit and the choice of the orbit an ISS view flies,
+`RedrawScheduler.qml` and `pacing.mjs` the cameras of the ISS views, `IssLayer.qml` and `pacing.mjs` the marker's
+place, `IssLayer.qml` the label's place and the path's points, and `IssModel.qml` the station's place, its light
+and everything of the model.
 
 ## Frames
 
@@ -81,8 +82,18 @@ and 16.5 revolutions a day, an inclination not between 51° and 52.5°, an eccen
 `FALLBACK_ELEMENTS` is a real element set of the station (epoch 2026-12-22T13:02:23.767Z) with its
 drag set to 0. Without drag it stays an orbit: 412 to 439 km high through 20 years. The same set with
 its drag falls below 300 km, or gives no position any more, after about 1600 days. The fallback is a typical
-orbit, not the station's position, and is meant for the two ISS views when there are no live elements.
+orbit, not the station's position, and only the two ISS views fly it, when there are no live elements.
 The age limit does not apply to it, and a release does not need to refresh it.
+
+`viewOrbit(liveOrbit, giveUp, time)` chooses between the two:
+
+| State | The Earth's views with `iss` on | The ISS views | `EarthView.issLive` |
+|---|---|---|---|
+| No elements yet | nothing of the station | the picture before (black at start-up), for at most 2 s of real time, then the fallback orbit | false |
+| Elements at most 14 days from the instant | marker, label and path | the live position | true |
+| Elements farther from it, or none after a failed or refused request | nothing of the station | the fallback orbit at once | false |
+| Elements that arrive later | shown with the next update | a cut to the live position with one update | true |
+| Another body or the Sun | nothing, no request | as Whole Earth, no request | false |
 
 ## Light
 
@@ -96,7 +107,8 @@ In every Earth view and in Earth & Moon a small marker with the word "ISS" stand
 and a thin line shows its way over the turning Earth from 45 minutes back to 95 minutes ahead: about one and
 a half revolutions. The line is a curve through 32 points; it stays within 3.5 km of the propagated orbit.
 All three are hidden behind the globe, and nothing is shown on another body or with elements more than 14
-days from the instant shown. How they are drawn is in
+days from the instant shown. The ISS views show the model in place of marker and label, and only Above the ISS the
+path. How they are drawn is in
 [renderer.md](renderer.md#the-space-stations-marker-label-and-path). While the marker is in view, the
 picture is redrawn each time it has moved 4 logical pixels: [pacing.md](pacing.md#the-iss-markers-term).
 
@@ -114,7 +126,8 @@ frame: up from the Earth's centre, forward along the ground track, right to star
 | Model's scale | 4300 | 3800 |
 
 `issViewParams` turns them into the ordinary parameters of [renderer.md](renderer.md#camera) at the
-station of the instant, so nothing in the renderer has to know the views. Over a day the station stays
+station of the instant, so the globe and the night sky are drawn in these views as in any other. What the views do is in
+[camera.md](camera.md#the-iss-views). Over a day the station stays
 at one place of the picture: in ISS Chase at (1845.2, 1613.8) px on a 3840×2160 screen and at
 (1005.2, 2453.8) px on a 2160×3840 one, in Above the ISS in the middle. In ISS Chase the top of the
 globe stays between 1138 and 1150 px from the top of the picture in landscape and between 1978 and

@@ -7,7 +7,7 @@
 //   and its place inside the frame;
 // - the cameras of ISS Chase and Above the ISS over a day on both screens: the station at one place
 //   of the picture, never behind the globe, in ISS Chase the horizon above it;
-// - the fallback orbit over 20 years, and the age limit of element sets.
+// - the fallback orbit over 20 years, the age limit of element sets, and which orbit an ISS view flies.
 //
 // The references are tests/node/fixtures/iss-reference.mjs (tools/iss-reference.mjs). 5 km for the point
 // under the station and 9.5 km for the path are accuracy requirements; the other bounds are the measured worst case rounded outwards.
@@ -368,4 +368,32 @@ test("what is not an element set of a near-Earth orbit is not usable", () => {
     delete incomplete.argp;
     for (const elements of [null, undefined, 25544, "25544", {}, incomplete, Object.assign({}, LIVE, { n: 2 }), Object.assign({}, LIVE, { epochMs: NaN }), Object.assign({}, LIVE, { epochMs: 1n })])
         assert.equal(Iss.usableOrbit(elements, LIVE.epochMs), null);
+});
+
+test("element sets are the same when their values are", () => {
+    assert.equal(Iss.sameElements(LIVE, Object.assign({}, LIVE)), true);
+    assert.equal(Iss.sameElements(null, null), true);
+    assert.equal(Iss.sameElements(LIVE, null), false);
+    assert.equal(Iss.sameElements(null, LIVE), false);
+    for (const key of Object.keys(Iss.FALLBACK_ELEMENTS))
+        assert.equal(Iss.sameElements(LIVE, Object.assign({}, LIVE, { [key]: LIVE[key] + 1 })), false, key);
+});
+
+test("an ISS view flies the live orbit while it has a position, else the fallback orbit once it gives up", () => {
+    const live = initOrbit(LIVE), decays = initOrbit(Object.assign({}, LIVE, { bstar: LIVE.bstar * 100 }));
+    const late = LIVE.epochMs + 300 * DAY;
+    assert.notEqual(Iss.stationAt(decays, LIVE.epochMs), null);
+    assert.equal(Iss.stationAt(decays, late), null);
+    for (const giveUp of [false, true]) {
+        const flown = Iss.viewOrbit(live, giveUp, LIVE.epochMs);
+        assert.equal(flown.orbit, live, "the same object");
+        assert.equal(flown.live, true);
+        assert.equal(Iss.viewOrbit(decays, giveUp, LIVE.epochMs).live, true);
+    }
+    for (const [orbit, time] of [[null, LIVE.epochMs], [decays, late]]) {
+        assert.equal(Iss.viewOrbit(orbit, false, time), null, "wait");
+        const flown = Iss.viewOrbit(orbit, true, time);
+        assert.equal(flown.orbit, Iss.FALLBACK_ORBIT);
+        assert.equal(flown.live, false);
+    }
 });

@@ -61,17 +61,22 @@ body on its own item ([Other bodies](#other-bodies)).
   while the space station is to be shown, which loads `IssLayer { objectName: "issLayer" }` with the
   `ShaderEffect`s `"issPath"` and `"issMarker"` and the `Text` `"issLabel"`
   ([The space station's marker, label and path](#the-space-stations-marker-label-and-path));
+- `Loader { objectName: "issModelLoader" }` above it, active in the two [ISS views](camera.md#the-iss-views),
+  which loads `IssModel { objectName: "issModel" }`, the station itself, in a multisampled layer
+  ([The space station's model](#the-space-stations-model)); shown with the globe. So the picture's order in Above
+  the ISS is ground, sky, path, station;
 - `ShaderEffect { objectName: "bodyEffect" }` above the night sky, with `blending: true`, which draws
   another body, its halo and Saturn's rings; hidden while the Earth is shown
   ([Other bodies](#other-bodies)).
 
 The globe needs no mesh: `earthEffect` is a plain quad. The star field, the constellation figures and
-the space station's path use a `GridMesh` each. `EarthView` has no item with a depth buffer, multisampling, a
-`ShaderEffectSource` or a `layer`: everything is drawn straight into the window. The one part of the package
-that needs them is [the space station's model](#the-space-stations-model), a mesh in a multisampled `layer`
-with a depth buffer; no view creates it. The globe's effect is visible only when all three textures are loaded (`Image.Ready`), the cloud
+the space station's path use a `GridMesh` each. Outside the ISS views `EarthView` has no item with a depth
+buffer, multisampling, a `ShaderEffectSource` or a `layer`: everything is drawn straight into the window. The one
+item that needs them is [the space station's model](#the-space-stations-model), a mesh in a multisampled `layer`
+with a depth buffer, which exists only in the ISS views. The globe's effect is visible only when all three textures are loaded (`Image.Ready`), the cloud
 layer has been complete (a cloud map is shown, or the cloud mode is `off`) once since the start and
-again since the last return to the Earth from another body, and the globe is on screen; until then the
+again since the last return to the Earth from another body, the camera has been set for the Earth since that
+return (an [ISS view](camera.md#the-iss-views) may first wait for its orbit), and the globe is on screen; until then the
 item shows only its black background, so no half-shaded globe and no globe without its clouds ever
 appears. The cloud condition is latched (`CloudLayer.readyOnce`), so a cloud mode change while the
 Earth is shown never hides the globe: the clouds of the new mode appear once their map is loaded.
@@ -1226,9 +1231,14 @@ is drawn over every Earth view and over Earth & Moon as Earth Now draws it (`web
 from [iss.md](iss.md), its elements from [iss-data.md](iss-data.md).
 
 **When it exists.** Each scheduler update takes the orbit to show, after it has committed new elements:
-`iss.mjs` `usableOrbit(issElements, timeMs)` while `iss` is on, the Earth is the body drawn and the
+the one of `issElements` while `iss` is on, the Earth is the body drawn and the
 globe's maps are loaded (`texturesReady`), otherwise `null`. Elements more than 14 days from the instant
-give `null` too, and `issWanted` alone draws nothing. `issLayerLoader` holds `IssLayer.qml` only while
+give `null` too (`iss.mjs` `orbitInAge`), and `issWanted` alone draws nothing. The orbit is made once per set of
+elements, and everything that is drawn or computed from it shares the object.
+
+**In the [ISS views](camera.md#the-iss-views)** the model stands for the marker and the label. `issChase` has no
+`IssLayer`. In `issAbove` it has the orbit the view flies, live or fallback, whatever `iss` says, and draws only
+the path (`markerOn` false, no taken boxes). `issLayerLoader` holds `IssLayer.qml` only while
 there is an orbit; without one no item, mesh, text or texture of it exists. The item draws above the
 night sky and the Earth & Moon view's Moon, and below the [info line](pacing.md#info-line).
 
@@ -1281,8 +1291,9 @@ host at a load average of 4).
 ## The space station's model
 
 `IssModel.qml` draws the station itself for the two [ISS views](iss.md#cameras): NASA's model as a mesh of
-10847 triangles, with solar arrays that face the Sun and the light of its place on the orbit. No view creates
-the item; it is ready for the ISS views. How NASA's file becomes the mesh is in
+10847 triangles, with solar arrays that face the Sun and the light of its place on the orbit. `EarthView`'s
+`issModelLoader` creates the item with the update that shows such a view, but not while a 4096×2048 cloud map is held
+at the start of that update ([clouds.md](clouds.md#the-iss-views)), and destroys it on leaving. How NASA's file becomes the mesh is in
 [development.md](development.md#the-stations-model), what the model shows in [iss.md](iss.md#the-model).
 
 **The table.** The triangles are in a picture, `contents/textures/iss-model.png`: 2048 texels wide, 170 triangles
@@ -1319,7 +1330,7 @@ ground, and a soft one from the camera's side. The Sun's share is `sunlit` at th
 the 20 s in which it crosses the soft edge of the Earth's shadow. In the shadow the last three keep it a dim shape.
 The station casts no shadow on itself.
 
-**When it changes.** `IssModel.update()` is the only place that changes what is drawn; the owner calls it on
+**When it changes.** `IssModel.update()` is the only place that changes what is drawn; `EarthView` calls it on
 each `RedrawScheduler.frameRequested`, after it has set `orbit`, `timeMs`, `view` and `devicePixelRatio`, and asks for
 one update on `loaded()`. A change inside a layer costs a second frame of the window: the layer is drawn, and it
 marks the window dirty again. So an update draws a new pose of the arrays and the light only
@@ -1706,7 +1717,8 @@ quality 86 with 4:2:0 chroma subsampling, metadata stripped:
 
 Together the nine files are 6144971 bytes.
 
-The mesh of [the space station's model](#the-space-stations-model) is a data texture too. No view loads it:
+The mesh of [the space station's model](#the-space-stations-model) is a data texture too, loaded in the two ISS
+views:
 
 | File | Bytes | Pixels | Source and derivation |
 |---|---|---|---|
@@ -2058,8 +2070,8 @@ The largest total of the close views is within the 155 MB budget by 13354 bytes,
 within the 125 MB budget by 3.6 MB and Earth & Moon by 3.5 MB; the commit peak of the close views is above
 their budget with and without the station. The cloud swap peaks above are 0.02 MB higher.
 
-[The space station's model](#the-space-stations-model) adds, while its item exists and shows the station (no view
-creates it):
+[The space station's model](#the-space-stations-model) adds, while its item exists, that is in the two [ISS
+views](camera.md#the-iss-views):
 
 | Model item | Size | ISS Chase | Above the ISS |
 |---|---|---|---|
@@ -2078,11 +2090,30 @@ atlas's size. A second pose allocates nothing. Destroying the item frees the lay
 the table's texture goes with Qt's 30 s expiry timer of the pixmap cache. At device pixel ratios of 1.25 and 1.5 the
 layer has one texel per device pixel too.
 
-An ISS view holds the 2048×1024 cloud map ([decisions.md](decisions.md#iss)). With everything held that a view with
-that map can hold (121412040 bytes, above), the model brings the total to 144640956 bytes (144.6 MB) in ISS Chase,
-within the 155 MB budget of close views by 10.4 MB, and to 130673568 bytes (130.7 MB) in Above the ISS, 130688728 with
-the path's mesh, within it by 24.3 MB. The swap of two 2048×1024 cloud maps adds 11184812 bytes for a frame: 155.8 MB in
-ISS Chase, 0.8 MB above the budget.
+An ISS view holds the 2048×1024 cloud map ([clouds.md](clouds.md#the-iss-views)). Its largest total has the night
+sky with the Milky Way, the Moon and the constellations, an aurora grid and every dummy texture held (121412040
+bytes, above); the station's marker and label are not drawn there:
+
+| Case, per screen | ISS Chase | Above the ISS |
+|---|---|---|
+| Everything that a view with a 2048×1024 cloud map can hold | 121412040 | 121412040 |
+| The model | 23228916 | 9261528 |
+| The path's mesh | – | 15160 |
+| Largest total | 144640956 (144.6 MB) | 130688728 (130.7 MB) |
+| Below the 155 MB budget of close views by | 10359044 (10.4 MB) | 24311272 (24.3 MB) |
+| From a cloud swap to the next frame, 11184812 more | 155825768 (155.8 MB) | 141873540 (141.9 MB) |
+
+The totals are the same in 3840×2160 and 2160×3840. Measured with apitrace traces on llvmpipe of a view that had
+shown Mars, the Sun and the night sky's Moon before it entered each ISS view, in both orientations: the sum of every
+texture, renderbuffer and mesh above, with this section's figure for the glyphs and for the four dummy textures, which
+the traced path had freed, is exactly the largest total.
+
+The swap of two 2048×1024 cloud maps in ISS Chase is the one state above the budget, by 0.8 MB for one frame, once per
+new map (every three hours). Measured: the frame of the swap uploads the new map, and the next frame deletes the old.
+
+Entering from Close-up with a 4096×2048 map, measured: the frame that uploads the bundled map begins by deleting the
+4096×2048 one, and the model's layer, mesh and table come with the frame after it, so the large map and the model
+are not held together. Leaving frees the layer and the mesh with the next frame.
 
 **The texture atlas.** Qt Quick puts the picture of an `Image` into a texture atlas of the window when
 both of the picture's sides are below half the atlas's longer side, whether or not the `Image` has
@@ -2388,8 +2419,26 @@ The reference cases, at 960×540 and 540×960 with the shipped maps, the bundled
 | `iss-close-up` | Close-up, 2026-12-22 16:31 | the station above the horizon's top |
 | `iss-earth-moon` | Earth & Moon, 2026-12-30 02:02 | the small globe with the station and the half Moon |
 
-`tests/render/tst_issmodel.qml` asserts [the space station's model](#the-space-stations-model) alone on black: no
-view creates it, so the test calls its `update()` itself. The orbit is the element set of `tst_iss.qml`:
+`tests/render/tst_issviews.qml` asserts the two [ISS views](camera.md#the-iss-views) in 1920×1080 and 1080×1920
+frames on the uniform maps, at 2026-12-23 05:08 UTC on the elements of `tst_iss.qml`:
+
+- **The station:** the pixels that hiding the model changes lie inside the model's rectangle and around the
+  station's place projected with `camera.mjs`; their mean is 9.1 pixels from it in ISS Chase and 11.4 in Above the ISS,
+  where the bound is a tenth of the picture's width (45 and 28 pixels).
+- **The path:** in ISS Chase `issPath` changes no pixel. In Above the ISS every pixel it changes lies within 3
+  pixels of the projected path, and none where the model is opaque, although 1120 of these pixels lie on the path.
+- **No marker, no label:** with the path off, `iss` changes no pixel in either view.
+
+Its reference cases, at 960×540 and 540×960 with the shipped maps, the bundled clouds and the night sky on:
+
+| Case | View, instant (UTC) | Shows |
+|---|---|---|
+| `iss-chase-day` | ISS Chase, 2026-12-23 05:08 | the station in the Sun over India, the horizon ahead |
+| `iss-chase-shadow` | ISS Chase, 2026-12-23 06:12 | the station in the Earth's shadow at night, off the coast of Florida |
+| `iss-above-day` | Above the ISS, 2026-12-23 05:08 | the station and its path over India |
+
+`tests/render/tst_issmodel.qml` asserts [the space station's model](#the-space-stations-model) alone on black,
+without an `EarthView`, so the test calls its `update()` itself. The orbit is the element set of `tst_iss.qml`:
 
 - **Depth:** of two overlapping triangles, 10 m apart, the nearer one covers the farther one in both orders of the
   table; wound the other way it is not drawn and the farther one is seen.

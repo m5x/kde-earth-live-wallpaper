@@ -18,7 +18,8 @@
 //
 // The Earth & Moon view (earthmoon.mjs) places its own camera. Its camera enters as
 // parameters: paramsFromBasis() is the inverse of cameraBasis() and frameGeometry(), so the
-// globe shader, the night sky and the pacing terms work in that view unchanged.
+// globe shader, the night sky and the pacing terms work in that view unchanged. The two ISS
+// views (iss.mjs) place theirs in the same way; placesOwnCamera() names all three.
 //
 // The file is an ECMAScript module that Node imports natively and QML imports with
 // `import "camera.mjs" as Camera`. No top-level await, no `import.meta`.
@@ -76,6 +77,21 @@ export function viewPreset(id) {
  * in VIEWS: viewPreset(EARTH_MOON_VIEW) is the wholeEarth preset.
  */
 export const EARTH_MOON_VIEW = "earthMoon";
+
+/**
+ * The ids of the two ISS views, ISS Chase and Above the ISS. They place their own cameras, which fly
+ * with the space station (iss.mjs issViewParams), and have no entry in VIEWS: viewPreset() of both is
+ * the wholeEarth preset.
+ */
+export const ISS_VIEW_IDS = freeze(["issChase", "issAbove"]);
+
+/**
+ * True for the views that place their own camera (EARTH_MOON_VIEW and ISS_VIEW_IDS), which the place,
+ * the motion and the camera parameters do not move; false for every other value.
+ */
+export function placesOwnCamera(view) {
+    return view === EARTH_MOON_VIEW || ISS_VIEW_IDS.indexOf(view) >= 0;
+}
 
 // --- Vectors ------------------------------------------------------------------------
 

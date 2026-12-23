@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Headless pixel assertions of the International Space Station's model (IssModel.qml, shaders/issmodel.*)
-// alone on black, with a fixed element set and instant (build/package, see tools/build.sh). No view of the
-// wallpaper creates it, so the tests call its update() as an owner does on a scheduler update. Cases:
+// alone on black, with a fixed element set and instant (build/package, see tools/build.sh). No EarthView
+// owns it here, so the tests call its update() as EarthView does on a scheduler update. Cases:
 // (a) depth: of two overlapping triangles the nearer one is seen in both list orders, and one seen from
 //     behind is not drawn;
 // (b) shape: with every colour white, both views, 12 instants over one revolution and 12 on the fallback

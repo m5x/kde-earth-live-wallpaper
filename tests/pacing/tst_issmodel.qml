@@ -3,7 +3,7 @@
 // Xvfb (tools/pacing-test.sh). A change inside the model's layer costs the window a second frame, so a new
 // pose of the arrays and the light is drawn only after 2700 ms (ISS Chase) or 4700 ms (Above the ISS) of
 // clock time, or when the Sun's share on the station has changed by more than 0.02, and only in a
-// scheduler update (docs/decisions.md "ISS"). No view of the wallpaper creates the model: here it lies
+// scheduler update (docs/decisions.md "ISS"). The test owns the model: it lies
 // over an EarthView whose camera orbits so fast that it updates about 10 times a second, and is updated on
 // that view's RedrawScheduler.frameRequested as its owner will. Cases:
 // - both views over 10 s of the clock and more than 50 updates, however long they take: the poses are those

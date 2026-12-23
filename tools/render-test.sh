@@ -38,7 +38,10 @@
 # alone on black (which triangle hides which, its outline and the layer's rectangle in 24 poses, its light)
 # on tables this script writes into build/render/fixtures/ (tests/render/issmodel-fixture.mjs) and saves
 # one grab per view, in the Sun and in the Earth's shadow, as
-# build/render/iss-model-<view>-<light>-landscape.png. The script then compares every grab directly in
+# build/render/iss-model-<view>-<light>-landscape.png; tests/render/tst_issviews.qml asserts the two ISS
+# views (the station's place, the path only in issAbove and behind the station, no marker and no label) and
+# saves one grab per reference case and orientation as
+# build/render/iss-<chase|above>-<light>-<orientation>.png. The script then compares every grab directly in
 # build/render/ with tests/render/reference/<case>-<orientation>.png. The X screen is
 # 3840×3840 at 24 bits, large enough for the 4K frames in both orientations. The X server
 # picks its own free display, so runs in several worktrees at the same time do not share or

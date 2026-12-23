@@ -6,7 +6,8 @@
 // what the view wants (the live map for its zoom, whether it is in live mode and not paused)
 // and performs the requests the hub decides on: HEAD requests with XMLHttpRequest, map loads
 // through the back Image, and two single-shot timers (the next check, the request's time
-// limit). Nothing runs while the view is paused or in bundled or off mode. Time comes only
+// limit). An owner that may not hold the close views' 4096x2048 map (closeMapAllowed) gets it
+// released at once. Nothing runs while the view is paused or in bundled or off mode. Time comes only
 // from the scheduler's now(). See docs/clouds.md.
 import QtQuick
 import "clouds.mjs" as Clouds
@@ -25,6 +26,10 @@ Item {
     // Base URL of the live maps, and the view's zoom, which selects the resolution.
     property string baseUrl: Clouds.LIVE_BASE_URL
     property real zoom: 1
+    // Whether the live map of close views may be held. Becoming false releases one that is held or
+    // loading at once: the globe has no clouds until the bundled map, shown in its place, is ready. The
+    // owner first sets a zoom that is not close, or the released map would be asked for again.
+    property bool closeMapAllowed: true
     // Check offset within each window, ms (NaN = random), and the time limit of both request
     // kinds, real ms (NaN = clouds.mjs HEAD_TIMEOUT_MS and GET_TIMEOUT_MS). Tests set them.
     property real checkOffsetMs: NaN
@@ -47,6 +52,9 @@ Item {
     readonly property bool readyOnce: priv.readyOnce
     // True when a live map is shown (live mode); false while the bundled map stands in.
     readonly property bool liveShown: layer.effectiveMode === "live" && priv.frontKind === "live"
+    // True while one of the two images holds or loads the live map of close views.
+    readonly property bool closeMapHeld: priv.frontKind === "live" && layer.isCloseMap(priv.frontUrl)
+        || priv.backLoad !== null && priv.backLoad.kind === "live" && layer.isCloseMap(priv.backLoad.url)
     // Scheduler time of the last successful check of the view's live map; NaN before.
     readonly property real lastCheckMs: priv.lastCheckMs
     // Live mode and not paused: only then does the view take part in live-cloud checks.
@@ -230,6 +238,29 @@ Item {
         }
     }
 
+    // Whether url is a live map of close views.
+    function isCloseMap(url) {
+        return url.endsWith(Clouds.liveImageUrl("/", Clouds.RESOLUTION_CLOSE));
+    }
+
+    // Releases the live map of close views, held or loading, and shows the bundled map in place of a
+    // held one. Then the hub learns that this view holds no such map and decides by its usual rules when
+    // the map of the view's zoom is loaded.
+    function releaseCloseMap() {
+        if (layer.closeMapAllowed || !layer.closeMapHeld)
+            return;
+        if (priv.backLoad !== null && priv.backLoad.kind === "live" && layer.isCloseMap(priv.backLoad.url))
+            layer.dropLiveLoad();
+        if (priv.frontKind === "live" && layer.isCloseMap(priv.frontUrl)) {
+            priv.frontKind = "";
+            priv.frontUrl = "";
+            priv.frontEtag = "";
+            layer.front.source = "";
+            layer.showBundled();
+        }
+        layer.syncHub();
+    }
+
     // Re-entering live mode while a live map is still in front cancels a pending bundled load, so
     // the live map stays and the view rejoins the hub reporting it.
     function applyMode() {
@@ -367,6 +398,7 @@ Item {
     onEffectiveModeChanged: layer.applyMode()
     onActiveChanged: layer.syncHub()
     onLiveUrlChanged: { layer.syncHub(); layer.refreshState(); }
+    onCloseMapAllowedChanged: layer.releaseCloseMap()
     onBundledMapChanged: {
         if (!priv.started || layer.effectiveMode === "off" || priv.frontKind === "live")
             return;

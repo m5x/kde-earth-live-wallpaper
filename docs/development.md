@@ -99,8 +99,8 @@ end even when another one fails; the gate then exits non-zero with
 with `gate: PASS (<seconds>s)`. An interrupt or termination of the gate stops every running step
 together with everything it started (X servers, test runners, the loopback server): each step runs
 in its own process group, and the gate signals the groups. On this project's 16-CPU development host,
-with other work running on it, the gate measured 370 s; the render step (e) takes nearly all of it, and
-steps (h) and (i) 195 s and 234 s.
+with other work running on it, the gate measured 390 s; the render step (e) takes nearly all of it, and
+steps (h) and (i) 194 s and 220 s.
 
 A single step runs alone with its own command in the dev shell (for (b) to (d), the commands in the
 list above); every step but (c), (f) and (g) needs `build/package` from `tools/build.sh` first:
@@ -119,7 +119,8 @@ nix develop --command bash -c 'tools/build.sh && tools/readme-pictures.sh'  # (k
 The gate reads the working tree directly, including files not yet tracked by git, writes only below
 `build/`, and needs no network access once the dev shell is realised: the live-cloud and live Sun
 image tests talk only to a server on 127.0.0.1 that the gate starts itself, the settings test's one
-view in `live` mode starts paused and points its live maps at 127.0.0.1 before it runs, and every
+view in `live` mode starts paused and points its live maps at 127.0.0.1 before it runs, the cloud cases of
+`tests/pacing/tst_iss.qml` use the pacing run's loopback server, and every
 other view in the tests has its cloud mode set to `off` or `bundled`, so no test can reach the real
 cloud server. A bare `EarthView` has the Sun's live image off; every test that creates a
 `WallpaperView` pins `SunLiveImage: false` in its configuration or points `WallpaperView.sunImageUrl`
@@ -133,10 +134,12 @@ creates a `WallpaperView` pins `Auroras: false` in its configuration or points
 `WallpaperView.auroraUrl` at 127.0.0.1 (`tests/pacing/tst_wallpaperview.qml` and
 `tests/settings/tst_settingspage.qml` use the refused port `http://127.0.0.1:9/…`,
 `tests/clouds/tst_aurorawallpaper.qml` the loopback server). No test reaches `celestrak.org`: the orbit
-agent's Node tests use 127.0.0.1 URLs and answer them themselves, `EarthView`'s `iss` and `issWanted` are
-off by default and `WallpaperView` sets neither, and the views that turn them on have `issUrl` on the
-loopback server (`tests/clouds/tst_iss.qml`) or on a refused loopback port with `issElementsOverride` in
-place of a request (`tests/render/tst_iss.qml`, `tests/pacing/tst_issmarker.qml`).
+agent's Node tests use 127.0.0.1 URLs and answer them themselves, `EarthView`'s `iss` is off by default and
+`issWanted` outside the ISS views, `WallpaperView` sets neither and offers no ISS view, and the views that turn
+them on or are an ISS view have `issUrl` on the loopback server (`tests/clouds/tst_iss.qml`, cases of
+`tests/pacing/tst_iss.qml`) or on a refused loopback port, mostly with `issElementsOverride` in place of a request
+(`tests/render/tst_iss.qml`, `tests/render/tst_issviews.qml`, `tests/pacing/tst_issmarker.qml`,
+`tests/pacing/tst_iss.qml`).
 
 `nix flake check` runs the same `tools/verify.sh` in the Nix build sandbox (`checks.gate`, whose
 output holds the gate log) and also builds the package (`checks.package`). Unlike the dev shell
@@ -376,6 +379,12 @@ KI18n's library ([Settings page](#settings-page)). Its scenarios are listed in
 [renderer.md](renderer.md#render-tests); its reference cases save
 `build/render/iss-<case>-<orientation>.png` at 960×540 and 540×960, compared like the others.
 
+`tests/render/tst_issviews.qml` asserts the two ISS views in the same window, with the same elements and the same
+refused `issUrl`. It hides the model through `issModelLoader`, computes the path's curve itself, and tells the
+model's opaque pixels by a black and a white rectangle put between the globe and the model. Its scenarios are listed
+in [renderer.md](renderer.md#render-tests); its reference cases save `build/render/iss-chase-<light>-<orientation>.png`
+and `build/render/iss-above-day-<orientation>.png` at 960×540 and 540×960, compared like the others.
+
 `tests/render/tst_issmodel.qml` asserts the station's model, `IssModel.qml` of the assembled package on a black
 rectangle, without an `EarthView`. `tests/render/issmodel-fixture.mjs` writes its fixtures into
 `build/render/fixtures/`: tables of two overlapping triangles in both orders and with the nearer one wound the other
@@ -456,7 +465,7 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tests/node/pacing.sky.test.mjs` its sky section ([pacing.md](pacing.md#sky-motion)) and
   `tests/node/pacing.bodies.test.mjs` its bodies section ([pacing.md](pacing.md#other-bodies)) and
   `tests/node/pacing.sun.test.mjs` its Sun section ([pacing.md](pacing.md#the-sun)) and
-  `tests/node/pacing.iss.test.mjs` its ISS section ([pacing.md](pacing.md#the-iss-markers-term)) (gate step (f)); `tests/node/bodylook.test.mjs` tests `package/contents/ui/bodylook.mjs` against
+  `tests/node/pacing.iss.test.mjs` its two ISS sections ([pacing.md](pacing.md#the-iss-markers-term)) (gate step (f)); `tests/node/bodylook.test.mjs` tests `package/contents/ui/bodylook.mjs` against
   upstream's `planets.js` and `main.swift`.
 - `tools/pacing-test.sh` (gate step (h)) generates its fixtures in `build/pacing/fixtures/` (the
   grey day map, the black night map and the flat normal-specular map of the render tests;
@@ -476,12 +485,13 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tests/render/aurora-fixtures.mjs`, `aurora/aurora-strong.bmp`, a copy of it shared by the rate cases
   of `tst_aurora.qml`, and `aurora/aurora-grid-0.bmp` to `aurora-grid-6.bmp`, copies of the strong
   grid, `grid-a.bmp`, `grid-b.bmp` and `grid-empty.bmp`, each loaded by one case of `tst_aurora.qml`
-  only, the mapping named in the script). When `tests/pacing/tst_aurora.qml` is among the files, it
-  also unsets the proxy variables, starts the loopback server `tests/clouds/server.mjs` on 127.0.0.1
+  only, the mapping named in the script; and there `map1.jpg`, the live-cloud tests' stand-in map, for
+  `tst_iss.qml`, which also takes its body maps from `set-0/`). When `tests/pacing/tst_aurora.qml` or
+  `tests/pacing/tst_iss.qml` is among the files, it also unsets the proxy variables, starts the loopback server `tests/clouds/server.mjs` on 127.0.0.1
   over `build/pacing/fixtures/aurora/` (its log in `build/pacing/server.log`), writes its address to
   `build/pacing/server.mjs` for the test to import, stops it on every exit path, prints
-  `pacing-test: <n> aurora requests reached the loopback server` after the runs, and fails when a
-  request target with a URL fragment reached it; a run without that file starts no server. It then runs every
+  `pacing-test: <n> aurora, <n> cloud-map and <n> orbit requests reached the loopback server` after the runs, and
+  fails when a request target with a URL fragment reached it; a run without these files starts no server. It then runs every
   `tests/pacing/tst_*.qml` file at the same time, each in its own `qmltestrunner` in the render
   test's environment (xcb on its own `xvfb-run --auto-display` display, the OpenGL RHI, Mesa
   llvmpipe, checked with `glxinfo`), with the scene graph setup logged (`QSG_INFO=1`) and its own
@@ -570,9 +580,16 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   expects one update and one frame waits for both, however long they take, before the quiet window in which no
   more may come. The intervals with and without the station are compared; what an update of the layer and an
   evaluation of the term cost in Qt's JavaScript engine is only logged.
+- `tests/pacing/tst_iss.qml` tests the two ISS views ([pacing.md](pacing.md#tests)): their rates in real time, when
+  the ground's speed is evaluated, the cuts, the ignored entries, the pause, what is drawn, 60 changes of view, the
+  cloud map, the live and the fallback orbit, other bodies. Its elements come through `issElementsOverride` or, under a
+  prefix of the case's own, from the loopback server (`build/pacing/server.mjs`), which can leave a request unanswered
+  or hold its answer; the case without a server asks the refused port. Its live-cloud cases use the server too. Pausing
+  an `EarthView` may itself draw one frame, also outside the ISS views, so a paused window starts after a drain that follows the
+  pause. `cleanupTestCase` checks that every orbit and cloud-map request went to 127.0.0.1.
 - `tests/pacing/tst_issmodel.qml` tests when the station's model draws a new pose and how many frames that costs
-  ([pacing.md](pacing.md#tests)). No view creates the model, so the test puts an `IssModel` over an `EarthView`, sets
-  its instant and calls its `update()` on `redrawScheduler`'s `frameRequested`. The view orbits at a speed that gives
+  ([pacing.md](pacing.md#tests)). The test needs a model whose updates it controls, so it puts an `IssModel` over an
+  `EarthView`, sets its instant and calls its `update()` on `redrawScheduler`'s `frameRequested`. The view orbits at a speed that gives
   about 10 updates a second. The table loaded while paused is the shipped one under a URL with a query, another
   picture for Qt's pixmap cache. Every counted or zero-frame window starts after `drainFrames`. A run of the poses
   ends with an update after a span of the clock, and its expected number of poses follows from the updates recorded.
@@ -662,16 +679,18 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tst_eclipse.qml` and `tst_earthmoon.qml` `wallpaperConfig()`); the aurora cases of
   `tst_wallpaperview.qml` turn it on with `WallpaperView.auroraUrl` at `http://127.0.0.1:9/…`. Those
   files check in `cleanupTestCase` that the aurora agent made no request, or only to 127.0.0.1.
-- `iss` and `issWanted` (default false; the wallpaper sets neither) fetch the ISS's elements from
+- `iss` (default false) and `issWanted` (default: on in an ISS view; the wallpaper sets neither) fetch the ISS's elements from
   CelesTrak while the Earth is shown; `issUrl` (CelesTrak's URL by default), `issCheckOffsetMs` and
   `issRequestTimeoutMs` (NaN: the agent's random offset and its 30 s limit) are the request's test inputs,
   and `issElementsOverride` (default `null`) gives the view elements, an object with the fields of
   `parseCsv`, in place of a request. The read-only `issElements` changes only with the scheduler's updates
-  ([iss-data.md](iss-data.md#tests)). Every test view that turns `iss` or `issWanted` on points `issUrl` at
-  127.0.0.1 or sets `issElementsOverride`; `tests/pacing/tst_wallpaperview.qml` checks in
+  ([iss-data.md](iss-data.md#tests)). Every test view that turns `iss` or `issWanted` on or has the `view` `issChase` or
+  `issAbove` points `issUrl` at 127.0.0.1 or sets `issElementsOverride`; `tests/pacing/tst_wallpaperview.qml` checks in
   `cleanupTestCase` that the wallpaper made no orbit request. With `iss` on and usable elements the view
   draws the station's marker, label and path, and the marker's motion enters the redraw interval; helpers
-  that assert the globe's own rates leave `iss` at its default. `issPath` (default `true`) switches the
+  that assert the globe's own rates leave `iss` at its default. The read-only `issView`, `shownIssView` and `issLive`
+  tell the ISS view chosen, the one drawn, and whether it flies live elements; `issWaitTimer`, `issModelLoader` and
+  `issModel` are its parts by object name. `issPath` (default `true`) switches the
   path alone. Two inputs of the parts, found by object name, stand in for another device pixel ratio:
   `sizeScale` of `issLayer` (device pixels per logical pixel of what is drawn) and `issPixelScale` of
   `redrawScheduler` (of the marker's step); both are the device pixel ratio unless a test sets them.
@@ -1223,8 +1242,8 @@ nix build --inputs-from . nixpkgs#apitrace -o .scratch/apitrace
    `glTexSubImage2D` calls of the pictures' sizes; a `glCopyTexSubImage2D` is a `ShaderEffect` taking its
    copy of a picture out of it. `glViewport` confirms the window's size.
 
-For the station's model put an `IssModel` over the `EarthView` in the test, call its `update()` once its table is
-`ready`, and trace a run without it too. Its picture is the 2048 texels wide one-level texture; its layer is
+The station's model is there in the views `issChase` and `issAbove` (`issElementsOverride` set, `issUrl` on a
+refused loopback port), after `issModel.shown`. Its picture is the 2048 texels wide one-level texture; its layer is
 a one-level texture of the layer's size and two multisampled buffers, `glRenderbufferStorageMultisample` with
 `samples = 4` (`GL_RGBA8` and `GL_DEPTH24_STENCIL8`, both 4 bytes a sample); its mesh is in two `glBufferData` calls.
 What is freed is in `glDeleteTextures`, `glDeleteRenderbuffers` and `glDeleteBuffers`.
@@ -2026,7 +2045,7 @@ Station is, how the two ISS views see it and when it can be seen from the ground
 frames, the accuracy and the age limits are in [iss.md](iss.md). Outside the three the request agent
 `issorbit.mjs` ([iss-data.md](iss-data.md)) imports `sgp4.mjs`, and `EarthView.qml`, `IssLayer.qml`
 ([renderer.md](renderer.md#the-space-stations-marker-label-and-path)), `IssModel.qml`
-([renderer.md](renderer.md#the-space-stations-model)) and `pacing.mjs`
+([renderer.md](renderer.md#the-space-stations-model)), `RedrawScheduler.qml` and `pacing.mjs`
 ([pacing.md](pacing.md#the-iss-markers-term)) import `iss.mjs`. They have the [module form](#module-form): `sgp4.mjs` imports nothing, `iss.mjs` imports
 `astronomy.mjs`, `camera.mjs` and `sgp4.mjs`, and `isspasses.mjs` imports `astronomy.mjs` and `iss.mjs`.
 Time arguments are as in the astronomy module ([Time argument](#time-argument)): a `Date` or a finite
@@ -2078,9 +2097,12 @@ raan, ecc, argp, ma, n }`, angles in degrees, `n` in revolutions a day:
   - `modelRect(view, box, width, height, devicePixelRatio)`: the layer's rectangle `{ x, y, width, height }` in an
     item; `box` is the view's `MODEL_BOX` of the data module.
 - `FALLBACK_ELEMENTS` and `FALLBACK_ORBIT`.
-- `MAX_ELEMENTS_AGE_MS` (14 days) and `usableOrbit(elements, now)`: `initOrbit(elements)`, or `null` when
-  the epoch is farther than that from `now` on either side or the elements are not usable. Bad elements
-  never throw.
+- `orbitOf(elements)`: `initOrbit(elements)`, or `null` when the elements are not usable; `MAX_ELEMENTS_AGE_MS` (14
+  days) and `orbitInAge(orbit, now)`: whether the epoch is at most that far from `now` on either side;
+  `usableOrbit(elements, now)`: both at once. Bad elements never throw. `sameElements(a, b)`: whether two sets have
+  the same values.
+- `viewOrbit(liveOrbit, giveUp, time)`: the orbit an ISS view flies, `{ orbit, live }`, or `null` for waiting
+  ([iss.md](iss.md#fallback-orbit)).
 
 `../data/iss-model.mjs`, generated ([The station's model](#the-stations-model)), describes the mesh: `TRIANGLES`,
 `TABLE_WIDTH`, `TABLE_HEIGHT`, `TRIANGLES_PER_ROW`, `COORDINATE_RANGE`, `WINGS` (`{ id, side, x, y, z, cells }`: the
@@ -2139,7 +2161,8 @@ largest terms of the nutation).
   velocities, the shadow, the globe in front of the station, the marker's place and when it is shown (half
   a marker over each edge, behind the globe, behind the camera), the label's side and its place at the top
   and bottom edge, the path's curve within 9.5 km of the propagation at 420 places from 40 instants of a
-  day, both cameras over a day on both screens, the fallback orbit over 20 years, the age limit.
+  day, both cameras over a day on both screens, the fallback orbit over 20 years, the age limit, the choice of the
+  orbit an ISS view flies.
 - `tests/node/isspasses.test.mjs`: the reference passes (ends within 10 s, highest elevation within 1°); the
   first pass against a plain scan of every 5 s all over the Earth, in three seasons, for the station's orbit
   and for the lowest, highest and most eccentric orbits `parseCsv` accepts; a pass in progress, the end of
@@ -2154,7 +2177,8 @@ largest terms of the nutation).
   (gate step (g)).
 - `tests/node/pacing.iss.test.mjs`, `tests/pacing/tst_issmarker.qml` ([Pacing tests](#pacing-tests)) and
   `tests/render/tst_iss.qml` ([Headless rendering](#headless-rendering)): the marker's pacing, and marker,
-  label and path as drawn.
+  label and path as drawn. The first also tests the ISS views' term.
+- `tests/pacing/tst_iss.qml` and `tests/render/tst_issviews.qml` (the same sections): the two ISS views.
 - `tests/pacing/tst_issmodel.qml` and `tests/render/tst_issmodel.qml` (the same sections): when the model draws a new
   pose, and the model as drawn.
 

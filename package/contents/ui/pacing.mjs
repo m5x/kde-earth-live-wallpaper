@@ -4,7 +4,8 @@
 // picture can stand still before it moves one device pixel, how fast the sky moves against
 // the camera (the sky section), how fast the solar eclipse's shadow moves in the frame (the
 // eclipse section), how fast the Earth & Moon view's picture moves (the Earth & Moon section), how
-// fast the space station's marker moves in the frame (the ISS section), and when the view is paused. With another body shown instead of the Earth (EarthView.body), the
+// fast the space station's marker moves in the frame (the ISS section), how fast the ground moves in the
+// two ISS views (the section of the ISS views), and when the view is paused. With another body shown instead of the Earth (EarthView.body), the
 // motion and the sky terms use that body's rotation and sub-solar point (the bodies section); with
 // the Sun shown, the still camera has no motion term and the granulation's image speed enters the
 // one-pixel rule (the Sun section).
@@ -14,7 +15,8 @@
 // redrawIntervalWithSkyMs (with the Moon's day term while the Moon is in frame by day), and with
 // the eclipse on, with the shorter of that and eclipseIntervalMs. In the Earth & Moon view it
 // arms it with earthMoonIntervalMs (and the eclipse's term) instead. With an orbit of the ISS to show,
-// all of that is the base interval of issMarkerIntervalMs, which it arms the timer with.
+// all of that is the base interval of issMarkerIntervalMs, which it arms the timer with. In an ISS view
+// it arms it with issViewIntervalMs alone.
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006): desiredFps, targetLon and targetLat in the
@@ -37,15 +39,15 @@
 // Moon section) and BODY_IDS, bodyState and bodyRotationDegPerDay (the bodies section) from
 // ./astronomy.mjs, and
 // shadowGeometry and shadowContour from ./shadow.mjs (the eclipse section), and BAND_CYCLE_MS,
-// bodyLook and SUN_GRANULATION from ./bodylook.mjs (the band term, the Sun section), and markerAt and
-// placeShown from ./iss.mjs (the ISS section). No top-level
+// bodyLook and SUN_GRANULATION from ./bodylook.mjs (the band term, the Sun section), and markerAt,
+// placeShown, stationShown and issViewParams from ./iss.mjs (the ISS sections). No top-level
 // await, no `import.meta`.
 
 import { BODY_IDS, GMST_HOURS_PER_DAY, bodyRotationDegPerDay, bodyState, moonPositionEarthFixed } from "./astronomy.mjs";
 import { cameraBasis, frameGeometry, projectToScreen } from "./camera.mjs";
 import { BAND_CYCLE_MS, SUN_GRANULATION, bodyLook } from "./bodylook.mjs";
 import { shadowGeometry, shadowContour } from "./shadow.mjs";
-import { markerAt, placeShown } from "./iss.mjs";
+import { issViewParams, markerAt, placeShown, stationShown } from "./iss.mjs";
 
 // --- Constants ----------------------------------------------------------------------
 
@@ -917,6 +919,94 @@ export function issMarkerIntervalMs({ orbit, timeMs, cameraAt, pixelWidth, pixel
         orbit: orbit, timeMs: timeMs, cameraAt: cameraAt, pixelWidth: pixelWidth, pixelHeight: pixelHeight, pixelScale: pixelScale,
         baseMs: baseMs, maxFps: maxFps, timeScale: timeScale, rule: rule,
     }).intervalMs;
+}
+
+// --- The ISS views ---------------------------------------------------------------------
+// The camera of an ISS view (iss.mjs issViewParams) flies with the station, so the ground moves through
+// the picture all the time while the station stands still in it. The fastest point of the ground in the
+// frame enters the one-pixel rule. The stars, the Moon and an eclipse's shadow move slower than it and
+// add no term.
+
+/**
+ * The ISS views' pacing rule, the only place that holds it: the fastest point of the ground may move
+ * thresholdPx device pixels between two redraws. It is looked for among the points of the ground in a
+ * grid of columns × rows points of the frame, the first and the last of each on the frame's edges, and
+ * its speed is the distance its image moves over stepMs of simulated time. The scheduler evaluates the
+ * speed on entering a view, when the orbit or the size changes, and again after renewMs of clock time.
+ * Confirmed in docs/decisions.md, "ISS" and "Frame pacing".
+ */
+export const ISS_VIEW_PACING = Object.freeze({ thresholdPx: 1, stepMs: 1000, columns: 5, rows: 7, renewMs: 60000 });
+
+function checkIssViewRule(rule) {
+    if (rule === null || typeof rule !== "object")
+        throw new TypeError("rule must be an object { thresholdPx, stepMs, columns, rows }");
+    positive("rule.thresholdPx", rule.thresholdPx);
+    positive("rule.stepMs", rule.stepMs);
+    for (const name of ["columns", "rows"])
+        if (!Number.isInteger(rule[name]) || rule[name] < 2)
+            throw new TypeError("rule." + name + " must be a whole number of at least 2, got " + rule[name]);
+    return rule;
+}
+
+/**
+ * The image speed of the ground in an ISS view, device pixels per second of simulated time: the fastest
+ * of the ground points of rule's grid at timeMs, each projected with the view's camera at timeMs and
+ * rule.stepMs later. Rays that miss the globe count for nothing. view is a key of iss.mjs ISS_VIEWS
+ * (anything else throws RangeError), orbit is sgp4.mjs initOrbit(), pixelWidth and pixelHeight are the
+ * view's full size in device pixels. 0 when the orbit has no position at one of the two instants.
+ */
+export function issViewPxPerSec({ view, orbit, timeMs, pixelWidth, pixelHeight, rule = ISS_VIEW_PACING }) {
+    if (orbit === null || typeof orbit !== "object")
+        throw new TypeError("orbit must be an orbit of sgp4.mjs initOrbit()");
+    finite("timeMs", timeMs);
+    positive("pixelWidth", pixelWidth);
+    positive("pixelHeight", pixelHeight);
+    checkIssViewRule(rule);
+    const station = stationShown(orbit, timeMs), stationLater = stationShown(orbit, timeMs + rule.stepMs);
+    if (station === null || stationLater === null)
+        return 0;
+    const camera = issViewParams(view, station, pixelWidth, pixelHeight);
+    const cameraLater = issViewParams(view, stationLater, pixelWidth, pixelHeight);
+    const cam = cameraBasis(camera), frame = frameGeometry(camera, pixelWidth, pixelHeight), eye = cam.position;
+    let best = 0;
+    for (let j = 0; j < rule.rows; ++j) {
+        for (let i = 0; i < rule.columns; ++i) {
+            const x = pixelWidth * i / (rule.columns - 1), y = pixelHeight * j / (rule.rows - 1);
+            const a = (x - frame.centerX) / frame.focal, b = (frame.centerY - y) / frame.focal;
+            const d = {
+                x: cam.forward.x + a * cam.right.x + b * cam.up.x,
+                y: cam.forward.y + a * cam.right.y + b * cam.up.y,
+                z: cam.forward.z + a * cam.right.z + b * cam.up.z,
+            };
+            // The nearer intersection of eye + s · d with the unit sphere.
+            const dd = d.x * d.x + d.y * d.y + d.z * d.z, ed = eye.x * d.x + eye.y * d.y + eye.z * d.z;
+            const disc = ed * ed - dd * (eye.x * eye.x + eye.y * eye.y + eye.z * eye.z - 1);
+            const s = disc > 0 ? (-ed - Math.sqrt(disc)) / dd : 0;
+            if (!(s > 0))
+                continue;
+            const to = projectToScreen({ x: eye.x + s * d.x, y: eye.y + s * d.y, z: eye.z + s * d.z }, cameraLater, pixelWidth, pixelHeight);
+            if (to.inFront)
+                best = Math.max(best, Math.hypot(to.x - x, to.y - y));
+        }
+    }
+    return best / (rule.stepMs / 1000);
+}
+
+/**
+ * The redraw interval of an ISS view, real milliseconds: until the ground has moved rule.thresholdPx
+ * device pixels (issViewPxPerSec, times |timeScale|), clamped to [1000 / maxFps, maxIntervalMs];
+ * maxIntervalMs without motion and with a frozen clock. The other arguments as for issViewPxPerSec.
+ * Unrounded.
+ */
+export function issViewIntervalMs({ view, orbit, timeMs, pixelWidth, pixelHeight, maxFps, maxIntervalMs, timeScale = 1, rule = ISS_VIEW_PACING }) {
+    positive("maxFps", maxFps);
+    positive("maxIntervalMs", maxIntervalMs);
+    finite("timeScale", timeScale);
+    const pxPerRealSec = issViewPxPerSec({
+        view: view, orbit: orbit, timeMs: timeMs, pixelWidth: pixelWidth, pixelHeight: pixelHeight, rule: rule,
+    }) * Math.abs(timeScale);
+    const raw = pxPerRealSec > 0 ? 1000 * rule.thresholdPx / pxPerRealSec : Infinity;
+    return Math.min(maxIntervalMs, Math.max(1000 / maxFps, raw));
 }
 
 // --- Pause --------------------------------------------------------------------------

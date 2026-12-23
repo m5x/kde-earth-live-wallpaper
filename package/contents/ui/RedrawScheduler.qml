@@ -18,7 +18,14 @@
 // (earthMoon) the target is that view's own camera (earthmoon.mjs): the place, the view
 // parameters and the motion do not move it, a change of them posts no update, entering and leaving
 // the view is a cut (no flight), and the interval is the view's own (pacing.mjs
-// earthMoonIntervalMs, with the eclipse's term). With another body shown instead of the Earth
+// earthMoonIntervalMs, with the eclipse's term). The two ISS views (issView) place their own cameras in
+// the same way: the target is the view's camera (iss.mjs issViewParams) for the station on the orbit
+// issViewOrbit, and the interval is the time in which the ground's fastest point in the frame moves one
+// pixel (pacing.mjs issViewIntervalMs) and nothing else, evaluated on entering, when the orbit, the size,
+// the time scale or a limit changes, and after a minute of clock time. An update first emits
+// aboutToUpdate, in which the owner sets the body and the orbit this update shows; while an ISS view has
+// no orbit then, the update ends there (waiting): nothing is written, no frame is requested and the
+// timer stands still, so the picture before it stays until the owner asks for the next update. With another body shown instead of the Earth
 // (body), "sun" follows the body's sub-solar point and "fromEarth" (as seen from the Earth) its
 // sub-Earth point with the light-time (bodylook.mjs bodyStateForMotion), the one-pixel rule uses the
 // body's rotation, sub-solar and sub-Earth rates (pacing.mjs, the bodies section), the dark test
@@ -44,6 +51,7 @@ import "config.mjs" as Config
 import "flight.mjs" as Flight
 import "earthmoon.mjs" as EarthMoon
 import "bodylook.mjs" as BodyLook
+import "iss.mjs" as Iss
 
 Item {
     id: root
@@ -103,6 +111,15 @@ Item {
     // default and then without any effect.
     property bool earthMoon: false
 
+    // The ISS view shown (camera.mjs ISS_VIEW_IDS; "" for none) and the orbit it flies (sgp4.mjs
+    // initOrbit() with a position at the instant shown; null while there is none yet). While issView is
+    // set, the target camera is iss.mjs issViewParams for the station at the instant and the view's size;
+    // the place, the view parameters, the motion, the orbit speed and the sun offset do not move it and
+    // their changes post no update. A change of issView is a cut. A change of the orbit posts no update:
+    // the owner sets it in aboutToUpdate. "" (the default) is without any effect.
+    property string issView: ""
+    property var issViewOrbit: null
+
     // The body shown (config.mjs CONFIG_BODIES): "earth" (the default) or another body, whose
     // rotation and sub-solar point the motion and the pacing use (effectiveBody: unknown → earth),
     // or "sun", whose still camera turns nothing. A change is a cut with the next update.
@@ -140,6 +157,10 @@ Item {
     // minuteTicks is true; NaN otherwise.
     readonly property real minuteMs: priv.minuteMs
     readonly property var camera: priv.camera
+    // Emitted by every update once its instant timeMs is read and before the inputs and the target camera
+    // are: the owner sets here what the target depends on (the body drawn, the ISS view's orbit), so that
+    // the update shows it.
+    signal aboutToUpdate(real timeMs)
     // Emitted after every update: the view renders exactly one frame for it, also when
     // the values did not change.
     signal frameRequested()
@@ -195,6 +216,11 @@ Item {
     readonly property var targetCamera: priv.targetCamera
     // The earthMoon input as of the last update.
     readonly property bool earthMoonActive: priv.earthMoonActive
+    // The issView input as of the last update.
+    readonly property string shownIssView: priv.shownIssView
+    // The view places its own camera (the Earth & Moon view, an ISS view): the place, the view parameters
+    // and the motion do not move it.
+    readonly property bool ownCamera: root.earthMoon || root.issView !== ""
     // The Moon's day term: its image speed in device pixels per simulated second as of the last
     // update (skybodies.mjs moonImageSpeed; 0 when the term was not evaluated or the Moon is not in
     // frame and visible), and how often the term has been evaluated (only with the night sky on in
@@ -206,6 +232,8 @@ Item {
     // is not shown), and how often the term has been evaluated (only with an orbit and the Earth shown).
     readonly property real issPxPerSec: priv.issPxPerSec
     readonly property int issTermCount: priv.issTermCount
+    // How often the ground's speed has been evaluated for the interval of an ISS view.
+    readonly property int issViewTermCount: priv.issViewTermCount
 
     // --- Clock ----------------------------------------------------------------------------
 
@@ -269,8 +297,11 @@ Item {
 
     // The target camera at the instant timeMs: the motion's latitude (the place's, or the sub-Earth
     // point's in "fromEarth") and longitude and the view parameters, all made safe; in the Earth &
-    // Moon view its own camera for the instant and the view's size (earthmoon.mjs).
+    // Moon view its own camera for the instant and the view's size (earthmoon.mjs), and in an ISS view
+    // that view's (iss.mjs), which needs issViewOrbit.
     function targetAt(timeMs, safe) {
+        if (root.issView !== "")
+            return Iss.issViewParams(root.issView, Iss.stationShown(root.issViewOrbit, timeMs), root.pixelWidth, root.pixelHeight);
         if (root.earthMoon)
             return EarthMoon.earthMoonParams(timeMs, root.pixelWidth, root.pixelHeight);
         const state = root.motionState(timeMs);
@@ -303,12 +334,17 @@ Item {
     // the globe's, the sky's and the Moon's terms. With another body the eclipse's term does not
     // enter, and with the band animation on the shorter of the base and the band term
     // (pacing.mjs bandIntervalMs; Infinity for a body without a band flow). The ISS marker's term comes
-    // last, over the interval of all the others.
+    // last, over the interval of all the others. In an ISS view the ground's interval alone counts
+    // (issViewInterval).
     function computeInterval(safe) {
         const s = safe ? safe : root.inputs();
         priv.issPxPerSec = 0;
+        if (root.issView === "")
+            priv.issViewTerm = null;
         if (!(root.pixelWidth > 0 && root.pixelHeight > 0 && isFinite(root.pixelWidth) && isFinite(root.pixelHeight)))
             return s.maxIntervalMs;
+        if (root.issView !== "")
+            return root.issViewInterval(s);
         const others = root.intervalWithoutIss(s);
         if (root.issOrbit === null || root.otherBody || !isFinite(priv.timeMs) || priv.targetCamera === null)
             return others;
@@ -325,6 +361,35 @@ Item {
         });
         priv.issTermCount += 1;
         priv.issPxPerSec = term.pxPerSec;
+        return term.intervalMs;
+    }
+
+    // The interval of an ISS view (pacing.mjs issViewIntervalMs) for the update's instant. It hardly
+    // changes within a minute, so it is kept, and evaluated again only when what it depends on has changed
+    // or the clock is ISS_VIEW_PACING.renewMs away from the last evaluation. The frame rate is limited to
+    // the default maximum also where maxFps is higher ("Maximum quality").
+    function issViewInterval(s) {
+        priv.moonPxPerSec = 0;
+        const maxFps = Math.min(s.maxFps, Pacing.DEFAULT_MAX_FPS), held = priv.issViewTerm;
+        if (held !== null && held.view === root.issView && held.orbit === root.issViewOrbit
+                && held.pixelWidth === root.pixelWidth && held.pixelHeight === root.pixelHeight
+                && held.timeScale === priv.timeScale && held.maxFps === maxFps && held.maxIntervalMs === s.maxIntervalMs
+                && Math.abs(priv.timeMs - held.timeMs) < Pacing.ISS_VIEW_PACING.renewMs)
+            return held.intervalMs;
+        const term = {
+            view: root.issView,
+            orbit: root.issViewOrbit,
+            timeMs: priv.timeMs,
+            pixelWidth: root.pixelWidth,
+            pixelHeight: root.pixelHeight,
+            maxFps: maxFps,
+            maxIntervalMs: s.maxIntervalMs,
+            timeScale: priv.timeScale,
+            intervalMs: 0
+        };
+        term.intervalMs = Pacing.issViewIntervalMs(term);
+        priv.issViewTerm = term;
+        priv.issViewTermCount += 1;
         return term.intervalMs;
     }
 
@@ -441,16 +506,26 @@ Item {
     // interval), so the redraws keep the computed rate on average.
     // During a flight the camera is the flight's camera for the wall-clock time since the
     // flight started; the update at or after the settle instant shows the exact target and
-    // ends the flight. A pending cut (entering or leaving the Earth & Moon view, a change of the
-    // body) comes first: it cancels any pending or running flight and shows the target directly.
+    // ends the flight. A pending cut (entering or leaving the Earth & Moon view or an ISS view, a change
+    // of the body) comes first: it cancels any pending or running flight and shows the target directly.
+    // aboutToUpdate comes before everything that is read for the picture. An ISS view without an orbit
+    // after it waits: a pending cut stays for the update that finds one, and nothing else happens.
     function update(lateMs) {
         if (!priv.started || root.paused)
             return;
         const t = root.now();
         const realNow = Date.now();
+        root.aboutToUpdate(t);
+        if (root.issView !== "" && root.issViewOrbit === null) {
+            root.cancelFlight();
+            priv.boostUntilReal = 0;
+            redrawTimer.stop();
+            return;
+        }
         const safe = root.inputs();
         const target = root.targetAt(t, safe);
         priv.earthMoonActive = root.earthMoon;
+        priv.shownIssView = root.issView;
         if (priv.cutPending) {
             priv.cutPending = false;
             root.cancelFlight();
@@ -559,10 +634,10 @@ Item {
     // paused it is a plain redraw request (the next update shows the target: no flight at
     // start-up or on resume). Otherwise the flight starts with the next update, which is
     // posted like a boost(0); several changes in one event-loop turn make one flight to the
-    // final target. In the Earth & Moon view the target does not depend on these changes: no
-    // flight and no update.
+    // final target. In a view that places its own camera the target does not depend on these changes:
+    // no flight and no update.
     function requestFlight() {
-        if (root.earthMoon)
+        if (root.ownCamera)
             return;
         if (priv.started && !root.paused)
             priv.flightPending = true;
@@ -629,13 +704,20 @@ Item {
             priv.orbitBaseLon = root.cameraLon(t);
         priv.orbitOriginMs = t;
         priv.orbitSpeed = root.inputs().orbitSpeed;
-        if (!root.earthMoon)
+        if (!root.ownCamera)
             root.boost(0);
     }
     // Entering or leaving the Earth & Moon view: a cut with the next update (see update()), which
     // wins over a flight requested in the same event-loop turn; while paused, the resume update
     // makes it.
     onEarthMoonChanged: {
+        if (!priv.started)
+            return;
+        priv.cutPending = true;
+        root.boost(0);
+    }
+    // Entering, leaving and changing between the ISS views: a cut in the same way.
+    onIssViewChanged: {
         if (!priv.started)
             return;
         priv.cutPending = true;
@@ -725,6 +807,10 @@ Item {
         property int moonTermCount: 0
         property real issPxPerSec: 0
         property int issTermCount: 0
+        // The last evaluation of an ISS view's interval: its arguments and intervalMs; null outside the
+        // ISS views.
+        property var issViewTerm: null
+        property int issViewTermCount: 0
         // Camera flight: pending (starts with the next update), in progress, its offsets
         // from the target at its start, settle time (s), start, duration and end (real ms;
         // flightUntilReal 0 = the flight drives no boost).
@@ -736,10 +822,11 @@ Item {
         property real flightDurationMs: 0
         property real flightUntilReal: 0
         property var targetCamera: null
-        // A cut is pending (the earthMoon or the body input changed): the next update shows the
+        // A cut is pending (the earthMoon, the issView or the body input changed): the next update shows the
         // target without a flight.
         property bool cutPending: false
         property bool earthMoonActive: false
+        property string shownIssView: ""
         // Debug frame counter.
         property int framesInPeriod: 0
         property int updatesInPeriod: 0

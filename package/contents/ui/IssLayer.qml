@@ -3,7 +3,8 @@
 // isspath.frag: from 45 minutes back to 95 minutes ahead, hidden behind the globe), its marker
 // (shaders/issmarker.frag) and the label "ISS" beside the marker. The places come from iss.mjs for the
 // orbit, the instant and the camera shown. EarthView loads the item only while there is an orbit to show
-// (issLayerLoader), above the night sky and the Earth & Moon view's Moon. What it draws changes only in
+// (issLayerLoader), above the night sky and the Earth & Moon view's Moon. The view "Above the ISS" draws
+// the path alone (markerOn), under the station's model. What it draws changes only in
 // update(), which EarthView calls on each scheduler update: it owns no timer, animation, clock read or
 // change handler. Marker, label, line width and distances are logical pixels times sizeScale.
 // See docs/renderer.md "The space station's marker, label and path".
@@ -21,12 +22,13 @@ Item {
 
     // The orbit shown (sgp4.mjs initOrbit(), null for none), the instant (ms since the Unix epoch) and
     // the camera (camera.mjs parameters) of the update, the device pixels per item pixel, and whether
-    // the path is drawn.
+    // the path is drawn and the marker with its label (without them neither is computed).
     property var orbit: null
     property real timeMs: NaN
     property var cameraParams: null
     property real devicePixelRatio: 1
     property bool pathOn: true
+    property bool markerOn: true
     // Device pixels per logical pixel of what is drawn: the device pixel ratio; tests set it to stand in
     // for another ratio.
     property real sizeScale: issLayer.devicePixelRatio
@@ -45,7 +47,7 @@ Item {
         priv.dpr = dpr;
         priv.scale = issLayer.sizeScale > 0 ? issLayer.sizeScale / dpr : 1;
 
-        const marker = usable ? Iss.markerAt(issLayer.orbit, issLayer.timeMs, issLayer.cameraParams, issLayer.width, issLayer.height, priv.scale) : null;
+        const marker = usable && issLayer.markerOn ? Iss.markerAt(issLayer.orbit, issLayer.timeMs, issLayer.cameraParams, issLayer.width, issLayer.height, priv.scale) : null;
         priv.markerShown = marker !== null && marker.shown;
         priv.takenBoxes = priv.markerShown ? [issLayer.placeMarker(marker)] : [];
 

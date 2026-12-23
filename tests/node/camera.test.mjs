@@ -234,6 +234,19 @@ test("the Earth & Moon view has an id but no preset: its camera comes from earth
     assert.equal(camera.viewPreset(camera.EARTH_MOON_VIEW), camera.VIEWS.wholeEarth);
 });
 
+test("the ISS views have ids but no preset, and three views place their own camera", () => {
+    assert.deepEqual(camera.ISS_VIEW_IDS, ["issChase", "issAbove"]);
+    assert.ok(Object.isFrozen(camera.ISS_VIEW_IDS));
+    for (const id of camera.ISS_VIEW_IDS) {
+        assert.ok(!Object.prototype.hasOwnProperty.call(camera.VIEWS, id));
+        assert.equal(camera.viewPreset(id), camera.VIEWS.wholeEarth);
+    }
+    for (const id of ["earthMoon", "issChase", "issAbove"])
+        assert.equal(camera.placesOwnCamera(id), true, id);
+    for (const id of [...VIEW_IDS, "", "unknown", "toString", "__proto__", "length", null, undefined, 0, 1, NaN, ["issChase"], {}])
+        assert.equal(camera.placesOwnCamera(id), false, String(id));
+});
+
 test("paramsFromBasis inverts cameraBasis and frameGeometry, and rejects invalid bases", () => {
     for (const params of [paramsOf("closeUp", 50, 14), paramsOf("horizon", -20, 170, { heading: 135, tilt: -7 }),
         paramsOf("wholeEarth", 0, 0), paramsOf("farOut", 60, -60)]) {

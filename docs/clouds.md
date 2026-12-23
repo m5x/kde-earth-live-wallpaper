@@ -48,7 +48,8 @@ Read-only state for the user interface:
 - **Resolution:** `2048x1024`, and `4096x2048` for close views, those with `zoom` above 1.5
   (upstream's `cfg.zoom > 1.5`): of the built-in views, Close-up and Horizon. The Earth & Moon view
   uses the zoom of its own camera (about 0.3), so it shows the `2048x1024` map whatever the stored
-  fine-tuning says.
+  fine-tuning says. [The ISS views](#the-iss-views) show the `2048x1024` map too, although their cameras are
+  close.
 - **Size:** one HEAD request per resolution, made by hand outside the gate, returned
   `content-type: image/jpeg`, a strong quoted `ETag` that differs per resolution,
   `cache-control: public, max-age=7200, must-revalidate`, and `content-length` 408948 for
@@ -184,10 +185,27 @@ scheduler for one redraw (`boost(0)`), and the previous map's image source is cl
 The shader always samples a ready image, and the Earth is shown only once a cloud map is shown, at
 start-up and again after each return from another body, whose switch cleared the cloud map
 ([renderer.md](renderer.md#other-bodies), "The switch"); so, in the modes `live` and `bundled`, no
-frame draws the Earth without clouds. The one exception is a change from `off` to another mode while
-the Earth is shown: the globe stays shown, and its clouds appear once their map is loaded. A HEAD
-that finds the same ETag, a failure, a timer firing or a resolution change without a new map causes
-no redraw.
+frame draws the Earth without clouds. The exceptions are a change from `off` to another mode while
+the Earth is shown and [entering an ISS view](#the-iss-views) from a close view: the globe stays shown, and its
+clouds appear once their map is loaded. A HEAD that finds the same ETag, a failure, a timer firing or a
+resolution change without a new map causes no redraw.
+
+### The ISS views
+
+The two [ISS views](camera.md#the-iss-views) are close views (zoom about 3.05 and 2.59) that hold the
+`2048x1024` map, because the station's model takes GPU memory that the `4096x2048` map would need
+([renderer.md](renderer.md#textures)). `EarthView` gives the cloud layer the zoom 1 there and sets its input
+`closeMapAllowed` to false.
+
+- **Entering with a `4096x2048` map** held or loading (`closeMapHeld`), the update that shows the view releases
+  it: a load is dropped, a map shown is cleared at once and the bundled map takes its place. The globe stays, but
+  has no clouds until the bundled map is loaded, 10 to 11 ms on the 16-CPU development host
+  (`tests/pacing/tst_iss.qml`, the shipped map). The station's model is created by the next update.
+- **The live `2048x1024` map** follows by the rules above: a check at once when this window had none for it
+  (rule 2), otherwise a reload (rule 3), because the view holds no live map any more.
+- **Entering with a `2048x1024` or the bundled map** changes nothing.
+- **Back in a close view** the `4096x2048` map is a newly wanted resolution: a check at once when this window
+  had none for it, otherwise the `2048x1024` map stays until the next scheduled check (rule 4).
 
 ### Clock rules
 
@@ -254,6 +272,10 @@ for `2048x1024` and 11.5 MB for `4096x2048`, plus at most one GET per switch bac
 - `tools/clouds-test.sh` (gate step (i)) runs `tests/clouds/tst_liveclouds.qml` against a loopback
   HTTP server (`tests/clouds/server.mjs`, bound to 127.0.0.1); see
   [development.md](development.md#live-cloud-tests). No test contacts the real server.
+- `tests/pacing/tst_iss.qml` (gate step (h)) checks the ISS views against the same server: only
+  `2048x1024` is requested from a start in such a view; a `4096x2048` map shown or loading is gone after the
+  entering update, the bundled and then the live `2048x1024` map follow after one check; back in Close-up the
+  `4096x2048` map comes with the next window's check.
 
 Test-only `EarthView` inputs, left at their defaults by the wallpaper:
 

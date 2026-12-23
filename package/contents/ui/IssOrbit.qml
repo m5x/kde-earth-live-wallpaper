@@ -9,7 +9,8 @@
 // XMLHttpRequest on the GUI thread (the answer is one row of text), with two single-shot timers (the
 // next request, the request's time limit). A request nobody active wants any more (pause, leave,
 // destruction) is aborted. Failures and time-outs are silent; the agent warns once when CelesTrak
-// refused twice and it asks no more. Elements set by hand (elementsOverride, a test input) replace the
+// refused twice and it asks no more. `failed` tells a view that needs an orbit that none is to be waited
+// for: its owner asks for an update when it changes. Elements set by hand (elementsOverride, a test input) replace the
 // agent. Time comes only from the scheduler's now(). See docs/iss-data.md.
 pragma ComponentBehavior: Bound
 
@@ -51,6 +52,9 @@ Item {
         && root.redrawScheduler !== null && !root.redrawScheduler.paused
     readonly property bool checkTimerRunning: checkTimer.running
     readonly property bool requestTimerRunning: requestTimer.running
+    // Joined (wanted, no override) without any elements after a failure or a refusal: elements may come
+    // much later or never. A change posts no update by itself.
+    readonly property bool failed: priv.failed
 
     // The committed elements are to change: the view asks for one update, which calls commit().
     signal shownChanged()
@@ -86,6 +90,7 @@ Item {
         property var xhr: null
         property int timerSeq: 0
         property real lastCheckMs: NaN
+        property bool failed: false
     }
 
     // The callbacks the agent calls (issorbit.mjs createAgent).
@@ -198,6 +203,8 @@ Item {
 
     function refreshState() {
         priv.lastCheckMs = OrbitAgent.sharedAgent.lastSuccessMs(root.url);
+        const state = root.wanted && root.elementsOverride === null ? OrbitAgent.sharedAgent.state(root.url) : null;
+        priv.failed = state !== null && state.elements === null && (state.failures > 0 || state.refusals > 0);
     }
 
     function start() {

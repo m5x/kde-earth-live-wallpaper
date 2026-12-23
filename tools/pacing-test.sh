@@ -20,11 +20,12 @@
 # the aurora grids and OVATION files in build/pacing/fixtures/aurora/) and the info-line screenshots
 # to build/screenshots/.
 #
-# When tests/pacing/tst_aurora.qml runs, the script also starts the loopback server
-# tests/clouds/server.mjs (bound to 127.0.0.1 only, serving build/pacing/fixtures/aurora/; the
-# proxy variables unset), writes its address to build/pacing/server.mjs and its log to
-# build/pacing/server.log, stops it on exit, prints how many aurora requests reached it, and fails
-# when a request target with a URL fragment reached it. A run without that file starts no server.
+# When tests/pacing/tst_aurora.qml or tests/pacing/tst_iss.qml runs, the script also starts the
+# loopback server tests/clouds/server.mjs (bound to 127.0.0.1 only, serving
+# build/pacing/fixtures/aurora/, which also holds the live-cloud stand-in map1.jpg; the proxy variables
+# unset), writes its address to build/pacing/server.mjs and its log to build/pacing/server.log, stops
+# it on exit, prints how many aurora, cloud-map and orbit requests reached it, and fails when a request
+# target with a URL fragment reached it. A run without these files starts no server.
 #
 # Usage: tools/pacing-test.sh [tests/pacing/tst_<name>.qml ...]
 #   With no arguments every tests/pacing/tst_*.qml file runs; otherwise only the named files.
@@ -128,7 +129,10 @@ for n in "${!aurora_copies[@]}"; do
     cp "$aurora_dir/${aurora_copies[$n]}" "$aurora_dir/aurora-grid-$n.bmp"
 done
 
-# Map sets for tests/pacing/tst_bodies.qml: set-<n>/ holds the Earth's fixture maps, a grey cloud
+# The live-cloud stand-in of tools/clouds-test.sh, served to tests/pacing/tst_iss.qml.
+magick -size 64x32 gradient:white-black -colorspace Gray -strip -quality 90 "$aurora_dir/map1.jpg"
+
+# Map sets for tests/pacing/tst_bodies.qml (the body maps of set-0 also for tst_iss.qml): set-<n>/ holds the Earth's fixture maps, a grey cloud
 # map, a grey map per body and Saturn's white ring strip; each set is loaded by one case only, so
 # none of its maps is in Qt's pixmap cache when that case requests it.
 for n in 0 1 2 3 4 5 6 7 8 9; do
@@ -155,7 +159,8 @@ export QSG_INFO=1
 
 # The loopback server for tests/pacing/tst_aurora.qml (tests/clouds/server.mjs, bound to 127.0.0.1
 # only, serving the aurora fixtures; the stale forecast's removal needs a grid fetched through the
-# agent), started only when that file runs. Its address goes to build/pacing/server.mjs, its log
+# agent) and tests/pacing/tst_iss.qml (the orbit's requests and the live cloud map), started only when
+# one of them runs. Its address goes to build/pacing/server.mjs, its log
 # (every request line received) to build/pacing/server.log. It is stopped on exit, also on failure
 # and interrupt.
 server_pid=
@@ -172,11 +177,13 @@ trap stop_server EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-aurora_test=false
+server_test=false
 for file in "${files[@]}"; do
-    [ "$(basename "$file")" = tst_aurora.qml ] && aurora_test=true
+    case "$(basename "$file")" in
+        tst_aurora.qml | tst_iss.qml) server_test=true ;;
+    esac
 done
-if [ "$aurora_test" = true ]; then
+if [ "$server_test" = true ]; then
     # No proxy: the loopback server is reached directly.
     unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
     export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1
@@ -286,7 +293,9 @@ if [ -n "$server_pid" ]; then
         failed+=("server")
     fi
     aurora_requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/json/ovation_aurora_latest\.json' "$server_log" || true)
-    echo "pacing-test: $aurora_requests aurora requests reached the loopback server"
+    map_requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/images/' "$server_log" || true)
+    orbit_requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/NORAD/' "$server_log" || true)
+    echo "pacing-test: $aurora_requests aurora, $map_requests cloud-map and $orbit_requests orbit requests reached the loopback server"
     [ "${#failed[@]}" -eq 0 ] || echo "pacing-test: loopback server log: $server_log" >&2
 fi
 

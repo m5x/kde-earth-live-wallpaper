@@ -4,7 +4,8 @@
 // General), which may be absent, out of range or of the wrong type, into a validated view,
 // camera parameters, place, orbit speed and motion; and keeps the scheduler's camera inputs
 // inside the camera maths' domain. Every function is pure: no clock reads, no state.
-// See docs/camera.md.
+// Which views place their own camera, so that fine-tuning does not apply to them, is camera.mjs
+// placesOwnCamera. See docs/camera.md.
 //
 // The ranges of the fine-tuning values and of the orbit speed and the view rule (selecting a
 // view writes its camera values; Side View has a mirrored variant with the globe on the left)
@@ -17,7 +18,7 @@
 // `import "config.mjs" as Config`. No top-level await, no `import.meta`.
 
 import { BODY_IDS } from "./astronomy.mjs";
-import { VIEWS, viewPreset, EARTH_MOON_VIEW } from "./camera.mjs";
+import { VIEWS, viewPreset, EARTH_MOON_VIEW, placesOwnCamera } from "./camera.mjs";
 import { wrap180, DEFAULT_ORBIT_SPEED, motionsFor, DEFAULT_MOTION, DEFAULT_SUN_OFFSET, DEFAULT_MAX_FPS,
     MAXIMUM_QUALITY_FPS, DEFAULT_MAX_INTERVAL_MS } from "./pacing.mjs";
 import { BODY_PLACES, SUN, bodyLook, bodyPlace, firstPlace } from "./bodylook.mjs";
@@ -200,10 +201,10 @@ export function settingsFromValues(values) {
     const rawView = entry(values, "View");
     const view = typeof rawView === "string" && CONFIG_VIEWS.indexOf(rawView) >= 0 ? rawView : DEFAULT_VIEW;
     const viewId = view === "sideView" && entry(values, "SideViewLeft") === true ? "sideViewMirrored"
-        : view === EARTH_MOON_VIEW && body !== DEFAULT_BODY ? DEFAULT_VIEW : view;
+        : placesOwnCamera(view) && body !== DEFAULT_BODY ? DEFAULT_VIEW : view;
     const preset = viewPreset(viewId);
 
-    const fineTuned = view !== EARTH_MOON_VIEW && entry(values, "FineTuned") === true;
+    const fineTuned = !placesOwnCamera(view) && entry(values, "FineTuned") === true;
     const camera = {};
     for (const key of CAMERA_KEYS) {
         const stored = fineTuned ? toFiniteNumber(entry(values, CAMERA_ENTRIES[key])) : null;

@@ -12,6 +12,14 @@
 // - the redraws of a day for the views on both screens: the report lines "iss day ..." are the table of
 //   docs/pacing.md "The ISS marker's term";
 // - input checks and no clock read.
+// The ISS views' term (the section of the ISS views):
+// - the ground's speed against points projected here with the camera's own basis, and against a grid of
+//   41 × 41 points;
+// - a day of both views on three screens: the report lines "iss view ..." are the table of
+//   docs/pacing.md "The ISS views"; the stars are slower than the ground at every instant, and the speed
+//   hardly changes until it is evaluated again;
+// - the interval: one device pixel, the time scale, the clamps, a frozen clock, an orbit that ends;
+// - input checks and no clock read.
 //
 // The orbit is a real element set (tests/node/fixtures/iss-reference.mjs). Bounds of the day are the
 // report's figures rounded up at the printed precision.
@@ -21,7 +29,7 @@ import assert from "node:assert/strict";
 import * as pacing from "../../package/contents/ui/pacing.mjs";
 import * as Iss from "../../package/contents/ui/iss.mjs";
 import * as SkyBodies from "../../package/contents/ui/skybodies.mjs";
-import { VIEWS, cameraBasis, frameGeometry, paramsFromBasis } from "../../package/contents/ui/camera.mjs";
+import { ISS_VIEW_IDS, VIEWS, cameraBasis, frameGeometry, paramsFromBasis } from "../../package/contents/ui/camera.mjs";
 import { earthMoonParams } from "../../package/contents/ui/earthmoon.mjs";
 import { exposureAt } from "../../package/contents/ui/sky.mjs";
 import { subsolarOfDate } from "../../package/contents/ui/astronomy.mjs";
@@ -342,7 +350,7 @@ for (const view of ["wholeEarth", "closeUp", "horizon", "earthMoon"]) {
 
 // --- Inputs and clock -----------------------------------------------------------------------------------
 
-test("input checks", () => {
+test("input checks of the marker's term", () => {
     const [, w, h] = LANDSCAPE, cameraAt = cameraOf("wholeEarth", "fixed", w, h);
     const bad = (extra) => () => pacing.issMarkerIntervalMs(args(cameraAt, DAY_START, w, h, extra));
     assert.doesNotThrow(bad({}));
@@ -357,11 +365,9 @@ test("input checks", () => {
     assert.ok(Object.isFrozen(pacing.ISS_PACING));
 });
 
-test("no function of the section reads the clock", () => {
-    const [, w, h] = LANDSCAPE, cameraAt = cameraOf("wholeEarth", "fixed", w, h);
-    const hidden = find(cameraAt, w, h, DAY_START, 60000, false), shown = find(cameraAt, w, h, DAY_START, 60000);
-    const run = () => [hidden, shown].map((t) => pacing.issMarkerTerm(args(cameraAt, t, w, h)));
-    const expected = run(), RealDate = globalThis.Date, realNow = RealDate.now;
+/** What run() gives while every read of the clock throws. */
+function withoutClock(run) {
+    const RealDate = globalThis.Date, realNow = RealDate.now;
     class ClocklessDate extends RealDate {
         constructor(...a) {
             if (a.length === 0)
@@ -375,9 +381,160 @@ test("no function of the section reads the clock", () => {
     try {
         globalThis.Date = ClocklessDate;
         RealDate.now = ClocklessDate.now;
-        assert.deepEqual(run(), expected);
+        return run();
     } finally {
         globalThis.Date = RealDate;
         RealDate.now = realNow;
     }
+}
+
+test("no function of the marker's section reads the clock", () => {
+    const [, w, h] = LANDSCAPE, cameraAt = cameraOf("wholeEarth", "fixed", w, h);
+    const hidden = find(cameraAt, w, h, DAY_START, 60000, false), shown = find(cameraAt, w, h, DAY_START, 60000);
+    const run = () => [hidden, shown].map((t) => pacing.issMarkerTerm(args(cameraAt, t, w, h)));
+    assert.deepEqual(withoutClock(run), run());
+});
+
+// --- The ISS views ------------------------------------------------------------------------------------------
+
+const VIEW_RULE = pacing.ISS_VIEW_PACING, FULL_HD = ["1920×1080", 1920, 1080];
+const viewArgs = (view, t, w, h, extra) => Object.assign({ view: view, orbit: ORBIT, timeMs: t, pixelWidth: w, pixelHeight: h }, extra);
+const viewLimits = { maxFps: MAX_FPS, maxIntervalMs: MAX_INTERVAL_MS };
+
+/**
+ * How far the ground at the fraction (fx, fy) of the frame moves in a second, device pixels, computed with
+ * the cameras' bases alone; null where the frame shows no ground.
+ */
+function groundMoves(view, t, w, h, fx, fy) {
+    const at = (ms) => {
+        const params = Iss.issViewParams(view, Iss.stationShown(ORBIT, ms), w, h);
+        return { c: cameraBasis(params), f: frameGeometry(params, w, h) };
+    };
+    const from = at(t), to = at(t + 1000), axes = ["x", "y", "z"], dot3 = (a, b) => axes.reduce((sum, k) => sum + a[k] * b[k], 0);
+    const px = fx * w, py = fy * h, d = {};
+    for (const k of axes)
+        d[k] = from.f.focal * from.c.forward[k] + (px - from.f.centerX) * from.c.right[k] + (from.f.centerY - py) * from.c.up[k];
+    const size = Math.sqrt(dot3(d, d)), along = -dot3(from.c.position, d) / size, miss2 = dot3(from.c.position, from.c.position) - along * along;
+    if (along <= 0 || miss2 >= 1)
+        return null;
+    const reach = along - Math.sqrt(1 - miss2), v = {};
+    for (const k of axes)
+        v[k] = from.c.position[k] + reach * d[k] / size - to.c.position[k];
+    const depth = dot3(v, to.c.forward);
+    return Math.hypot(to.f.centerX + to.f.focal * dot3(v, to.c.right) / depth - px, to.f.centerY - to.f.focal * dot3(v, to.c.up) / depth - py);
+}
+
+test("the views of the pacing rule are the views iss.mjs has cameras for", () => {
+    assert.deepEqual([...ISS_VIEW_IDS], Object.keys(Iss.ISS_VIEWS));
+});
+
+/** The largest excess of the fastest point of a 41 × 41 grid over the rule's grid (measured, rounded up). */
+const FINE_GRID_EXCESS = { issChase: 0.00001, issAbove: 0.0035 };
+
+test("the ground's speed is that of the fastest of 5 × 7 points, and a fine grid finds hardly a faster one", (t) => {
+    for (const view of ISS_VIEW_IDS) {
+        let excess = 0, difference = 0;
+        for (const [, w, h] of [LANDSCAPE, PORTRAIT, FULL_HD]) {
+            for (let at = DAY_START; at < DAY_START + 93 * 60000; at += 7 * 60000 + 13000) {
+                const fastest = (columns, rows) => {
+                    let best = 0;
+                    for (let i = 0; i < columns; ++i)
+                        for (let j = 0; j < rows; ++j)
+                            best = Math.max(best, groundMoves(view, at, w, h, i / (columns - 1), j / (rows - 1)) || 0);
+                    return best;
+                };
+                const speed = pacing.issViewPxPerSec(viewArgs(view, at, w, h)), own = fastest(5, 7);
+                difference = Math.max(difference, Math.abs(speed / own - 1));
+                excess = Math.max(excess, fastest(41, 41) / speed - 1);
+            }
+        }
+        t.diagnostic(`${view}: difference from the computation here ${difference.toExponential(1)}, a 41 × 41 grid finds ${(100 * excess).toFixed(3)} % more`);
+        assert.ok(difference <= 1e-8, view + ": " + difference);
+        assert.ok(excess <= FINE_GRID_EXCESS[view], view + ": " + excess);
+    }
+});
+
+/** Bounds of the report below, rounded outwards: the ground's least and largest speed, px/s, and the largest change within a minute. */
+const VIEW_DAY_BOUNDS = {
+    "issChase landscape": [10.16, 10.94, 0.0036],
+    "issChase portrait": [17.65, 18.38, 0.0022],
+    "issChase 1920×1080": [5.07, 5.47, 0.0036],
+    "issAbove landscape": [7.02, 7.19, 0.0014],
+    "issAbove portrait": [7.03, 7.2, 0.0014],
+    "issAbove 1920×1080": [3.51, 3.6, 0.0014],
+};
+
+for (const view of ISS_VIEW_IDS) {
+    for (const [screen, w, h] of [LANDSCAPE, PORTRAIT, FULL_HD]) {
+        test(`iss view ${view} ${screen}`, () => {
+            const speedAt = (t) => pacing.issViewPxPerSec(viewArgs(view, t, w, h));
+            let least = Infinity, most = 0, stars = 0, ratio = 0, change = 0, updates = 0, n = 0;
+            let next = speedAt(DAY_START);
+            for (let at = DAY_START; at < DAY_START + DAY; at += VIEW_RULE.renewMs, ++n) {
+                const speed = next, cameraAt = (ms) => Iss.issViewParams(view, Iss.stationShown(ORBIT, ms), w, h);
+                next = speedAt(at + VIEW_RULE.renewMs);
+                const sky = pacing.skyPxPerSecBetween({ camera: cameraAt(at), cameraLater: cameraAt(at + 1000), stepMs: 1000, pixelWidth: w, pixelHeight: h });
+                least = Math.min(least, speed);
+                most = Math.max(most, speed);
+                stars = Math.max(stars, sky);
+                ratio = Math.max(ratio, sky / speed);
+                change = Math.max(change, Math.abs(next / speed - 1));
+                updates += 1000 / pacing.issViewIntervalMs(viewArgs(view, at, w, h, viewLimits));
+            }
+            console.log(`iss view ${view} ${screen}: the ground ${least.toFixed(2)} to ${most.toFixed(2)} px/s, ${(updates / n).toFixed(2)} updates a second in the mean, `
+                + `${(60 * updates / n).toFixed(0)} a minute; the stars up to ${stars.toFixed(2)} px/s, at most ${(100 * ratio).toFixed(0)} % of the ground; `
+                + `change within a minute up to ${(100 * change).toFixed(2)} %`);
+            assert.ok(ratio < 1, "the stars are slower than the ground: " + ratio);
+            const [low, high, worst] = VIEW_DAY_BOUNDS[view + " " + screen];
+            assert.ok(least >= low && most <= high, `${least} to ${most}`);
+            assert.ok(change <= worst, "change " + change);
+        });
+    }
+}
+
+test("an ISS view's interval: one device pixel, the time scale and the clamps", () => {
+    const at = DAY_START;
+    for (const view of ISS_VIEW_IDS) {
+        for (const [, w, h] of [LANDSCAPE, PORTRAIT]) {
+            const speed = pacing.issViewPxPerSec(viewArgs(view, at, w, h));
+            const interval = (extra) => pacing.issViewIntervalMs(viewArgs(view, at, w, h, Object.assign({}, viewLimits, extra)));
+            const near = (actual, expected) => assert.ok(Math.abs(actual / expected - 1) <= 1e-12, actual + " and " + expected);
+            near(interval(), 1000 / speed);
+            near(interval({ timeScale: 0.5 }), 2000 / speed);
+            near(interval({ timeScale: 1.25 }), 800 / speed);
+            assert.equal(interval({ timeScale: -1 }), interval());
+            near(interval({ rule: Object.assign({}, VIEW_RULE, { thresholdPx: 3 }) }), 3000 / speed);
+            assert.equal(interval({ timeScale: 0 }), MAX_INTERVAL_MS, "a frozen clock");
+            assert.equal(interval({ timeScale: 1e-9 }), MAX_INTERVAL_MS);
+            assert.equal(interval({ timeScale: 1e6 }), 1000 / MAX_FPS);
+            assert.equal(interval({ timeScale: 1e6, maxFps: 60 }), 1000 / 60);
+        }
+    }
+    const [, w, h] = LANDSCAPE, double = pacing.issViewIntervalMs(viewArgs("issAbove", at, w, h, Object.assign({ timeScale: 2 }, viewLimits)));
+    assert.ok(Math.abs(double * 2 / pacing.issViewIntervalMs(viewArgs("issAbove", at, w, h, viewLimits)) - 1) <= 1e-12);
+});
+
+test("an orbit that has ended gives an ISS view no motion", () => {
+    const orbit = initOrbit(Object.assign({}, SET, { bstar: SET.bstar * 100 })), late = SET.epochMs + 300 * DAY;
+    assert.equal(pacing.issViewPxPerSec(viewArgs("issChase", late, 3840, 2160, { orbit: orbit })), 0);
+    assert.equal(pacing.issViewIntervalMs(viewArgs("issChase", late, 3840, 2160, Object.assign({ orbit: orbit }, viewLimits))), MAX_INTERVAL_MS);
+});
+
+test("input checks of the ISS views' term", () => {
+    const bad = (extra) => () => pacing.issViewIntervalMs(viewArgs("issChase", DAY_START, 3840, 2160, Object.assign({}, viewLimits, extra)));
+    const rule = (extra) => ({ rule: Object.assign({}, VIEW_RULE, extra) });
+    assert.doesNotThrow(bad({}));
+    for (const extra of [{ orbit: null }, { orbit: undefined }, { timeMs: NaN }, { pixelWidth: "3840" }, { pixelHeight: NaN }, { maxFps: undefined },
+        { maxIntervalMs: NaN }, { timeScale: NaN }, { rule: null }, rule({ thresholdPx: NaN }), rule({ columns: 1 }), rule({ rows: 6.5 })])
+        assert.throws(bad(extra), TypeError, JSON.stringify(extra));
+    for (const extra of [{ view: "wholeEarth" }, { view: "toString" }, { view: "" }, { pixelWidth: 0 }, { pixelHeight: -1 }, { maxFps: 0 },
+        { maxIntervalMs: 0 }, rule({ thresholdPx: 0 }), rule({ stepMs: 0 })])
+        assert.throws(bad(extra), RangeError, JSON.stringify(extra));
+    assert.deepEqual(VIEW_RULE, { thresholdPx: 1, stepMs: 1000, columns: 5, rows: 7, renewMs: 60000 });
+    assert.ok(Object.isFrozen(VIEW_RULE));
+});
+
+test("the ISS views' term reads no clock", () => {
+    const run = () => ISS_VIEW_IDS.map((view) => pacing.issViewIntervalMs(viewArgs(view, DAY_START, 3840, 2160, viewLimits)));
+    assert.deepEqual(withoutClock(run), run());
 });

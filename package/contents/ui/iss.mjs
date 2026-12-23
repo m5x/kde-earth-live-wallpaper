@@ -3,7 +3,8 @@
 // The International Space Station in Earth Live's frames: where it is at an instant, where it stands
 // over the globe's maps, whether the Sun lights it and the globe hides it, where its marker, its label
 // and its path stand in a picture, the cameras of the two ISS views, the joints, the light and the
-// camera of the station's model, the orbit flown without live data, and how old an element set may be.
+// camera of the station's model, the orbit flown without live data, how old an element set may be, and
+// which orbit an ISS view flies.
 //
 // Ported in parts from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006): at, update (the Earth's shadow) and frame in
@@ -423,21 +424,59 @@ export const FALLBACK_ORBIT = initOrbit(FALLBACK_ELEMENTS);
 export const MAX_ELEMENTS_AGE_MS = 14 * 86400000;
 
 /**
- * The orbit of an element set when it can be shown at the instant now: initOrbit(elements), or null
- * when the epoch is more than MAX_ELEMENTS_AGE_MS from now, before or after it, or when elements is
- * not an element set initOrbit accepts (null and undefined included).
+ * The orbit of an element set whatever its age: initOrbit(elements), or null when elements is not an
+ * element set initOrbit accepts (null and undefined included).
  */
-export function usableOrbit(elements, now) {
-    const ms = now instanceof Date ? now.getTime() : now;
-    if (typeof ms !== "number" || !Number.isFinite(ms))
-        throw new TypeError("iss: now must be a Date or a finite number of milliseconds since the Unix epoch");
-    let orbit;
+export function orbitOf(elements) {
     try {
-        orbit = initOrbit(elements);
+        return initOrbit(elements);
     } catch (error) {
         if (error instanceof RangeError)
             return null;
         throw error;
     }
-    return Math.abs(ms - orbit.epochMs) <= MAX_ELEMENTS_AGE_MS ? orbit : null;
+}
+
+/** The fields of an element set that initOrbit reads. */
+const ELEMENT_FIELDS = Object.freeze(Object.keys(FALLBACK_ELEMENTS));
+
+/**
+ * True for two element sets with the same values, and for null twice. A QML property may give a new
+ * object at every read of the same set, so sets are told apart by their values.
+ */
+export function sameElements(a, b) {
+    return a === b || (a !== null && b !== null && ELEMENT_FIELDS.every((name) => a[name] === b[name]));
+}
+
+/** The instant now in milliseconds since the Unix epoch, checked. */
+function instantOf(now) {
+    const ms = now instanceof Date ? now.getTime() : now;
+    if (typeof ms !== "number" || !Number.isFinite(ms))
+        throw new TypeError("iss: now must be a Date or a finite number of milliseconds since the Unix epoch");
+    return ms;
+}
+
+/** True while the orbit's epoch is at most MAX_ELEMENTS_AGE_MS from the instant now, before or after it. */
+export function orbitInAge(orbit, now) {
+    return Math.abs(instantOf(now) - orbit.epochMs) <= MAX_ELEMENTS_AGE_MS;
+}
+
+/**
+ * The orbit of an element set when it can be shown at the instant now: orbitOf(elements), or null when
+ * there is none or its epoch is too far from now (orbitInAge). A new object on every call.
+ */
+export function usableOrbit(elements, now) {
+    const ms = instantOf(now), orbit = orbitOf(elements);
+    return orbit !== null && orbitInAge(orbit, ms) ? orbit : null;
+}
+
+/**
+ * The orbit an ISS view flies at the instant: { orbit, live }. The live orbit (usableOrbit's, or null)
+ * while there is one with a position at the instant; otherwise FALLBACK_ORBIT once giveUp is true (no
+ * live orbit is to be waited for any more), and null, wait, while it is false.
+ */
+export function viewOrbit(liveOrbit, giveUp, time) {
+    if (liveOrbit !== null && stationAt(liveOrbit, time) !== null)
+        return { orbit: liveOrbit, live: true };
+    return giveUp ? { orbit: FALLBACK_ORBIT, live: false } : null;
 }

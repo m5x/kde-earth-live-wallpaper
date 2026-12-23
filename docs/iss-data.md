@@ -17,8 +17,9 @@ Two files implement it:
   request runs without a worker: the answer is one row of text.
 
 A view takes part while the Earth is the body shown, in every view of it, and `EarthView`'s `iss` or
-`issWanted` is on. Both are off by default and the wallpaper sets neither, so the installed wallpaper
-makes no request to CelesTrak and shows no station. With `iss` on, the view draws the station's marker,
+`issWanted` is on. `iss` is off by default; `issWanted` is on in the two [ISS views](camera.md#the-iss-views) and off
+otherwise, so an ISS view requests the orbit with `iss` off too. The wallpaper sets neither and offers no ISS view, so
+the installed wallpaper makes no request to CelesTrak and shows no station. With `iss` on, the view draws the station's marker,
 label and path from the elements ([renderer.md](renderer.md#the-space-stations-marker-label-and-path)).
 
 ## The file
@@ -118,19 +119,23 @@ life of the process, so leaving and returning, however often, adds no request.
 
 `EarthView.issElements` holds the committed elements (`parseCsv`'s fields), or `null`. When what is to be
 held differs from it, the item emits `shownChanged()` and the view calls `scheduler.boost(0)`; the update
-that follows calls `IssOrbit.commit()` in `onFrameRequested`, right after the body shown is latched, so
-everything else that update draws sees the same elements. So a new set
+that follows calls `IssOrbit.commit()` in `onAboutToUpdate`, right after the body shown is latched and before
+the target camera is computed ([pacing.md](pacing.md#scheduling)), so the camera of an ISS view and everything else
+of that update see the same elements. So a new set
 costs one update and one frame, and a check that finds the same or an older epoch, a failure, a refusal
-and a timer firing cost none. Switching `iss` off or showing another body releases the elements with the
+and a timer firing cost none. In an [ISS view](camera.md#the-iss-views) a first failure or refusal while no elements
+are held costs one update, which shows the fallback orbit: `IssOrbit.failed` is true from then until elements
+arrive. Switching `iss` off or showing another body releases the elements with the
 next update. Elements that arrive while the view is paused are committed by the resume's update.
 
-`issElements` is not filtered by age: whoever uses it goes through `iss.mjs` `usableOrbit`, which applies
-the limit of 14 days ([iss.md](iss.md#age-of-the-element-set)).
+`issElements` is not filtered by age: `EarthView` makes one orbit of each set (`iss.mjs` `orbitOf`) and draws it
+only while `orbitInAge` is true, the limit of 14 days ([iss.md](iss.md#age-of-the-element-set)).
 
 ### The lock screen and no network
 
 The lock screen's greeter refuses every non-local request of the engine. There, as without a network,
-each attempt ends with status 0 and is repeated silently after the pauses above; no elements are held.
+each attempt ends with status 0 and is repeated silently after the pauses above; no elements are held. An ISS
+view flies the [fallback orbit](iss.md#fallback-orbit) there.
 
 ### No disk cache
 
@@ -175,6 +180,9 @@ first retries come more than once a day; they reach nobody.
   request handed over when its view is destroyed, the stop after two refusals, redirects, a refused
   connection, a hung request, no request with `iss` off or another body, release and return, the check
   timer; every request goes to 127.0.0.1.
+- `tests/pacing/tst_iss.qml` (gate step (h), against the pacing run's loopback server): the ISS views request the
+  orbit with `iss` off, release it on leaving, and fly the fallback orbit after a failure, without an answer and with
+  too old elements.
 - `tests/pacing/tst_wallpaperview.qml` (gate step (h)): the wallpaper requests no orbit.
 - `EarthView`'s inputs for tests: `issUrl` (the file's URL), `issElementsOverride` (elements used instead
   of a request), `issCheckOffsetMs` (the offset within each window, NaN for the random one) and

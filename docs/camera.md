@@ -13,6 +13,7 @@ Files:
 - `package/contents/ui/flight.mjs`: the flight mathematics. Pure; Node tests it.
 - `package/contents/ui/earthmoon.mjs`: the camera of the [Earth & Moon view](#the-earth--moon-view).
   Pure; Node tests it.
+- `package/contents/ui/iss.mjs`: the cameras of [the ISS views](#the-iss-views). Pure; Node tests it.
 - `package/contents/ui/WallpaperView.qml`: reads every entry, passes them through `config.mjs` and
   binds the result to the `EarthView`. `main.qml` only hands it the wallpaper's configuration map.
 - `package/contents/ui/RedrawScheduler.qml`: makes the inputs safe and flies the camera.
@@ -208,6 +209,8 @@ no frame follows: zero frames in the 2000 ms after settling.
 - **The Earth & Moon view:** entering and leaving it is a cut, which cancels a flight in progress or
   requested in the same event-loop turn; inside it the camera entries, the place and the motion make
   no flight and no redraw, and a size change re-fits the view's camera with one redraw.
+- **[The ISS views](#the-iss-views):** the same for entering, leaving and changing between them, and for
+  the change from the fallback orbit to the live one.
 - **A change of the body:** a cut with the next update, also when Saturn's fit changes the zoom and
   the camera moves to the new body's place: the place, zoom and motion changes of the same
   event-loop turn start no flight, and a flight in progress ends. The orbit starts again from the
@@ -338,6 +341,63 @@ the update on resume makes the cut. Entering, the Moon appears with one more upd
 loaded ([renderer.md](renderer.md#the-earth--moon-views-moon)). A size or orientation change in the
 view re-targets with one update, which is a cut by construction.
 
+## The ISS views
+
+`EarthView` has two views that fly with the International Space Station, `issChase` (ISS Chase) and
+`issAbove` (Above the ISS). The configuration does not offer them: `config.mjs` `CONFIG_VIEWS` does not
+name them, so a stored `issChase` acts as Whole Earth in the wallpaper. Like Earth & Moon they place their
+own cameras; `camera.mjs` `placesOwnCamera(view)` is true for these three views, and `viewPreset` gives
+Whole Earth's parameters for them. The decisions are in [decisions.md](decisions.md#iss).
+
+**The cameras** (`iss.mjs` `ISS_VIEWS`, upstream's numbers; the table with the look directions is in
+[iss.md](iss.md#cameras)):
+
+- **ISS Chase** flies 1150 km behind, 900 km above and 160 km to the right of the station and looks past it
+  to the horizon, with a field of view of 50° across the shorter side of the frame.
+- **Above the ISS** floats 2500 km above and 300 km behind the station and looks down on it, the flight
+  direction up in the picture, with a field of view of 40°.
+
+The station stands still in both pictures while the ground moves through them. In ISS Chase the horizon is
+always in the frame.
+
+**The station** is drawn as a [3D model](iss.md#the-model) 4300 times its true size in ISS Chase and 3800
+times in Above the ISS. It is not true to life: at its true size it would be a fraction of a pixel. Its
+place, its light and its arrays are the real ones of the instant. Neither view shows the marker or the label
+"ISS"; Above the ISS shows the station's path behind the model while `issPath` is on, whatever `iss` says,
+ISS Chase never does.
+
+**In the scheduler** `targetAt` returns `issViewParams` for the station at the instant (`stationShown`) and
+the pixel size while `issView` is set.
+
+**What has no effect there:** the place, the motion, the orbit speed, the sun offset and the seven camera
+parameters. A change of any of them makes no flight and no redraw, and all of them apply again when another
+view is selected. A size or orientation change re-fits the camera with one update.
+
+**The cut:** entering, leaving and changing between the two views, also from and to Earth & Moon, is a cut
+with one update, which cancels a flight in progress or requested in the same event-loop turn; while paused, the
+update on resume makes it. Entering from another view costs one more update when the model's table is loaded.
+
+**Which orbit.** Both views need the station's orbit, also with `iss` off: `issWanted` is on while one of them
+is chosen, and the elements are fetched ([iss-data.md](iss-data.md)). The update that shows the view takes, by
+`iss.mjs` `viewOrbit`:
+
+- the **live orbit** while there are elements at most 14 days from the instant. `EarthView.issLive` is true;
+- otherwise the [**fallback orbit**](iss.md#fallback-orbit), a typical orbit and not the station's position, at
+  once after a failed or refused request and with elements that are too old. `issLive` is false;
+- while a request may still be answered, nothing for at most 2 s of real time: the scheduler
+  [waits](pacing.md#scheduling), the picture before stays, and at start-up the view is black. Then the fallback
+  orbit. A pause starts the 2 s again.
+
+Live elements that arrive while the fallback orbit is flown change the picture with one update, a cut.
+
+**With another body** or the Sun shown, `issView` is `""`: the view acts as Whole Earth and asks for no orbit.
+Back on the Earth with an ISS view chosen, the globe stays hidden while the view waits, so that no frame shows
+the Earth from the camera of the other body.
+
+The redraw interval is in [pacing.md](pacing.md#the-iss-views), the cloud map in
+[clouds.md](clouds.md#the-iss-views), the picture's order and the memory in
+[renderer.md](renderer.md#single-pass).
+
 ## Tests
 
 - `tests/node/schema.test.mjs`: the entries of `main.xml` with their types and defaults, the settings
@@ -389,5 +449,12 @@ view re-targets with one update, which is a cut by construction.
 - `tests/pacing/tst_earthmoon.qml` (headless): the cut entering and leaving the view (one update, no
   flight, the target shown), a camera entry and the view changed in one event-loop turn in both orders,
   the ignored entries (zero frames, no flight), the orientation re-fit, the cut while paused.
+- `tests/node/iss.test.mjs`: the ISS cameras over a day, `viewOrbit`; `tests/node/camera.test.mjs`:
+  `ISS_VIEW_IDS` and `placesOwnCamera`.
+- `tests/pacing/tst_iss.qml` (headless): the cuts into, out of and between the ISS views (the first update
+  shows the target, no flight), a camera entry and the view changed in one event-loop turn in both orders, the
+  ignored entries, the orbit states, another body and the way back ([pacing.md](pacing.md#tests)).
+- `tests/render/tst_issviews.qml` (headless): the station at its place in both pictures
+  ([renderer.md](renderer.md#render-tests)).
 - `tests/pacing/tst_wallpaperview.qml` also checks `View: "earthMoon"` with stored fine-tuning and
   hostile values, and the cut through a configuration change.

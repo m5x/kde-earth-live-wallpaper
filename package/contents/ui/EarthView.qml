@@ -4,9 +4,9 @@
 // Plasma imports), so plain Qt Quick tools can load it. One ShaderEffect draws the globe
 // and its atmosphere (shaders/earth.frag); it covers only the screen bounding box of the
 // atmosphere shell over a black background. Three textures feed it, each loaded
-// asynchronously from contents/textures/: the day map (day.jpg), the night map with the
-// city lights in linear light (night-linear.png) and the packed relief and ocean map
-// (normal-specular.png). The
+// asynchronously from contents/textures/: the day map (day.ktx) and the night map with the
+// city lights in linear light (night-linear.ktx), each a packed BC1 pyramid of 8192x4096 texels and
+// its smaller levels, and the packed relief and ocean map (normal-specular.png). The
 // globe appears only once all three are loaded and the clouds of the cloud mode are shown, at the
 // start and again on each return from another body; each texture reaching Image.Ready asks the scheduler for a redraw. The cloud map (live,
 // bundled or none) comes from the CloudLayer child (docs/clouds.md). With the night sky on, a
@@ -128,9 +128,12 @@ Item {
     readonly property string shownBody: priv.body
     readonly property bool bodySwitchPending: priv.switchPending
     // Test inputs: the Earth's maps and the base URL of the body maps (a directory URL ending in
-    // "/", holding <body>.jpg and saturn-ring.png). The wallpaper leaves them at their defaults.
-    property url dayMap: Qt.resolvedUrl("../textures/day.jpg")
-    property url nightMap: Qt.resolvedUrl("../textures/night-linear.png")
+    // "/", holding <body>.jpg and saturn-ring.png). The wallpaper leaves them at their defaults. A day
+    // or night map whose file ends in ".ktx" is a packed pyramid (tools/bc1.mjs), whose day texels the
+    // GPU decodes from sRGB; any other file is an ordinary picture of the map, sRGB by day and linear
+    // light by night.
+    property url dayMap: Qt.resolvedUrl("../textures/day.ktx")
+    property url nightMap: Qt.resolvedUrl("../textures/night-linear.ktx")
     property url normalSpecularMap: Qt.resolvedUrl("../textures/normal-specular.png")
     property url bodyMapBase: Qt.resolvedUrl("../textures/planets/")
     // A local picture of the Sun's disc for sunEffect (a test input; the wallpaper leaves it empty):
@@ -341,6 +344,15 @@ Item {
             && normalSpecularImage.status === Image.Ready && cloudLayer.readyOnce
         : priv.body === "sun" ? !sunLayer.localPending
         : bodyImage.status === Image.Ready && (root.bodyLook === null || root.bodyLook.ring === null || ringImage.status === Image.Ready))
+    // The globe is shown by the update that follows (priv.bodyShown). The request is the one the last map's
+    // Image.Ready makes, in the same turn of the event loop; with maps from Qt's pixmap cache, as in a second
+    // view, that one can be served before this property has changed.
+    onTexturesReadyChanged: {
+        if (root.texturesReady)
+            scheduler.boost(0);
+        else
+            priv.bodyShown = false;
+    }
     // True once the textures are loaded and the globe (the Earth, the body or the Sun) is shown.
     readonly property bool ready: root.texturesReady
         && (priv.body === "earth" ? earthEffect.visible : priv.body === "sun" ? sunEffect.visible : bodyEffect.visible)
@@ -493,7 +505,7 @@ Item {
             sunLayer.commit();
             // The aurora grid's picture: a new one ready is committed, a released one dropped, only here.
             auroraLayer.commit();
-            priv.bodyShown = priv.body !== "earth" && root.texturesReady;
+            priv.bodyShown = root.texturesReady;
             priv.sunImageDiscShown = priv.body === "sun" && priv.mapsBody === "sun" ? root.sunImageDiscUsable() : null;
             if (priv.body === "sun")
                 sunEffect.update();
@@ -579,8 +591,9 @@ Item {
         property int switchStage: 0
         // The body map's failure has been logged (once per map).
         property bool bodyMapErrorLogged: false
-        // Whether the last scheduler update found the maps of the body drawn loaded: the body item is
-        // shown only from an update, so a map reaching Image.Ready draws with that update's frame.
+        // Whether the last scheduler update found the maps of the body drawn (the Earth's too) loaded, and
+        // they still are: the globe is shown only from an update, so a map reaching Image.Ready draws with
+        // that update's frame, and one that arrives while paused shows with the resume's.
         property bool bodyShown: false
         // The disc in the picture of the Sun (sunimage.mjs discOfRow) as of the last scheduler update
         // that drew the disc from it (a picture with a plausible disc shown); null draws the procedural
@@ -748,16 +761,34 @@ Item {
         color: "black"
     }
 
+    // Whether a day or night map's file is a packed pyramid.
+    function isPyramid(map: url): bool {
+        return map.toString().endsWith(".ktx");
+    }
+
+    // The size in texels of a day or night map, for a pyramid that of its level 0 (two thirds of the file's
+    // height).
+    function mapTexSize(map: Image): vector2d {
+        return Qt.vector2d(Math.max(map.sourceSize.width, 1), Math.max(map.sourceSize.height * (root.isPyramid(map.source) ? 2 / 3 : 1), 1));
+    }
+
+    // The last level of a pyramid, the one 16 texels wide, or -1 for an ordinary picture.
+    function mapLastLevel(map: Image): real {
+        return root.isPyramid(map.source) ? Math.round(Math.log2(Math.max(map.sourceSize.width, 1))) - 4 : -1;
+    }
+
     // The texture sources (invisible): day map, night map, and the packed map with the
     // normal map's x and y in red and green and the ocean mask in blue, requested only while the
     // Earth's maps are (priv.mapsBody). Each loads asynchronously; reaching Image.Ready requests
-    // one redraw through the scheduler.
+    // one redraw through the scheduler. A pyramid carries its smaller levels itself and has no mip chain of
+    // Qt's: a mipmapping sampler would find its texture incomplete. Without a source the flag is already the
+    // coming map's, because changing it on a loading Image starts the load again.
     Image {
         id: dayImage
         objectName: "dayMapImage"
         visible: false
         source: priv.mapsBody === "earth" ? root.dayMap : ""
-        mipmap: true
+        mipmap: !root.isPyramid(dayImage.source.toString() !== "" ? dayImage.source : root.dayMap)
         smooth: true
         asynchronous: true
         onStatusChanged: if (status === Image.Ready) scheduler.boost(0)
@@ -768,7 +799,7 @@ Item {
         objectName: "nightMapImage"
         visible: false
         source: priv.mapsBody === "earth" ? root.nightMap : ""
-        mipmap: true
+        mipmap: !root.isPyramid(nightImage.source.toString() !== "" ? nightImage.source : root.nightMap)
         smooth: true
         asynchronous: true
         onStatusChanged: if (status === Image.Ready) scheduler.boost(0)
@@ -855,15 +886,17 @@ Item {
         y: root.globeRect.y
         width: root.globeRect.width
         height: root.globeRect.height
-        visible: root.globeRect.width > 0 && root.globeRect.height > 0 && root.texturesReady && priv.body === "earth"
+        visible: root.globeRect.width > 0 && root.globeRect.height > 0 && root.texturesReady && priv.bodyShown && priv.body === "earth"
             && priv.drawnBody === "earth"
         blending: false
         fragmentShader: Qt.resolvedUrl("../shaders/earth.frag.qsb")
 
         property Image dayMap: dayImage
-        property vector2d dayTexSize: Qt.vector2d(Math.max(dayImage.sourceSize.width, 1), Math.max(dayImage.sourceSize.height, 1))
+        property vector2d dayTexSize: root.mapTexSize(dayImage)
+        property real dayLast: root.mapLastLevel(dayImage)
         property Image nightMap: nightImage
-        property vector2d nightTexSize: Qt.vector2d(Math.max(nightImage.sourceSize.width, 1), Math.max(nightImage.sourceSize.height, 1))
+        property vector2d nightTexSize: root.mapTexSize(nightImage)
+        property real nightLast: root.mapLastLevel(nightImage)
         property Image normalSpecularMap: normalSpecularImage
         property vector2d normalTexSize: Qt.vector2d(Math.max(normalSpecularImage.sourceSize.width, 1),
             Math.max(normalSpecularImage.sourceSize.height, 1))
@@ -1044,7 +1077,7 @@ Item {
 
         anchors.fill: parent
         active: priv.issModelActive
-        visible: root.texturesReady
+        visible: root.texturesReady && priv.bodyShown
         sourceComponent: IssModel {
             orbit: priv.issViewOrbit
             timeMs: scheduler.timeMs

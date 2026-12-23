@@ -15,7 +15,10 @@
 # writes as BC1 KTX files (tests/render/milkyway-fixtures.mjs);
 # tests/render/tst_eclipse.qml asserts the solar eclipse's umbra against NASA's greatest-eclipse
 # point in 3840×2160 and 2160×3840 frames and saves its grabs in build/render/eclipse-4k/, which
-# are not compared with references; tests/render/tst_earthmoon.qml asserts the Earth & Moon view
+# are not compared with references; tests/render/tst_pyramid.qml asserts the Earth's 8K maps (loading,
+# the pyramid's levels, their borders, the ±180° meridian, city lights at 4K) on the fixture pyramids of
+# tests/render/pyramid-fixtures.mjs and saves one grab per reference case and orientation as
+# build/render/maps-<case>-<orientation>.png; tests/render/tst_earthmoon.qml asserts the Earth & Moon view
 # (geometry, the Moon over the stars, lunar eclipses) and saves its assertion grabs in
 # build/render/earth-moon-4k/, also not compared; tests/render/tst_bodies.qml asserts the bodies
 # shown instead of the Earth against fixture body maps that this script writes into
@@ -103,7 +106,7 @@ magick -size 64x32 xc:black \
     -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/quadrants.png"
 magick -size 256x128 xc:'#0000ff' -fill '#ff0000' -draw 'rectangle 0,0 255,7' \
     -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/polar.png"
-# Night maps, in linear light as the shipped night-linear.png: uniform black (no city
+# Night maps, in linear light as the shipped night-linear.ktx: uniform black (no city
 # lights); a uniform grey #4D4D4D (77/255 = 0.302, the linear value of sRGB #959595, 0.3005)
 # that passes the lights threshold, so the whole night side glows; a sparse pattern
 # (4096x2048, one #FCFCFC texel at every even x and even y on black) whose average over any
@@ -169,6 +172,9 @@ node tests/render/lines-fixture.mjs build/package/contents/textures/sky-lines.pn
 # Milky Way maps in the shipped map's BC1 KTX form: all black (adds nothing) and a white spot
 # on black, for tests/render/tst_milkyway.qml and tests/render/tst_starfield.qml.
 node tests/render/milkyway-fixtures.mjs "$fixture_dir"
+# Pyramids of the Earth's day map with known levels and level 0 of the assembled night map as an ordinary
+# picture, for tests/render/tst_pyramid.qml and test_pole of tests/render/tst_earthview.qml.
+node tests/render/pyramid-fixtures.mjs build/package/contents/textures/night-linear.ktx "$fixture_dir"
 # Aurora grid pictures as the assembled aurora.mjs encodes them (an empty grid and upstream's
 # synthetic k = 7 oval) and their cap bounds, for tests/render/tst_aurora.qml.
 node tests/render/aurora-fixtures.mjs "$fixture_dir"

@@ -32,13 +32,15 @@
 // camera.mjs shaderUniforms(); the view ray of a pixel is
 //     camForward + a·camRight + b·camUp,  (a, b) = planeMap.xy + qt_TexCoord0 · planeMap.zw.
 //
-// Colour: the day map is sRGB-encoded and Qt Quick samples it as plain RGBA8, so the shader
-// decodes each filtered tap to linear light, shades in linear light and encodes the result
-// to sRGB, as upstream's sRGB textures and sRGB output do. The night map is stored in linear
-// light (tools/build-textures.sh) and used raw, so Qt's mip chain and the GPU's filtering
-// average linear light, as upstream's sRGB night texture does; sparse city lights at small
-// globe sizes keep their light. The normal-specular map and the cloud map hold linear data
-// and are used raw too. The cloud shell
+// Colour: the shading is done in linear light and its result encoded to sRGB, as upstream's sRGB
+// textures and sRGB output do. The shipped day and night maps are packed pyramids in BC1
+// (tools/build-earth-maps.sh, samplePyramid()): the GPU decodes the day map's sRGB BC1 to linear
+// light before it filters, and the night map is stored in linear light; every level of both is the
+// average of the one above in linear light, so sparse city lights at small globe sizes keep their
+// light. An ordinary picture as day or night map (the tests' fixtures) is sampled as plain RGBA8
+// with Qt's mip chain (sampleFootprint()): the shader decodes each filtered tap of an sRGB day map
+// and uses a night map, in linear light, raw. The normal-specular map and the cloud map hold linear
+// data and are used raw too. The cloud shell
 // is blended over the encoded surface colour, as upstream's blending in its sRGB-encoded
 // framebuffer does; the glow is added in linear light.
 #version 440
@@ -56,8 +58,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 planeMap;      // tangent plane (a, b) at the item's top-left, and its extent
     float planePerPixel; // tangent-plane size of one device pixel
     vec3 sunDir;        // unit direction to the Sun
-    vec2 dayTexSize;    // day map size in texels
-    vec2 nightTexSize;  // night map size in texels
+    vec2 dayTexSize;    // day map size in texels (a pyramid's level 0)
+    vec2 nightTexSize;  // night map size in texels (a pyramid's level 0)
     vec2 normalTexSize; // normal-specular map size in texels
     float cloudsOn;     // 1 when a cloud map is bound (cloud mode live or bundled), else 0
     vec2 cloudTexSize;  // cloud map size in texels
@@ -73,9 +75,13 @@ layout(std140, binding = 0) uniform buf {
     vec3 poleS;         // the geomagnetic south pole, unit, Earth-fixed
     float auroraCapCos; // cos of the largest angle from the nearer pole at which a cell can glow
     float auroraTime;   // the pattern's phase, s: the grid's Observation Time modulo 3600
+    // The day and the night map: the last level of a packed pyramid, or -1 for an ordinary picture
+    // with Qt's mip chain.
+    float dayLast;
+    float nightLast;
 };
 
-layout(binding = 1) uniform sampler2D dayMap;             // sRGB colour
+layout(binding = 1) uniform sampler2D dayMap;             // colour: a pyramid reads as linear light, a picture as sRGB
 layout(binding = 2) uniform sampler2D nightMap;           // linear light, city lights
 layout(binding = 3) uniform sampler2D normalSpecularMap;  // linear: R, G = normal x, y; B = ocean
 layout(binding = 4) uniform sampler2D cloudMap;           // linear: grey (R) = cloud coverage
@@ -269,6 +275,72 @@ vec3 sampleFootprint(sampler2D map, vec2 texSize, bool srgb, vec2 uv, vec2 duvX,
         sum += srgb ? srgbToLinear(texel) : texel;
     }
     return sum / float(n);
+}
+
+// Level l (whole) of a packed pyramid at uv, bilinear. The texture holds level 0, texSize texels, on
+// top; level l ≥ 1 lies below it at x = texSize.x (1 − 2^(1 − l)) (tools/bc1.mjs pyramidLayout).
+// Every fetch stays half a texel inside its level, so the neighbouring levels and the unused rest
+// never bleed in. The ±180° meridian: between the centres of the level's last and first column the
+// two are fetched and mixed as the GPU mixes neighbouring columns.
+vec3 pyramidLevel(sampler2D map, vec2 texSize, vec2 uv, float l)
+{
+    float scale = exp2(-l);
+    vec2 size = texSize * scale;
+    vec2 origin = l < 0.5 ? vec2(0.0) : vec2(texSize.x * (1.0 - 2.0 * scale), texSize.y);
+    vec2 packedSize = vec2(texSize.x, 1.5 * texSize.y);
+    vec2 at = uv * size;
+    vec2 inner = clamp(at, vec2(0.5), size - 0.5);
+    vec3 texel = textureLod(map, (origin + inner) / packedSize, 0.0).rgb;
+    float across = inner.x - at.x;   // texels beyond the outermost column's centre, 0 inside
+    if (across != 0.0) {
+        float opposite = across > 0.0 ? size.x - 0.5 : 0.5;
+        texel = mix(texel, textureLod(map, (origin + vec2(opposite, inner.y)) / packedSize, 0.0).rgb, abs(across));
+    }
+    return texel;
+}
+
+// sampleFootprint() for a packed pyramid, whose texels are linear light: the same footprint, taps and
+// level of detail, up to the pyramid's last level. Qt has no mip chain for it, so the filtering
+// between levels is done here: one fetch per tap at a whole level (all magnified pixels are at level
+// 0), else one at each of the two nearest levels.
+vec3 samplePyramid(sampler2D map, vec2 texSize, float last, vec2 uv, vec2 duvX, vec2 duvY)
+{
+    vec2 gx = duvX * texSize, gy = duvY * texSize;   // texel-space footprint axes
+    float lenX = length(gx), lenY = length(gy);
+    float major = max(lenX, lenY);
+    float minor = max(min(lenX, lenY), 1e-6);
+    vec2 majorAxisUV = lenX >= lenY ? duvX : duvY;
+    int n = int(clamp(ceil(major / minor - (ISOTROPIC_RATIO - 1.0)), 1.0, float(MAX_TAPS)));
+    float lod = clamp(log2(max(major / float(n), minor)), 0.0, last);
+    float level = floor(lod), between = lod - level;
+
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < MAX_TAPS; ++i) {
+        if (i >= n)
+            break;
+        vec2 tap = uv + ((float(i) + 0.5) / float(n) - 0.5) * majorAxisUV;
+        tap.x = fract(tap.x);
+        vec3 texel = pyramidLevel(map, texSize, tap, level);
+        if (between > 0.0)
+            texel = mix(texel, pyramidLevel(map, texSize, tap, level + 1.0), between);
+        sum += texel;
+    }
+    return sum / float(n);
+}
+
+// The day map at uv in linear light, and the night map.
+vec3 sampleDay(vec2 uv, vec2 duvX, vec2 duvY)
+{
+    if (dayLast >= 0.0)
+        return samplePyramid(dayMap, dayTexSize, dayLast, uv, duvX, duvY);
+    return sampleFootprint(dayMap, dayTexSize, true, uv, duvX, duvY);
+}
+
+vec3 sampleNight(vec2 uv, vec2 duvX, vec2 duvY)
+{
+    if (nightLast >= 0.0)
+        return samplePyramid(nightMap, nightTexSize, nightLast, uv, duvX, duvY);
+    return sampleFootprint(nightMap, nightTexSize, false, uv, duvX, duvY);
 }
 
 // Equirectangular coordinate of the unit vector N, upstream's sphere UVs with Qt's
@@ -563,7 +635,7 @@ void main()
     // dayAmt. The night map matters only where dayAmt < 1: the lights are scaled by
     // 1 − dayAmt. The cloud cover at the surface point only scales the glint and the
     // lights, so it is sampled only where one of them is non-zero.
-    vec3 dayLinear = sampleFootprint(dayMap, dayTexSize, true, uv, duvX, duvY);
+    vec3 dayLinear = sampleDay(uv, duvX, duvY);
     vec3 Nb = N;
     float ocean = 0.0;
     if (dayAmt > 0.0) {
@@ -573,7 +645,7 @@ void main()
     }
     vec3 night = vec3(0.0);
     if (dayAmt < 1.0)
-        night = sampleFootprint(nightMap, nightTexSize, false, uv, duvX, duvY);
+        night = sampleNight(uv, duvX, duvY);
 
     float lit = dot(Nb, sunDir);
     vec3 day = pow(dayLinear, vec3(1.12)) * 0.92;

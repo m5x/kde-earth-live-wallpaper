@@ -29,10 +29,13 @@ body on its own item ([Other bodies](#other-bodies)).
 `EarthView` is an `Item` with these children:
 
 - a black opaque `Rectangle` filling the item (the background);
-- three invisible `Image`s, the texture sources, each with `mipmap: true` and
-  `asynchronous: true`: `objectName: "dayMapImage"` (`contents/textures/day.jpg`),
-  `"nightMapImage"` (`contents/textures/night-linear.png`) and `"normalSpecularImage"`
-  (`contents/textures/normal-specular.png`);
+- three invisible `Image`s, the texture sources, each with `asynchronous: true`:
+  `objectName: "dayMapImage"` (`contents/textures/day.ktx`) and `"nightMapImage"`
+  (`contents/textures/night-linear.ktx`), both `mipmap: false`, because a [packed pyramid](#textures) carries its
+  levels itself, and `"normalSpecularImage"` (`contents/textures/normal-specular.png`, `mipmap: true`). A day or
+  night map whose file does not end in `.ktx` is an ordinary picture of the map with `mipmap: true` (the tests'
+  fixtures); the ending of the `Image`'s own `source` decides. The globe is shown by the first scheduler update
+  that finds all maps loaded, so a map that arrives while the view is paused shows with the resume's update;
 - `CloudLayer { objectName: "cloudLayer" }` ([clouds.md](clouds.md)), with two invisible cloud
   `Image`s, `"cloudMapImageA"` and `"cloudMapImageB"` (`mipmap: true`, `asynchronous: true`); the
   front one is the cloud map, a new map loads into the other and they swap once it is ready;
@@ -256,8 +259,8 @@ instant `t` (the neutral values of `eclipseUniforms(null)` with the `solarEclips
 | `planeMap` | `(a, b)` of the effect rect's top-left corner and the change of `(a, b)` across the rect: `(rect.width / f, −rect.height / f)` |
 | `planePerPixel` | `1 / (f · devicePixelRatio)`, the tangent-plane size of one device pixel |
 | `sunDir` | unit direction to the Sun |
-| `dayTexSize` | the day map's size in texels (from the loaded image) |
-| `nightTexSize` | the night map's size in texels (from the loaded image) |
+| `dayTexSize`, `nightTexSize` | the day and the night map's size in texels (from the loaded image); a pyramid's is that of its level 0, the picture's width and two thirds of its height |
+| `dayLast`, `nightLast` | the last level of the day and the night map's pyramid, `log2(width) − 4` (9 for the shipped maps), or −1 for an ordinary picture |
 | `normalTexSize` | the normal-specular map's size in texels (from the loaded image) |
 | `cloudsOn` | 1 when the cloud layer's front image is `Image.Ready` and the cloud mode is not `off`, else 0 |
 | `cloudTexSize` | the cloud map's size in texels (from the front cloud image; 1×1 when none) |
@@ -309,9 +312,9 @@ view, at the poles, at ±180° and for an empty rect or an item without area.
 (`texture()` with the GPU's 2×2-quad derivatives) would pick the smallest mip level along the
 meridian, a visible line, and blur a spot around each pole. The shader therefore computes the
 footprint analytically and samples with an explicit level of detail (`textureLod`). One footprint
-per sphere point (`sphereFootprint()`: the surface point, and the cloud shell's entry point) and one
-sampling function, `sampleFootprint()`, serve all four textures; each texture uses its own size for
-its texel-space footprint, level of detail and `v` clamp:
+per sphere point (`sphereFootprint()`: the surface point, and the cloud shell's entry point) serves all four
+textures, sampled by `sampleFootprint()` for a texture with Qt's mip chain and by `samplePyramid()` for a packed
+pyramid; each texture uses its own size for its texel-space footprint, level of detail and `v` clamp:
 
 - **Ray differentials:** one device pixel moves the tangent-plane point by
   `planePerPixel · camRight` (x) and `−planePerPixel · camUp` (y). The ray direction changes by
@@ -341,17 +344,25 @@ its texel-space footprint, level of detail and `v` clamp:
   uses at the GPU's maximum, can take up to 16 samples there.
 - **Wrap:** each tap uses `u = fract(u)` and `v` clamped to half a texel inside the image. Qt's image
   textures in a `ShaderEffect` clamp to edge, so where a tap's bilinear footprint straddles the seam
-  the result shows at most a one-texel step at the chosen level, not a line.
+  the result shows at most a one-texel step at the chosen level, not a line; a packed pyramid shows none (below).
 - **Shared tap count:** the ratio `major / minor` does not change when both texel axes scale by the
-  same factor, so textures of the same aspect ratio take the same `n`; the shipped textures and the
-  live cloud maps are all 2 : 1, so a surface point takes the same `n` from each, and the 2048×1024
-  maps sample one mip level coarser than the 4096×2048 ones. The cloud shell's entry point has its
-  own footprint and tap count, `n_s`.
+  same factor, so textures of the same aspect ratio take the same `n`; the shipped maps and the
+  live cloud maps are all 2 : 1, so a surface point takes the same `n` from each, and a map of twice the width
+  has a level of detail higher by 1. The cloud shell's entry point has its own footprint and tap count, `n_s`.
 - **Conditional sampling:** `textureLod` with an explicit level of detail is valid in non-uniform
   control flow, so the shader samples a texture only where it can change the result (see below).
 
-Each `Image` provides a full mip chain to the `ShaderEffect` (`mipmap: true`); Qt generates it on
-the upload.
+- **Packed pyramids** (`samplePyramid()`, the day and the night map): the same footprint, taps and level of detail,
+  with `lod` clamped to the pyramid's last level. Every fetch reads the texture's one level (`textureLod(…, 0.0)`):
+  per tap one fetch at the map's level `lod` where that is a whole number (0 wherever the map is magnified), else one
+  at each of the two nearest levels, mixed by the fraction. `pyramidLevel()` places a fetch in the level's
+  rectangle ([Textures](#textures)) and keeps it at least half a texel inside, so neighbouring levels and the
+  black rest never bleed in; at the poles that is the `v` clamp. Within half a texel of a level's left or right
+  edge, the ±180° meridian, it fetches the last and the first column and mixes them as the GPU mixes neighbouring
+  columns, so the map continues across the meridian without a step.
+
+The `Image`s of the normal-specular map and of the cloud maps provide a full mip chain to the `ShaderEffect`
+(`mipmap: true`); Qt generates it on the upload.
 
 ### Samples per pixel
 
@@ -373,7 +384,19 @@ taps (1 wherever the footprint is within 1.25 : 1):
 | Pixels outside the shell | `tca ≤ 0` or `m ≥ ATMOSPHERE_RADIUS` | none | 0 |
 | Background outside the effect rect | — | none (not drawn by the effect) | 0 |
 
-This is also the work with the cloud mode `off` (`cloudsOn` 0: no cloud sample anywhere). The
+A sample of the normal-specular or the cloud map is one `textureLod` call, which the GPU filters between two mip
+levels; a sample of the day or the night map is one or two calls, each within one level. Averages over the globe's
+pixels for the day map, computed from the shader's footprint at 3840×2160 and, in brackets, at 2160×3840, 50.09° N:
+
+| View | Taps `n` | `textureLod` calls |
+|---|---|---|
+| Far Out | 1.82 (1.82) | 3.63 (3.63) |
+| Whole Earth | 1.83 (1.83) | 3.66 (3.66) |
+| Side View | 1.72 (1.98) | 2.50 (2.90) |
+| Close-up | 1.86 (2.08) | 2.85 (2.73) |
+| Horizon | 1.81 (1.74) | 1.95 (1.79) |
+
+The table is also the work with the cloud mode `off` (`cloudsOn` 0: no cloud sample anywhere). The
 [solar eclipse](#solar-eclipse) term samples no texture, during an eclipse or outside one. The
 [aurora](#auroras) term, with `auroraOn` 1, adds to every region whose ray meets the aurora shell
 (globe, limb and glow-only pixels): no fetch on the day side (`sP ≥ 0.06`) and outside the cap, one
@@ -403,16 +426,15 @@ it contributes:
 ## Colour
 
 Upstream samples its colour textures as sRGB (the GPU decodes them to linear light), shades in
-linear light and encodes the output to sRGB. Qt Quick uploads image textures as plain RGBA8 and
-does no colour conversion for a `ShaderEffect`, so the shader does both conversions itself, with
-the exact piecewise sRGB curves:
+linear light and encodes the output to sRGB. Qt Quick does no colour conversion for a `ShaderEffect`, so the
+shader encodes the output itself, with the exact piecewise sRGB curve:
 
-- each filtered texel of the day map is decoded from sRGB to linear light, and the taps are
-  averaged in linear light;
-- the night map is stored in linear light (8-bit, `night-linear.png`, converted from upstream's
-  sRGB map by `tools/build-textures.sh`) and its taps are used as they are: Qt's mip chain and the
-  GPU's filtering average its stored values, which are linear light, as upstream's sRGB texture's
-  mip chain and filtering do;
+- the day map is stored as sRGB BC1: the GPU decodes each texel to linear light before it filters, as it does
+  upstream's sRGB texture, and the levels of its pyramid are averages of linear light;
+- the night map is stored in linear light (`night-linear.ktx`) and used as it is, so the GPU's filtering and the
+  levels of its pyramid average linear light, as upstream's sRGB texture does;
+- an ordinary picture as the day map is uploaded as plain RGBA8: the shader decodes each filtered tap from sRGB, and
+  the filtering and Qt's mip chain average encoded values. An ordinary night map holds linear light;
 - the normal-specular map holds linear data (normal x and y, ocean mask), as upstream's normal and
   specular textures do; its taps are averaged as they are;
 - the cloud map holds coverage as data (upstream loads its cloud textures without sRGB decoding):
@@ -426,34 +448,27 @@ the exact piecewise sRGB curves:
   framebuffer); for a fully covered globe pixel, which gets no glow, the result is upstream's blend
   exactly. Without cloud at a pixel the output is exactly that of the cloud mode `off`.
 
-One small difference from upstream remains in the day map: Qt filters it (bilinearly, between mip
-levels) and generates its mip chain on the encoded values, while hardware sRGB textures decode
-before filtering. This affects only averages of differently coloured texels.
-
-The night map would show the same difference much more strongly if it were stored in sRGB:
-averaging encoded values darkens a small bright light against a dark surround (one white texel in a
-2×2 block averages to encoded 0.25, which decodes to 0.051, against upstream's linear 0.25), and the
+The night map would lose its small lights if it were stored in sRGB and averaged on the encoded values:
+that darkens a small bright light against a dark surround (one white texel in a
+2×2 block averages to encoded 0.25, which decodes to 0.051, against the linear 0.25), and the
 city-lights threshold (`smoothstep(0.12, 0.45, nl)` in `cityLights()`) runs after filtering, so at
-small globe sizes and grazing angles (coarse mip levels) sparse lights would drop out. On a
-3840×2160 screen the Far Out view samples about level 1 at the globe's centre (one texel spans
-about 0.54 px) and coarser levels towards the limb; the Earth & Moon view's Earth and the ground
+small globe sizes and grazing angles (coarse levels) sparse lights would drop out. On a
+3840×2160 screen the Far Out view samples about level 2 of the 8192×4096 map at the globe's centre (four texels
+span a pixel) and coarser levels towards the limb; the Earth & Moon view's Earth and the ground
 towards the Horizon view's horizon use coarser levels still. `tools/night-lights-model.mjs` models
-the light that passes the threshold at each mip level (2×2 box levels rounded to 8 bits;
-[development.md](development.md#textures)); passing energy (Σ nl · smoothstep(0.12, 0.45, nl) · 4^L,
-thousands) / passing count (texels with nl > 0.12) of the shipped maps:
+the light that passes the threshold at each level ([development.md](development.md#textures)): passing energy
+(Σ nl · smoothstep(0.12, 0.45, nl) · 4^(L − 1), thousands) / passing count (texels with nl > 0.12):
 
-| Model | L0 | L1 | L2 | L3 | L4 | L5 |
-|---|---|---|---|---|---|---|
-| upstream (sRGB8 texture, mip chain averaged in linear light) | 7.02 / 25918 | 5.68 / 6765 | 3.82 / 1688 | 1.91 / 359 | 0.46 / 65 | 0.00 / 5 |
-| sRGB map, mip chain averaged on encoded bytes | 7.02 / 25918 | 4.77 / 5390 | 2.37 / 990 | 0.72 / 151 | 0.06 / 13 | 0.00 / 0 |
-| linear map (`night-linear.png`), sampled raw | 7.02 / 25900 | 5.70 / 6771 | 3.84 / 1691 | 1.92 / 361 | 0.47 / 66 | 0.00 / 5 |
+| Model | L0 | L1 | L2 | L3 | L4 | L5 | L6 |
+|---|---|---|---|---|---|---|---|
+| the map before compression, levels averaged in linear light | 12.25 / 147823 | 10.20 / 39842 | 7.52 / 10123 | 5.02 / 2346 | 2.63 / 502 | 0.75 / 102 | 0.03 / 7 |
+| the shipped pyramid (`night-linear.ktx`) | 12.17 / 148767 | 10.13 / 40271 | 7.42 / 10323 | 4.89 / 2406 | 2.48 / 506 | 0.64 / 98 | 0.01 / 7 |
+| an sRGB map, levels averaged on encoded bytes | 12.25 / 147939 | 8.54 / 29580 | 4.96 / 5614 | 2.46 / 1026 | 0.77 / 157 | 0.06 / 14 | 0.00 / 0 |
 
-The linear map stays within 2.3 % of upstream's passing energy at levels 0 to 4, where an sRGB map
-keeps 37.8 % (level 3) and 12.1 % (level 4); at level 0 it passes 18 fewer texels (of 25918) because
-8-bit linear storage rounds values next to the threshold in steps of 1/255. A pre-thresholded map
-(each texel multiplied by its smoothstep, no threshold in the shader) departs from upstream the
-other way: it keeps 3.75 times upstream's passing energy at level 3 and 15.8 times at level 4. Drivers
-may round a generated mip level differently by one step (llvmpipe truncates).
+BC1 costs the pyramid at most 2.6 % of the passing light at levels 0 to 3, 5.6 % at level 4 and 14.8 % at level 5; from
+level 7 on nothing passes in any model. An sRGB map would keep 49.0 % at level 3 and 29.1 % at level 4. The light that
+passes also grows with the map's own resolution: a small town fills a texel of the 8192×4096 map and would be averaged
+below the threshold in a coarser one.
 
 ## Shading
 
@@ -1702,13 +1717,31 @@ sky are on. The day map, the night
 map and the normal-specular map are always loaded; `clouds.jpg`, the bundled cloud map, is loaded in
 the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](clouds.md)).
 
-| File | Bytes | Pixels | Channels | Source (Earth Now `web/textures/`) |
+| File | Bytes | Pixels | Channels | Source |
 |---|---|---|---|---|
-| `day.jpg` | 1518696 | 4096×2048 | RGB (sRGB) | `day.jpg`, 8192×4096, resized in linear light (Lanczos), JPEG quality 90 |
-| `night-linear.png` | 1746305 | 4096×2048 | RGB (linear light) | `night.jpg`, converted from sRGB to linear light (8-bit), lossless PNG without colour chunks |
-| `normal-specular.png` | 1731890 | 2048×1024 | R = normal x, G = normal y, B = ocean mask | `normal.jpg` (red, green) and `specular.jpg` (red), lossless PNG |
-| `clouds.jpg` | 671893 | 2048×1024 | grey = cloud coverage | the alpha channel of `clouds.png`, greyscale JPEG quality 90 |
+| `day.ktx` | 25165892 | 8192×6144: the packed pyramid of an 8192×4096 map | RGB, BC1 (sRGB) | NASA's *Blue Marble: Next Generation*, October 2004, 21600×10800, resized in linear light (Lanczos) |
+| `night-linear.ktx` | 25165892 | 8192×6144: the packed pyramid of an 8192×4096 map | RGB, BC1 (linear light) | NASA's *Black Marble 2016*, 13500×6750, converted to linear light and resized in it (Lanczos) |
+| `normal-specular.png` | 1731890 | 2048×1024 | R = normal x, G = normal y, B = ocean mask | Earth Now's `normal.jpg` (red, green) and `specular.jpg` (red), lossless PNG |
+| `clouds.jpg` | 671893 | 2048×1024 | grey = cloud coverage | the alpha channel of Earth Now's `clouds.png`, greyscale JPEG quality 90 |
 | `moon-sky.jpg` | 160629 | 2048×256 | RGB (sRGB) | Solar System Scope's `8k_moon.jpg` (CC BY 4.0, not Earth Now's), 8192×4096, resized to 1024×512 in linear light (Lanczos), the northern and the southern half side by side, JPEG quality 86 |
+
+**The packed pyramid.** Qt Quick uploads only level 0 of a compressed texture and never builds mip levels for
+one, so the day and the night map carry their smaller levels in the same picture, and the shader picks the level
+([Filtering](#filtering)). In the pyramid of a map of `W` × `W/2` texels level 0 lies at (0, 0) and level `l` ≥ 1, of
+`W/2^l` × `W/2^(l+1)` texels, at `x = W (1 − 2^(1−l))`, `y = W/2`; the rest is black. The last level is the one 16 texels
+wide, level 9 of an 8192-texel map. Every level is the 2×2 average of the one above in linear light. The file is a
+KTX 1.1 file of one BC1 image: the day map as `GL_COMPRESSED_SRGB_S3TC_DXT1_EXT` (0x8C4C), which the GPU decodes to
+linear light, the night map as `GL_COMPRESSED_RGB_S3TC_DXT1_EXT` (0x83F0). A GPU whose largest texture side is below
+8192 pixels cannot hold them: Qt then reports the map as loaded and, under OpenGL, draws it black. There is no
+fallback; the [README](../README.md) names the requirement.
+
+BC1 against the uncompressed levels, peak signal-to-noise ratio in dB (`tools/bc1.mjs`; the encoder of the
+Milky Way map, which takes a block's bounding box, reaches 36.7 and 42.3 dB at level 0):
+
+| Map | L0 | L1 | L2 | L3 | L4 | L5 | L6 | L7 | L8 | L9 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `day.ktx` | 38.5 | 38.5 | 37.9 | 36.8 | 35.0 | 32.9 | 30.9 | 28.6 | 27.3 | 24.1 |
+| `night-linear.ktx` | 43.8 | 44.2 | 44.6 | 45.1 | 45.7 | 46.0 | 46.4 | 46.3 | 45.9 | 44.4 |
 
 The maps of [the bodies shown instead of the Earth](#other-bodies) are in
 `package/contents/textures/planets/`, with upstream's file names; each is loaded only while its body
@@ -1740,28 +1773,32 @@ The normal map's blue channel is dropped because the shading reads only its x an
 is a lossless PNG because JPEG's colour transform would bleed the channels into each other. The
 static clouds use the same greyscale-JPEG form as the live clouds.
 
-GPU memory: Qt uploads each loaded image texture as RGBA8 (4 bytes per texel) with a full mip chain,
-down to 1×1. Qt Quick's `QSGPlainTexture` (qtdeclarative `src/quick/scenegraph/util/qsgplaintexture.cpp`)
+GPU memory: Qt uploads each loaded image texture that is not compressed as RGBA8 (4 bytes per texel) with a full
+mip chain, down to 1×1. Qt Quick's `QSGPlainTexture` (qtdeclarative `src/quick/scenegraph/util/qsgplaintexture.cpp`)
 uploads 32-bit images as they are and converts every other image format, including the greyscale
 (`Format_Grayscale8`) images decoded from the cloud JPEGs, to `Format_RGBA8888_Premultiplied`, so
 the greyscale cloud maps cost 4 bytes per texel on the GPU too. Each screen's view holds its own
 copy:
 
-| Texture | Pixels | Mip levels | Bytes (RGBA8, full mip chain) |
+| Texture | Pixels | Format, levels | Bytes |
 |---|---|---|---|
-| `day.jpg` | 4096×2048 | 13 | 44739244 (42.7 MiB) |
-| `night-linear.png` | 4096×2048 | 13 | 44739244 (42.7 MiB) |
-| `normal-specular.png` | 2048×1024 | 12 | 11184812 (10.7 MiB) |
-| The three maps, per screen | | | 100663300 (96.0 MiB, 100.7 MB) |
+| `day.ktx` | 8192×6144 | BC1, 1 level | 25165824 (24.0 MiB) |
+| `night-linear.ktx` | 8192×6144 | BC1, 1 level | 25165824 (24.0 MiB) |
+| `normal-specular.png` | 2048×1024 | RGBA8, 12 levels | 11184812 (10.7 MiB) |
+| The three maps, per screen | | | 61516460 (58.7 MiB, 61.5 MB) |
+
+A compressed texture is uploaded in its own format, BC1 with 8 bytes per 4×4 block, and only its level 0
+(qtdeclarative `src/quick/scenegraph/compressedtexture/qsgcompressedtexture.cpp`); its size equals the KTX header's
+`imageSize`. Measured with apitrace traces on llvmpipe at 3840×2160, 2160×3840, 1920×1080 and 1080×1920: each of the
+two maps is one `glCompressedTexImage2D` of 8192×6144 pixels and 25165824 bytes. What a real driver allocates for them
+is to be measured with
+[hardware-checklist.md section 37](hardware-checklist.md#37-8k-maps-gpu-memory).
 
 The night sky adds, while it is on, the star table (loaded without mipmaps) and the two star meshes,
 and, once the view has been dark, the Milky Way map. A `GridMesh` of resolution `(w, h)` holds
 `(w + 1)(h + 1)` vertices of 16 bytes (position and texture coordinate, two floats each) and
 `2h(w + 2)` 16-bit indices (qtdeclarative `src/quick/items/qquickshadereffectmesh.cpp`,
-`QQuickGridMesh::updateGeometry`). The Milky Way map is a compressed texture: Qt Quick uploads it in its
-own format, BC1 with 8 bytes per 4×4 block, and only its level 0, because it never mipmaps compressed
-textures (qtdeclarative `src/quick/scenegraph/compressedtexture/qsgcompressedtexture.cpp`); its size
-equals the KTX header's `imageSize`:
+`QQuickGridMesh::updateGeometry`). The Milky Way map is a compressed texture too:
 
 | Night-sky item | Size | Bytes |
 |---|---|---|
@@ -1821,30 +1858,19 @@ The cloud map adds, per cloud mode:
 
 | Cloud mode | Cloud texture | Cloud bytes | Total per screen, night sky off | Night sky on, before the first dark update | Night sky on, Milky Way map loaded |
 |---|---|---|---|---|---|
-| `off` | Qt's dummy texture, 128×128, 1 level | 65536 (0.07 MB) | 100728836 (100.7 MB) | 102153356 (102.2 MB) | 106347660 (106.3 MB) |
-| `bundled`, or `live` before the first live map | `clouds.jpg`, 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) | 113272632 (113.3 MB) | 117466936 (117.5 MB) |
-| `live`, most views | live map 2048×1024, 12 levels | 11184812 (10.7 MiB) | 111848112 (111.8 MB) | 113272632 (113.3 MB) | 117466936 (117.5 MB) |
-| `live`, close views (zoom above 1.5) | live map 4096×2048, 13 levels | 44739244 (42.7 MiB) | 145402544 (145.4 MB) | 146827064 (146.8 MB) | 151021368 (151.0 MB) |
+| `off` | Qt's dummy texture, 128×128, 1 level | 65536 (0.07 MB) | 61581996 (61.6 MB) | 63006516 (63.0 MB) | 67200820 (67.2 MB) |
+| `bundled`, or `live` before the first live map | `clouds.jpg`, 2048×1024, 12 levels | 11184812 (10.7 MiB) | 72701272 (72.7 MB) | 74125792 (74.1 MB) | 78320096 (78.3 MB) |
+| `live`, most views | live map 2048×1024, 12 levels | 11184812 (10.7 MiB) | 72701272 (72.7 MB) | 74125792 (74.1 MB) | 78320096 (78.3 MB) |
+| `live`, close views (zoom above 1.5) | live map 4096×2048, 13 levels | 44739244 (42.7 MiB) | 106255704 (106.3 MB) | 107680224 (107.7 MB) | 111874528 (111.9 MB) |
 
 [decisions.md](decisions.md) sets two budgets of GPU memory per screen: at most 125 MB in views up to
 zoom 1.5 and at most 155 MB in close views (zoom above 1.5); the night sky with the Milky Way map
-and the Moon map counts toward them. Without the constellations, without clouds, with the bundled map
-and with the 2048×1024 live map the total is at most 117.5 MB with the Milky Way map loaded (113.3 MB
-before it, 111.8 MB with the night sky off), within the 125 MB budget by 7.5 MB; with the Moon map
-loaded too it is 120.3 MB (120328692 bytes), within the budget by 4.7 MB (109.2 MB without clouds). In
-close views the 4096×2048 live map brings the total to 151.0 MB (151021368 bytes) with the Milky Way
-map loaded, within the 155 MB budget by 4.0 MB, 146.8 MB before the Milky Way map and 145.4 MB with
-the night sky off; with the Moon map loaded too it is 153.9 MB (153883124 bytes), within the budget by
-1.1 MB. With the Earth's dummy texture held (above) these totals with a cloud map become 111.9 MB with
-the night sky off and 120.4 MB (120394228 bytes) with the Moon map, within the 125 MB budget by
-4.6 MB, and in close views 145.5, 146.9 and 151.1 MB (151086904 bytes, within the 155 MB budget by
-3.9 MB); the other figures and margins are unchanged at one decimal. With the bodies' and the Sun's
-dummy textures held as well (above), 131072 bytes (0.13 MB) more, the totals with a cloud map are
-112.0 MB with the night sky off, 113.5 MB before the first dark update and 117.7 MB with the Milky
-Way map (within the 125 MB budget by 7.3 MB), 120.5 MB (120525300 bytes) with the Moon map too,
-within the budget by 4.5 MB (109.3 MB without clouds), and in close views 145.6, 147.0 and 151.2 MB
-(151217976 bytes, within the 155 MB budget by 3.8 MB) and 154.1 MB (154079732 bytes) with the Moon
-map too, within the budget by 0.9 MB.
+and the Moon map counts toward them. With the Moon map loaded too the totals are 81.2 MB (81181852 bytes) with
+the bundled or a 2048×1024 live map, 70.1 MB without clouds, and 114.7 MB (114736284 bytes) in close views with the
+4096×2048 live map. The Earth's, the bodies' and the Sun's dummy textures, when held (above), add 65536 bytes
+(0.07 MB) each: at most 81.4 MB (81378460 bytes), within the 125 MB budget by 43.6 MB, and in close views 114.9 MB
+(114932892 bytes), within the 155 MB budget by 40.1 MB. The largest totals, with everything a view can hold, are in the
+tables of the auroras and of the space station below.
 
 In the [Earth & Moon view](#the-earth--moon-views-moon) the Moon map is loaded for the view's Moon,
 with the night sky on or off, and the live cloud map is the 2048×1024 one (the view's own zoom stays
@@ -1859,20 +1885,14 @@ The view's totals per screen, with one Moon dummy texture:
 
 | Cloud mode | Night sky off | Night sky on, before the first dark update | Milky Way map loaded | Milky Way map and constellations |
 |---|---|---|---|---|
-| `off` | 103590592 (103.6 MB) | 105015112 (105.0 MB) | 109209416 (109.2 MB) | 109784860 (109.8 MB) |
-| `bundled` or `live` | 114709868 (114.7 MB) | 116134388 (116.1 MB) | 120328692 (120.3 MB) | 120904136 (120.9 MB) |
+| `off` | 64443752 (64.4 MB) | 65868272 (65.9 MB) | 70062576 (70.1 MB) | 70638020 (70.6 MB) |
+| `bundled` or `live` | 75563028 (75.6 MB) | 76987548 (77.0 MB) | 81181852 (81.2 MB) | 81757296 (81.8 MB) |
 
 After a switch from a view whose night-sky Moon was drawn, both Moons' dummy textures are held with
-the night sky on, 65536 bytes more: at most 120969672 bytes (121.0 MB) with the bundled or a
-2048×1024 live map, the Milky Way map and the constellations. All are within the 125 MB budget, by
-4.1 MB at the least with one dummy texture and 4.0 MB with both; the Earth's dummy texture, when
-held (above), adds 0.07 MB more, at most 121035208 bytes
-(121.0 MB), within the budget by 4.0 MB, and the bodies' and the Sun's, when held (above), 0.13 MB
-more, at most 121166280 bytes (121.2 MB), within the budget by 3.8 MB. Leaving the view clears its
-map's source and releases its Moon's dummy texture; back in a close view the totals are those above:
-151.0 MB with the Milky Way map, at most 153.9 MB while the night sky's Moon holds its map, 154.5 MB
-with the constellations too, within the 155 MB budget, and up to 0.20 MB higher with the held dummy
-textures (above and below).
+the night sky on, 65536 bytes more: at most 81822832 bytes (81.8 MB) with the bundled or a
+2048×1024 live map, the Milky Way map and the constellations. With the Earth's, the bodies' and the Sun's dummy
+textures held too (above) it is at most 82019440 bytes (82.0 MB), within the 125 MB budget by 43.0 MB. Leaving the view
+clears its map's source and releases its Moon's dummy texture.
 
 The constellations add, while they and the night sky are on:
 
@@ -1891,16 +1911,10 @@ larger when a new glyph does not fit. Measured with apitrace traces of the night
 of the Moon and the planets drawn: two textures, 1026×120 and 1869×176 texels in the largest run and
 777×174 and 877×221 in the smallest (0.33 to 0.45 MB; the packing order varies between runs and
 outweighs the names' glyphs), the larger total given above. With the constellations on, the totals
-with the Milky Way and Moon maps loaded become 109.8 MB without clouds, 120.9 MB (120904136 bytes) with
-the bundled or a 2048×1024 live map (within the 125 MB budget by 4.1 MB) and 154.5 MB (154458568
-bytes) in close views with the 4096×2048 live map (within the 155 MB budget by 0.5 MB); without the
-Moon map they are 106.9, 118.0 and 151.6 MB, and before the first dark update with the Moon map
-105.6, 116.7 and 150.3 MB, all within the budgets. With the Earth's dummy texture held the totals
-with a cloud map are 0.07 MB higher, 121.0 MB (120969672 bytes, within the 125 MB budget by 4.0 MB)
-and 154.5 MB (154524104 bytes, within the 155 MB budget by 0.5 MB) with the Milky Way and Moon maps;
-with the bodies' and the Sun's dummy textures held too (above), 0.13 MB more, 121.1 MB (121100744
-bytes, within the 125 MB budget by 3.9 MB) and 154.7 MB (154655176 bytes, within the 155 MB budget
-by 0.3 MB).
+with the Milky Way and Moon maps loaded become 70.6 MB without clouds, 81.8 MB (81757296 bytes) with
+the bundled or a 2048×1024 live map and 115.3 MB (115311728 bytes) in close views with the 4096×2048 live map; with the
+Earth's, the bodies' and the Sun's dummy textures held too (above) 82.0 MB (81953904 bytes, within the 125 MB budget
+by 43.0 MB) and 115.5 MB (115508336 bytes, within the 155 MB budget by 39.5 MB).
 
 With [another body](#other-bodies) shown, the view holds that body's map instead of the Earth's
 three maps and its cloud map (the body map with a full mip chain, the ring strip as one level of
@@ -1964,8 +1978,10 @@ Quick's 2 MiB cache of unreferenced pixmaps, so a released picture is not kept.
 Every body and the Sun are within the 125 MB budget in every view, by 73.8 MB at the least (Saturn
 with all three dummy textures held, 125000000 − 51162888 = 73837112 bytes), and well below the
 Earth's totals. A switch between the Earth and a body never holds both sets (the two-phase switch of
-[Other bodies](#other-bodies)): its peak is the larger set, the Earth's, whose totals are given above
-(at most 154655176 bytes, 154.7 MB, in a close view with the 4096×2048 live map, the Milky Way and
+[Other bodies](#other-bodies)): measured with an apitrace trace of a switch to Mars and back, the textures of the
+maps left are deleted with the frame before the one that uploads the new maps. The peak is the larger set, the
+Earth's, whose totals are given above
+(at most 115508336 bytes, 115.5 MB, in a close view with the 4096×2048 live map, the Milky Way and
 Moon maps, the constellations and the Earth's, the bodies' and the Sun's dummy textures held); the
 night-sky items and the held dummy textures stay loaded across the switch and count in both. When the GPU
 memory is actually released is to be confirmed on real hardware ([measurement.md](measurement.md)).
@@ -1975,35 +1991,23 @@ In main memory, Qt Quick's pixmap cache keeps the decoded body map as a 32-bit i
 During a swap the old and the new cloud map exist together until the old one is released. Qt Quick
 creates an `Image`'s texture when a consumer first asks for it, here the shader at the swap, and the
 old map's image source is cleared right after the swap, so both textures coexist at most around that
-scene-graph synchronisation: 2 × 11184812 bytes (123.0 MB in total) from the bundled to a
-2048×1024 live map, 11184812 + 44739244 bytes (156.6 MB) towards a 4096×2048 map, and
-2 × 44739244 bytes (190.1 MB) between two 4096×2048 maps. Against the budgets, 123.0 MB is within the
-125 MB budget of views up to zoom 1.5 by 2.0 MB, 156.6 MB is above both budgets, and 190.1 MB is
-above the 155 MB budget of close views. With the night sky on, each peak is 1.42 MB higher before the
-first dark update, 124.5 MB, 158.0 MB and 191.6 MB, and 5.62 MB higher with the Milky Way map loaded,
-128.7 MB, 162.2 MB and 195.8 MB; the Moon, once drawn, adds 2.86 MB, its map and its dummy texture
-(131.5 MB, 165.1 MB and 198.6 MB with the Milky Way map, 127.3 MB, 160.9 MB and 194.4 MB before the
-first dark update) and the constellations 0.58 MB to each. In the Earth & Moon view, which always
-holds the Moon map and its Moon's dummy texture, the swap from the bundled to a 2048×1024 live map
-peaks at 125.9 MB with the night sky off (above the 125 MB budget by 0.9 MB), 127.3 MB before the
-first dark update, 131.5 MB with the Milky Way map and 132.1 MB with the constellations too, each
-0.07 MB higher with the night sky on while the night sky's Moon holds its dummy texture too. The swap
-to a 2048×1024 live map stays within the 125 MB budget
-before the first dark update while the Moon map is not loaded and the constellations are off (by
-0.5 MB; 125.03 MB with the constellations' larger measured glyph cache) and is above it with the
-Milky Way map or the Moon map loaded (127.3 MB with the Moon alone, 128.7 MB with the Milky Way
-map, 132.1 MB with both and the constellations); every other peak is above the same budgets as the
-peak it raises. Once the view holds the Earth's dummy texture (above), it
-raises each peak by 0.07 MB: the swap from the bundled to a 2048×1024 live map peaks at 123.1 MB,
-within the 125 MB budget by 1.9 MB, and at 124.5 MB before the first dark update while the Moon map
-is not loaded and the constellations are off, within it by 0.5 MB, and in the Earth & Moon view at 126.0 MB with the night sky off, above the budget by 1.0 MB;
-no peak crosses a budget. The bodies' and the Sun's dummy textures, when held (above), raise each
-peak by 0.07 MB each: with all three dummy textures held the swap from the bundled to a 2048×1024
-live map peaks at 123.2 MB (123229532 bytes), within the 125 MB budget by 1.8 MB, and at 124.7 MB
-(124654052 bytes) before the first dark update while the Moon map is not loaded and the
-constellations are off, within it by 0.3 MB, and in the Earth & Moon view at 126.1 MB (126091288
-bytes) with the night sky off, above the budget by 1.1 MB; no peak crosses a budget. When the GPU
-memory is actually released is to be confirmed on real hardware.
+scene-graph synchronisation. The peaks per screen, and how far they are from the budget of the views they occur in:
+
+| Swap | Night sky off | Milky Way and Moon maps loaded | Everything held |
+|---|---|---|---|
+| 2048×1024 to 2048×1024 (bundled to live, or a new live map) | 83886084 (83.9 MB) | 92366664 (92.4 MB) | 93450012 (93.5 MB), within 125 MB by 31.5 MB |
+| 2048×1024 to 4096×2048 (entering a close view) | 117440516 (117.4 MB) | 125921096 (125.9 MB) | 127004444 (127.0 MB), within 155 MB by 28.0 MB |
+| 4096×2048 to 4096×2048 (a new live map in a close view) | 150994948 (151.0 MB) | 159475528 (159.5 MB) | 160558876 (160.6 MB), above 155 MB by 5.6 MB |
+| 2048×1024 to 2048×1024 in the Earth & Moon view | 86747840 (86.7 MB) | 92366664 (92.4 MB) | 93515548 (93.5 MB), within 125 MB by 31.5 MB |
+
+"Everything" is the night sky with the Milky Way map, the Moon and the constellations, an aurora grid and the
+Earth's, the bodies' and the Sun's dummy textures (in the Earth & Moon view both Moons' too). The swap between two
+4096×2048 maps is the one peak that can lie above a budget: 156.6 MB (156613772 bytes) with the Milky Way map loaded and
+155.3 MB (155281224 bytes) before the first dark update with the Moon map loaded. With the night sky off it stays within
+the 155 MB by 4.0 MB, and before the first dark update without the Moon map by 2.6 MB. The swap to a
+2048×1024 live map stays within the 125 MB budget in every case. Traced on llvmpipe in both orientations: the frame of
+the swap uploads the new map, and the next frame deletes the old one. When the GPU memory is actually released is to be
+confirmed on real hardware.
 
 The [auroras](#auroras) add, while a grid is committed, its picture; without a grid the aurora
 sampler holds the Earth's dummy texture (above), shared with the cloud sampler in the cloud mode
@@ -2037,19 +2041,15 @@ and the Earth's dummy texture held:
 
 | Case | With the grid | From a commit to the next frame |
 |---|---|---|
-| Night sky off, cloud mode `off` | 101040132 (101.0 MB) | 101351428 (101.4 MB) |
-| Night sky off, bundled or 2048×1024 live map | 112224944 (112.2 MB) | 112536240 (112.5 MB) |
-| Night sky off, close views, 4096×2048 live map | 145779376 (145.8 MB) | 146090672 (146.1 MB) |
-| Largest total of views up to zoom 1.5 (above: 121100744) | 121412040 (121.4 MB) | 121723336 (121.7 MB) |
-| Largest total of close views (above: 154655176) | 154966472 (155.0 MB) | 155277768 (155.3 MB) |
-| Earth & Moon view, largest (above: 121166280) | 121477576 (121.5 MB) | 121788872 (121.8 MB) |
+| Night sky off, cloud mode `off` | 61893292 (61.9 MB) | 62204588 (62.2 MB) |
+| Night sky off, bundled or 2048×1024 live map | 73078104 (73.1 MB) | 73389400 (73.4 MB) |
+| Night sky off, close views, 4096×2048 live map | 106632536 (106.6 MB) | 106943832 (106.9 MB) |
+| Largest total of views up to zoom 1.5 (above: 81953904) | 82265200 (82.3 MB) | 82576496 (82.6 MB) |
+| Largest total of close views (above: 115508336) | 115819632 (115.8 MB) | 116130928 (116.1 MB) |
+| Earth & Moon view, largest (above: 82019440) | 82330736 (82.3 MB) | 82642032 (82.6 MB) |
 
-Every case is within its budget except the commit peak of the largest close-view total, 155.3 MB,
-above the 155 MB budget by 0.28 MB until the next frame. The close views keep 0.03 MB (33528 bytes; 13354
-with the space station, below), the views up to zoom 1.5 and the Earth & Moon view at least 3.5 MB (3.2 MB
-during a commit). The cloud
-swap peaks above are 0.31 MB higher while a grid is committed (123.5 MB, 125.0 MB and 126.4 MB for the
-three peaks with every dummy texture held). In main memory each view keeps its own decoded copy of the
+Every case is within its budget, also during a commit: the close views by at least 38.9 MB, the views up to zoom 1.5
+and the Earth & Moon view by at least 42.4 MB. In main memory each view keeps its own decoded copy of the
 committed picture, 311296 bytes, and a second one while a new picture is loaded and not yet committed;
 a released one is freed at once.
 
@@ -2073,14 +2073,18 @@ same. With the station off nothing of this is allocated. The totals per screen w
 
 | Case | With the station | From an aurora commit to the next frame |
 |---|---|---|
-| Night sky off, bundled or 2048×1024 live map, a grid committed (above: 112224944) | 112245118 (112.2 MB) | 112556414 (112.6 MB) |
-| Largest total of views up to zoom 1.5 (above: 121412040) | 121432214 (121.4 MB) | 121743510 (121.7 MB) |
-| Largest total of close views (above: 154966472) | 154986646 (155.0 MB) | 155297942 (155.3 MB) |
-| Earth & Moon view, largest (above: 121477576) | 121497750 (121.5 MB) | 121809046 (121.8 MB) |
+| Night sky off, bundled or 2048×1024 live map, a grid committed (above: 73078104) | 73098278 (73.1 MB) | 73409574 (73.4 MB) |
+| Largest total of views up to zoom 1.5 (above: 82265200) | 82285374 (82.3 MB) | 82596670 (82.6 MB) |
+| Largest total of close views (above: 115819632) | 115839806 (115.8 MB) | 116151102 (116.2 MB) |
+| Earth & Moon view, largest (above: 82330736) | 82350910 (82.4 MB) | 82662206 (82.7 MB) |
 
-The largest total of the close views is within the 155 MB budget by 13354 bytes, the views up to zoom 1.5
-within the 125 MB budget by 3.6 MB and Earth & Moon by 3.5 MB; the commit peak of the close views is above
-their budget with and without the station. The cloud swap peaks above are 0.02 MB higher.
+The largest total of the close views is within the 155 MB budget by 39.2 MB, the views up to zoom 1.5
+within the 125 MB budget by 42.7 MB and Earth & Moon by 42.6 MB. The cloud swap peaks above are 0.02 MB higher.
+
+Traced on llvmpipe in one view at 3840×2160 and at 2160×3840 that went through Whole Earth, Earth & Moon, Close-up
+and both ISS views with everything switched on: the textures it held in each are the ones of these tables, and their
+sizes, with this section's figures for the meshes, for the glyphs and for the textures the traced path did not hold,
+add up to exactly these totals.
 
 [The space station's model](#the-space-stations-model) adds, while its item exists, that is in the two [ISS
 views](camera.md#the-iss-views):
@@ -2103,25 +2107,25 @@ the table's texture goes with Qt's 30 s expiry timer of the pixmap cache. At dev
 layer has one texel per device pixel too.
 
 An ISS view holds the 2048×1024 cloud map ([clouds.md](clouds.md#the-iss-views)). Its largest total has the night
-sky with the Milky Way, the Moon and the constellations, an aurora grid and every dummy texture held (121412040
+sky with the Milky Way, the Moon and the constellations, an aurora grid and every dummy texture held (82265200
 bytes, above); the station's marker and label are not drawn there:
 
 | Case, per screen | ISS Chase | Above the ISS |
 |---|---|---|
-| Everything that a view with a 2048×1024 cloud map can hold | 121412040 | 121412040 |
+| Everything that a view with a 2048×1024 cloud map can hold | 82265200 | 82265200 |
 | The model | 23228916 | 9261528 |
 | The path's mesh | – | 15160 |
-| Largest total | 144640956 (144.6 MB) | 130688728 (130.7 MB) |
-| Below the 155 MB budget of close views by | 10359044 (10.4 MB) | 24311272 (24.3 MB) |
-| From a cloud swap to the next frame, 11184812 more | 155825768 (155.8 MB) | 141873540 (141.9 MB) |
+| Largest total | 105494116 (105.5 MB) | 91541888 (91.5 MB) |
+| Below the 155 MB budget of close views by | 49505884 (49.5 MB) | 63458112 (63.5 MB) |
+| From a cloud swap to the next frame, 11184812 more | 116678928 (116.7 MB) | 102726700 (102.7 MB) |
 
 The totals are the same in 3840×2160 and 2160×3840. Measured with apitrace traces on llvmpipe of a view that had
 shown Mars, the Sun and the night sky's Moon before it entered each ISS view, in both orientations: the sum of every
 texture, renderbuffer and mesh above, with this section's figure for the glyphs and for the four dummy textures, which
 the traced path had freed, is exactly the largest total.
 
-The swap of two 2048×1024 cloud maps in ISS Chase is the one state above the budget, by 0.8 MB for one frame, once per
-new map (every three hours). Measured: the frame of the swap uploads the new map, and the next frame deletes the old.
+The swap of two 2048×1024 cloud maps stays within the budget too. Measured: the frame of the swap uploads the new map,
+and the next frame deletes the old.
 What real drivers allocate for the model is to be measured with
 [hardware-checklist.md section 30](hardware-checklist.md#30-iss-gpu-memory-of-the-views).
 
@@ -2145,7 +2149,8 @@ therefore have a side of at least 2048 pixels, half of a 4K window's atlas:
 | Mesh of the station's model | 2048×64 | 170 triangles a row, zero texels after them |
 | Moon map | 2048×256 | the map's halves side by side ([The Moon and the planets](#the-moon-and-the-planets)) |
 | SDO picture | 1024×2048 | empty rows below the picture ([sun-image.md](sun-image.md#the-texture)); a progressive JPEG or one with restart markers stays 1024×1024 and would enter the atlas |
-| All other maps | 2048 to 4096 wide | their own size; the Milky Way map is a compressed texture, which Qt keeps out of the atlas |
+| The Earth's day and night maps, the Milky Way map | 8192×6144, 4096×2048 | compressed textures, which Qt keeps out of the atlas |
+| All other maps | 2048 to 4096 wide | their own size |
 
 Measured with apitrace traces on llvmpipe ([development.md](development.md#texture-census)), at 3840×2160,
 2160×3840 and 1920×1080, in every body, the Earth & Moon view, the cloud modes, with the night sky by
@@ -2158,23 +2163,31 @@ Computed from the same sources, not measured: on a window more than 4096 pixels 
 has a side of 8192 (8192×4096 for 5120×2880, 134.2 MB; 8192×8192 for 7680×4320, 268.4 MB) and takes every
 picture whose sides are both below 4096. There the normal-specular map, the 2048×1024 cloud and body
 maps, Saturn's ring strip, the Moon map and the SDO picture enter it, so the Earth allocates it in
-every view; the star table, the line table, the aurora grid and the 4096×2048 maps stay out of it.
+every view; the day and the night map, the star table, the line table, the aurora grid and the 4096×2048 maps stay out of it.
 
 In the process's main memory, Qt Quick's pixmap cache keeps the decoded image of each map an `Image`
 shows (one byte per pixel for a greyscale JPEG: 2 MiB for 2048×1024, 8 MiB for 4096×2048), once per
-process for all views that show the same version. For the Milky Way map it keeps the KTX file's bytes
+process for all views that show the same version. For a KTX file it keeps the file's bytes
 as qtbase's KTX reader read them (`QKtxHandler::read`, `src/gui/util/qktxhandler.cpp`, held by
-qtdeclarative's `QSGCompressedTextureFactory`): 4194372 bytes (4.0 MiB) once per process. For the Moon map it keeps the decoded colour JPEG as a 32-bit image: 2048 × 256 × 4 = 2097152
+qtdeclarative's `QSGCompressedTextureFactory`): 25165892 bytes (24.0 MiB) each for the day and the night map, 4194372
+bytes (4.0 MiB) for the Milky Way map, once per process. For the Moon map it keeps the decoded colour JPEG as a 32-bit image: 2048 × 256 × 4 = 2097152
 bytes (2.0 MiB) once per process.
 
-`tools/build-textures.sh` produces the four files from Earth Now's files at commit
+`tools/build-earth-maps.sh` produces `day.ktx` and `night-linear.ktx` from NASA's two files, pinned by URL and SHA-256,
+with the encoder `tools/bc1.mjs`; every run gives the same bytes ([development.md](development.md#textures)):
+
+```sh
+nix develop --command tools/build-earth-maps.sh
+```
+
+`tools/build-textures.sh` produces `normal-specular.png` and `clouds.jpg` from Earth Now's files at commit
 `3688d667ab5c31df7db08966ccb49c839b381006`; it needs network access and runs in the dev shell:
 
 ```sh
 nix develop --command tools/build-textures.sh
 ```
 
-It fetches the five source files with git (a blob-filtered fetch of the pinned commit) into the
+It fetches the three source files with git (a blob-filtered fetch of the pinned commit) into the
 git-ignored `.scratch/textures/`, checks each against its pinned SHA-256, and writes the shipped
 files without metadata or timestamps, so every run produces byte-identical outputs. Sources,
 licences and credits are listed per file in [`CREDITS.md`](../CREDITS.md).
@@ -2270,7 +2283,8 @@ them. Assertions on rendered pixels, in both orientations:
   globe touches the frame edge on its side and the opposite quarter of the frame is black.
 - **Seam and pole:** the luminance contrast across the ±180° meridian is at most twice that across
   the ±170° and ±175° meridians (or 4/255); the pole pixel stays within 12/255 of its 3-pixel ring;
-  and with a map whose band north of 78.75° is red over blue, the pixels at the pole are red.
+  and with a map whose band north of 78.75° is red over blue, as an ordinary picture and as a packed pyramid, the
+  pixels at the pole are red.
 - **Silhouette and item rect:** on the dark limb, where the haze and the glow are exactly zero (camera
   over the antisolar point, every checked limb point at `sunN` below −0.2), in Side View and
   Close-up with a uniform grey night map that lights the whole night side, the image is lit 2 pixels
@@ -2281,7 +2295,7 @@ them. Assertions on rendered pixels, in both orientations:
   30 in its maximum channel than with the black night map, and warm (red above blue); at local noon
   the two differ by at most 2 per channel there; at a night point in the Sahara (lat 23, lon 12),
   where the night map holds only faint terrain, they differ by at most 2.
-  Sparse lights at small sizes (`test_sparseLights`): where one night-map texel spans under 0.35 px
+  Sparse lights at small sizes (`test_sparseLights`, on ordinary pictures): where one night-map texel spans under 0.35 px
   along both axes (Far Out and Whole Earth over the antisolar point, Horizon from 50° N towards its
   horizon, and Far Out under full bundled cloud cover, at 2024-03-20 00:00), a map with one #FCFCFC
   texel in every 2×2 block (`night-sparse.png`) gives the same pixel within 3 per channel as its
@@ -2299,7 +2313,33 @@ them. Assertions on rendered pixels, in both orientations:
   pixel 2 pixels above the projected horizon is non-black and blue-dominant, and a pixel whose ray
   points 3° above the local horizontal is black.
 - **Texture gating:** right after the view is created, while a texture is still loading, the effect
-  is invisible and the view is not `ready`; both change once all three textures are loaded.
+  is invisible and the view is not `ready`; both change with the update that follows the last of the three textures.
+
+`tests/render/tst_pyramid.qml` holds the [packed pyramid](#textures) to its rules. It turns a drawn pixel into the
+light the map has there with two more grabs of the same camera, on an all-black and an all-white day map, because the
+shading is affine in the map's light raised to 1.12:
+
+- **Loading:** the shipped `day.ktx` and `night-linear.ktx` reach `Image.Ready` at 8192×6144 pixels, and a view with
+  its default maps becomes ready.
+- **Level selection:** with a pyramid of a 1024×512 map whose levels have one colour each (`levels.ktx`), the pixel at
+  the ground below the camera shows, within 3 per channel, the mix of the two levels that the texels per pixel select
+  there, in Far Out (level 2.48), Whole Earth (1.31) and Whole Earth with zoom 4 (below 0, level 0 alone). The test
+  takes the texels per pixel from `camera.mjs` `projectToScreen()`, not from the shader.
+- **Borders of the levels:** the same comparison, within 4 per channel, at places along the ±180° meridian and around
+  the south pole: 675 places at levels 1.0 to 3.0, and close views over both with level 0 alone. The largest measured
+  difference is 0.9.
+- **±180° meridian:** with a map that rises steeply and evenly across it (`seam.ktx`), magnified to 21 pixels a texel,
+  the largest step between neighbouring pixels at the meridian is no larger than elsewhere on the slope (1 brightness
+  level; a shader that clamps at the map's edge gives 13).
+- **Change of a map:** a live view whose day or night map changes between a pyramid and an ordinary picture shows
+  exactly the picture of a view created with those maps.
+- **No aliasing of city lights:** at 3840×2160 and 2160×3840, over 36.3° N 12.7° E on 2026-12-21 23:00, the
+  root-mean-square difference between the shipped night map and its level 0 as an ordinary picture with Qt's mip chain
+  is 1.49 of 255 in Far Out and 1.61 in Whole Earth, at most 4 allowed; a shader that samples level 0 alone gives 10.8
+  and 7.0.
+- **Reference cases** at 960×540 and 540×960, where the 8192-texel maps show: `maps-close-up-day` (Close-up,
+  2026-06-21 11:00, lat 25, lon 13), `maps-horizon-day` (Horizon, same instant, lat 36, lon 13), `maps-side-view-day`
+  (Side View, same instant, lat 42, lon 13) and `maps-close-up-night` (Close-up, 2026-12-21 23:00, lat 25, lon 9).
 
 Cloud assertions use the bundled mode with fixture cloud maps (`clouds-none.png`, `clouds-full.png`,
 `clouds-patch.png`), the grey day map and the flat normal-specular map; expected values are derived

@@ -14,15 +14,23 @@ reference snapshot of its source is in [`reference/earth-now/`](reference/earth-
 
 ### Shipped textures
 
-The four globe textures in the package's texture directory, `contents/textures/`. Each one is
-produced by [`tools/build-textures.sh`](tools/build-textures.sh) from Earth Now's `web/textures/`
-files at commit `3688d667ab5c31df7db08966ccb49c839b381006`, which the script fetches and verifies by
-SHA-256. The night-sky textures in the same directory are listed under [Night sky](#night-sky).
+The Earth's textures in the package's texture directory, `contents/textures/`. The night-sky textures
+in the same directory are listed under [Night sky](#night-sky).
+
+The day and night maps are produced by [`tools/build-earth-maps.sh`](tools/build-earth-maps.sh) from
+two files of NASA's Earth Observatory, which the script fetches and verifies by SHA-256:
+
+| Shipped file | Original source | Licence / required credit | Modification |
+|---|---|---|---|
+| `contents/textures/day.ktx` | NASA Earth Observatory, *Blue Marble: Next Generation* (October 2004, with topography & bathymetry), Reto Stöckli: [`world.topo.bathy.200410.3x21600x10800.jpg`](https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/october/world.topo.bathy.200410.3x21600x10800.jpg), SHA-256 `af9bea6c86e684923d72842e629be0a9401d0d4f0cb76411199c8519519114ce` | Public domain (US government work; [NASA media usage guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/)). Credit: "NASA Earth Observatory" | Resized from 21600×10800 to 8192×4096 in linear light (Lanczos), packed with its smaller mip levels into one 8192×6144 picture and BC1-compressed (sRGB) in a KTX 1.1 file |
+| `contents/textures/night-linear.ktx` | NASA Earth Observatory, *Black Marble 2016*: [`BlackMarble_2016_3km.jpg`](https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144898/BlackMarble_2016_3km.jpg), SHA-256 `230aac448ae68c358be433dd518888cccb3a85ccf66f7b44326441c324ad6725` | Public domain (US government work; [NASA media usage guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/)). Credit: "NASA Earth Observatory / Suomi NPP VIIRS" | Converted to linear light and resized from 13500×6750 to 8192×4096 (Lanczos), packed with its smaller mip levels into one 8192×6144 picture and BC1-compressed in a KTX 1.1 file |
+
+The other files are produced by [`tools/build-textures.sh`](tools/build-textures.sh) from Earth Now's
+`web/textures/` files at commit `3688d667ab5c31df7db08966ccb49c839b381006`, which the script fetches
+and verifies by SHA-256:
 
 | Shipped file | Original source (via Earth Now `web/textures/<file>`) | Licence / required credit | Modification |
 |---|---|---|---|
-| `contents/textures/day.jpg` | NASA Earth Observatory, *Blue Marble: Next Generation* (October 2004, with topography & bathymetry), Reto Stöckli; Earth Now `web/textures/day.jpg` | Public domain (US government work). Credit: "NASA Earth Observatory" | Resized from 8192×4096 to 4096×2048 in linear light and re-encoded as JPEG (quality 90), metadata stripped |
-| `contents/textures/night-linear.png` | NASA Earth Observatory, *Black Marble 2016*; Earth Now `web/textures/night.jpg` | Public domain (US government work). Credit: "NASA Earth Observatory / Suomi NPP VIIRS" | Converted from sRGB to linear light (8-bit) and stored as a lossless PNG, metadata stripped |
 | `contents/textures/normal-specular.png` | three.js example textures (`examples/textures/planets`); Earth Now `web/textures/normal.jpg` and `web/textures/specular.jpg` | MIT License, Copyright © 2010-2023 three.js authors. The permission notice is the same text as in [`LICENSE`](LICENSE) ([three.js licence](https://github.com/mrdoob/three.js/blob/dev/LICENSE)) | Packed from two maps into one lossless PNG: red and green from the normal map, blue from the specular map's red channel; the normal map's blue channel is dropped |
 | `contents/textures/clouds.jpg` | three.js example textures (`examples/textures/planets`); Earth Now `web/textures/clouds.png` | MIT License, Copyright © 2010-2023 three.js authors. The permission notice is the same text as in [`LICENSE`](LICENSE) ([three.js licence](https://github.com/mrdoob/three.js/blob/dev/LICENSE)) | Alpha channel (cloud coverage) extracted and re-encoded as a greyscale JPEG (quality 90) |
 

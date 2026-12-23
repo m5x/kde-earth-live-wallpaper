@@ -143,6 +143,8 @@ renderer produces them byte for byte
   Plasma5Support is optional for Earth Live: it only provides the time zone for the default place.
   Without it the default place follows your region, or is Prague Castle when the region is not
   known either ([docs/place.md](docs/place.md#default-place)).
+- A graphics card (GPU) and driver that support textures of 8192×8192 pixels and BC1 (S3TC) texture compression.
+  Without them the Earth stays black: there is no smaller set of maps.
 - An internet connection only for the live data: live clouds, auroras, the space station and the Sun's
   live image ([Network and privacy](#network-and-privacy)).
 

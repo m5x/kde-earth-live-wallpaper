@@ -948,7 +948,8 @@ Callers in the package pass 0: every change of `orbitSpeed`, `maxFps`, `maxInter
 `clockStart`, `timeScale`, `pixelWidth`, `pixelHeight` (and with them the device pixel ratio),
 `minuteTicks` becoming true, the
 item's `width` or `height`, each of the three textures (day map, night map, normal-specular map)
-reaching `Image.Ready`, each new cloud map shown (the bundled map, or a new live map after its swap),
+reaching `Image.Ready` and all maps of the body drawn being complete (the update that shows the globe; the request
+coincides with the last map's own, except with maps from Qt's pixmap cache), each new cloud map shown (the bundled map, or a new live map after its swap),
 each `cloudMode` change, each `nightSky` change, each `solarEclipse` change, the star table reaching `Image.Ready` (once per
 `NightSky` item) and the Milky Way map reaching `Image.Ready` (once per `NightSky` item, after the
 first dark update requested it; [renderer.md](renderer.md#milky-way)), each `skyLabels` change and the
@@ -1107,7 +1108,9 @@ reason to `pauseReasons`. When `paused` becomes true the scheduler stops the sin
 ends any boost and any camera flight (so the `FrameAnimation` stops): nothing wakes up while paused, and an update posted
 before the pause does nothing. When it becomes false the scheduler makes one synchronous update at
 `now()` (so it coalesces with any frame the state change itself causes) and then schedules
-normally. Settings changed while paused take effect with that update. The cloud layer honours
+normally. Settings changed while paused take effect with that update, and a map that has arrived while paused is shown by it:
+the globe appears only with a scheduler update. Qt Quick itself draws one frame when an `Image` finishes loading, also
+a hidden one's; while paused that frame repeats the picture shown. The cloud layer honours
 `paused` too: a paused view makes no live-cloud request, runs no cloud timer and aborts a request it
 owns ([clouds.md](clouds.md#pause-abort-and-resume)).
 
@@ -1388,7 +1391,7 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     the resume, so no frame requested before the pause is counted in the resume's window; logged as
     `pacing: resume (<row>): drained <n> frames in <ms> ms after the pause`.
   - **Picture time after a pause:** a place on the equator at local solar noon (grey fixture day
-    map, black night map, flat normal-specular map without ocean) is lit; after a 2 s pause at 21 600× time warp the first update shows the clock's instant
+    map, black night map, flat normal-specular map without ocean; the clock is set to noon once the view is shown) is lit; after a 2 s pause at 21 600× time warp the first update shows the clock's instant
     (about 12 h later) and the place is dark.
   - **Orbit after a pause:** the camera longitude equals `cameraLonAt` at the resume instant.
   - **Boost, default motion, frame counter:** `boost(0)` renders one frame and re-arms the timer;
@@ -1398,9 +1401,16 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     counted in the counter's 1000 ms period, normalised by that period as the test measured it,
     within 60. The `Connections` is connected before the counter is switched on, reset in the same
     JavaScript turn and read when the counter logs, so both receive the same frames.
-  - **Texture load:** in a settled `fixed` real-time view, swapping the night map's source for a
-    fixture that loads asynchronously makes exactly one scheduler update once it is `Image.Ready`,
-    and a frame is rendered.
+  - **Texture load:** in a settled `fixed` real-time view, swapping the night map's source for an ordinary
+    picture or for another [packed pyramid](renderer.md#textures), or the day map's from a picture to a pyramid, each
+    loading asynchronously, makes exactly one scheduler update once the map is `Image.Ready`, and a frame is
+    rendered; no update and no frame follow in 1000 ms.
+  - **Pause during a map's load:** a view paused while its day map, or its night map, loads for the first time makes
+    no update and does not show the globe when the maps arrive; once the frames requested up to then have been
+    drained, no frame in 1000 ms. The resume makes one update, which shows the globe. The rows load
+    `build/pacing/fixtures/day-pause.ktx` and `night-pause.ktx`, copies of the shipped maps.
+  - **Second view:** a view created next to one with the same maps finds them in Qt's pixmap cache and shows its globe
+    at once.
 - `tests/pacing/tst_flight.qml` ([camera.md](camera.md#tests)): camera flights with a frozen clock:
   duration, scheduler updates within `[0.8 · expected − 1, 1.15 · expected + 2]` of
   `duration · maxFps`, the exact target at the end, the timer re-armed with `maxIntervalMs` and zero

@@ -237,7 +237,7 @@ are not compared with references, and only the PNGs directly in `build/render/` 
 
 - day maps: `grey.png`, uniform mid-grey; `quadrants.png`, red north-west, green north-east, blue
   south-west, yellow south-east; `polar.png`, a red band north of 78.75° over blue;
-- night maps, in linear light as the shipped `night-linear.png`: `night-black.png`, uniform black (no
+- night maps, in linear light as the shipped `night-linear.ktx`: `night-black.png`, uniform black (no
   city lights); `night-grey.png`, uniform `#4D4D4D` (the linear value of sRGB `#959595`), which
   passes the lights threshold, so the whole night side is lit; `night-sparse.png` (4096×2048), one
   `#FCFCFC` texel at every even x and even y on black, whose average over any 2×2 block or larger is
@@ -256,6 +256,13 @@ are not compared with references, and only the PNGs directly in `build/render/` 
   checkerboard of 8-px squares, so the band flow's vortex shows where it moves the map.
 - a picture of the Sun's disc (`tests/render/tst_sun.qml`): `sun-disc.png`, 64×64, black with a
   uniform `#20C040` disc of radius 0.4 at the centre.
+
+The packed pyramids of the Earth's maps ([renderer.md](renderer.md#textures)) come from
+`node tests/render/pyramid-fixtures.mjs <night map> <directory>`, which packs and encodes them with the shipped maps'
+own tool, `tools/bc1.mjs`: `levels.ktx`, a 1024×512 day map whose levels 0 to 6 are red, green, blue, yellow, magenta,
+cyan and white; `seam.ktx`, a grey 256×128 day map that rises by 11 brightness levels a texel across the ±180°
+meridian; `polar.ktx`, the content of `polar.png`. It also decodes level 0 of the assembled `night-linear.ktx` into
+`night-level0.png`, an ordinary 8192×4096 picture. Every run writes the same bytes.
 
 The Milky Way maps come from `node tests/render/milkyway-fixtures.mjs`, which encodes them with the
 derivation's own BC1 encoder and KTX 1.1 writer (`tools/sky/milkyway.mjs` `encodeBc1`, `ktx1`) in the
@@ -297,6 +304,13 @@ frames have been rendered, then reads the grab; without the Milky Way wait a gra
 race the map's asynchronous load. The reference cases save their grabs as `build/render/<case>-<orientation>.png`; the
 assertion tests check rendered pixels against `camera.mjs` and `astronomy.mjs`. The cases and
 assertions are listed in [renderer.md](renderer.md#render-tests).
+
+`tests/render/tst_pyramid.qml` asserts the Earth's 8192-texel maps in a 3840×3840 window: that the shipped files load
+under the OpenGL RHI, that the shader takes the right levels of a packed pyramid, no seam at the ±180° meridian, at the
+poles and at the levels' borders, no aliasing of city lights at 4K, and a map that changes between a pyramid and an
+ordinary picture. It chooses the maps with the view's `dayMap` and `nightMap`; a source ending in `.ktx` is a pyramid.
+Its reference cases, `maps-*`, render at 960×540 and 540×960. The assertions are listed in
+[renderer.md](renderer.md#render-tests).
 
 `tests/render/tst_skytextures.qml` checks that the shipped BC1 Milky
 Way map (`contents/textures/milkyway.ktx`) loads as a 4096×2048 image under the OpenGL RHI. A
@@ -487,7 +501,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   upstream's `planets.js` and `main.swift`.
 - `tools/pacing-test.sh` (gate step (h)) generates its fixtures in `build/pacing/fixtures/` (the
   grey day map, the black night map and the flat normal-specular map of the render tests;
-  `night-swap.png`, loaded only by the texture-load redraw test; `milkyway-pause.ktx`, a copy of the
+  `night-swap.png`, `night-swap.ktx`, `day-swap.ktx` (the last two copies of the shipped maps), each loaded by one row of the
+  texture-load redraw test only; `day-pause.ktx` and `night-pause.ktx`, copies of the shipped maps loaded only by the test that
+  pauses during a map's load; `milkyway-pause.ktx`, a copy of the
   shipped Milky Way map loaded only by the paused-load test, so it is never in Qt's pixmap cache
   before; `milkyway-truncated.ktx`, the shipped map's first 100 bytes; `moon-load-0.jpg` to
   `moon-load-3.jpg`, copies of the shipped Moon map, each loaded by one test of `tst_skybodies.qml`
@@ -1224,32 +1240,63 @@ answers (gate step (g)).
 
 `package/contents/textures/` holds the shipped textures; [renderer.md](renderer.md#textures) lists
 them and [`CREDITS.md`](../CREDITS.md) credits each file. The directory also holds the night-sky
-data textures, produced by `tools/build-sky.sh` ([Night-sky data](#night-sky-data)). The globe
-textures are produced from Earth Now's texture files at a pinned commit by:
+data textures, produced by `tools/build-sky.sh` ([Night-sky data](#night-sky-data)).
+
+The Earth's day and night maps, `day.ktx` and `night-linear.ktx`, are produced from two files of NASA by:
+
+```sh
+nix develop --command tools/build-earth-maps.sh
+```
+
+It is run by hand, never by the gate. Its source table pins each file by URL (under
+`https://assets.science.nasa.gov/content/dam/science/esd/eo/images/`), pixel size and SHA-256:
+
+| Source | Pixels | Bytes | SHA-256 |
+|---|---|---|---|
+| `bmng/bmng-topography-bathymetry/october/world.topo.bathy.200410.3x21600x10800.jpg` | 21600×10800 | 28835957 | `af9bea6c86e684923d72842e629be0a9401d0d4f0cb76411199c8519519114ce` |
+| `imagerecords/144000/144898/BlackMarble_2016_3km.jpg` | 13500×6750 | 8106233 | `230aac448ae68c358be433dd518888cccb3a85ccf66f7b44326441c324ad6725` |
+
+The script downloads a file only when it is not in the git-ignored cache `.scratch/earth-maps/`, and checks both
+hashes and sizes on every run before it builds anything. ImageMagick resizes them to 8192×4096 with Lanczos in linear
+light; the day map goes back to sRGB, the night map stays linear (`day-8k.png` and `night-8k-linear.png` in the cache).
+`tools/bc1.mjs` then packs each map with its levels 1 to 9 into one 8192×6144 picture
+([renderer.md](renderer.md#textures)) and encodes it as BC1; the KTX 1.1 writer is the one of `tools/sky/milkyway.mjs`.
+A run takes about 25 s on the development host. Running it again gives the same bytes:
+
+| Output | SHA-256 |
+|---|---|
+| `day.ktx` | `0771532cbc8f0013bc2bde5f34f48632342433f15b6839422be28b46b74c9e6f` |
+| `night-linear.ktx` | `db2980da1a0bd26283da02f57a27972a37a2ec26319d7a23e8bd43c3561938e1` |
+
+Another version of ImageMagick may resize differently by a rounding step, which changes the bytes. The two files are
+kept in plain git, where every new version adds about 14 MB for good: commit a rebuilt map once, in its final form.
+
+`tools/bc1.mjs` is the encoder for colour maps: `encodeBc1(px, w, h)` takes RGB bytes and gives BC1 blocks, for each
+4×4 block the endpoints along the principal axis of its colours and three least-squares refinements, in four-colour
+mode only; `pyramidLayout(w, last)` gives the rectangles of a packed pyramid and `packPyramid(px, w, last, srgb)` builds
+one, with levels averaged in linear light (`srgb`: the bytes are sRGB). `tests/node/bc1.test.mjs` tests them, and
+`tests/node/earthmaps.test.mjs` checks the shipped files: header, size, known places by day and by night, and every
+level against the one above.
+
+`tools/night-lights-model.mjs` prints, per level, the light that passes the city-lights threshold for the night map
+before compression, for the shipped pyramid and for a map stored in sRGB; the table in
+[renderer.md](renderer.md#colour) comes from its output. It reads the cache of `tools/build-earth-maps.sh`:
+
+```sh
+nix develop --command node tools/night-lights-model.mjs [linear.png] [pyramid.ktx]
+```
+
+The relief and ocean map `normal-specular.png` and the bundled cloud map `clouds.jpg` are produced from Earth Now's
+texture files at a pinned commit by:
 
 ```sh
 nix develop --command tools/build-textures.sh
 ```
 
-The script needs network access (git comes from the host). It downloads into the git-ignored
+This script needs network access too (git comes from the host). It downloads into the git-ignored
 `.scratch/textures/`, verifies the sources' SHA-256 values and writes the outputs; running it again
 must give byte-identical files. Commit the outputs, never the downloads. A new file in the texture
 directory needs its row in `CREDITS.md`, or gate step (b) fails.
-
-The night map `night-linear.png` is upstream's sRGB `night.jpg` converted to linear light
-(`magick … -colorspace RGB -depth 8`) and stored as a lossless 8-bit PNG without colour chunks
-(`-strip`), so the shader samples it raw and Qt's mip chain averages linear light
-([renderer.md](renderer.md#colour)). `tools/night-lights-model.mjs` prints, per mip level, the light
-that passes the city-lights threshold for upstream, for the night map stored in sRGB, for the shipped
-linear map and for a pre-thresholded map; it reads the source fetched by `tools/build-textures.sh`:
-
-```sh
-nix develop --command tools/build-textures.sh
-nix develop --command node tools/night-lights-model.mjs [source.jpg] [linear.png]
-```
-
-The arguments default to `.scratch/textures/src/night.jpg` and
-`package/contents/textures/night-linear.png`; the table in renderer.md comes from this output.
 
 The maps of the Moon and the planets come from Solar System Scope's textures (CC BY 4.0) by:
 
@@ -2472,6 +2519,7 @@ when the tag is annotated, otherwise the tag's own line.
   `tests/node/geonames.test.mjs` writes and the translation template `tests/node/sky.labels.test.mjs`
   writes (`node-sky/`).
 - `result`: the `nix build` output link.
+- `.scratch/earth-maps/`: NASA's two files `tools/build-earth-maps.sh` downloads, and the resized maps before compression.
 - `.scratch/textures/`: the texture sources `tools/build-textures.sh` downloads.
 - `.scratch/geonames/`: the GeoNames dump `tools/build-places.mjs` downloads.
 - `.scratch/sky/`: the night-sky sources `tools/build-sky.sh` and `tools/sky-reference.sh` download,

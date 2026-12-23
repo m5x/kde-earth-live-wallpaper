@@ -284,7 +284,7 @@ Item {
         function test_reference(data) {
             const shipped = (name) => Qt.resolvedUrl("../../build/package/contents/textures/" + name).toString();
             const view = create(data.size, { time: data.time, view: data.view, cloudMode: "bundled", nightSky: true, solarEclipse: true,
-                dayMap: shipped("day.jpg"), nightMap: shipped("night-linear.png"), normalSpecularMap: shipped("normal-specular.png"), iss: true, issPath: true });
+                dayMap: shipped("day.ktx"), nightMap: shipped("night-linear.ktx"), normalSpecularMap: shipped("normal-specular.png"), iss: true, issPath: true });
             tryVerify(() => findChild(view, "nightSky") !== null && findChild(view, "nightSky").ready, 30000, "the night sky is not shown");
             const milkyWay = findChild(view, "milkyWay"), milkyWayImage = findChild(view, "milkyWayImage");
             tryVerify(() => milkyWayImage.status !== Image.Loading && (milkyWayImage.status !== Image.Ready || milkyWay.shown), 30000,

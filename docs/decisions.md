@@ -62,15 +62,15 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 
 ## Textures in v1
 
-- 4K day map, 4K night lights, 2K normal + specular packed into one texture, 2K clouds.
+- 8K day map, 8K night lights ([8K/Ultra detail](#8kultra-detail)), 2K normal + specular packed into one texture, 2K
+  clouds.
 - Stored in plain git.
 - Budget: at most 125 MB of GPU memory per screen in views up to zoom 1.5, and at most 155 MB per
   screen in close views (zoom above 1.5), where the live cloud map is 4096×2048 (the two ISS views
   are close views with the 2048×1024 map). The night sky with the Milky Way map loaded counts toward
   them.
-- 8K and Ultra belong to the last milestone.
-- The Milky Way map is a BC1-compressed texture (KTX 1.1, no mipmaps); the other textures are
-  uncompressed.
+- The day map, the night lights and the Milky Way map are BC1-compressed textures (KTX 1.1 files, uploaded without
+  mipmaps); the other textures are uncompressed.
 - The aurora texture counts toward both budgets.
 
 ## Live clouds
@@ -213,7 +213,7 @@ In order:
 2. [Planets and Moon](#planets-and-moon)
 3. [Auroras](#auroras)
 4. [ISS](#iss)
-5. 8K/Ultra detail
+5. [8K/Ultra detail](#8kultra-detail)
 
 ## Night sky
 
@@ -370,6 +370,51 @@ The decisions of the ISS milestone. Upstream is Earth Now.
 - **Without live elements:** the ISS views fly a fallback orbit, a constant in `iss.mjs` without drag,
   and the info line says "ISS: not the live position". It is used for nothing else: marker, path and
   pass text need live elements. It needs no refresh at a release.
+
+## 8K/Ultra detail
+
+The decisions of the 8K/Ultra detail milestone. Upstream is Earth Now.
+
+- **Scope:** the 8K day map and the 8K night lights for everyone, with no setting; NASA's
+  full-resolution maps as tiles for close views, in an optional pack.
+- **Map format:** both maps are packed BC1 pyramids in KTX 1.1 files of 8192×6144 pixels, level 0 on top and the
+  levels 1 to 9 side by side below it: `day.ktx` in sRGB BC1 (`GL_COMPRESSED_SRGB_S3TC_DXT1_EXT`), which the GPU decodes,
+  `night-linear.ktx` in linear light (`GL_COMPRESSED_RGB_S3TC_DXT1_EXT`). The shader picks the level itself. An 8K map
+  uncompressed with mipmaps would take 179 MB of GPU memory instead of 25.2 MB, and without smaller levels the
+  city lights would alias in Whole Earth and Far Out.
+- **GPU memory:** the budgets of [Textures in v1](#textures-in-v1) stay 125 and 155 MB per screen, for what a view
+  holds steadily. Replacing tiles releases the old ones first, so it adds no peak; the swap of two 4096×2048 live cloud
+  maps is the one peak that may lie above the budget.
+- **Sources:** NASA's originals, pinned by SHA-256: for the day *Blue Marble: Next Generation*, October 2004, of
+  21600×10800 pixels, for the night *Black Marble 2016* of 13500×6750 pixels, both resized in linear light.
+- **Night lights:** the threshold stays 0.12 to 0.45. The 8K map keeps small lights that a 4K map averages below it, so
+  the lights are brighter, as in upstream's "High".
+- **Bundled clouds:** the bundled cloud map stays 2048×1024. Upstream's 8K file is an enlarged copy of the same map.
+- **Tiles:** 6 columns × 3 rows of 60° × 60°, for the day 3608×3608 pixels with a gutter of 4 texels from the
+  neighbours, for the night 2256×2256 with a gutter of 3, all in BC1 without smaller levels.
+- **Detail window:** the 2×2 tiles around the ground in view, by day and by night, while the target zoom is above 1.5.
+  Its centre is the weighted mean of the ground in view, from a grid of 9×9 rays; the window moves when the centre
+  is more than 8° beyond the midline of the next one. It blends into the 8K maps over 4.8° at its edge, has full weight up to
+  2^0.25 texels a pixel and none from 2 texels on. Under the tiles the relief is reduced by 85 % and the ocean mask comes
+  from the map's colour, as upstream's. The rows stay on the map at the poles, the columns wrap at ±180°. A
+  camera flight loads only the window it ends on.
+- **Replacing a window:** the redraw that notices the move releases the old tiles and shows the 8K maps there; one
+  further redraw shows the new tiles once they are loaded. Nothing is drawn while paused.
+- **Tiles while orbiting:** only while the orbit speed is at most 1° a second. The other motions have no limit.
+- **The detail pack:** a KPackage of its own, type `KPackage/Generic`, id `io.github.m5x.earthlive.detail`, with the tiles
+  in `contents/tiles-1/`; the folder's number is the format's version, so a pack of another format is not found. It is
+  attached as `.tar.xz` with its `.sha256` to a GitHub release of its own, `detail-pack-1`, and installed and removed
+  with `kpackagetool6`, so an upgrade of the plugin leaves it in place; NixOS users install the flake output
+  `detail-pack`. The plugin finds it with `StandardPaths.locate`. Without a pack, or with an incomplete or damaged one, the
+  view shows the 8K maps.
+- **Network:** no further host. The wallpaper never downloads the pack; the settings page opens the Releases page in the
+  browser.
+- **Setting:** one switch, "Show full-resolution maps in close views", entry `DetailTiles` (Bool, default `true`; only
+  `false` switches it off). Without a pack it has no effect.
+- **Lock screen:** the same behaviour and the same default as on the desktop.
+- **Graphics card:** the maps need a maximum texture size of 8192. The README states the requirement; there is no
+  fallback.
+- **Storage:** the 8K maps are in plain git. The pack is not in git: a script builds it from NASA's pinned files.
 
 ## Distribution
 

@@ -1,10 +1,10 @@
-# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies, the Sun and its live image, city lights at small globe sizes, the auroras, the space station (ISS)
+# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies, the Sun and its live image, city lights at small globe sizes, the auroras, the space station (ISS), the 8K maps
 
 The settings page, the info line, the "maximum quality" setting, the translations, the night sky
 (its switches, the star image, the Milky Way map and the constellation labels), the solar eclipse
 (the shadow's look and its notice), the Moon and the planets in the night sky (their look, the
 Moon's day rate and their names), the Earth & Moon view with the lunar eclipse, the other bodies,
-the Sun with its live image, the city lights at small globe sizes, the auroras and the space station (ISS) are tested
+the Sun with its live image, the city lights at small globe sizes, the auroras, the space station (ISS) and the 8K maps are tested
 headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
 `tools/render-test.sh`, `tools/clouds-test.sh`; [development.md](development.md)). The development host has no Plasma session
 and renders with Mesa llvmpipe only, so the items below have not been exercised in Plasma's own hosts
@@ -304,9 +304,9 @@ of 2025-03-14) show what to expect.
    fine-tuning does not apply to it.", and the Place and Motion sections show their notes; selecting
    another view brings the sliders back and hides the notes.
 6. **GPU memory per screen** with the Moon map (scenario 10c): about 2.86 MB more than Whole Earth
-   (the Moon map and the ring sampler's dummy texture), at most 120.9 MB per screen with the clouds,
-   the Milky Way map and the constellations (121.0 MB after a switch from a view whose night-sky Moon
-   was drawn), within the 125 MB budget; back in a close view, within the 155 MB budget.
+   (the Moon map and the ring sampler's dummy texture), at most 81.8 MB per screen with the clouds,
+   the Milky Way map and the constellations, also after a switch from a view whose night-sky Moon
+   was drawn, within the 125 MB budget.
 7. **The lunar eclipse:** view the grabs `earth-moon-lunar-eclipse-*-4k.png` and
    `sky-moon-lunar-eclipse-landscape-4k.png` at 100 %: the Moon dark and reddish in the umbra
    (upstream's shading and glow); record whether the depth and the colour are kept. During a real
@@ -475,9 +475,10 @@ above and green below the centre) and the screenshot `build/screenshots/settings
 
 ## 19. City lights at small globe sizes
 
-The night map is stored in linear light, so its mip levels average light as upstream's sRGB
-texture's do ([renderer.md](renderer.md#colour)); the headless test `test_sparseLights` checks this
-under llvmpipe only. Compare Earth Live with upstream side by side:
+The levels of the night map's pyramid average linear light, as the mip levels of upstream's sRGB
+texture do ([renderer.md](renderer.md#colour)); the headless tests `test_sparseLights` and
+`test_lightsDoNotAlias` check this under llvmpipe only. Upstream's `detail=high` shows its 8K night map, the counterpart
+of Earth Live's. Compare Earth Live with upstream side by side:
 
 1. Fetch upstream at the pinned commit with its textures into the git-ignored scratch directory and
    serve its web page locally:
@@ -495,7 +496,7 @@ under llvmpipe only. Compare Earth Live with upstream side by side:
    with `PlaceChosen` true and `PlaceLatitude`, `PlaceLongitude` set to that place
    ([camera.md](camera.md#configuration-entries)).
 3. Open
-   `http://127.0.0.1:8765/index.html?motion=fixed&lat=<lat>&lon=<lon>&zoom=0.3&pitch=0&tilt=18&fov=30&clouds=off&fx=0&iss=0&issPath=0&dpr=<screen scale>`
+   `http://127.0.0.1:8765/index.html?motion=fixed&lat=<lat>&lon=<lon>&zoom=0.3&pitch=0&tilt=18&fov=30&clouds=off&fx=0&iss=0&issPath=0&detail=high&dpr=<screen scale>`
    full screen on the 3840×2160 screen, next to the wallpaper, then on the 2160×3840 screen.
 4. Repeat with View **Whole Earth** (`zoom=0.62`) and View **Horizon**
    (`zoom=4.2&pitch=66&tilt=0&fov=50`).
@@ -769,17 +770,17 @@ The ISS views redraw many times a second, day and night. How much power that tak
 
 [renderer.md](renderer.md#textures) counts the station's model with its layer, 23.2 MB per screen in ISS Chase and
 9.3 MB in Above the ISS, and measures with traces under llvmpipe that these are all the model adds. An ISS view holds at
-most 144.6 MB per screen (Above the ISS 130.7 MB), within the 155 MB budget. Left to real hardware: what the drivers
+most 105.5 MB per screen (Above the ISS 91.5 MB), within the 155 MB budget. Left to real hardware: what the drivers
 allocate for the layer and its 4 samples.
 
 1. Run the scenarios 14h and 14i of [measurement.md](measurement.md#iss-scenarios), whose table lists what each holds, and
    compare the `… GPU memory` rows. Expected: 14i above 14h by about 22.2 MiB per screen, so 44.3 MiB for the process with
    both screens, and by 2.73 MiB per screen more when the Moon has come into the picture only during 14i.
-2. The Earth Live share by that table is 137.5 MiB per screen in 14i, against the budget of 147.8 MiB (155 MB). The rows
+2. The Earth Live share by that table is 100.2 MiB per screen in 14i, against the budget of 147.8 MiB (155 MB). The rows
    show more, because they count the window's buffers and Plasma's own items: subtract the row of scenario 1 (plain
    colour) to compare. Record a share well above the budget, and any difference far from step 1's.
 3. **Optional, the cloud swap's peak:** when a new live cloud map replaces the last one (at most every three hours), both
-   are held for one frame, 155.8 MB per screen at most, 0.8 MB above the budget. The once-a-second loops for the GPU
+   are held for one frame, 116.7 MB per screen at most, within the budget. The once-a-second loops for the GPU
    memory in [measurement.md](measurement.md#sun-scenarios) show it only by luck; expected is that the memory after the
    swap is that before it.
 4. Back in Whole Earth, a minute later: the model's share is freed.
@@ -917,3 +918,70 @@ the change wanted:
    behind the globe. In Horizon the station is almost never in the picture
    ([pacing.md](pacing.md#rates-with-the-marker)).
 7. **The path in Above the ISS** runs straight up the picture through the station, behind the model.
+
+## 36. 8K maps: the look on the 4K screens
+
+The day and the night map are BC1 pyramids of 8192×4096 texels ([renderer.md](renderer.md#textures)). The headless tests
+check their levels and seams under llvmpipe; the look on the real screens decides. View Close-up, Side View and Horizon
+over a place with coasts and mountains (Italy, for example), then Whole Earth and Far Out, on the 3840×2160 and the
+2160×3840 screen, with the clouds off. To compare with 4K maps, install the last build that has them (any commit
+whose `package/contents/textures/` holds `day.jpg`) and take screenshots of the same views.
+
+1. **Sharpness by day:** in Close-up, Side View and Horizon coastlines, lakes and mountain ridges show clearly more detail
+   than with the 4K maps; Whole Earth gains a little, Far Out looks the same.
+2. **No seam:** with the place on the equator at longitude 180° in Close-up and Horizon, and near a pole (latitude 85°),
+   no line, step or dark strip runs along the ±180° meridian, and no smeared or dark spot sits at the pole.
+3. **Deep-sea gradients:** over the open Atlantic and Pacific in Close-up, by day and at the terminator, no 4×4 blocks and no
+   coloured bands beyond those of the 4K maps.
+4. **The city lights:** at night over Europe, India and the eastern United States, in Horizon, Close-up and Whole Earth:
+   more small towns show and the lights are brighter as a whole than with the 4K maps, in Horizon clearly so. They
+   should look like towns and roads, not like noise, and their edges should not look square. Is the brightness
+   right?
+5. **No flicker:** in Whole Earth and Far Out with Motion **Orbit** at night the small lights glide without flashing on and
+   off.
+
+## 37. 8K maps: GPU memory
+
+[renderer.md](renderer.md#textures) counts each of the two maps as 25165824 bytes (24.0 MiB) of BC1 per screen. On an
+AMD GPU (the `… GPU memory MiB (AMD)` row) and on an Nvidia GPU (`… GPU memory (NVIDIA)`), as described in
+[measurement.md](measurement.md#run-a-scenario), under the OpenGL and the Vulkan RHI (the environment switch of
+[section 9](#9-the-milky-way-map)):
+
+1. Whole Earth with the night sky off and live clouds (scenario 2b) against the plain-colour wallpaper (scenario 1), each
+   after a restart of plasmashell: about 72.7 MB (69.3 MiB) per screen for the maps and the clouds, next to the window's
+   own buffers.
+2. Close-up and Horizon with live clouds: about 33.6 MB (32.0 MiB) per screen more, the 4096×2048 cloud map in place of the
+   2048×1024 one.
+3. **A driver that unpacks BC1** would hold each map as 8192×6144 pixels of 4 bytes, 201.3 MB (192 MiB), so the
+   process would hold about 350 MB per screen more than step 1 says. Record any figure near that.
+4. **The cloud swap:** in Close-up wait for a new live map (at most every three hours) while the once-a-second loops for the
+   GPU memory in [measurement.md](measurement.md#sun-scenarios) run: for one frame at most 44.7 MB per screen more, after it the same
+   as before.
+5. **Away and back:** set `Body` to `mars`, wait a minute, set it to `earth`: the memory falls by about 28 MB per screen with
+   Mars and returns to step 1's figure with the Earth, never above it.
+
+## 38. 8K maps: stalls while a map uploads
+
+Each map is a single upload of 25 MB. How long a real driver holds up the picture for it is not known.
+
+1. Restart plasmashell with a view of the Earth: record whether the desktop, the panel or the pointer stands still when the
+   globe appears, and for how long.
+2. With an animated widget on the desktop, or a video playing in a window beside it, change `Body` from the Earth to Mars and back
+   a few times: the return to the Earth uploads both maps. Expected: one dark frame at each switch and no visible stop of the
+   animation.
+3. The same with both 4K screens showing the wallpaper, where both views upload.
+
+## 39. 8K maps: BC1 and sRGB BC1 on AMD and Nvidia
+
+The day map is the wallpaper's only texture in sRGB BC1 (`GL_COMPRESSED_SRGB_S3TC_DXT1_EXT`, in Vulkan
+`VK_FORMAT_BC1_RGB_SRGB_BLOCK`); the night map is in linear BC1 as the Milky Way map is. On an AMD and on an Nvidia GPU,
+under the OpenGL and the Vulkan RHI (the environment switch of [section 9](#9-the-milky-way-map)):
+
+1. The globe shows by day and by night, not black. A black Earth with stars and the atmosphere's glow around it means
+   that the driver refused a texture: record the journal of plasmashell from its start and the GPU's largest texture
+   size (`glxinfo -l | grep GL_MAX_TEXTURE_SIZE`, `vulkaninfo | grep maxImageDimension2D`), which must be at least
+   8192.
+2. The day side's colours are the same under both RHIs and on both GPUs, and those of the README's pictures. A washed-out,
+   too bright day side would mean that the texture was read without the sRGB decoding, a too dark one that it was
+   decoded twice.
+3. The city lights are the same under both RHIs.

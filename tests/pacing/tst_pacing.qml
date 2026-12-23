@@ -9,8 +9,9 @@
 // - pause: zero frames while paused, exactly one redraw on resume (each window after a pause
 //   starts once drainFrames has seen every frame requested so far swapped), the instant shown
 //   after a pause, the orbit after a pause, pause through visibility and window state;
-// - boost, one redraw when a texture finishes loading, the default motion and the debug
-//   frame counter.
+// - boost, one redraw when a texture finishes loading (an ordinary picture or a packed pyramid), none
+//   and no globe when one arrives while paused, a second view with cached maps, the default motion and
+//   the debug frame counter.
 import QtQuick
 import QtQuick.Window
 import QtTest
@@ -429,13 +430,16 @@ Item {
         function test_timeAfterPause() {
             // A place on the equator at local solar noon at the March equinox, on the uniform
             // grey fixture day map without city lights or ocean (lit and dark classes as in
-            // the render tests); 2 s of real time are 12 h.
+            // the render tests); 2 s of real time are 12 h. The clock starts at noon once the view is shown,
+            // because the first frame, which compiles the shader, can take hours of that time.
             const place = { lat: 0, lon: 20 };
             const noon = solarNoonAt(place.lon, Date.UTC(2024, 2, 20, 12, 0, 0));
             const timeScale = 12 * 3600 / 2;
-            const r = create({ view: "wholeEarth", motion: "fixed", lat: place.lat, lon: place.lon, clockStart: noon,
+            const r = create({ view: "wholeEarth", motion: "fixed", lat: place.lat, lon: place.lon, clockStart: noon - 86400000,
                 timeScale: timeScale });
             waitShown(r, { day: fixture("grey.png"), night: fixture("night-black.png"), normalSpecular: fixture("flat.png") });
+            r.view.clockStart = noon;
+            tryVerify(() => r.view.time.getTime() >= noon, 5000, "the view did not show noon");
             const litValue = maxChannelAt(r.view, place.lat, place.lon);
             verify(litValue >= litMin, "the place is lit at noon: " + litValue);
 
@@ -528,21 +532,92 @@ Item {
         }
 
         // A texture that finishes loading requests exactly one redraw through the scheduler.
-        function test_textureLoadRedraws() {
+        // Rows: the night map changed from the shipped pyramid to an ordinary picture and to another pyramid,
+        // and the day map from an ordinary picture to a pyramid. Every new map is loaded by its row only, so
+        // it is not in Qt's pixmap cache and loads asynchronously.
+        function test_textureLoadRedraws_data() {
+            return [
+                { tag: "pyramid-to-picture", image: "nightMapImage", props: {}, map: "night-swap.png" },
+                { tag: "pyramid-to-pyramid", image: "nightMapImage", props: {}, map: "night-swap.ktx" },
+                { tag: "picture-to-pyramid", image: "dayMapImage", props: { dayMap: fixture("grey.png") }, map: "day-swap.ktx" }
+            ];
+        }
+
+        function test_textureLoadRedraws(data) {
             // Fixed motion in real time: the next scheduled redraw is far beyond the window.
-            const r = create({ view: "wholeEarth", motion: "fixed" });
+            const r = create(Object.assign({ view: "wholeEarth", motion: "fixed" }, data.props));
             waitShown(r);
             verify(r.scheduler.intervalMs > 5000);
             settle(200);
-            const image = findChild(r.view, "nightMapImage");
+            const image = findChild(r.view, data.image);
             const updatesBefore = r.scheduler.updateCount;
             frameSpy.clear();
-            image.source = fixture("night-swap.png");
-            verify(image.status !== Image.Ready, "the swapped-in night map loads asynchronously");
-            tryVerify(() => image.status === Image.Ready && r.view.ready, 10000, "the night map did not load");
+            image.source = fixture(data.map);
+            verify(image.status !== Image.Ready, "the swapped-in map loads asynchronously");
+            compare(r.scheduler.updateCount, updatesBefore, "no scheduler update before the texture is ready");
+            tryVerify(() => image.status === Image.Ready && r.view.ready, 10000, "the map did not load");
             wait(300);
             compare(r.scheduler.updateCount, updatesBefore + 1, "one scheduler update when the texture is ready");
             verify(frameSpy.count >= 1, "a frame was rendered with the loaded texture");
+            drainFrames(r.view.Window.window);
+            frameSpy.clear();
+            wait(1000);
+            compare(r.scheduler.updateCount, updatesBefore + 1, "no scheduler update after it");
+            compare(frameSpy.count, 0, "no frame after it");
+        }
+
+        // A view paused while one of its maps loads for the first time: no update, and the globe does not
+        // appear, whenever the map arrives; the resume makes one update, which shows it. Qt Quick itself asks
+        // for a frame when an Image has finished loading, also a hidden one's, and that frame shows nothing new:
+        // the frames are counted once everything requested up to the maps' arrival has been drained.
+        function test_pausedDuringMapLoad_data() {
+            return [
+                { tag: "day", image: "dayMapImage", input: "dayMap", map: "day-pause.ktx" },
+                { tag: "night", image: "nightMapImage", input: "nightMap", map: "night-pause.ktx" }
+            ];
+        }
+
+        function test_pausedDuringMapLoad(data) {
+            const props = { view: "wholeEarth", motion: "fixed" };
+            props[data.input] = fixture(data.map);
+            const r = create(props);
+            const image = findChild(r.view, data.image), effect = findChild(r.view, "earthEffect");
+            const window = r.view.Window.window;
+            frameSpy.target = window;
+            verify(r.scheduler.updateCount >= 1, "the view has made its first update");
+            compare(image.status, Image.Loading, "paused while the map loads");
+            r.view.pauseRequested = true;
+            verify(r.view.paused);
+            const updates = r.scheduler.updateCount;
+            drainFrames(window);
+            tryVerify(() => Object.values(mapImages).every(name => findChild(r.view, name).status === Image.Ready), 30000,
+                "the maps did not load");
+            compare(image.source.toString(), fixture(data.map));
+            drainFrames(window);
+            frameSpy.clear();
+            wait(1000);
+            compare(r.scheduler.updateCount, updates, "updates while paused");
+            compare(frameSpy.count, 0, "frames while paused");
+            verify(!effect.visible && !r.view.ready, "the globe is not shown while paused");
+
+            r.view.pauseRequested = false;
+            verify(!r.view.paused);
+            compare(r.scheduler.updateCount, updates + 1, "one update on resume");
+            verify(effect.visible && r.view.ready, "the update on resume shows the globe");
+            drainFrames(window);
+            verify(frameSpy.count >= 1, "a frame rendered on resume");
+            wait(300);
+            compare(r.scheduler.updateCount, updates + 1, "no further update");
+        }
+
+        // Two views with the same maps: the second finds them in Qt's pixmap cache and shows its globe at once,
+        // not only with the next scheduled redraw.
+        function test_secondViewShowsCachedMaps() {
+            const first = create({ view: "wholeEarth", motion: "fixed" });
+            waitShown(first);
+            const second = create({ view: "wholeEarth", motion: "fixed" });
+            verify(second.scheduler.intervalMs > 5000);
+            tryVerify(() => second.view.ready, 2000, "the second view does not show the globe");
         }
 
         // --- Defaults and frame counter -------------------------------------------------

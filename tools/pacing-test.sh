@@ -80,12 +80,18 @@ mkdir -p "$out_dir/fixtures" build/screenshots
 
 # Fixtures for the lit/dark checks and the texture-load redraw (the render tests' maps):
 # a uniform mid-grey day map, a black night map (no city lights) and a flat
-# normal-specular map without ocean; night-swap.png (black) is loaded only by the
-# texture-load redraw test, so it is never in Qt's pixmap cache when that test swaps it in.
+# normal-specular map without ocean. night-swap.png (black) and copies of the shipped day and night
+# maps are each loaded by one row of tests/pacing/tst_pacing.qml only (the *-swap files by the
+# texture-load redraw test, the *-pause files by the test that pauses during the load), so none is in
+# Qt's pixmap cache when its row requests it.
 magick -size 64x32 xc:'#808080' -strip -define png:exclude-chunks=date,time "PNG24:$out_dir/fixtures/grey.png"
 magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$out_dir/fixtures/night-black.png"
 magick -size 64x32 xc:'#808000' -strip -define png:exclude-chunks=date,time "PNG24:$out_dir/fixtures/flat.png"
 magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$out_dir/fixtures/night-swap.png"
+for n in swap pause; do
+    cp build/package/contents/textures/day.ktx "$out_dir/fixtures/day-$n.ktx"
+    cp build/package/contents/textures/night-linear.ktx "$out_dir/fixtures/night-$n.ktx"
+done
 # Milky Way maps for tests/pacing/tst_milkyway.qml: a copy of the shipped map that only the
 # paused-load test loads, so it is never in Qt's pixmap cache when that test requests it, and a
 # truncated map (the shipped map's first 100 bytes: the KTX header without its image data).

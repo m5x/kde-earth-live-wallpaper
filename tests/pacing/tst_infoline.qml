@@ -10,6 +10,7 @@
 // - updates and frames per simulated minute with the line on and off at three screen sizes;
 // - the next visible pass of the ISS: its text, the note of an ISS view on the fallback orbit, and the
 //   search for it: one for each reason, inside updates that are made anyway, none while paused or off;
+// - the number of minutes until the pass and its unit on one visual line at every screen width;
 // - screenshots of the wallpaper with the line (landscape and portrait), also with a pass of the ISS, in
 //   build/screenshots/.
 // The ISS cases take their elements from tests/node/fixtures/iss-reference.mjs through
@@ -29,6 +30,17 @@ Item {
 
     width: 192
     height: 108
+
+    Component {
+        id: mirrorComponent
+
+        TextEdit {
+            textFormat: TextEdit.PlainText
+            wrapMode: TextEdit.WordWrap
+            padding: 0
+            textMargin: 0
+        }
+    }
 
     TestCase {
         id: testCase
@@ -56,7 +68,7 @@ Item {
         // Prague's first pass from these elements lasts from 2026-12-23 04:54:39 to 04:58:15.
         readonly property real beforePass: Date.UTC(2026, 11, 23, 4, 49, 30)
         readonly property real afterPass: Date.UTC(2026, 11, 23, 5, 0, 30)
-        readonly property string passText: "ISS visible from Prague: in 5 min, up to 66° high"
+        readonly property string passText: "ISS visible from Prague: in 5\u00a0min, up to 66° high"
 
         SignalSpy {
             id: frameSpy
@@ -511,7 +523,44 @@ Item {
             setClock(r, beforePass, 0);
             configure(r, { InfoLine: true, Iss: true, PlaceName: "" });
             compare(findChild(r.wallpaper, "infoLine").text.split("  ·  ").slice(2).join("  ·  "),
-                "ISS visible from your place: in 5 min, up to 66° high", "a place without a name");
+                "ISS visible from your place: in 5\u00a0min, up to 66° high", "a place without a name");
+        }
+
+        // The number of minutes and its unit stand on one visual line at every width of the screen. Text does not
+        // tell the line of a character, so a TextEdit that breaks the lines alike stands in for the label.
+        function test_issMinutesStayTogether_data() {
+            const at = (hour, minute) => Date.UTC(2026, 11, 23, hour, minute);
+            return [
+                { tag: "5 minutes over Prague", minute: at(4, 49), place: "Prague", number: "5" },
+                { tag: "1 minute over Prague", minute: at(4, 53), place: "Prague", number: "1" },
+                { tag: "59 minutes over Prague", minute: at(3, 55), place: "Prague", number: "59" },
+                { tag: "5 minutes, a long place name", minute: at(4, 49),
+                    place: "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogoch", number: "5" },
+                { tag: "5 minutes, no place name", minute: at(4, 49), place: "", number: "5" }
+            ];
+        }
+
+        function test_issMinutesStayTogether(data) {
+            const line = createLine({ placeName: data.place, placeSource: "chosen", minuteMs: data.minute, width: 720,
+                issPass: { startMs: Date.UTC(2026, 11, 23, 4, 54, 39), endMs: Date.UTC(2026, 11, 23, 4, 58, 15), maxElevation: 66 } });
+            const label = findChild(line, "infoLineText");
+            const match = /in (\d+)\smin/.exec(label.text);
+            verify(match, "minutes in the line: " + label.text);
+            compare(match[1], data.number);
+            verify(label.lineCount > 1, "the line wraps on a screen 720 px wide");
+            const numberAt = match.index + "in ".length, unitAt = match.index + match[0].length - "min".length;
+            const mirror = createTemporaryObject(mirrorComponent, root, { font: label.font, text: label.text, width: label.width });
+            const otherBreaks = [], apart = [];
+            for (let width = 1400; width >= 240; --width) {
+                line.width = width;
+                mirror.width = label.width;
+                if (mirror.lineCount !== label.lineCount)
+                    otherBreaks.push(width);
+                if (mirror.positionToRectangle(numberAt).y !== mirror.positionToRectangle(unitAt).y)
+                    apart.push(width);
+            }
+            compare(otherBreaks.join(" "), "", "screen widths at which the TextEdit has another number of lines");
+            compare(apart.join(" "), "", "screen widths at which the number and its unit are on different lines");
         }
 
         function test_issNoPassInThreeDays() {
@@ -602,7 +651,7 @@ Item {
             compare(searchesAt.length, 1, "one search for the next pass");
             compare(r.view.issPassSearchCount, searches + 1);
             verify(updatesAt.indexOf(searchesAt[0]) >= 0, "the search runs inside an update: " + searchesAt[0]);
-            compare(whens.join(" | "), "in 4 min | in 3 min | in 2 min | in 1 min | now | Thu 04:08");
+            compare(whens.join(" | "), "in 4\u00a0min | in 3\u00a0min | in 2\u00a0min | in 1\u00a0min | now | Thu 04:08");
         }
 
         function test_issNoSearchWhilePaused() {
@@ -640,7 +689,7 @@ Item {
             drainFrames(r.view.Window.window);
             settle(200);
             compare(r.view.issPassSearchCount, 2, "one search after switching back on");
-            compare(issText(r), "ISS visible from Prague: in 6 min, up to 66° high");
+            compare(issText(r), "ISS visible from Prague: in 6\u00a0min, up to 66° high");
         }
 
         function test_issElementsTooOld() {

@@ -141,7 +141,8 @@ Item {
             issVisibleUnnamed: (when, degrees) => tr.i18nc("@info the same for a place without a name: %1 when, %2 whole degrees",
                 "ISS visible from your place: %1, up to %2° high", when, formatNumber(degrees, 0)),
             issNow: tr.i18nc("@info the ISS pass is in progress", "now"),
-            issInMinutes: (n) => tr.i18ncp("@info time until the ISS pass", "in %1 min", "in %1 min", n),
+            // The no-break space keeps the number and the unit on one line.
+            issInMinutes: (n) => tr.i18ncp("@info time until the ISS pass", "in %1\u00a0min", "in %1\u00a0min", n),
             issToday: shortTime,
             issOtherDay: (ms) => tr.i18nc("@info %1 short weekday, %2 time", "%1 %2",
                 loc.dayName(new Date(ms).getDay(), Locale.ShortFormat), shortTime(ms)),

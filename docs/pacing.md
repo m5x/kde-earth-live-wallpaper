@@ -1489,6 +1489,8 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     seconds per real second across a pass, in the landscape Horizon view, where the station is never in view: the updates
     stay those of the globe with the minute ticks, and one search runs, inside an update. No search with the
     station or the line off, on Mars, on the Sun and with elements more than 14 days old.
+  - **Minutes of a pass:** at every screen width from 1400 down to 240 px the number and "min" stand on one visual
+    line, for 1, 5 and 59 minutes, a long place name and no place name.
   - **ISS views:** both show the note on the fallback orbit and the pass on the live one.
 - `tests/pacing/tst_maxquality.qml`: the "maximum quality" setting through `WallpaperView` (the
   view's `solarEclipse` input off, as the still camera runs at the real clock): `maxFps`

@@ -540,7 +540,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   loads `WallpaperView.qml` with plain JavaScript objects as configuration (chosen and default place,
   hostile values, fine-tuning). Both run in the same `tools/pacing-test.sh` run, each on its own display.
 - `tests/pacing/tst_infoline.qml` tests the info line (content, one change per minute, zero cost when
-  off or paused, frames per minute, the ISS's next visible pass and the search for it) and writes the screenshots
+  off or paused, frames per minute, the ISS's next visible pass, its minutes and their unit on one
+  line, and the search for it) and writes the screenshots
   `build/screenshots/wallpaper-infoline-landscape.png` and `…-portrait.png`, and with a pass
   `wallpaper-infoline-iss-landscape.png` and `…-iss-portrait.png`. Its ISS cases create the wallpaper with `Iss: false`
   and `WallpaperView.issUrl` on the refused port `http://127.0.0.1:9/…`, set `issElementsOverride` on its
@@ -1129,6 +1130,9 @@ another abbreviation. A longer text needs no change: the label's place follows i
 its "when" part as messages of their own (`now`, `in %1 min`, and `%1 %2` for the weekday and the time, so
 that a language can order them), and `ISS: not the live position`. `in %1 min` is a plural message
 (`tr.i18ncp(context, singular, plural, n)`), so a translation can give each of its language's plural forms.
+Between the number and the unit it has a no-break space (U+00A0, written `\u00a0` in the source), so that the
+line never wraps between them; a translation keeps one there too. In the template it is the character itself
+and looks like an ordinary space.
 
 **Numbers, dates and coordinates** follow the system locale through `Qt.locale()`. Measured with
 `qmltestrunner` in the dev shell: numbers follow `LC_NUMERIC` (`LANG=de_DE.UTF-8

@@ -288,7 +288,7 @@ Item {
                 + "msgid \"almost exactly between the Earth and the Sun – we see its night side (%1 % lit)\"") >= 0,
                 "the template holds the night-side note");
             // The plural message of the minutes until a pass of the ISS.
-            verify(xhr.responseText.indexOf("msgctxt \"@info time until the ISS pass\"\nmsgid \"in %1 min\"\nmsgid_plural \"in %1 min\"") >= 0,
+            verify(xhr.responseText.indexOf("msgctxt \"@info time until the ISS pass\"\nmsgid \"in %1\u00a0min\"\nmsgid_plural \"in %1\u00a0min\"") >= 0,
                 "the template holds the plural message");
             // The label of the space station's marker, which IssLayer.qml shows from the domain.
             verify(xhr.responseText.indexOf("msgctxt \"@info label of the International Space Station's marker\"\nmsgid \"ISS\"") >= 0,
@@ -304,14 +304,14 @@ Item {
             const from = (place, when) => "⟦ISS visible from " + place + ": " + when + ", up to 26° high⟧";
             return [
                 { tag: "now", minute: Date.UTC(2026, 11, 24, 4, 8), text: from("Prague", "⟦now⟧") },
-                { tag: "in 1 minute", minute: Date.UTC(2026, 11, 24, 4, 7), text: from("Prague", "⟦in 1 min⟧") },
-                { tag: "in 5 minutes", minute: Date.UTC(2026, 11, 24, 4, 3), text: from("Prague", "⟦in 5 min⟧") },
+                { tag: "in 1 minute", minute: Date.UTC(2026, 11, 24, 4, 7), text: from("Prague", "⟦in 1\u00a0min⟧") },
+                { tag: "in 5 minutes", minute: Date.UTC(2026, 11, 24, 4, 3), text: from("Prague", "⟦in 5\u00a0min⟧") },
                 { tag: "today", minute: Date.UTC(2026, 11, 24, 1, 0), text: from("Prague", "04:08") },
                 { tag: "another day", minute: Date.UTC(2026, 11, 23, 5, 0), text: from("Prague", "⟦Do. 04:08⟧") },
                 { tag: "a place without a name", minute: Date.UTC(2026, 11, 24, 4, 3), props: { placeName: "" },
-                    text: "⟦ISS visible from your place: ⟦in 5 min⟧, up to 26° high⟧" },
+                    text: "⟦ISS visible from your place: ⟦in 5\u00a0min⟧, up to 26° high⟧" },
                 { tag: "the default place", minute: Date.UTC(2026, 11, 24, 4, 3), props: { placeSource: "fallback" },
-                    text: from("⟦Prague Castle⟧", "⟦in 5 min⟧") },
+                    text: from("⟦Prague Castle⟧", "⟦in 5\u00a0min⟧") },
                 { tag: "not live", minute: Date.UTC(2026, 11, 24, 4, 3), props: { issPass: null, issNotLive: true },
                     text: "⟦ISS: not the live position⟧" }
             ];

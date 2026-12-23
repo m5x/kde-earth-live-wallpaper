@@ -51,6 +51,7 @@ Files:
 | `Auroras` | Bool | true | only `false` switches the auroras off; any other value keeps them on; read whatever the body, acts only while the Earth is shown ([aurora-data.md](aurora-data.md#the-setting)) |
 | `Iss` | Bool | false | `true` shows the space station's marker, label and path; any other value keeps them off; read whatever the body, acts only while the Earth is shown ([iss-data.md](iss-data.md#the-setting)) |
 | `IssPath` | Bool | true | only `false` switches the station's path off, drawn with the marker and in `issAbove`; any other value keeps it on; acts only while the Earth is shown ([settings.md](settings.md#space-station)) |
+| `DetailTiles` | Bool | true | only `false` switches the full-resolution maps of the detail pack off; any other value keeps them on; read whatever the body, acts only in close views of the Earth and with the pack installed ([settings.md](settings.md#map-detail)) |
 | `DebugFrameCounter` | Bool | false | [pacing.md](pacing.md#frame-counter) |
 
 The fine-tuning defaults are the Whole Earth view's values. The ranges are upstream's slider ranges
@@ -97,6 +98,7 @@ number in it is finite.
   `infoLine` is `InfoLine === true`.
 - **The space station:** `iss` is `Iss === true`, and `issPath` is false only for `IssPath === false`,
   each for itself and whatever the body and the view. An ISS view requests the orbit whatever `iss` says.
+- **The detail tiles:** `detailTiles` is false only for `DetailTiles === false`, whatever the body and the view.
 
 Numbers are accepted by `toFiniteNumber`: finite numbers and trimmed, non-empty numeric strings.
 `NaN`, ±Infinity, `null`, `undefined`, booleans, objects, arrays and other strings are rejected.
@@ -416,7 +418,7 @@ The redraw interval is in [pacing.md](pacing.md#the-iss-views), the cloud map in
   `Body`: the default, the ten values, rejected values (wrong case such as `Sun` and `SUN`, numbers,
   `null`), `earthMoon` and the ISS views acting as Whole Earth with another body and the Sun, and every other field
   unchanged by it; the ISS views never fine-tuned; `Iss` on only for `true` and `IssPath` off only for `false`, for
-  every body and view; `fromEarth` per body and with the Earth, `sun` and `fromEarth` acting as `fixed` with
+  every body and view; `DetailTiles` off only for `false`, for every body; `fromEarth` per body and with the Earth, `sun` and `fromEarth` acting as `fixed` with
   the Sun, the Sun's place (0, 0), `BandAnimation` per body, every `BodyPlaces` state and
   `bodyPlacesWith`.
 - `tests/node/bodylook.test.mjs`: each body's look against upstream's `planets.js` `BODIES`, the
@@ -462,5 +464,7 @@ The redraw interval is in [pacing.md](pacing.md#the-iss-views), the cloud map in
   ignored entries, the orbit states, another body and the way back ([pacing.md](pacing.md#tests)).
 - `tests/render/tst_issviews.qml` (headless): the station at its place in both pictures
   ([renderer.md](renderer.md#render-tests)).
+- `tests/pacing/tst_wallpaperview.qml` (without a detail pack) and `tests/pack/tst_packwallpaper.qml` (with one): the
+  `DetailTiles` entry ([settings.md](settings.md#map-detail)).
 - `tests/pacing/tst_wallpaperview.qml` also checks `View: "earthMoon"` with stored fine-tuning and
   hostile values, and the cut through a configuration change.

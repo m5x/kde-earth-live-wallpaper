@@ -29,6 +29,13 @@ export const TILE_DEG = 60;
 export const DAY_GUTTER = 4;
 export const NIGHT_GUTTER = 3;
 
+/**
+ * The detail pack (docs/development.md "The detail pack"): its package id, and the folder of its tiles, whose
+ * number is the format's version.
+ */
+export const PACK_ID = "io.github.m5x.earthlive.detail";
+export const TILES_FOLDER = "contents/tiles-1";
+
 /** The file of a tile: map "day" or "night", its column and its row. */
 export function tileFile(map, col, row) {
     return map + "-" + col + "-" + row + ".ktx";

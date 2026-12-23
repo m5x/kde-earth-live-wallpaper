@@ -7,7 +7,8 @@
 // - hostile configuration values: only finite camera values and shader inputs, the view
 //   renders and the scheduler keeps going; switching to them flies to finite values;
 // - fine-tuning, reset to the view and Side View on the left;
-// - no detail tiles in a close view: the wallpaper leaves the view's tile inputs at their defaults;
+// - the DetailTiles entry without a detail pack (tests/pack/tst_packwallpaper.qml has the cases with one): only
+//   false is off, and a close view is given no folder, requests no tile and logs nothing;
 // - hostile values assigned to the EarthView directly;
 // - the Earth & Moon view: its own camera whatever the stored fine-tuning, a cut into and out of
 //   it, and the live cloud map's resolution chosen by its camera (read from the cloud layer with
@@ -120,15 +121,32 @@ Item {
 
         // --- Detail tiles ---------------------------------------------------------------
 
-        // The wallpaper shows no detail tiles, whatever the view: it leaves the view's inputs alone.
-        function test_noDetailTiles() {
-            const r = create(config({ View: "horizon" }));
+        // The tests' data folders hold no detail pack (tools/scratch-env.sh).
+        function test_detailTilesWithoutPack_data() {
+            return [
+                { tag: "default", entries: {}, expected: true },
+                { tag: "true", entries: { DetailTiles: true }, expected: true },
+                { tag: "false-text", entries: { DetailTiles: "false" }, expected: true },
+                { tag: "zero", entries: { DetailTiles: 0 }, expected: true },
+                { tag: "null", entries: { DetailTiles: null }, expected: true },
+                { tag: "false", entries: { DetailTiles: false }, expected: false }
+            ];
+        }
+
+        function test_detailTilesWithoutPack(data) {
+            failOnWarning(/./);
+            const r = create(config(Object.assign({ View: "closeUp" }, data.entries)));
             waitShown(r);
             verify(r.scheduler.targetCamera.zoom > 1.5, "a close view");
-            compare(r.view.detailTiles, false);
+            compare(r.view.detailTiles, data.expected);
             compare(r.view.detailTileBase.toString(), "");
+            r.wallpaper.configuration = config({ View: "closeUp", DetailTiles: !data.expected });
+            compare(r.view.detailTiles, !data.expected, "the entry changed");
+            compare(r.view.detailTileBase.toString(), "");
+            wait(200);
             compare(findChild(r.view, "detailTiles").filesRequested, 0);
             verify(!r.view.detailShown);
+            compare(r.view.detailWindow, Qt.vector4d(0, 0, 0, 0));
         }
 
         // --- Place ----------------------------------------------------------------------

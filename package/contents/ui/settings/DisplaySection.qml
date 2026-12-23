@@ -8,7 +8,11 @@
 // (docs/decisions.md "Defaults"). The auroras switch (Auroras) is shown only with the Earth (the Earth
 // & Moon view included); it is hidden for every other body and keeps its stored value while hidden. So are
 // the station's switch (Iss) and the switch of its path (IssPath), which can be used only while the
-// station is on or an ISS view is shown (settingslogic.mjs issPathAvailable). The constellations switch can be used only while the night sky is on; turning the night sky off
+// station is on or an ISS view is shown (settingslogic.mjs issPathAvailable). The detail tiles' switch
+// (DetailTiles, on by default) is shown only with the Earth too. Its help says whether the optional detail pack
+// is installed, incomplete or of another format, and without one a button opens the project's Releases page in the
+// browser; the page itself downloads nothing. It looks for the pack (../DetailPack.qml) when the section is shown,
+// when the switch is used and when the application becomes active again. The constellations switch can be used only while the night sky is on; turning the night sky off
 // keeps the constellations choice. With Jupiter or Saturn shown (Body section) a band animation
 // switch lets their cloud bands flow (BandAnimation, off by default); it is hidden for every other
 // body and keeps its stored value while hidden. With the Sun shown, a live-image switch
@@ -22,6 +26,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.ki18n
+import ".." as Ui
 import "../settingslogic.mjs" as Logic
 
 Kirigami.FormLayout {
@@ -35,6 +40,29 @@ Kirigami.FormLayout {
     // (and the host's layouts it is twinned with) aligns to, so long texts wrap instead of
     // widening the page.
     readonly property real textWidth: Kirigami.Units.gridUnit * 20
+
+    // The detail tiles' controls are on screen: the pack is looked for whenever this becomes true.
+    readonly property bool detailTilesShown: section.visible && Logic.detailTilesAvailable(section.values)
+    onDetailTilesShownChanged: section.lookForDetailPack()
+    Component.onCompleted: section.lookForDetailPack()
+
+    function lookForDetailPack() {
+        if (section.detailTilesShown)
+            detailPack.look();
+    }
+
+    Ui.DetailPack {
+        id: detailPack
+    }
+
+    // Back from another window, for example a terminal in which the pack was installed.
+    Connections {
+        target: Application
+        function onStateChanged() {
+            if (Application.state === Qt.ApplicationActive)
+                section.lookForDetailPack();
+        }
+    }
 
     KI18nContext {
         id: tr
@@ -138,6 +166,47 @@ Kirigami.FormLayout {
         font: Kirigami.Theme.smallFont
         text: tr.i18nc("@info",
             "Marks where the International Space Station is right now, with its path 45 minutes back and 95 minutes ahead. Switched on, or with an ISS view chosen, it loads the orbit from CelesTrak (celestrak.org) about twice a day while the Earth is shown: one small request. With the info line on, it also tells when the station can next be seen from your place. While the station is in view, a still camera redraws more often. Without a network and on the lock screen it is not shown.")
+    }
+
+    // The detail tiles, only for the Earth. The switch can be used whatever the pack's state, and the help
+    // speaks of the pack, not of the switch.
+    QQC2.Switch {
+        objectName: "detailTilesSwitch"
+        visible: Logic.detailTilesAvailable(section.values)
+        Kirigami.FormData.label: tr.i18nc("@label the full-resolution maps of the Earth in close views", "Map detail:")
+        text: tr.i18nc("@option:check", "Show full-resolution maps in close views")
+        checked: Logic.detailTilesOn(section.values)
+        onToggled: {
+            section.writeRequested({ DetailTiles: checked });
+            section.lookForDetailPack();
+        }
+    }
+
+    QQC2.Label {
+        objectName: "detailTilesHelp"
+        visible: Logic.detailTilesAvailable(section.values)
+        Layout.fillWidth: true
+        Layout.maximumWidth: section.textWidth
+        wrapMode: Text.WordWrap
+        font: Kirigami.Theme.smallFont
+        text: detailPack.state === "installed" ? tr.i18nc("@info",
+                "In close views, draws the ground from NASA's full-resolution maps. The detail pack is installed. Uses about 36 MB more graphics memory per screen in close views.")
+            : detailPack.state === "incomplete" ? tr.i18nc("@info %1 is the number of files found",
+                "The detail pack is incomplete (%1 of 36 files). Remove it and install it again.", detailPack.present)
+            : detailPack.state === "otherFormat" ? tr.i18nc("@info",
+                "The installed detail pack belongs to another version of Earth Live. Install the matching one.")
+            : tr.i18nc("@info no detail pack is installed",
+                "In close views, draws the ground from NASA's full-resolution maps. This needs the optional detail pack (about 37 MB to download, 163 MB on disk), which is not installed. The README shows how to install and remove it.")
+    }
+
+    QQC2.Button {
+        id: detailPackButton
+        objectName: "detailPackButton"
+        // Where the project publishes the pack; opened in the browser.
+        readonly property url url: "https://github.com/m5x/kde-earth-live-wallpaper/releases"
+        visible: Logic.detailTilesAvailable(section.values) && detailPack.state === "missing"
+        text: tr.i18nc("@action:button opens the project's download page in the browser", "Open the Releases Page")
+        onClicked: Qt.openUrlExternally(detailPackButton.url)
     }
 
     // A single "&" before a space: the Plasma style (Kirigami MnemonicData) shows it as a plain "&"

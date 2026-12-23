@@ -59,6 +59,7 @@ ColumnLayout {
     property bool cfg_Auroras: true
     property bool cfg_Iss: false
     property bool cfg_IssPath: true
+    property bool cfg_DetailTiles: true
     property bool cfg_DebugFrameCounter: false
 
     // The current values under their entry names, as the sections and settingslogic.mjs read them.
@@ -92,6 +93,7 @@ ColumnLayout {
             Auroras: page.cfg_Auroras,
             Iss: page.cfg_Iss,
             IssPath: page.cfg_IssPath,
+            DetailTiles: page.cfg_DetailTiles,
             DebugFrameCounter: page.cfg_DebugFrameCounter
         })
 

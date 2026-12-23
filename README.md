@@ -46,6 +46,10 @@ renderer produces them byte for byte
   astronomy: the line between day and night, the soft twilight band and the seasons.
 - **City lights** on the night side, fading out through twilight; sun glint on the oceans, relief
   from a normal map, a haze on the sunlit rim and a glow of the atmosphere around the globe.
+- **Sharp maps of the ground:** NASA's day map and city lights at 8192 pixels round the globe, for everyone. With the
+  optional **detail pack**, a separate download of about 37 MB, the close views draw the ground from NASA's
+  full-resolution maps, 21 600 pixels round the globe by day and 13 500 by night. How to get it:
+  [NixOS](#install-on-nixos), [other distributions](#the-detail-pack-optional).
 - **Clouds:** the live cloud map of [live-cloud-maps](https://github.com/matteason/live-cloud-maps),
   made from EUMETSAT satellite data and refreshed every three hours, with cloud shadows. A built-in
   cloud map stands in until a live map has loaded; you can also choose the built-in map only, or no
@@ -134,6 +138,7 @@ renderer produces them byte for byte
   | QML module | Provided by | Why a Plasma desktop has it |
   |---|---|---|
   | `QtQml`, `QtQuick`, `QtQuick.Window`, `QtQuick.Layouts`, `QtQuick.Controls` | Qt Declarative | Plasma's desktop settings dialogs import them |
+  | `QtCore` (finding the detail pack) | Qt Declarative | Plasma's settings dialogs import it (`AboutPlugin.qml`) |
   | `QtQuick.Shapes` (the constellation figures and object marks) | Qt Declarative | Kirigami's own scrollable pages import it (`PullDownIndicator.qml`), and so does Plasma's Users settings module |
   | `org.kde.kirigami` | Kirigami (KDE Frameworks) | the same dialogs import it |
   | `org.kde.ki18n` | KI18n (KDE Frameworks, built with its QML support) | Plasma's lock screen and desktop views import it |
@@ -143,6 +148,10 @@ renderer produces them byte for byte
   Plasma5Support is optional for Earth Live: it only provides the time zone for the default place.
   Without it the default place follows your region, or is Prague Castle when the region is not
   known either ([docs/place.md](docs/place.md#default-place)).
+- `Qt.labs.folderlistmodel`, another module of Qt Declarative, only for the optional
+  [detail pack](#the-detail-pack-optional): Earth Live counts the pack's files with it. Plasma's own QML does not
+  import it, and some distributions package it on its own. Without it the wallpaper shows the 8K maps and no
+  full-resolution ones; nothing else changes.
 - A graphics card (GPU) and driver that support textures of 8192×8192 pixels and BC1 (S3TC) texture compression.
   Without them the Earth stays black: there is no smaller set of maps.
 - An internet connection only for the live data: live clouds, auroras, the space station and the Sun's
@@ -206,15 +215,31 @@ Plasma uses.
 Then rebuild and log out and in again, or restart Plasma with
 `systemctl --user restart plasma-plasmashell`, and [select the wallpaper](#use).
 
-**Not yet confirmed on a real NixOS desktop:** both examples. What is checked: the flake builds, its
+**The detail pack (optional)**, NASA's full-resolution maps for close views, is a package of its own, the flake output
+`detail-pack`. Add it beside the wallpaper, to the same list in either example:
+
+```nix
+  environment.systemPackages = [   # or home.packages
+    inputs.earth-live.packages.${pkgs.stdenv.hostPlatform.system}.default
+    inputs.earth-live.packages.${pkgs.stdenv.hostPlatform.system}.detail-pack
+  ];
+```
+
+Nix downloads NASA's two maps (37 MB) from NASA's server and cuts them into the pack's tiles on your computer,
+which takes under 90 seconds on the development computer and up to 2.7 GB of memory. The pack takes 163 MB on disk.
+To remove it, take the line out again.
+
+**Not yet confirmed on a real NixOS desktop:** the examples. What is checked: the flake builds, its
 `flake check` passes, and with a NixOS configuration using Plasma 6 from the flake's own nixpkgs the
-system profile and the Home Manager profile link the wallpaper where `kpackagetool6` finds it.
+system profile and the Home Manager profile link the wallpaper where `kpackagetool6` finds it; and the wallpaper finds
+the detail pack in a system data directory.
 
 Other flake outputs:
 
 ```sh
 nix build github:m5x/kde-earth-live-wallpaper             # the package, in result/share/plasma/wallpapers/
 nix build github:m5x/kde-earth-live-wallpaper#release     # the release tarball and its .sha256, in result/
+nix build github:m5x/kde-earth-live-wallpaper#detail-pack # the detail pack, in result/share/kpackage/generic/
 nix flake show github:m5x/kde-earth-live-wallpaper        # every output
 ```
 
@@ -261,6 +286,41 @@ With Nix installed, `nix build github:m5x/kde-earth-live-wallpaper/v<Version>#re
 tarball of a release into `result/`; the archive is assembled reproducibly, so its SHA-256 matches the
 release's ([docs/release.md](docs/release.md)).
 
+### The detail pack (optional)
+
+The detail pack holds NASA's full-resolution day and night maps, cut into 36 tiles. With it, close views (Close-up, Horizon
+and any view fine-tuned as close) show the ground much sharper than the built-in 8K maps can; the other views
+do not change. It is a download of 37 MB and takes 163 MB on disk.
+
+1. Download `io.github.m5x.earthlive.detail-1.0.tar.xz` and `io.github.m5x.earthlive.detail-1.0.tar.xz.sha256`
+   from the release "Earth Live detail pack 1.0" on the
+   [Releases page](https://github.com/m5x/kde-earth-live-wallpaper/releases) into one directory.
+2. Check the download; it prints `io.github.m5x.earthlive.detail-1.0.tar.xz: OK`:
+
+   ```sh
+   sha256sum -c io.github.m5x.earthlive.detail-1.0.tar.xz.sha256
+   ```
+
+3. Install:
+
+   ```sh
+   kpackagetool6 --type KPackage/Generic --install io.github.m5x.earthlive.detail-1.0.tar.xz
+   ```
+
+   The pack goes to `~/.local/share/kpackage/generic/io.github.m5x.earthlive.detail`. Upgrading or removing the
+   wallpaper leaves it there.
+4. A wallpaper that is already running looks for the pack again when you switch **Show full-resolution maps in close
+   views** off, press **Apply**, switch it on and press **Apply** again, or when you restart Plasma with
+   `systemctl --user restart plasma-plasmashell`. The lock screen finds it at the next lock.
+
+**Remove** the pack:
+
+```sh
+kpackagetool6 --type KPackage/Generic --remove io.github.m5x.earthlive.detail
+```
+
+The close views then show the 8K maps again.
+
 ## Use
 
 **Desktop:** right-click the desktop → **Desktop and Wallpaper** → Wallpaper type **Earth Live**, then
@@ -294,7 +354,9 @@ setting, its default and its cost.
 - **Display:** the info line, **Night sky** (the stars, the Milky Way, the Moon and the planets, on
   by default), **Auroras** (live from NOAA, on by default, the Earth only), **Show the ISS (live
   position)** (off by default) and **Show its orbit** (on by default; available once the station is on or an ISS
-  view is chosen), both for the Earth only, **Show constellations & deep-sky objects** (with the names of the Moon
+  view is chosen), both for the Earth only, **Show full-resolution maps in close views** (on by default, the Earth only;
+  without effect until the [detail pack](#the-detail-pack-optional) is installed, and the page says whether it
+  is), **Show constellations & deep-sky objects** (with the names of the Moon
   and the planets; off by default; available while the night sky is on) and the "maximum quality" switch;
   for Jupiter and Saturn also **Let the cloud bands flow** (off by default).
 - **About:** credits, licence, and a frame counter for measuring the cost.
@@ -446,10 +508,14 @@ shown.
 - **To stop these requests:** in the settings, **Display → Show the ISS** off **and** no ISS view chosen (ISS
   Chase and Above the ISS need the orbit whatever the switch says), or show another body.
 
+**The detail pack** is never downloaded by the wallpaper or its settings page: you download it yourself, or Nix does
+when you add it to your configuration. The button **Open the Releases Page** opens this project's page on GitHub in
+your browser, only when you click it.
+
 Nothing else contacts the network: the wallpaper talks only to these four servers, the live cloud
 server, NASA's SDO server, NOAA's Space Weather Prediction Center and CelesTrak, and the settings
 page, the city search (the city list is built in) and the default place (no location service) make
-no request. The links on the settings page open in your browser only when you click them. On the
+no request. The links on the settings page also open in your browser only when you click them. On the
 lock screen, the lock screen's process refuses network requests to other machines (from the Plasma
 sources; to be confirmed on real hardware), so no request for live clouds, the Sun's live image, the
 aurora forecast or the orbit of the ISS leaves the machine there. Desktop and lock screen have
@@ -463,7 +529,8 @@ Thank you, Henning, for making it and for publishing it under a licence that all
 
 - Live clouds: **Contains modified EUMETSAT data.** The live cloud maps come from
   [matteason/live-cloud-maps](https://github.com/matteason/live-cloud-maps) (images CC0 1.0).
-- Day map: NASA Earth Observatory. City lights: NASA Earth Observatory / Suomi NPP VIIRS.
+- Day map: NASA Earth Observatory. City lights: NASA Earth Observatory / Suomi NPP VIIRS. The same for the detail
+  pack's maps.
 - Built-in cloud map and normal map: three.js example textures (MIT). City list: contains data from
   [GeoNames](https://www.geonames.org), licensed under CC BY 4.0, modified.
 - Night sky: stars from the Yale Bright Star Catalogue. Milky Way: NASA/Goddard Space Flight Center

@@ -406,3 +406,23 @@ test("the path's switch: usable with the Earth while the station is on or an ISS
     for (const view of ["issChase", "issAbove"])
         assert.equal(logic.issPathAvailable({ View: view }), true, "the default station, " + view);
 });
+
+// --- The detail tiles -------------------------------------------------------------------------------
+
+test("the detail tiles' switch: shown only for the Earth; on unless exactly false, kept while hidden", () => {
+    for (const id of CONFIG_BODIES)
+        assert.equal(logic.detailTilesAvailable({ Body: id }), id === "earth", id);
+    assert.equal(logic.detailTilesAvailable({}), true, "the default body is the Earth");
+    assert.equal(logic.detailTilesAvailable({ Body: "Mars" }), true, "a wrongly cased body shows the Earth");
+    for (const view of CONFIG_VIEWS)
+        assert.equal(logic.detailTilesAvailable({ Body: "earth", View: view }), true, view);
+
+    assert.equal(logic.detailTilesOn({}), true);
+    assert.equal(logic.detailTilesOn({ DetailTiles: true }), true);
+    assert.equal(logic.detailTilesOn({ DetailTiles: false }), false);
+    for (const kept of ["false", 0, null, "", 1])
+        assert.equal(logic.detailTilesOn({ DetailTiles: kept }), true, JSON.stringify(kept));
+    for (const body of ["mars", "sun"])
+        for (const stored of [true, false])
+            assert.equal(logic.detailTilesOn({ Body: body, DetailTiles: stored }), stored, body + " " + stored + " kept while hidden");
+});

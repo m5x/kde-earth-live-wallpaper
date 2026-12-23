@@ -38,7 +38,7 @@ test("the schema lists exactly these entries, each with a type, a default and a 
         "PlaceChosen:Bool", "PlaceName:String", "PlaceLatitude:Double", "PlaceLongitude:Double",
         "OrbitSpeed:Double", "Clouds:String", "MaximumQuality:Bool", "InfoLine:Bool", "NightSky:Bool", "SkyLabels:Bool",
         "BandAnimation:Bool", "SunLiveImage:Bool", "SunCheckInterval:Int", "Auroras:Bool",
-        "Iss:Bool", "IssPath:Bool", "DebugFrameCounter:Bool",
+        "Iss:Bool", "IssPath:Bool", "DetailTiles:Bool", "DebugFrameCounter:Bool",
     ]);
     for (const e of ENTRIES) {
         assert.notEqual(e.default, undefined, e.name + " has a default");
@@ -67,6 +67,7 @@ test("the defaults are those of docs/decisions.md \"Defaults\"", () => {
     assert.equal(BY_NAME.Auroras.default, "true", "auroras on");
     assert.equal(BY_NAME.Iss.default, "false", "the space station off");
     assert.equal(BY_NAME.IssPath.default, "true", "its path on");
+    assert.equal(BY_NAME.DetailTiles.default, "true", "detail tiles on");
     assert.equal(BY_NAME.BodyPlaces.default, "", "no body place stored");
     assert.equal(BY_NAME.DebugFrameCounter.default, "false");
     assert.equal(BY_NAME.SideViewLeft.default, "false");

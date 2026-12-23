@@ -5,7 +5,7 @@
 #
 # `nix flake check` runs this same script in the Nix sandbox (checks.gate).
 # It reads the working tree directly (no git), needs no network once the dev shell
-# is realised (the tests of step (i) and the aurora pacing test use a server on 127.0.0.1
+# is realised (the tests of the steps (h), (i) and (l) use servers on 127.0.0.1
 # only), and writes only below build/.
 #
 # Step (a) assembles build/package first; every other step reads only build/package and
@@ -67,7 +67,7 @@ step_d() {
         contents/ui/astronomy.mjs contents/ui/sky.mjs contents/ui/camera.mjs contents/ui/pacing.mjs contents/ui/clouds.mjs \
         contents/ui/sunimage.mjs contents/ui/SunImageLayer.qml \
         contents/ui/aurora.mjs contents/ui/aurora-worker.mjs contents/ui/AuroraLayer.qml \
-        contents/ui/detail.mjs contents/ui/DetailTiles.qml contents/ui/DetailFolder.qml \
+        contents/ui/detail.mjs contents/ui/DetailTiles.qml contents/ui/DetailFolder.qml contents/ui/DetailPack.qml \
         contents/ui/config.mjs contents/ui/flight.mjs contents/ui/place.mjs contents/ui/citysearch.mjs \
         contents/ui/config.qml contents/ui/settings/ViewSection.qml contents/ui/settings/PlaceSection.qml \
         contents/ui/settings/MotionSection.qml contents/ui/settings/CloudsSection.qml \
@@ -149,7 +149,7 @@ declare -A titles=(
     [i]="live-cloud, live Sun image, aurora and ISS orbit tests against a loopback server"
     [j]="headless settings page and translation tests"
     [k]="README pictures regenerate byte-identically"
-    [l]="the detail pack installs, is found and is removed"
+    [l]="the detail pack installs and is removed, and the wallpaper finds it and draws its tiles"
 )
 
 rm -rf "$gate_dir"

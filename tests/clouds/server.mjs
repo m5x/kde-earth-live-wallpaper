@@ -37,7 +37,8 @@
 //            with the behaviour of the request's arrival, kept until a control request after which
 //            hold is false; that one sends the prefix's kept answers in order)
 //   POST     /_remove/<folder>    deletes that folder of the fixture directory, a plain name directly below it
-//            (tests/pacing/tst_detailtiles.qml: a folder of detail tiles removed while a view shows them)
+//            (tests/pacing/tst_detailtiles.qml, tests/pack/tst_packwallpaper.qml and tests/settings/tst_detailpack.qml:
+//            a folder of detail tiles removed while it is in use)
 //   GET      /_log/<prefix>       JSON list of the prefix's requests: { method, path } for a map;
 //            { method, path, ifNoneMatch, ifModifiedSince, userAgent, acceptLanguage } for the
 //            Sun's image; { method, path, ifNoneMatch, ifModifiedSince, acceptEncoding, encoding }
@@ -53,7 +54,8 @@
 //
 // Usage: node tests/clouds/server.mjs <fixture directory>
 //   The directory may hold only the fixtures the caller's tests request: tools/clouds-test.sh
-//   writes all of them, tools/pacing-test.sh only the aurora forecast's, one cloud map and a folder to remove.
+//   writes all of them, tools/pacing-test.sh only the aurora forecast's, one cloud map and a folder to
+//   remove. For the detail pack's tests it is a folder with only folders to remove.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";

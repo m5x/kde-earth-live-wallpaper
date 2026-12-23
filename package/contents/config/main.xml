@@ -122,6 +122,10 @@
       <label>Show the path of the International Space Station, with its marker and in the view issAbove (docs/settings.md).</label>
       <default>true</default>
     </entry>
+    <entry name="DetailTiles" type="Bool">
+      <label>With the Earth shown, draw close views from the full-resolution maps of the optional detail pack; no effect while it is not installed (docs/settings.md).</label>
+      <default>true</default>
+    </entry>
     <entry name="DebugFrameCounter" type="Bool">
       <label>Log frames per minute to the journal (docs/pacing.md).</label>
       <default>false</default>

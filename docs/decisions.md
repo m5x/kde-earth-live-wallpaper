@@ -164,7 +164,9 @@ Finished work is pushed to GitHub after each merge.
 
 ## Installation offered by the repository
 
-A flake (package, dev shell, checks) and a release tarball installable with `kpackagetool6`.
+A flake (package, dev shell, checks) and a release tarball installable with `kpackagetool6`. The optional detail pack is a
+KPackage of its own with its own GitHub release and its own flake output, `detail-pack`; the wallpaper never downloads it
+([8K/Ultra detail](#8kultra-detail)).
 
 ## Scope of v1
 
@@ -199,6 +201,7 @@ A fresh install starts with:
 - Constellations and deep-sky objects: off.
 - Auroras: on (live from NOAA).
 - ISS: off; its orbit switch on.
+- Full-resolution maps in close views (detail tiles): on, without effect until the detail pack is installed.
 
 ## Languages
 

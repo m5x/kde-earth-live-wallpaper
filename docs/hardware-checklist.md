@@ -1,12 +1,13 @@
-# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies, the Sun and its live image, city lights at small globe sizes, the auroras, the space station (ISS), the 8K maps
+# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies, the Sun and its live image, city lights at small globe sizes, the auroras, the space station (ISS), the 8K maps, the detail tiles and their pack
 
 The settings page, the info line, the "maximum quality" setting, the translations, the night sky
 (its switches, the star image, the Milky Way map and the constellation labels), the solar eclipse
 (the shadow's look and its notice), the Moon and the planets in the night sky (their look, the
 Moon's day rate and their names), the Earth & Moon view with the lunar eclipse, the other bodies,
-the Sun with its live image, the city lights at small globe sizes, the auroras, the space station (ISS) and the 8K maps are tested
+the Sun with its live image, the city lights at small globe sizes, the auroras, the space station (ISS), the 8K maps, and
+the detail tiles with the optional detail pack are tested
 headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
-`tools/render-test.sh`, `tools/clouds-test.sh`; [development.md](development.md)). The development host has no Plasma session
+`tools/render-test.sh`, `tools/clouds-test.sh`, `tools/detail-pack-test.sh`; [development.md](development.md)). The development host has no Plasma session
 and renders with Mesa llvmpipe only, so the items below have not been exercised in Plasma's own hosts
 or on a real GPU. Each item lists its steps and the expected result; record the outcome next to it.
 
@@ -52,6 +53,11 @@ systemctl --user restart plasma-plasmashell
    apply. Switching the station on sends CelesTrak one request if none was sent since plasmashell started, so
    [section 32](#32-iss-the-one-real-request-to-celestrak) has to be at least 2 hours away from this step. Leave the
    station off, so that a restart of plasmashell in another section sends none.
+10. Below the station, with the Earth selected, Display shows **Map detail: Show full-resolution maps in close views**, on.
+    Without the detail pack its help says that the pack is not installed, with the button **Open the Releases Page** below
+    it; with the pack it says that the pack is installed, and there is no button ([settings.md](settings.md#map-detail)).
+    The tiles, the pack and the button are checked in sections [40](#40-detail-tiles-the-look-on-the-4k-screens) to
+    [45](#45-detail-tiles-the-releases-button).
 
 ## 2. The page in System Settings → Screen Locking → Configure Appearance…
 
@@ -63,11 +69,11 @@ systemctl --user restart plasma-plasmashell
    goes off.
 4. Press **Defaults**, then **Apply**: the page shows Whole Earth, the default place line, Stay above
    your place, Live clouds, info line off, night sky on, constellations off (and available), **Auroras** on,
-   **Show the ISS (live position)** off, **Show its orbit** on and greyed out, maximum quality off and frame counter
-   off, and
+   **Show the ISS (live position)** off, **Show its orbit** on and greyed out, **Show full-resolution maps in close
+   views** on, maximum quality off and frame counter off, and
    `kreadconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive --group General --key View`
    prints `wholeEarth` (or nothing, which means the default); the same command with `--key NightSky`,
-   `--key Auroras` and `--key IssPath` prints `true` and with `--key Iss` and `--key SkyLabels` prints `false` (or
+   `--key Auroras`, `--key IssPath` and `--key DetailTiles` prints `true` and with `--key Iss` and `--key SkyLabels` prints `false` (or
    nothing for any of them).
 5. Expected: the page loads without errors (`journalctl --user -b | grep -i earthlive` shows no QML
    warning from `config.qml` or `contents/ui/settings/`).
@@ -924,7 +930,8 @@ the change wanted:
 The day and the night map are BC1 pyramids of 8192×4096 texels ([renderer.md](renderer.md#textures)). The headless tests
 check their levels and seams under llvmpipe; the look on the real screens decides. View Close-up, Side View and Horizon
 over a place with coasts and mountains (Italy, for example), then Whole Earth and Far Out, on the 3840×2160 and the
-2160×3840 screen, with the clouds off. To compare with 4K maps, install the last build that has them (any commit
+2160×3840 screen, with the clouds off and, if the detail pack is installed, **Show full-resolution maps in close
+views** off. To compare with 4K maps, install the last build that has them (any commit
 whose `package/contents/textures/` holds `day.jpg`) and take screenshots of the same views.
 
 1. **Sharpness by day:** in Close-up, Side View and Horizon coastlines, lakes and mountain ridges show clearly more detail
@@ -950,7 +957,7 @@ AMD GPU (the `… GPU memory MiB (AMD)` row) and on an Nvidia GPU (`… GPU memo
 1. Whole Earth with the night sky off and live clouds (scenario 2b) against the plain-colour wallpaper (scenario 1), each
    after a restart of plasmashell: about 72.7 MB (69.3 MiB) per screen for the maps and the clouds, next to the window's
    own buffers.
-2. Close-up and Horizon with live clouds: about 33.6 MB (32.0 MiB) per screen more, the 4096×2048 cloud map in place of the
+2. Close-up and Horizon with live clouds, `DetailTiles` false as in the set-ups there: about 33.6 MB (32.0 MiB) per screen more, the 4096×2048 cloud map in place of the
    2048×1024 one.
 3. **A driver that unpacks BC1** would hold each map as 8192×6144 pixels of 4 bytes, 201.3 MB (192 MiB), so the
    process would hold about 350 MB per screen more than step 1 says. Record any figure near that.
@@ -985,3 +992,110 @@ under the OpenGL and the Vulkan RHI (the environment switch of [section 9](#9-th
    too bright day side would mean that the texture was read without the sRGB decoding, a too dark one that it was
    decoded twice.
 3. The city lights are the same under both RHIs.
+
+## 40. Detail tiles: the look on the 4K screens
+
+With the detail pack installed ([README](../README.md#the-detail-pack-optional)) close views draw the ground from NASA's
+full-resolution maps, in a window of 2×2 tiles of 60° ([renderer.md](renderer.md#the-detail-window)). The headless tests
+check the window's place, edges and colours on generated tiles; the look of the real ones decides here. On the 3840×2160
+and the 2160×3840 screen, with the clouds off, compare each view with **Show full-resolution maps in close views** on and
+off (**Apply** after each change). The 8K maps on their own are checked in
+[section 36](#36-8k-maps-the-look-on-the-4k-screens).
+
+1. **By day,** in Close-up and Horizon over coasts and mountains (Italy, Norway, the Andes): clearly more detail with the
+   tiles than without them, the same colours and the same brightness, and no line, grid or step on the ground.
+2. **By night,** the same views over Europe, India and the eastern United States: the lights of towns and roads are finer,
+   not brighter or darker as a whole, and do not look square.
+3. **Coasts and water:** the Sun's glint stays on the water and off the land, also at lakes, rivers and shallow seas, and no
+   dark or bright fringe runs along the coasts. Under the tiles the relief is weaker, because the maps show the terrain
+   themselves. Does it look right?
+4. **The window's edge:** in Close-up at 65° N on the landscape screen the window covers about a third of the ground that
+   needs it, so its edge is in the picture. Expected: a soft change to the 8K maps over 4.8°, no line. Record whether it
+   catches the eye.
+5. **The replacement:** in Close-up with Motion **Orbit** at 0.4 °/s a new window comes about every 2.5 minutes. Expected:
+   the ground that the old and the new window share stays sharp, the rest is soft for a moment and then sharp, and no black
+   or empty ground shows. Record how long it stays soft and whether it disturbs.
+6. **A flight** from Whole Earth to Close-up, and one to a place on another continent: soft ground on the way, sharp ground
+   at the end. Record the time from the camera's stop to the sharp ground, if there is any.
+7. **±180° and the poles:** Close-up and Horizon over Fiji (17° S, 179° E) and at 85° N and 85° S: no line along the
+   meridian and no smeared spot at the pole.
+
+## 41. Detail tiles: GPU memory
+
+[renderer.md](renderer.md#textures) counts 36214400 bytes (36.2 MB, 34.5 MiB) per screen for a window, and at most 152.1 MB
+per screen in close views with everything switched on, against the budget of 155 MB. On an AMD GPU (the
+`… GPU memory MiB (AMD)` row) and on an Nvidia GPU (`… GPU memory (NVIDIA)`), under the OpenGL and the Vulkan RHI (the
+environment switch of [section 9](#9-the-milky-way-map)):
+
+1. Scenarios 15a to 15d of [measurement.md](measurement.md#detail-scenarios). Expected: 34.5 MiB per screen more with the
+   tiles, 69.1 MiB for the process with both screens. About eight times as much would mean that the driver unpacks BC1:
+   record it.
+2. **When a window is replaced:** scenario 15e with the once-a-second loops for the GPU memory in
+   [measurement.md](measurement.md#sun-scenarios) running. Expected: the memory may fall for a moment when a new window
+   comes, and never rises above one window's figure.
+3. **Leaving the close view:** from 15b set `View` to `wholeEarth`. Expected: 34.5 MiB per screen less at once, and the same
+   more after the return to `closeUp`. Memory that never falls means that the driver keeps freed textures: record it.
+4. **Switching off:** `DetailTiles` false in the close view gives the figure of 15a.
+
+## 42. Detail tiles: stalls while a window loads
+
+A window is eight uploads, four of 6.5 MB and four of 2.5 MB; the next window of an orbit is half of them. How long a real
+driver holds up the picture for them is not known. With an animated widget on the desktop, or a video playing in a window
+beside it, on one and then on both 4K screens:
+
+1. **At the end of a flight** from Whole Earth into Close-up and into Horizon: record whether the camera, the panel, the
+   pointer or the animation stands still when the ground sharpens, and for how long.
+2. **While orbiting** in Close-up at 0.4 °/s (a window about every 2.5 minutes) and at 1 °/s (every minute): the camera moves
+   on without a visible stop when a window comes.
+3. **Faster than 1 °/s** no tiles are loaded: with the speed set above 1 °/s the ground is that of the 8K maps and the GPU
+   memory that without tiles. Back at 1 °/s or less the tiles return.
+4. **After a restart of the machine** the files are not in the system's file cache yet: record how much later than usual the
+   ground sharpens the first time.
+
+## 43. Detail tiles: the lock screen
+
+The lock screen's process runs as the user and refuses only requests to other machines, so it should read the pack as the
+desktop does. That it does can be seen only on a real session.
+
+1. The desktop with the plain colour of [measurement.md](measurement.md#configure-the-desktop); the lock screen with the
+   `kwriteconfig6` loop of the [detail scenarios](measurement.md#detail-scenarios).
+2. Start `while sleep 1; do date +%T; ss -tnp | grep kscreenlocker; done`, then lock the session:
+   `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-detail 300 > locked-detail.md`.
+3. Expected: the ground is as sharp as in the desktop's close views; no connection of `kscreenlocker` in the `ss` loop; no
+   line with `DetailTiles:` in the journal.
+4. The same with `DetailTiles` false on the lock screen (`locked-detail-off`). Expected: the 8K maps, and 34.5 MiB per screen
+   less in the GPU memory row of the lock screen's process.
+5. **The greeter's own memory:** with 15b on the desktop, lock the session. Expected: the lock screen's process holds
+   maps and tiles of its own while the desktop's process keeps its own, so both rows show them; after unlocking, the
+   lock screen's are gone.
+6. Remove the pack and lock the session again. Expected: the 8K maps, without a message on the screen or in the journal.
+
+## 44. Detail tiles: NixOS
+
+The flake output `detail-pack` puts the pack at `share/kpackage/generic/io.github.m5x.earthlive.detail`
+([README](../README.md#install-on-nixos)). Headless, the wallpaper finds a pack in a directory of `XDG_DATA_DIRS`. Left to a
+real NixOS desktop: that the profiles hold the folder and that plasmashell, the lock screen and System Settings find it.
+
+1. Add the output to `environment.systemPackages`, rebuild, and log out and in. Expected:
+   `ls /run/current-system/sw/share/kpackage/generic/io.github.m5x.earthlive.detail/contents/tiles-1/ | wc -l` prints 36.
+2. Expected: Close-up shows the tiles on the desktop and on the lock screen, and the settings page says in both dialogs that
+   the pack is installed.
+3. The same with the output in Home Manager's `home.packages` instead, once with `home-manager.useUserPackages = true` and
+   once without it.
+4. Take the output out again and rebuild. Expected: after a restart of plasmashell close views show the 8K maps, and the page
+   says that the pack is not installed.
+
+## 45. Detail tiles: the Releases button
+
+Without the pack, in **Desktop and Wallpaper** and then in **System Settings → Screen Locking → Configure Appearance…**,
+with the Earth selected:
+
+1. The Display section shows **Open the Releases Page** below the help of **Map detail**, and no browser opens by itself.
+2. Press it with the mouse, and once from the keyboard (Tab, Space). Expected: each time the default browser opens
+   `https://github.com/m5x/kde-earth-live-wallpaper/releases` once, and the dialog marks no unsaved changes.
+3. Leave the dialog open, install the pack in a terminal ([README](../README.md#the-detail-pack-optional)) and click into the
+   dialog again. Expected: the help says that the pack is installed, and the button is gone. The desktop shows the tiles
+   after the switch has been switched off, applied, switched on and applied again.
+4. Delete one file from `~/.local/share/kpackage/generic/io.github.m5x.earthlive.detail/contents/tiles-1/` and return to the
+   dialog. Expected: "The detail pack is incomplete (35 of 36 files). Remove it and install it again."
+5. Remove the pack in the terminal and return: the first help and the button are back.

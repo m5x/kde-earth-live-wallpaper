@@ -30,6 +30,10 @@
 //   their writes in both protocols, the stored choice kept while hidden, Defaults, the keyboard, and
 //   the wallpaper's view honouring the switch (its aurora URL on a closed loopback port; every aurora
 //   request of this test went to 127.0.0.1);
+// - the detail tiles without a pack (tst_detailpack.qml has the pack's other states): the switch, its help and
+//   the button that opens the Releases page for the Earth only, their writes in both protocols, the stored
+//   choice kept while hidden, Defaults, the keyboard, the address that a click opens (tools/settings-test.sh puts
+//   a stand-in for xdg-open first in PATH, which notes it in a file), and the wallpaper's view honouring the switch;
 // - shipped copy: the EUMETSAT notice, the Earth Now credit, the sky data credit, the SDO credit,
 //   the aurora forecast credit, the credit of the ISS's orbit and model, the "not affiliated" statement of CREDITS.md and the live-cloud server, in every cloud mode;
 // - no horizontal overflow at the desktop dialog's minimum width;
@@ -199,6 +203,14 @@ Item {
             return ids;
         }
 
+        // The addresses handed to the browser in this run, one a line (the stand-in for xdg-open).
+        function openedAddresses() {
+            const xhr = new XMLHttpRequest();
+            xhr.open("GET", Qt.resolvedUrl("../../build/settings/opened-addresses.txt"), false);
+            xhr.send();
+            return xhr.responseText;
+        }
+
         function localPath(relative) {
             return decodeURIComponent(Qt.resolvedUrl(relative).toString().replace(/^file:\/\//, ""));
         }
@@ -271,6 +283,8 @@ Item {
                 { tag: "iss on", click: "issSwitch", expect: { Iss: true }, only: true },
                 { tag: "iss path off", initial: { Iss: true }, click: "issPathSwitch", expect: { IssPath: false }, only: true },
                 { tag: "iss path on", initial: { Iss: true, IssPath: false }, click: "issPathSwitch", expect: { IssPath: true }, only: true },
+                { tag: "detail tiles off", click: "detailTilesSwitch", expect: { DetailTiles: false }, only: true },
+                { tag: "detail tiles on", initial: { DetailTiles: false }, click: "detailTilesSwitch", expect: { DetailTiles: true }, only: true },
                 { tag: "sky labels on", click: "skyLabelsSwitch", expect: { SkyLabels: true } },
                 { tag: "sky labels off", initial: { SkyLabels: true }, click: "skyLabelsSwitch", expect: { SkyLabels: false } },
                 { tag: "frame counter", click: "frameCounterSwitch", expect: { DebugFrameCounter: true } },
@@ -748,7 +762,7 @@ Item {
             const host = createHost("kcm", { Body: "jupiter", BandAnimation: true,
                 BodyPlaces: '{"jupiter":{"id":"equator","lat":0,"lon":0}}', View: "horizon", Motion: "sun", Clouds: "off", InfoLine: true, PlaceChosen: true,
                 PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03, NightSky: false, SkyLabels: true, Auroras: false,
-                Iss: true, IssPath: false });
+                Iss: true, IssPath: false, DetailTiles: false });
             slide(host, "pitchSlider", 0.3);
             click(host, "maximumQualitySwitch");
             click(host, "frameCounterSwitch");
@@ -767,6 +781,7 @@ Item {
             compare(cfg(host, "Auroras"), true);
             compare(cfg(host, "Iss"), false);
             compare(cfg(host, "IssPath"), true);
+            compare(cfg(host, "DetailTiles"), true);
             verify(find(host, "viewWholeEarth").checked);
             verify(find(host, "motionFixed").checked);
             verify(find(host, "cloudsLive").checked);
@@ -787,6 +802,7 @@ Item {
             verify(find(host, "aurorasSwitch").visible && find(host, "aurorasSwitch").checked, "the auroras on, with the Earth");
             verify(find(host, "issSwitch").visible && !find(host, "issSwitch").checked, "the station off, with the Earth");
             verify(!find(host, "issPathSwitch").enabled && find(host, "issPathSwitch").checked, "its path on, disabled");
+            verify(find(host, "detailTilesSwitch").visible && find(host, "detailTilesSwitch").checked, "the detail tiles on, with the Earth");
             verify(!find(host, "resetToView").enabled);
             verify(!find(host, "useDefaultPlace").visible);
             compare(cfg(host, "Body"), "earth");
@@ -916,6 +932,13 @@ Item {
             compare(has("Space station:"), earth, "the station switch's form label");
             compare(has("Show the ISS (live position)"), earth);
             compare(has("Show its orbit"), earth);
+
+            // The detail tiles: the switch, its help and the button for the Earth only, with the form label.
+            for (const name of ["detailTilesSwitch", "detailTilesHelp", "detailPackButton"])
+                compare(find(host, name).visible, earth, name);
+            compare(has("Map detail:"), earth, "the detail tiles' form label");
+            compare(has("Show full-resolution maps in close views"), earth);
+            compare(has("Open the Releases Page"), earth);
 
             // About: the credit lines for every body.
             for (const name of ["earthNowCredit", "imageryCredit", "skyCredit", "citiesCredit", "moonCredit", "sdoCredit", "auroraCredit",
@@ -1124,6 +1147,116 @@ Item {
             compare(host.map.value("Auroras"), false);
             keyClick(Qt.Key_Space);
             compare(host.map.value("Auroras"), true);
+        }
+
+        // --- The detail tiles ------------------------------------------------------------------
+
+        function test_detailTiles_data() {
+            return [{ tag: "desktop" }, { tag: "kcm" }];
+        }
+
+        // The switch with the Earth (on by default), the help for no pack and the button; a click writes
+        // DetailTiles and nothing else and leaves the help and the button, which speak of the pack; another body
+        // hides all three and the form label and keeps the stored value without writing it.
+        function test_detailTiles(data) {
+            const host = createHost(data.tag);
+            const toggle = find(host, "detailTilesSwitch"), help = find(host, "detailTilesHelp"), button = find(host, "detailPackButton");
+            verify(toggle.visible && toggle.enabled && toggle.checked, "on by default with the Earth");
+            const noPack = "In close views, draws the ground from NASA's full-resolution maps. This needs the optional detail pack "
+                + "(about 37 MB to download, 163 MB on disk), which is not installed. The README shows how to install and remove it.";
+            verify(help.visible && button.visible);
+            compare(help.text, noPack);
+            compare(button.text, "Open the Releases Page");
+            verify(button.mapToItem(host.page, 0, 0).y >= help.mapToItem(host.page, 0, help.height).y, "the button is below the help");
+            click(host, "detailTilesSwitch");
+            compare(cfg(host, "DetailTiles"), false);
+            verify(!toggle.checked);
+            compare(help.text, noPack);
+            verify(button.visible, "the button does not depend on the switch");
+            if (data.tag === "kcm") {
+                compare(host.mapWrites.join(","), "DetailTiles", "written at once, and nothing else");
+            } else {
+                verify(host.unsavedChanges);
+                host.saveConfig();
+            }
+            compare(host.map.value("DetailTiles"), false);
+            const writes = host.mapWrites.length;
+            for (const body of ["mars", "sun"]) {
+                click(host, "body_" + body);
+                verify(!toggle.visible && !help.visible && !button.visible, "hidden for " + body);
+                compare(visibleTexts(host.page).map(t => t.text).indexOf("Map detail:"), -1, "no form label left");
+                compare(cfg(host, "DetailTiles"), false, "kept while hidden");
+            }
+            if (data.tag === "kcm")
+                verify(host.mapWrites.slice(writes).every(key => key === "Body"), "the body change writes only Body");
+            else
+                host.saveConfig();
+            compare(host.map.value("DetailTiles"), false, "kept in the configuration");
+            click(host, "body_earth");
+            verify(toggle.visible && !toggle.checked, "back with the Earth, off as stored");
+            verify(help.visible && button.visible);
+        }
+
+        // Defaults in the lock-screen host switch the detail tiles on.
+        function test_detailTilesDefaults() {
+            const host = createHost("kcm", { DetailTiles: false });
+            verify(!find(host, "detailTilesSwitch").checked);
+            host.defaults(11);
+            compare(cfg(host, "DetailTiles"), true);
+            verify(find(host, "detailTilesSwitch").checked);
+        }
+
+        // One click on the button hands the address of the project's Releases page to the browser; loading the page
+        // and using the switch hand over nothing.
+        function test_releasesButton() {
+            const before = openedAddresses();
+            const host = createHost("kcm");
+            const address = "https://github.com/m5x/kde-earth-live-wallpaper/releases";
+            compare(find(host, "detailPackButton").url.toString(), address);
+            click(host, "detailTilesSwitch");
+            wait(300);
+            compare(openedAddresses(), before, "nothing opened without a click on the button");
+            click(host, "detailPackButton");
+            tryVerify(() => openedAddresses() !== before, 5000, "the click opens an address");
+            wait(300);
+            compare(openedAddresses(), before + address + "\n");
+            compare(host.mapWrites.join(","), "DetailTiles", "the button writes nothing");
+        }
+
+        // The keyboard reaches the switch from the station's switches and the button after it; Space toggles the switch.
+        function test_keyboardDetailTiles() {
+            const host = createHost("kcm", { Iss: true });
+            const start = find(host, "issPathSwitch"), toggle = find(host, "detailTilesSwitch");
+            start.forceActiveFocus();
+            verify(start.activeFocus);
+            keyClick(Qt.Key_Tab);
+            verify(toggle.activeFocus, "Tab reaches the switch");
+            keyClick(Qt.Key_Space);
+            compare(host.map.value("DetailTiles"), false);
+            keyClick(Qt.Key_Space);
+            compare(host.map.value("DetailTiles"), true);
+            keyClick(Qt.Key_Tab);
+            verify(find(host, "detailPackButton").activeFocus, "Tab reaches the button");
+        }
+
+        function test_runtimeHonoursTheDetailTiles_data() {
+            return [{ tag: "defaults", click: false }, { tag: "switched off", click: true }];
+        }
+
+        // The page's switch reaches the wallpaper's view.
+        function test_runtimeHonoursTheDetailTiles(data) {
+            const host = createHost("desktop", { Clouds: "off", Auroras: false, NightSky: false });
+            if (data.click)
+                click(host, "detailTilesSwitch");
+            host.saveConfig();
+            const holder = createTemporaryQmlObject("import QtQuick; Item { visible: false; width: 192; height: 108 }", root, "holder");
+            const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
+            compare(component.status, Component.Ready, component.errorString());
+            const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: host.values(),
+                sunImageUrl: "http://127.0.0.1:9/no-sdo", auroraUrl: "http://127.0.0.1:9/no-noaa", issUrl: "http://127.0.0.1:9/no-celestrak" });
+            const view = findChild(wallpaper, "earthView");
+            verify(view);
+            compare(view.detailTiles, !data.click);
         }
 
         // --- The space station ------------------------------------------------------------------

@@ -16,7 +16,9 @@
 // shown (docs/sun-image.md). With the Iss entry on (off by default), and in the two ISS views whatever it
 // says, the view loads the orbit of the International Space Station from CelesTrak while the Earth is
 // shown (docs/iss-data.md); IssPath (on by default) is the station's path. With the Iss entry on, the info
-// line also tells the station's next visible pass over the place (EarthView issPass).
+// line also tells the station's next visible pass over the place (EarthView issPass). With the DetailTiles
+// entry on (its default) an installed detail pack (DetailPack.qml) gives the Earth's close views their tiles. It is
+// looked for once at start-up and each time the entry is switched on, never while it is off.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -74,9 +76,16 @@ Item {
             SunCheckInterval: c.SunCheckInterval,
             Auroras: c.Auroras,
             Iss: c.Iss,
-            IssPath: c.IssPath
+            IssPath: c.IssPath,
+            DetailTiles: c.DetailTiles
         } : null);
     }
+
+    // The detail tiles: whether they are wanted, and the folder of the installed pack ("" without one). The folder
+    // follows the bool, not settings, which is a new object after every change of any entry: a new lookup would
+    // drop the tiles shown when the pack has been removed meanwhile.
+    readonly property bool detailTiles: root.settings.detailTiles
+    readonly property url detailTileBase: root.detailTiles ? detailPack.tileBase() : ""
 
     // The default place while none is chosen (DefaultPlace.qml; place.mjs FALLBACK_PLACE when
     // it failed to load), and the place shown.
@@ -113,6 +122,10 @@ Item {
 
     PlaceReadings {
         id: readings
+    }
+
+    DetailPack {
+        id: detailPack
     }
 
     // Active only while the Earth is shown and no place is chosen. Synchronous: DefaultPlace resolves
@@ -194,6 +207,8 @@ Item {
             iss: root.settings.iss
             issPath: root.settings.issPath
             issUrl: root.issUrl !== "" ? root.issUrl : OrbitAgent.ORBIT_URL
+            detailTiles: root.detailTiles
+            detailTileBase: root.detailTileBase
             debugFrameCounter: root.configuration ? root.configuration.DebugFrameCounter === true : false
         }
     }

@@ -29,7 +29,11 @@ their redraws, GPU memory, requests to NOAA, the lock screen and their look are 
 the space station and its two views are [below](#iss-scenarios); the station's picture, the frame counters, power,
 memory, the lock screen, the request to CelesTrak, a visible pass and the look are checked in sections
 [26](hardware-checklist.md#26-iss-the-stations-mesh-on-amd-and-nvidia) to
-[35](hardware-checklist.md#35-iss-the-look-on-the-4k-screens) of the checklist.
+[35](hardware-checklist.md#35-iss-the-look-on-the-4k-screens) of the checklist. The scenarios that price the
+[detail tiles](renderer.md#the-detail-window) of the optional detail pack are [below](#detail-scenarios); their look, GPU
+memory and loading, the lock screen, NixOS and the button on the settings page are checked in sections
+[40](hardware-checklist.md#40-detail-tiles-the-look-on-the-4k-screens) to
+[45](hardware-checklist.md#45-detail-tiles-the-releases-button) of the checklist.
 
 ## Install the build under test
 
@@ -51,10 +55,12 @@ finds the user-installed package is to be confirmed on real hardware.
 ## Configure the desktop
 
 Plasma's desktop scripting sets the wallpaper of every desktop (one per screen). Earth Live with a
-motion mode (`fixed`, `orbit` or `sun`), the frame counter on and the auroras and the space station off. The
+motion mode (`fixed`, `orbit` or `sun`), the frame counter on and the auroras, the space station and the detail tiles off. The
 auroras are on by default; the station is off by default, but an earlier scenario or the settings page may have
 switched it on. The scenarios below price the Earth without NOAA's aurora forecast and without the station's
-marker, whose costs are in [settings.md](settings.md#costs-at-a-glance):
+marker, whose costs are in [settings.md](settings.md#costs-at-a-glance). The detail tiles are on by default, and the
+scenarios' figures for close views assume the 8K maps alone: without this entry a machine with the detail pack installed
+would hold and draw tiles in Close-up and Horizon.
 
 ```sh
 busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
@@ -67,6 +73,7 @@ for (var i = 0; i < all.length; i++) {
     d.writeConfig("DebugFrameCounter", true);
     d.writeConfig("Auroras", false);
     d.writeConfig("Iss", false);
+    d.writeConfig("DetailTiles", false);
 }'
 ```
 
@@ -108,7 +115,7 @@ The lock screen reads `~/.config/kscreenlockerrc` when the greeter starts, i.e. 
 plugin is `[Greeter]` `WallpaperPlugin` (kscreenlocker `settings/kscreenlockersettings.kcfg`), and
 the plugin's own entries are in the group `[Greeter][Wallpaper][<plugin>]` followed by the groups of
 its `contents/config/main.xml` (`UnlockApp::initialViewSetup` in `greeter/greeterapp.cpp`). Earth
-Live with the frame counter:
+Live with the frame counter, and without the detail tiles, as on the desktop:
 
 ```sh
 kwriteconfig6 --file kscreenlockerrc --group Greeter --key WallpaperPlugin io.github.m5x.earthlive
@@ -116,6 +123,8 @@ kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group i
     --group General --key Motion fixed
 kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive \
     --group General --key DebugFrameCounter true
+kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive \
+    --group General --key DetailTiles false
 ```
 
 The night sky, the constellations and a chosen place, each with its own key:
@@ -357,8 +366,9 @@ These scenarios price [the auroras](renderer.md#auroras) on the Earth's night si
 (GPU busy and power), the redraws they add ([pacing.md](pacing.md#auroras): one per committed forecast
 and one per removal of a stale forecast, nothing else), their GPU memory
 ([renderer.md](renderer.md#textures)) and their requests to NOAA ([aurora-data.md](aurora-data.md)).
-Each runs in the Earth with the frame counter on, `Motion` `fixed`, `NightSky` false, `Iss` false and
-`Clouds` `bundled`, so that NOAA's server is the only one Earth Live connects to, whatever was set before; `Auroras`
+Each runs in the Earth with the frame counter on, `Motion` `fixed`, `NightSky` false, `Iss` false, `DetailTiles`
+false (Horizon is a close view, and its figures assume the 8K maps alone) and `Clouds` `bundled`, so that NOAA's server is
+the only one Earth Live connects to, whatever was set before; `Auroras`
 is `true` or `false` as the scenario says, and `View` is `wholeEarth` or `horizon`:
 
 ```sh
@@ -379,6 +389,7 @@ for (var i = 0; i < all.length; i++) {
     d.writeConfig("DebugFrameCounter", true);
     d.writeConfig("Auroras", true);
     d.writeConfig("Iss", false);
+    d.writeConfig("DetailTiles", false);
 }'
 ```
 
@@ -626,6 +637,89 @@ answer ([iss-data.md](iss-data.md#when-a-request-is-due)): usually 2 a day, at m
 Before other scenarios, run the script above once more with `view = "wholeEarth"` and `iss = false`: the
 [base script](#configure-the-desktop) does not write `View`. Like the other procedures in this document, these scripts
 and commands are untested on real hardware; the `node` commands were run on the development host.
+
+### Detail scenarios
+
+These scenarios price the [detail tiles](renderer.md#the-detail-window): NASA's full-resolution maps in the Earth's close
+views, against the 8K maps alone. They need the detail pack, installed from its release
+([README](../README.md#the-detail-pack-optional)) or from a build of the repository, which downloads NASA's two files
+when they are not in its cache ([development.md](development.md#the-detail-pack)):
+
+```sh
+nix develop --command tools/build-detail-pack.sh
+kpackagetool6 --type KPackage/Generic --install .scratch/detail-pack/io.github.m5x.earthlive.detail-1.0.tar.xz
+```
+
+This sets both screens; `view` is `closeUp` or `horizon`, `tiles` switches the tiles, and `motion` is `fixed` or `orbit`.
+Everything else that draws or loads is off, and the clouds are the built-in map, so the runs of a pair differ by the tiles
+alone:
+
+```sh
+busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
+var view = "closeUp", tiles = false, motion = "fixed";
+var all = desktops();
+for (var i = 0; i < all.length; i++) {
+    var d = all[i];
+    d.wallpaperPlugin = "io.github.m5x.earthlive";
+    d.currentConfigGroup = ["Wallpaper", "io.github.m5x.earthlive", "General"];
+    d.writeConfig("Body", "earth");
+    d.writeConfig("View", view);
+    d.writeConfig("FineTuned", false);
+    d.writeConfig("Motion", motion);
+    d.writeConfig("OrbitSpeed", 0.4);
+    d.writeConfig("NightSky", false);
+    d.writeConfig("Clouds", "bundled");
+    d.writeConfig("Auroras", false);
+    d.writeConfig("InfoLine", false);
+    d.writeConfig("MaximumQuality", false);
+    d.writeConfig("Iss", false);
+    d.writeConfig("DetailTiles", tiles);
+    d.writeConfig("PlaceChosen", true);
+    d.writeConfig("PlaceLatitude", 50.09);
+    d.writeConfig("PlaceLongitude", 14.40);
+    d.writeConfig("DebugFrameCounter", true);
+}'
+```
+
+The expected frames per minute of both views standing still and in an orbit at 0.4 °/s, with the night sky off
+(`pacing.mjs`, `camera.mjs`; the tiles add no term to it):
+
+```sh
+nix develop --command node --input-type=module -e 'import { redrawIntervalMs, framesPerMinute } from "./package/contents/ui/pacing.mjs"; import { VIEWS } from "./package/contents/ui/camera.mjs"; const lim = { maxFps: 30, maxIntervalMs: 60000 }; for (const motion of ["fixed", "orbit"]) for (const v of ["closeUp", "horizon"]) { const cam = VIEWS[v]; console.log(motion + ", " + v + ": expected fpm " + [[3840, 2160], [2160, 3840]].map(([w, h]) => framesPerMinute(redrawIntervalMs(Object.assign({ motion, speed: 0.4, zoom: cam.zoom, pitch: cam.pitch, pixelWidth: w, pixelHeight: h }, lim))).toFixed(2)).join(" / ") + " (3840x2160 / 2160x3840)"); }'
+```
+
+It prints 17.46 / 17.46 for `fixed, closeUp`, 55.95 / 55.95 for `fixed, horizon`, 1676.05 / 1676.05 for `orbit, closeUp`
+and the cap, 1800.00 / 1800.00, for `orbit, horizon`.
+
+Write the set-up of a run, then restart plasmashell (`systemctl --user restart plasma-plasmashell`), so that no memory of
+the run before is counted, wait two minutes and start the run. In 15b and 15d the ground sharpens soon after the globe
+appears; if it does not, look for a line with `DetailTiles:` in the journal.
+
+| # | Scenario | Set-up | Command | Expected (landscape / portrait) | Result |
+|---|---|---|---|---|---|
+| 15a | Close-up, 8K maps alone | the script as printed | `tools/measure.sh detail-closeup-off 300 > detail-closeup-off.md` | `frames per minute` 17.46 / 17.46 ([pacing.md](pacing.md#redraw-interval)) | |
+| 15b | Close-up with the detail pack | as 15a with `tiles = true` | `tools/measure.sh detail-closeup 300 > detail-closeup.md` | `frames per minute` as 15a: a window that stays adds no redraw ([pacing.md](pacing.md#the-detail-window)). The GPU busy and power rows against 15a price the tiles in the shader; no figure for them is known | |
+| 15c | Horizon, 8K maps alone | as 15a with `view = "horizon"` | `tools/measure.sh detail-horizon-off 300 > detail-horizon-off.md` | `frames per minute` 55.95 / 55.95 | |
+| 15d | Horizon with the detail pack | as 15c with `tiles = true` | `tools/measure.sh detail-horizon 300 > detail-horizon.md` | `frames per minute` as 15c. Horizon is the still view with the most redraws, so its GPU busy and power rows against 15c price the tiles best | |
+| 15e | An orbit in Close-up with the detail pack | as 15b with `motion = "orbit"` | `tools/measure.sh detail-orbit 900 > detail-orbit.md` (15 minutes, one orbit) | `frames per minute` 1676.05 / 1676.05, by day and by night. The orbit shows 6 windows, one every 2.5 minutes, and reads 24 files, 108.6 MB, mostly from the system's file cache; the one more redraw per window does not show in the rate ([pacing.md](pacing.md#the-detail-window)). The CPU row against the same run with `tiles = false` prices the loading | |
+| 15f | GPU memory | the `… GPU memory` rows of 15b against 15a and of 15d against 15c | none of its own | 36.2 MB (34.5 MiB) more per screen with the tiles, so 69.1 MiB for the process with both screens ([renderer.md](renderer.md#textures)); 15e holds one window too, never two | |
+
+Before a scenario of another section that does not write `View`, run this script with `view = "wholeEarth"` and
+`tiles = false`.
+
+The lock screen's own entries, for
+[hardware-checklist.md section 43](hardware-checklist.md#43-detail-tiles-the-lock-screen)
+(see [Configure the lock screen](#configure-the-lock-screen)); a second run has `DetailTiles=false`:
+
+```sh
+for kv in Body=earth View=closeUp FineTuned=false Motion=fixed NightSky=false Clouds=bundled PlaceChosen=true PlaceLatitude=50.09 PlaceLongitude=14.40 Auroras=false Iss=false DetailTiles=true InfoLine=false DebugFrameCounter=true; do
+    kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive \
+        --group General --key "${kv%%=*}" "${kv#*=}"
+done
+```
+
+Like the other procedures in this document, these scripts and commands are untested on real hardware; the `node` command
+was run on the development host.
 
 ## The table
 

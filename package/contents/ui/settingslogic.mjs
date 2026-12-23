@@ -389,3 +389,20 @@ export function issPathOn(values) {
 export function issPathAvailable(values) {
     return issAvailable(values) && (issOn(values) || issViewShown(values));
 }
+
+/**
+ * Whether the detail tiles' controls apply: the Earth is the body shown, in every view (the wallpaper
+ * draws the tiles only in its close views; docs/settings.md).
+ */
+export function detailTilesAvailable(values) {
+    return earthShown(values);
+}
+
+/**
+ * Whether the detail tiles' switch shows on: the wallpaper's own rule (config.mjs), so only DetailTiles
+ * false is off and a missing or other value keeps them on. The stored choice is kept while the switch is
+ * hidden.
+ */
+export function detailTilesOn(values) {
+    return settingsFromValues(values).detailTiles;
+}

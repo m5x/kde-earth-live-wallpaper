@@ -95,6 +95,14 @@ Item {
                 verify(aurorasHelp.indexOf("⟦Northern and southern lights") === 0 && aurorasHelp.endsWith("no auroras are shown.⟧"),
                     aurorasHelp);
                 verify(texts.some(t => t.text === "⟦Auroras:⟧"), "the form label Auroras: is translated");
+                // The detail tiles without a pack (tst_detailpack.qml has the other states): the switch, its form
+                // label, its help and the button.
+                compare(findChild(host.page, "detailTilesSwitch").text, "⟦Show full-resolution maps in close views⟧");
+                verify(texts.some(t => t.text === "⟦Map detail:⟧"), "the form label Map detail: is translated");
+                compare(findChild(host.page, "detailTilesHelp").text,
+                    "⟦In close views, draws the ground from NASA's full-resolution maps. This needs the optional detail pack (about 37 MB to download, 163 MB on disk), which is not installed. The README shows how to install and remove it.⟧");
+                verify(findChild(host.page, "detailPackButton").visible);
+                compare(findChild(host.page, "detailPackButton").text, "⟦Open the Releases Page⟧");
                 compare(findChild(host.page, "infoLineHelp").text,
                     "⟦Shows your place, the date and time, where the Sun is overhead and whether the clouds are live, at the bottom left of the wallpaper. It also tells when a solar or lunar eclipse is in progress and, while the ISS is switched on, when the station can next be seen from your place. It changes once a minute, so a still camera then redraws at least once a minute.⟧");
             } else {

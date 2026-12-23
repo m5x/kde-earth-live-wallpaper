@@ -55,7 +55,7 @@ Every change must pass the gate. Its steps:
   `kpackagetool6` installs the built package into a scratch data directory and the gate checks that
   the installed package lists the plugin and contains the metadata, the configuration schema
   (`contents/config/main.xml`), the QML files (`main.qml`, `WallpaperView.qml`, `EarthView.qml`,
-  `RedrawScheduler.qml`, `CloudLayer.qml`, `SunImageLayer.qml`, `DetailTiles.qml`, `DetailFolder.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
+  `RedrawScheduler.qml`, `CloudLayer.qml`, `SunImageLayer.qml`, `DetailTiles.qml`, `DetailFolder.qml`, `DetailPack.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
   `IssOrbit.qml`, `IssLayer.qml`, `IssModel.qml`, `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
   `SkyLabels.qml`, `SkyBodies.qml`, `SkyBodyNames.qml`), the settings page (`config.qml` and the six
   section files in `contents/ui/settings/`), the astronomy, sky, sky-layout, sky-bodies, shadow,
@@ -84,8 +84,8 @@ Every change must pass the gate. Its steps:
 - **(k) README pictures:** `tools/readme-pictures.sh` regenerates the pictures of `README.md` and
   compares them byte for byte with the committed ones ([README pictures](#readme-pictures)).
 - **(l) Detail pack:** `tools/detail-pack-test.sh` builds a small detail pack from generated tiles,
-  installs it with `kpackagetool6` into a scratch data directory and checks that it is found, survives
-  a reinstallation of the wallpaper and is gone after its removal
+  installs it with `kpackagetool6` into a scratch data directory, checks that it is found, survives
+  a reinstallation of the wallpaper and is gone after its removal, and runs the wallpaper with the pack in each of its states
   ([The detail pack](#the-detail-pack)).
 
 Step (a) runs first; when it fails, the gate stops, because most other steps read `build/package`.
@@ -148,6 +148,10 @@ use the refused port `http://127.0.0.1:9/…`, `tests/clouds/tst_isswallpaper.qm
 (`tests/clouds/tst_iss.qml`, cases of `tests/pacing/tst_iss.qml`) or on a refused loopback port, mostly with
 `issElementsOverride` in place of a request (`tests/render/tst_iss.qml`, `tests/render/tst_issviews.qml`,
 `tests/pacing/tst_issmarker.qml`, `tests/pacing/tst_iss.qml`, `tst_detailtiles.qml` in both directories).
+
+A detail pack installed on the host changes no test: `earthlive_scratch_env` (`tools/scratch-env.sh`), which every script
+that shows a `WallpaperView` or the settings page calls first, points `XDG_DATA_HOME` into a new scratch directory and
+drops every directory with a pack from `XDG_DATA_DIRS`. The tests with a pack add their own directories after that.
 
 `nix flake check` runs the same `tools/verify.sh` in the Nix build sandbox (`checks.gate`, whose
 output holds the gate log) and also builds the package (`checks.package`). Unlike the dev shell
@@ -670,7 +674,7 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
 - `tests/node/measure.test.mjs` runs `tools/measure.sh` against fixture `/proc` and `/sys` trees
   in `build/scratch/measure-test/` with stub `nvidia-smi` and `journalctl` commands (gate step (f)).
 
-`EarthView` has inputs for tests that the wallpaper leaves at their defaults:
+`EarthView` has inputs for tests, which the wallpaper leaves at their defaults unless noted:
 
 - `clockStart` (ms since the Unix epoch) sets the instant the scheduler's clock shows, and
   `timeScale` (simulated seconds per real second) warps it: the pacing tests simulate minutes in
@@ -716,9 +720,10 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   assign the Earth `Image`s' `source` directly keep working for the Earth, but a view whose sources
   were assigned that way no longer clears them on a body switch.
 - `detailTiles` (default `false`) and `detailTileBase` (default `""`, a directory URL ending in `/`) switch the
-  [detail tiles](renderer.md#the-detail-window) on and name their folder. Only `tst_detailtiles.qml` in `tests/render/` and
-  `tests/pacing/` sets them, to folders of generated tiles; `test_noDetailTiles` of `tst_wallpaperview.qml` asserts that the
-  wallpaper leaves both alone.
+  [detail tiles](renderer.md#the-detail-window) on and name their folder. `tst_detailtiles.qml` in `tests/render/` and
+  `tests/pacing/` sets them, to folders of generated tiles. The wallpaper sets them from its `DetailTiles` entry and the installed pack:
+  `test_detailTilesWithoutPack` of `tst_wallpaperview.qml` checks the entry's values without a pack,
+  `tests/pack/tst_packwallpaper.qml` the wallpaper with one ([The detail pack](#the-detail-pack)).
 - `body` (default `"earth"`) shows another body or the Sun; only the body tests, the Sun's tests
   (`tests/render/tst_sun.qml`, `tests/pacing/tst_sun.qml`) and the body and Sun cases of
   `tst_wallpaperview.qml`, `tst_infoline.qml`, `tst_liveclouds.qml` and `tst_detailtiles.qml` set it, so no other helper pins
@@ -980,6 +985,9 @@ for users in [settings.md](settings.md). Its structure:
 - Each section reads the body shown (`config.mjs` `settingsFromValues(values).body`) and shows what
   applies to it: Earth-only items are hidden with `visible`, which also hides their form labels.
   The translated body and place names come from `BodyNames.qml`.
+- The Display section learns the detail pack's state from `DetailPack.qml`, which it asks when its switch comes into view, when the
+  switch is used and when the application becomes active. It counts the files with a `DetailFolder` that it creates for one
+  look and destroys.
 - Wrapping texts, the body radios and the quick-place and body-place buttons are capped at 20 grid
   units: a Kirigami form layout
   aligns to the widest item of every layout it is twinned with (`FormLayout.qml`
@@ -1009,9 +1017,11 @@ nix develop --command tools/settings-test.sh
 
 `tools/settings-test.sh` (gate step (j)) runs `qmltestrunner` on its own `xvfb-run --auto-display`
 display (screen 1280×4100, so the whole page fits and every control can be clicked; the harness window
-is 4000 px high, as the page reaches 3528 px right after it loads in the Earth & Moon view) with the xcb
+is 4000 px high, as the page reaches 3652 px right after it loads in the Earth & Moon view) with the xcb
 platform, the OpenGL RHI and Mesa llvmpipe, `TZ=UTC`, `QML_XHR_ALLOW_FILE_READ=1` (the harness and the
-shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable unset. Two passes:
+shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable unset. A stand-in for `xdg-open`, with which Qt
+opens an address in the browser, is first in `PATH`: it writes the address to `build/settings/opened-addresses.txt`, so no click
+starts a browser. The passes:
 
 1. `tests/settings/tst_settingspage.qml` under `LANG=C.UTF-8`: the page loads in both protocols with
    exactly one `cfg_` property per entry; each control, clicked, typed or dragged, changes its entry
@@ -1056,7 +1066,11 @@ shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable un
    on, Tab from the auroras switch reaches them and Space toggles them, and a `WallpaperView` fed with the applied
    configuration has the station off and its path on by default, makes no request for the orbit with the untouched
    defaults or after the station is switched off, one after it is switched on and one in ISS Chase whatever the
-   switch says (its `issUrl` on the refused port; every such request of the file went to 127.0.0.1);
+   switch says (its `issUrl` on the refused port; every such request of the file went to 127.0.0.1); without a detail pack the
+   detail tiles' switch, its help and the button are shown for the Earth only, the switch writes `DetailTiles` in both protocols
+   and keeps its value while hidden, Defaults restores it on, Tab from the station's switches reaches it and then the button,
+   Space toggles it, one click on the button opens exactly the Releases page's address and nothing else opens one, and a
+   `WallpaperView` fed with the applied configuration has the tiles on by default and off after a click;
    the body radios, a body's
    place buttons and the band switch work through both protocols and from the keyboard (Tab, Space),
    selecting a body writes `Body` only, each body keeps its last place across switches, and a
@@ -1068,6 +1082,14 @@ shipped-copy test read `main.xml` and `CREDITS.md`) and every `LC_*` variable un
    `build/screenshots/settings-{place,motion,display}-sun.png`, and with ISS Chase chosen,
    `build/screenshots/settings-{view,place,motion}-iss.png`.
 2. `tests/settings/tst_translation.qml`, see [Translations](#translations).
+3. `tests/settings/tst_detailpack.qml`, one function per pass, each with a data directory of its own that
+   `tests/settings/detail-pack-states.mjs` writes to `build/settings/detail-pack/`: a complete pack, one with 35 of the 36
+   files and one of another format. The page shows the state's whole help and no button, the switch works, and nothing
+   extends beyond the page at both widths. Each runs under `LANG=C.UTF-8`, with a screenshot
+   `build/screenshots/settings-display-detail-{installed,incomplete,other-format}.png`, and again in German with the pseudo catalog. In
+   the last pass a complete pack for the user hides an incomplete one of the system; the loopback server
+   (`tests/clouds/server.mjs`) deletes the first and then the second while the page is open, and the page notices when
+   its window becomes active again and when the switch is used, not before.
 
 Every test calls `failOnWarning` for any message, and the script also fails on any `QWARN` line in a
 log, on a failing or skipped test and on a test file that does not load. Logs, the template and the
@@ -1199,7 +1221,8 @@ first in `XDG_DATA_DIRS` and `LOCALE_ARCHIVE` set to `EARTHLIVE_TEST_LOCALE_ARCH
 `⟦`, that the info line's separator, Sun and live-clouds parts are translated, that coordinates and
 the date use the German formats (`50,09° N`, `20.03.26 14:05`) and that the latitude field accepts
 `50,5`. With the Earth it checks the info line's help, the auroras switch, its form label `⟦Auroras:⟧`, its
-help and the About section's aurora credit, and in ISS Chase and Above the ISS too: there the exact texts of both radios and their
+help, the detail tiles' switch, its form label `⟦Map detail:⟧`, its help without a pack and its button,
+and the About section's aurora credit, and in ISS Chase and Above the ISS too: there the exact texts of both radios and their
 help, the notes of Fine-tuning, Place and Motion, the station's two switches with their form label
 `⟦Space station:⟧` and help, and the About section's ISS credit. The page is also checked with Jupiter and with the Moon shown: every visible text, the body
 radios, the body's place buttons, "Whole Globe", "Globe position:", "As seen from the Earth", the
@@ -2551,6 +2574,12 @@ found in a system data directory, the flake output's case.
 
 Gate step (l), `tools/detail-pack-test.sh`, does the same without NASA's files: it assembles a pack from the
 264×264 tiles of `tests/render/detail-fixtures.mjs` with `tools/detail-pack.sh` and checks it.
+It then runs `tests/pack/tst_packwallpaper.qml`, a `WallpaperView` in the environment of the
+[render tests](#headless-rendering), once per state of the pack, each in a process and a scratch data directory of its own, because QML can
+neither write nor delete files: installed for the user (in a folder with a space in its name) and in a system folder only, the ground has
+the tile's colour, and with `DetailTiles` false it is the picture of a wallpaper without tiles; not installed, or of another format, that
+picture and no message; incomplete, that picture and one warning, repeated only by switching off and on; and removed while
+it is shown (by the loopback server), the window stays and the next one shows the 8K maps.
 `tests/node/detailtiles.test.mjs` tests the cutting and encoding on a generated map.
 
 ## Continuous integration
@@ -2624,14 +2653,17 @@ when the tag is annotated, otherwise the tag's own line.
 - `build/clouds/`: the live-cloud tests' logs (`clouds.log`, `server.log`, `xvfb.log`), the
   generated `server.mjs` with the loopback server's address, and `fixtures/`.
 - `build/settings/`: the settings tests' logs (`settings.log`, `translation.log` and their Xvfb
-  logs), the translation template and the pseudo catalog.
+  logs, and those of the `detail-pack-*` passes), the translation template, the pseudo catalog, the detail pack's states
+  (`detail-pack/`), the stand-in `bin/xdg-open` with the addresses it was given (`opened-addresses.txt`), and the loopback
+  server's log and address.
 - `build/screenshots/`: the screenshots of the settings page's sections and of the wallpaper with the
   info line.
 - `build/i18n/`: the translation template `tools/extract-messages.sh` writes by default.
 - `build/readme-pictures/`: the README pictures as generated (`raw/*.png` and the JPEGs), the test log
   (`readme-pictures.log`) and `xvfb.log`.
 - `build/release-stage/`: the files `tools/release-tarball.sh` packs into the tarball.
-- `build/detail-pack/`: the small detail pack of gate step (l) and the generated tiles it is made of.
+- `build/detail-pack/`: the small detail pack of gate step (l), the generated tiles it is made of, and the logs of the
+  wallpaper with it (`wallpaper/`).
 - `build/scratch/`: `HOME` and the XDG directories used by the gate and its steps, the render,
   pacing (one per test file), live-cloud and settings tests, the README pictures, the release tarball check and the detail pack check, so Qt caches and the `kpackagetool6` test installs stay inside the
   repository, the fixture trees of `tests/node/measure.test.mjs`, the sample modules

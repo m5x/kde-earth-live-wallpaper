@@ -546,8 +546,10 @@ the horizon); the twilight tint peaks at the terminator. The night side keeps 1.
 ## The detail window
 
 With `EarthView.detailTiles` on and `detailTileBase` naming a folder of tiles, a close view of the Earth draws the ground
-in view from NASA's full-resolution day and night maps, cut into tiles, over the 8K maps. Both inputs are off by default and
-the wallpaper leaves them so. The 2×2 tiles drawn are the detail window. `package/contents/ui/detail.mjs` decides which
+in view from NASA's full-resolution day and night maps, cut into tiles, over the 8K maps. Both inputs are off by default;
+the wallpaper sets them from its `DetailTiles` entry and the installed detail pack
+([settings.md](settings.md#map-detail)). `DetailPack.qml` looks for the pack with `StandardPaths.locate`, and only
+when `WallpaperView.qml` starts or the entry is switched on, so another entry's change does not try a folder again. The 2×2 tiles drawn are the detail window. `package/contents/ui/detail.mjs` decides which
 window belongs to a view, `DetailTiles.qml` loads and holds it, `shaders/earth.frag` samples it. When it loads and what
 that costs is in [pacing.md](pacing.md#the-detail-window).
 

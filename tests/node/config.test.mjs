@@ -480,6 +480,24 @@ test("Auroras: on unless exactly false, read whatever the body", () => {
     assert.equal(config.settingsFromValues({ Body: "mars", Auroras: false }).auroras, false, "kept with another body");
 });
 
+test("DetailTiles: on unless exactly false, read whatever the body", () => {
+    for (const values of [{}, undefined, null])
+        assert.equal(config.settingsFromValues(values).detailTiles, true, String(values));
+    assert.equal(config.settingsFromValues({ DetailTiles: true }).detailTiles, true);
+    assert.equal(config.settingsFromValues({ DetailTiles: false }).detailTiles, false);
+    for (const kept of ["false", 0, null, undefined, "", 1, {}])
+        assert.equal(config.settingsFromValues({ DetailTiles: kept }).detailTiles, true, JSON.stringify(kept));
+
+    // The same with every body, and no other setting changes.
+    for (const body of config.CONFIG_BODIES) {
+        const plain = config.settingsFromValues({ Body: body });
+        assert.equal(plain.detailTiles, true, body);
+        const off = config.settingsFromValues({ Body: body, DetailTiles: false });
+        assert.equal(off.detailTiles, false, body);
+        assert.deepEqual(Object.assign({}, off, { detailTiles: true }), plain, body);
+    }
+});
+
 test("Iss on only for true, IssPath on unless exactly false, independent, read whatever the body", () => {
     for (const [entry, key, byDefault] of [["Iss", "iss", false], ["IssPath", "issPath", true]]) {
         for (const values of [{}, undefined, null])

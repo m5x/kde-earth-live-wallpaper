@@ -9,7 +9,8 @@ in two places:
   type **Earth Live**; changes are kept when you press **Apply**, and **Defaults** restores the
   defaults below.
 
-Desktop and lock screen keep separate settings. The page itself makes no network request. Its
+Desktop and lock screen keep separate settings. The page itself makes no network request; its links and the button
+[Open the Releases Page](#map-detail) open in the browser, on a click only. Its
 sections, from top to bottom: [Body](#body), [View](#view), [Place](#place), [Motion](#motion),
 [Clouds](#clouds), [Display](#display) and [About](#about); each shows what applies to the body
 selected in the first.
@@ -49,6 +50,7 @@ the night side with the night sky on ([pacing.md](pacing.md#the-earth--moon-view
 | Night sky | On by default. While the view is dark, the turning stars make the default view redraw 9.30 instead of 1.46 times a minute on 1920×1080 and 18.60 instead of 2.92 on 3840×2160; over a day at Prague Castle that averages 4.92 and 9.83. An orbit in Whole Earth redraws about 30 times per second (1799.62 per minute on 3840×2160, just under the cap of 1800) while the camera is over the dark side, so a full orbit on 3840×2160 averages 972.53 instead of 280.48 per minute. Follow the Sun and Horizon are unchanged. In deep night the Milky Way adds one more pass over the visible sky to each redraw; the graphics memory of the stars and the Milky Way is listed in [renderer.md](renderer.md#textures). By day, while the Moon is in view, its motion sets the pace instead: the default view redraws 13.69 to 20.15 instead of 2.92 times a minute on 3840×2160 (15.79 at 2026-01-06 14:20 UTC over 0° N 0° E), for 2.2 to 4.6 % of the time in January 2026 at 0° N 0° E and Sydney, which adds 0.30 and 0.57 redraws a minute on average; Horizon is unchanged and an orbit by day redraws 1564.27 instead of 280.48 times a minute while the Moon is in view. The Moon's map and a small placeholder texture add 2.86 MB of graphics memory once the Moon has been in view. Switched off, the wallpaper redraws as without it ([below](#night-sky)). |
 | Auroras | On by default, only while the Earth is shown. No extra redraws of their own: they stand still and change only with a new forecast, one redraw per new forecast (at most 48 a day) and one when a forecast older than half an hour past its time is removed ([pacing.md](pacing.md#auroras)). One request per 30-minute window to NOAA's server: NOAA publishes a new forecast every few minutes, so typically each check downloads about 0.15 MB, 48 requests and 7.39 MB a day; with a failing server at most 245 requests a day plus 5 per return to the Earth, and the largest simulated day 7.54 MB ([aurora-data.md](aurora-data.md#requests-and-bytes-per-day)). The grid picture holds 0.31 MB of graphics memory per screen, 0.62 MB from the commit of a new forecast to the view's next redraw ([renderer.md](renderer.md#textures)). The download, parsing and encoding (about 0.15 s per new forecast on the development computer) run off the GUI thread ([aurora-data.md](aurora-data.md#costs)). |
 | Space station | Off by default and then without any cost or request; only while the Earth is shown. Switched on: its marker moves in steps of 4 logical pixels while it is in view, so a still camera redraws more often by day: at most about 14 times a minute instead of 2.92 in the default view on 3840×2160, where it is in view for 61 % of the day; over the day from 2026-12-22 12:00 UTC 14.10 instead of 12.50 redraws a minute on average (2160×3840: 14.16 instead of 12.56), Earth & Moon 3.24 instead of 1.25 (1.93 instead of 1.00). By night the stars redraw the default view more often than the marker needs, and an orbit is unchanged. The path adds no redraws ([pacing.md](pacing.md#rates-with-the-marker)). Usually 2 requests a day of about 0.3 kB each to CelesTrak's server, at most 3 answered ones in 24 hours ([iss-data.md](iss-data.md#requests-a-day)). Marker, label and path hold 0.02 MB of graphics memory per screen ([renderer.md](renderer.md#textures)). |
+| Full-resolution maps in close views | On by default, without effect until the detail pack is installed: then it costs one look for the pack's folder when the wallpaper starts. With the pack, only in close views of the Earth (zoom above 1.5) and in an orbit of at most 1 °/s: 36.2 MB more graphics memory per screen ([renderer.md](renderer.md#textures)) and as much main memory. One extra redraw per new window of tiles, none while a window stays: staying above your place shows one window, Follow the Sun 6 a day, an orbit in Close-up or Horizon at the default 0.4 °/s 24 an hour, each reading four files from the disk or its cache ([pacing.md](pacing.md#the-detail-window)). No network. ([Below](#map-detail)) |
 | Constellations & deep-sky objects | Off by default. No extra redraws: they are laid out in the redraws the night sky makes anyway, at about 2 ms of processor time each (1.75 and 1.80 ms on average, measured on the development computer in night Horizon at 1920×1080); their graphics memory is listed in [renderer.md](renderer.md#textures) ([below](#constellations-and-deep-sky-objects)). |
 | Maximum quality | Raises the cap from 30 to 60 redraws per second during camera flights and fast motion; a still camera is unaffected ([below](#maximum-quality)). |
 | Body | Only the shown body's maps are held ([renderer.md](renderer.md#textures)). The Moon, Mercury and Venus turn slowly: a still camera redraws once a minute on 3840×2160 in every view but Horizon. The giant planets turn in about 10 to 17 hours, so a still camera redraws more often than over the Earth: Jupiter in Whole Globe 7.1 times a minute and in Close-up 42.2 on 3840×2160, against 2.92 and 17.46 for the Earth ([pacing.md](pacing.md#other-bodies)). |
@@ -406,6 +408,56 @@ scenarios](measurement.md#iss-scenarios) of measurement.md; their picture, redra
 screen, the request to CelesTrak, a visible pass and their look are checked in sections
 [26](hardware-checklist.md#26-iss-the-stations-mesh-on-amd-and-nvidia) to
 [35](hardware-checklist.md#35-iss-the-look-on-the-4k-screens) of the hardware checklist.
+
+### Map detail
+
+| Control | Entry | Default |
+|---|---|---|
+| Map detail: Show full-resolution maps in close views (the Earth only) | `DetailTiles` | on |
+
+In close views of the Earth the ground in view is drawn from NASA's full-resolution day and night maps instead of the 8K maps
+that come with the wallpaper ([renderer.md](renderer.md#the-detail-window)). The maps are in the optional detail pack, which
+is installed on its own ([README](../README.md#the-detail-pack-optional)); without it the switch has no effect.
+
+Tiles of these maps are drawn in Close-up, Horizon and every view fine-tuned to a zoom above 1.5, but not in the
+Earth & Moon view and the two ISS views. In an orbit they are drawn at up to 1 °/s in either direction; faster orbits show the 8K maps.
+Until the tiles of a new place have loaded, the 8K maps show there.
+
+The switch is shown only while the Earth is selected in the [Body](#body) section and keeps its value while hidden. It can be used
+whatever the pack's state. The text below it tells that state:
+
+| Detail pack | Wallpaper, with the switch on | System journal | Settings page |
+|---|---|---|---|
+| not installed | 8K maps | nothing | the pack's size and that it is not installed; the button **Open the Releases Page** |
+| installed | full-resolution maps in close views | nothing | that it is installed, and the graphics memory it uses |
+| incomplete: some of its 36 files are missing | 8K maps | one warning | how many files are there, and to install it again |
+| damaged: a file cannot be read | 8K maps | one warning, beside Qt's own lines about the file | that it is installed: the page counts the files and does not read them |
+| of another format, for another version of the wallpaper | 8K maps | nothing | to install the matching one |
+| removed while in use | the ground on screen stays full-resolution, the next window shows the 8K maps | nothing | not installed, as soon as the page looks again |
+
+If the maps stay soft in close views although the page says that the pack is installed, look for the warning, which begins with
+`DetailTiles:`, in the journal and install the pack again.
+
+**When the wallpaper looks for the pack:** when it starts and when the switch goes from off to on; never while it is off.
+So a pack installed, repaired or upgraded while the wallpaper runs is used after the switch has been switched off and on
+again, each time with **Apply**, or after a restart of Plasma, and on the lock screen at the next lock. The user's folder
+(`~/.local/share/kpackage/generic/io.github.m5x.earthlive.detail`) comes before the system's folders (`XDG_DATA_DIRS`): an
+incomplete pack there hides a complete one in the system.
+
+**When the page looks for it:** when the switch comes into view, when it is used, and when the window becomes active again,
+for example after the pack was installed in a terminal. Both only look at local files: nothing is
+downloaded. The button opens the project's Releases page on GitHub in the browser. Without the QML module
+`Qt.labs.folderlistmodel` neither can count the files: the wallpaper logs one warning and shows the 8K maps, and the page
+says "installed" for every pack with a folder of tiles.
+
+**Lock screen:** the same switch with the same default, and the same behaviour. The lock screen's process holds tiles of
+its own while it is shown.
+
+Cost: see [Costs at a glance](#costs-at-a-glance). What it costs on real hardware is measured by the [detail
+scenarios](measurement.md#detail-scenarios) of measurement.md; the look, the graphics memory, the loading, the lock screen,
+NixOS and the button are checked in sections
+[40](hardware-checklist.md#40-detail-tiles-the-look-on-the-4k-screens) to
+[45](hardware-checklist.md#45-detail-tiles-the-releases-button) of the hardware checklist.
 
 ### Constellations and deep-sky objects
 

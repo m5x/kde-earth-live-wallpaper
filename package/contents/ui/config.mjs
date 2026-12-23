@@ -148,11 +148,11 @@ function parseBodyPlaces(raw) {
  * { Body, BodyPlaces, View, SideViewLeft, FineTuned, Zoom, Pitch, Heading, Tilt, Fov, ShiftX,
  *   ShiftY, PlaceChosen, PlaceName, PlaceLatitude, PlaceLongitude, OrbitSpeed, Motion,
  *   MaximumQuality, InfoLine, NightSky, SkyLabels, BandAnimation, SunLiveImage, SunCheckInterval,
- *   Auroras, Iss, IssPath }:
+ *   Auroras, Iss, IssPath, DetailTiles }:
  * { body, bodyPlace, view, viewId, camera: { zoom, pitch, heading, tilt, fov, shiftX, shiftY },
  *   fineTuned, place: { chosen, name, lat, lon }, orbitSpeed, motion, maxFps, infoLine, nightSky,
- *   skyLabels, bandAnimation, sunLiveImage, sunCheckIntervalMin, auroras, iss, issPath }. Every number is
- *   finite.
+ *   skyLabels, bandAnimation, sunLiveImage, sunCheckIntervalMin, auroras, iss, issPath,
+ *   detailTiles }. Every number is finite.
  * An entry that does not apply to the body shown has no effect, and is kept for when it applies
  * again.
  *
@@ -204,6 +204,9 @@ function parseBodyPlaces(raw) {
  *   included) keeps it on, its default, so that switching the station on shows both.
  * - iss and issPath are read whatever the body and independently of each other, and act only while the
  *   Earth is shown. An ISS view requests the orbit whatever Iss says (EarthView.issWanted).
+ * - detailTiles (the full-resolution maps of the detail pack in close views, docs/settings.md) is false
+ *   only for DetailTiles === false; any other value (missing included) keeps them on, their default. It is
+ *   read whatever the body and acts only in the Earth's close views, with an installed pack.
  */
 export function settingsFromValues(values) {
     const rawBody = entry(values, "Body");
@@ -262,6 +265,7 @@ export function settingsFromValues(values) {
         auroras: entry(values, "Auroras") !== false,
         iss: entry(values, "Iss") === true,
         issPath: entry(values, "IssPath") !== false,
+        detailTiles: entry(values, "DetailTiles") !== false,
     };
 }
 

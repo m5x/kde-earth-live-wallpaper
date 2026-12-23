@@ -158,6 +158,9 @@ attaches the files by hand.
 6. Check what users get: download both files from the release page into an empty directory and run the
    three commands of the notes there.
 
+A version of the wallpaper whose README describes the pack is released only once the pack is published: the README's
+steps and the settings page's button lead to this release.
+
 A published file is never replaced: users compare it with its published SHA-256.
 
 ### When a new version is needed

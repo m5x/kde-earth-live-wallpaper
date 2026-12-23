@@ -75,7 +75,7 @@
 // (docs/camera.md "The ISS views").
 // With the info line (minuteTicks) and iss on, each update of the Earth asks isspasses.mjs passWatch for the
 // station's next visible pass over the place (issPass), which searches only when something relevant changed.
-// With the detail tiles wanted (detailTiles, off here and in the wallpaper) and their folder given, close views
+// With the detail tiles wanted (detailTiles, off by default) and their folder given, close views
 // of the Earth draw the 2×2 tiles of NASA's full-resolution day and night maps around the ground in view over
 // the 8K maps: the DetailTiles child loads and holds them, and only the scheduler's updates commit them
 // (docs/renderer.md "The detail window").
@@ -143,8 +143,9 @@ Item {
     property url bodyMapBase: Qt.resolvedUrl("../textures/planets/")
     // The detail tiles (docs/renderer.md "The detail window"): with this on and detailTileBase naming their
     // folder (a directory URL ending in "/"; "" for none), close views of the Earth draw NASA's full-resolution
-    // maps around the ground in view. Off by default, and the wallpaper leaves both at their defaults. A change takes
-    // effect with the next scheduler update, which it asks for, and makes a folder that could not be used be tried again.
+    // maps around the ground in view. Off by default; the wallpaper sets both from its DetailTiles entry and the
+    // installed detail pack. A change takes effect with the next scheduler update, which it asks for, and makes a
+    // folder that could not be used be tried again.
     property bool detailTiles: false
     property url detailTileBase: ""
     // Read-only, changed only by the scheduler's updates: whether a complete window is drawn, and the tiles

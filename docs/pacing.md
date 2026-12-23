@@ -72,12 +72,12 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `issPassSearchCount` | — | Read-only, for tests: how many searches for a pass have run. |
 | `effectiveBody`, `shownBody`, `bodySwitchPending` | — | Read-only: the body the input names (unknown → `earth`), the body drawn as of the last scheduler update, and whether a [body switch](renderer.md#other-bodies) is waiting for its frame without a globe. |
 | `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase` | the shipped files, `contents/textures/planets/` | Test inputs: the Earth's three maps and the directory of the body maps (ending in `/`); the wallpaper leaves them at their defaults. |
-| `detailTiles`, `detailTileBase` | false, `""` | The detail tiles of close views ([renderer.md](renderer.md#the-detail-window)): whether they are wanted, and their folder's URL, ending in `/`. Each change asks for one update, which takes it over and tries a folder that could not be used again ([below](#the-detail-window)). The wallpaper leaves both at their defaults; the tests set them. |
+| `detailTiles`, `detailTileBase` | false, `""` | The detail tiles of close views ([renderer.md](renderer.md#the-detail-window)): whether they are wanted, and their folder's URL, ending in `/`. Each change asks for one update, which takes it over and tries a folder that could not be used again ([below](#the-detail-window)). The wallpaper sets them with `DetailTiles` and the folder of the installed detail pack ([settings.md](settings.md#map-detail)). |
 | `detailShown`, `detailWindow` | — | Read-only, changed only by the scheduler's updates: whether a complete window is drawn, and the tiles drawn as west column, width in columns, north row and 1, or all 0. |
 | `skyLabels` | false | The constellation figures, names and deep-sky objects, drawn while the night sky is on ([renderer.md](renderer.md#constellations-and-deep-sky-objects)); laid out once per scheduler update, with no update of their own beyond the switch and their line table loading. Off, nothing of them exists. |
 
 `clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override, `solarEclipse`, `lunarEclipse`,
-`skyMoonMap`, `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase`, `detailTiles`, `detailTileBase`, `sunImage`, `sunImageDisc`,
+`skyMoonMap`, `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase`, `sunImage`, `sunImageDisc`,
 `auroraUrl`, `auroraGridImage`, `auroraCheckOffsetMs`, `auroraRequestTimeoutMs`, `issUrl`,
 `issElementsOverride`, `issCheckOffsetMs`, `issRequestTimeoutMs` and `debugLogPeriodMs` exist
 for tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
@@ -86,7 +86,7 @@ body (with `Body`), the view, the camera parameters, the place (for another body
 `BodyPlaces`, else its first place), `motion`, `bandAnimation` (with `BandAnimation`), `orbitSpeed`,
 `cloudMode`, `maxFps` (60 with `MaximumQuality`, otherwise 30), `minuteTicks` (with `InfoLine`),
 `nightSky` (with `NightSky`), `skyLabels` (with `SkyLabels`), `sunLiveImage` and `sunCheckIntervalMin`
-(with `SunLiveImage` and `SunCheckInterval`), `auroras` (with `Auroras`) and `debugFrameCounter` from it
+(with `SunLiveImage` and `SunCheckInterval`), `auroras` (with `Auroras`), `detailTiles` and `detailTileBase` (with `DetailTiles`) and `debugFrameCounter` from it
 ([camera.md](camera.md#configuration-entries)); the settings page writes these entries
 ([settings.md](settings.md)).
 
@@ -1485,7 +1485,10 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   and `IssPath` off only for `false`, the default configuration has the station off and its path on and makes no
   request, the default URL is CelesTrak's, the shown Earth with the station on makes exactly one request for its
   orbit to a closed loopback port and none with the entry off or with Mars, and each ISS view makes one with `Iss`
-  off and is entered by a cut; every other case but the auroras' default pins `Iss: false`.
+  off and is entered by a cut; every other case but the auroras' default pins `Iss: false`; and the `DetailTiles` entry
+  without a detail pack: only `false` is off, and Close-up is given no folder, requests no tile and logs nothing.
+- `tests/pack/tst_packwallpaper.qml` (gate step (l), [development.md](development.md#the-detail-pack)): the wallpaper with a
+  detail pack installed, incomplete, of another format, missing, and removed while it is shown.
 - `tests/node/pacing.bodies.test.mjs`: the [bodies section](#other-bodies). The sub-solar rate of
   every body at 2026-01-15 12:00, 2032-07-01 00:00 and 2025-05-15 00:00 UTC against an independent
   ±1 min difference of `bodyState` (within 0.5 %), within 1 % of the rotation for Mars and the giant

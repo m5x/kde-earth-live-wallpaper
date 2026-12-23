@@ -194,4 +194,5 @@ never the fallback orbit.
 
 The line counts in whole minutes. It says "now" from the minute in which the pass starts, and before that
 the number of minutes from the minute shown to that one, below 60; so the clock time shown plus the number
-is the clock time of the start. A pass found while it is in progress reads "now" too.
+is the clock time of the start. A pass found while it is in progress reads "now" too. The line is compared with a real
+pass in the sky in [hardware-checklist.md section 33](hardware-checklist.md#33-iss-a-visible-pass).

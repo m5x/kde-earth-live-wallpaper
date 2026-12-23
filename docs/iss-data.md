@@ -125,7 +125,9 @@ and the stop. A first refusal, a failure and a time-out log nothing.
 One agent per QML engine (`sharedAgent`): all views of the engine share its requests and the elements, and
 a view that joins while elements are held gets them at once, without a request. Whether plasmashell gives
 several screens one QML engine is the same question as for the auroras
-([hardware-checklist.md section 22](hardware-checklist.md#22-auroras-two-screens-one-engine-one-request)).
+([hardware-checklist.md section 22](hardware-checklist.md#22-auroras-two-screens-one-engine-one-request)); one request for
+two screens is checked against the real server in
+[section 32](hardware-checklist.md#32-iss-the-one-real-request-to-celestrak).
 
 When the last view leaves, the elements, the last success, the failures and the refusals stay for the
 life of the process, so leaving and returning, however often, adds no request.
@@ -150,7 +152,8 @@ only while `orbitInAge` is true, the limit of 14 days ([iss.md](iss.md#age-of-th
 
 The lock screen's greeter refuses every non-local request of the engine. There, as without a network,
 each attempt ends with status 0 and is repeated silently after the pauses above; no elements are held. An ISS
-view flies the [fallback orbit](iss.md#fallback-orbit) there.
+view flies the [fallback orbit](iss.md#fallback-orbit) there. That no request leaves the lock screen is checked on real
+hardware in [hardware-checklist.md section 31](hardware-checklist.md#31-iss-the-lock-screen).
 
 ### No disk cache
 

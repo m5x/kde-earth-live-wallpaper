@@ -1358,7 +1358,9 @@ call, each with 4 texel fetches, drawn only for a new pose. Memory: [Textures](#
   drawn in the table's order.
 - The table is read in the vertex stage, which needs vertex texture fetch, as the star field does
   ([Shader variants](#shader-variants)).
-- Checked on Mesa llvmpipe with OpenGL only.
+- Checked on Mesa llvmpipe with OpenGL only; the depth buffer and the samples on AMD and Nvidia, with OpenGL and Vulkan,
+  are to be confirmed on real hardware
+  ([hardware-checklist.md section 26](hardware-checklist.md#26-iss-the-stations-mesh-on-amd-and-nvidia)).
 
 ## Other bodies
 
@@ -2109,6 +2111,8 @@ the traced path had freed, is exactly the largest total.
 
 The swap of two 2048×1024 cloud maps in ISS Chase is the one state above the budget, by 0.8 MB for one frame, once per
 new map (every three hours). Measured: the frame of the swap uploads the new map, and the next frame deletes the old.
+What real drivers allocate for the model is to be measured with
+[hardware-checklist.md section 30](hardware-checklist.md#30-iss-gpu-memory-of-the-views).
 
 Entering from Close-up with a 4096×2048 map, measured: the frame that uploads the bundled map begins by deleting the
 4096×2048 one, and the model's layer, mesh and table come with the frame after it, so the large map and the model

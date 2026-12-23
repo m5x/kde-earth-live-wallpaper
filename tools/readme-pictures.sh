@@ -3,7 +3,8 @@
 # headless, exactly as the render tests do (Mesa llvmpipe on Xvfb, the xcb platform plugin
 # and the OpenGL RHI), with tests/readme/tst_readme_pictures.qml, encodes each grab as
 # JPEG in build/readme-pictures/ and compares every JPEG byte for byte with
-# docs/images/<name>.jpg. The X server picks its own free display.
+# docs/images/<name>.jpg. The X server picks its own free display. Nothing contacts a server:
+# the clouds are the bundled map and the space station flies a fixed element set.
 #
 # Usage: tools/readme-pictures.sh [--update]
 #   --update  copy the generated JPEGs into docs/images/ (look at them before committing).
@@ -28,7 +29,10 @@ raw_dir="$out_dir/raw"
 log="$out_dir/readme-pictures.log"
 xvfb_log="$out_dir/xvfb.log"
 # The pictures the test renders (its data rows).
-names=(earth-live-whole-earth earth-live-side-view earth-live-horizon)
+names=(
+    earth-live-whole-earth earth-live-side-view earth-live-horizon
+    earth-live-iss-whole-earth earth-live-iss-chase earth-live-iss-above
+)
 
 fail() {
     echo "readme-pictures: FAIL: $*" >&2
@@ -37,6 +41,8 @@ fail() {
 
 [ -f build/package/contents/ui/EarthView.qml ] ||
     fail "build/package is missing; run tools/build.sh first"
+[ -f "${EARTHLIVE_KI18N_QML_LIBRARY:-}" ] ||
+    fail "EARTHLIVE_KI18N_QML_LIBRARY does not name KI18n's QML library; run in the dev shell"
 
 . tools/scratch-env.sh
 earthlive_scratch_env build/scratch/readme-pictures
@@ -46,6 +52,10 @@ mkdir -p "$raw_dir"
 
 export QT_QPA_PLATFORM=xcb
 export QSG_RHI_BACKEND=opengl
+# Qt places the glyphs of a text in its glyph cache in the order of a hash whose seed is random in
+# each process, and a glyph's place there can change how a pixel of the label "ISS" is rounded. A
+# fixed seed gives every run the same places.
+export QT_HASH_SEED=0
 
 # One Xvfb display for the renderer probe and the test (see tools/render-test.sh).
 status=0
@@ -56,7 +66,9 @@ xvfb-run --auto-display --error-file=>(cat >"$xvfb_log") bash -c '
     fi
     echo "readme-pictures: display $DISPLAY"
     glxinfo -B | grep -E "OpenGL (renderer|version) string"
-    qmltestrunner -input "$1"
+    # KI18n'"'"'s QML library is preloaded, so it starts on the main thread as in the Plasma
+    # hosts, which link it; loaded lazily by the QML type loader it warns about its event filter.
+    LD_PRELOAD="$EARTHLIVE_KI18N_QML_LIBRARY" qmltestrunner -input "$1"
 ' readme-pictures "$test_file" >"$log" 2>&1 || status=$?
 # Let the log pipe drain; it closes once Xvfb has exited.
 wait "$!" || true

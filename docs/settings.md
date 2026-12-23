@@ -398,7 +398,11 @@ Sun they are hidden, nothing is requested, and they keep their values while hidd
 when and how often: [README](../README.md#network-and-privacy), [iss-data.md](iss-data.md).
 
 Cost: see [Costs at a glance](#costs-at-a-glance). Off, or with another body shown, the wallpaper draws and redraws as
-without the station.
+without the station. What the station and the two ISS views cost on real hardware is measured by the [ISS
+scenarios](measurement.md#iss-scenarios) of measurement.md; their picture, redraws, power, graphics memory, the lock
+screen, the request to CelesTrak, a visible pass and their look are checked in sections
+[26](hardware-checklist.md#26-iss-the-stations-mesh-on-amd-and-nvidia) to
+[35](hardware-checklist.md#35-iss-the-look-on-the-4k-screens) of the hardware checklist.
 
 ### Constellations and deep-sky objects
 

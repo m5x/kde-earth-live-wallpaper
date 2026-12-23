@@ -838,6 +838,9 @@ pacing files), updates counted / the rule's / without the station, and as redraw
 Every update made one frame (at most one swap fell outside a window). Horizon in portrait runs at the
 frame-rate limit at this speed-up, where whole timer milliseconds cost 3 %.
 
+Whether the steps of 4 logical pixels disturb on a real screen is judged in
+[hardware-checklist.md section 28](hardware-checklist.md#28-iss-the-markers-steps).
+
 ## The ISS views
 
 In the two [ISS views](camera.md#the-iss-views) the camera flies with the station, so the ground moves through
@@ -883,7 +886,8 @@ comparison, Whole Earth in `orbit` redraws 280 times a minute by day and 1800 ti
 change inside a layer costs the window a second frame. Its arrays and light are therefore drawn anew only every
 2700 ms (ISS Chase) or 4700 ms (Above the ISS) of clock time, or when the Sun's share has changed by more than
 0.02, always inside an update: 113 updates made 116 frames in ISS Chase in landscape, 189 made 192 in portrait
-and 74 made 76 in Above the ISS.
+and 74 made 76 in Above the ISS. Both counts on real hardware are checked in
+[hardware-checklist.md section 27](hardware-checklist.md#27-iss-the-views-frame-counters).
 
 **Entering, leaving, ignored entries, pause:** as in Earth & Moon. A cut is one update, and entering from another
 view costs one more when the model's table is loaded. A change of the place, the motion, the orbit speed, the sun

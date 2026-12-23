@@ -21,8 +21,8 @@ The shell provides Qt 6 (`qml`, `qmllint`, `qmltestrunner`), `qsb` from Qt Shade
 (llvmpipe), Xvfb (`xvfb-run`), `glxinfo`, ImageMagick (`magick`), GNU gettext (`xgettext`,
 `msginit`, `msgen`, `msgfilter`, `msgfmt`) and Node.js. It also sets the environment the gate relies
 on: `QML_IMPORT_PATH` and `QT_PLUGIN_PATH` for those modules, the Mesa/glvnd variables that select
-llvmpipe, `QSG_RHI_BACKEND=opengl`, `LANG=C.UTF-8`, `FONTCONFIG_FILE` (DejaVu fonts only, so text
-renders the same everywhere), `EARTHLIVE_KI18N_QML_LIBRARY` (KI18n's QML library, preloaded by the
+llvmpipe, `QSG_RHI_BACKEND=opengl`, `LANG=C.UTF-8`, `FONTCONFIG_FILE` (DejaVu fonts only, with fixed
+rules and none of the host's fonts or `/etc/fonts`, so text renders the same everywhere), `EARTHLIVE_KI18N_QML_LIBRARY` (KI18n's QML library, preloaded by the
 UI tests, see [Settings page](#settings-page)) and `EARTHLIVE_TEST_LOCALE_ARCHIVE` (a glibc locale
 archive with `de_DE.UTF-8`, for the translation test). The dev shell and the gate check share one
 tool list and one environment in `flake.nix`.
@@ -428,23 +428,38 @@ The pictures in `README.md` are renders of the product made by the same harness:
 `xvfb-run --auto-display` display (xcb, the OpenGL RHI, Mesa llvmpipe, checked with `glxinfo`, printed
 as `readme-pictures: display :<N>`; Xvfb's output in `build/readme-pictures/xvfb.log`, shown on
 failure). The test loads `build/package/contents/ui/EarthView.qml` with the shipped textures and the
-bundled cloud map (`cloudMode: "bundled"`, so nothing contacts the live-cloud server) and otherwise
-the product default (the night sky on, the constellations off), pins the instant
+bundled cloud map (`cloudMode: "bundled"`, so nothing contacts the live-cloud server), the night sky on
+and the constellations off (the product default), pins the instant
 with `motion: "fixed"`, `timeScale: 0` and `clockStart`, waits until the view is `ready`, the
 normal-specular map and the bundled cloud map are loaded, the night sky is `ready` (its star table
-loaded) and its Milky Way map has settled (`milkyWayImage` not loading and, once loaded, shown), and
-two frames have been rendered, asserts the
+loaded), its Milky Way map has settled (`milkyWayImage` not loading and, once loaded, shown) and so has its
+Moon map (`skyBodies` `settled`), and two frames have been rendered, asserts the
 OpenGL RHI and that the grab is neither all black nor uniform, and saves it losslessly as
 `build/readme-pictures/raw/<name>.png`. The info line is left off, because its text depends on the
-fonts. Three cases, each 1280×720, whose views, places and instants the README's captions state:
+fonts. Six cases, each 1280×720, whose views, places and instants the README's captions state:
 
 | Picture | View | Place | Instant (UTC) |
 |---|---|---|---|
 | `earth-live-whole-earth` | Whole Earth | Prague Castle, 50.09° N, 14.40° E | 2024-03-20 17:30 |
 | `earth-live-side-view` | Side View (globe on the right) | 28° N, 20° W | 2024-06-20 19:00 |
 | `earth-live-horizon` | Horizon | 45° N, 10° E | 2024-06-20 18:00 |
+| `earth-live-iss-whole-earth` | Whole Earth with the space station | Prague Castle, 50.09° N, 14.40° E | 2026-12-23 09:46 |
+| `earth-live-iss-chase` | ISS Chase | the view's own | 2026-12-22 15:08 |
+| `earth-live-iss-above` | Above the ISS | the view's own | 2026-12-23 05:08 |
 
-The script encodes each grab with
+The first three show no station (`EarthView.iss` is off by default). The `earth-live-iss-*` cases switch it on with a
+fixed element set through `issElementsOverride`: the last one of `ELEMENT_SETS` in
+`tests/node/fixtures/iss-reference.mjs` (`celestrak-1.raw`, epoch 2026-12-22 13:02 UTC), within 14 days of the three
+instants, so the orbit counts as live. The override replaces the request; `issUrl` is a closed loopback port besides, and
+the test fails when an orbit was requested. These cases also wait for the station: in Whole Earth until the marker is
+shown, with marker and label inside the frame and the path drawn; in the ISS views until the model is `shown`, with
+`issLive` true and neither marker nor label.
+
+The script sets `QT_HASH_SEED=0`: Qt places the glyphs of a text in its glyph cache in the order of a hash whose seed is
+random in each process, and a glyph's place there can change how a pixel of the label "ISS" is rounded. The label's font
+comes from the gate environment's own `FONTCONFIG_FILE`, not from the host. The script preloads
+KI18n's QML library, as the pacing tests do ([Pacing tests](#pacing-tests)), because the label is a translated text. It
+encodes each grab with
 `magick <raw>.png -strip -sampling-factor 4:2:0 -interlace none -quality 85 build/readme-pictures/<name>.jpg`
 and compares every JPEG byte for byte (`cmp`) with `docs/images/<name>.jpg`. It fails when bytes
 differ (and then prints the number of differing pixels from `magick compare -metric AE` for
@@ -457,8 +472,8 @@ nix develop --command tools/readme-pictures.sh --update
 
 Look at each picture before committing it, as for the render references; the README's captions must
 keep naming the views, places and instants of the test. On this project's development host the bytes
-are the same with 1 and 3 llvmpipe threads and with a 128-bit vector width (`LP_NUM_THREADS`,
-`LP_NATIVE_VECTOR_WIDTH`), inside and outside the Nix build sandbox.
+of all six are the same from run to run, with 1 and 3 llvmpipe threads and with a 128-bit vector width (`LP_NUM_THREADS`,
+`LP_NATIVE_VECTOR_WIDTH`), and inside and outside the Nix build sandbox.
 
 ## Pacing tests
 
@@ -1009,7 +1024,7 @@ Every test calls `failOnWarning` for any message, and the script also fails on a
 log, on a failing or skipped test and on a test file that does not load. Logs, the template and the
 pseudo catalog are kept in `build/settings/`.
 
-The script, `tools/pacing-test.sh`, `tools/clouds-test.sh` and gate step (g) preload KI18n's QML library (`LD_PRELOAD` with
+The script, `tools/pacing-test.sh`, `tools/clouds-test.sh`, `tools/readme-pictures.sh` and gate step (g) preload KI18n's QML library (`LD_PRELOAD` with
 `EARTHLIVE_KI18N_QML_LIBRARY`). KI18n constructs a static language-change watcher when the library is
 loaded (ki18n `src/i18n-qml/klocalizedqmlcontext.cpp`); `qmltestrunner` loads it lazily on its QML
 type-loader thread, and the first `KI18nContext` then logs `QObject::installEventFilter(): Cannot

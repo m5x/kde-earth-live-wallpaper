@@ -25,7 +25,11 @@ are [below](#night-sky-scenarios). The solar eclipse's look and notice are check
 [below](#solar-eclipse-scenarios). The scenarios that price the auroras are [below](#aurora-scenarios);
 their redraws, GPU memory, requests to NOAA, the lock screen and their look are checked in sections
 [20](hardware-checklist.md#20-auroras-no-added-redraws) to
-[25](hardware-checklist.md#25-auroras-the-look-on-the-4k-screens) of the checklist.
+[25](hardware-checklist.md#25-auroras-the-look-on-the-4k-screens) of the checklist. The scenarios that price
+the space station and its two views are [below](#iss-scenarios); the station's picture, the frame counters, power,
+memory, the lock screen, the request to CelesTrak, a visible pass and the look are checked in sections
+[26](hardware-checklist.md#26-iss-the-stations-mesh-on-amd-and-nvidia) to
+[35](hardware-checklist.md#35-iss-the-look-on-the-4k-screens) of the checklist.
 
 ## Install the build under test
 
@@ -453,6 +457,173 @@ the same minute of each window (the process's offset, [aurora-data.md](aurora-da
 and nothing in between; 48 a day ([aurora-data.md](aurora-data.md#requests-and-bytes-per-day)). The
 frame counter shows one more frame in the minute of each new forecast. Like the other procedures in
 this document, these commands are untested on real hardware.
+
+### ISS scenarios
+
+These scenarios price the International Space Station: its marker, label and path in Whole Earth
+([pacing.md](pacing.md#the-iss-markers-term)) and the two [ISS views](camera.md#the-iss-views), whose picture moves
+all the time ([pacing.md](pacing.md#the-iss-views)) and which hold the station's 3D model
+([renderer.md](renderer.md#textures)).
+
+**The set-up.** One script writes every entry that matters; the lines before the loop hold the values that differ
+between the scenarios. `screens` is `both`, or the one screen that shows Earth Live, `landscape` or `portrait`; the
+other one then shows a plain colour:
+
+```sh
+busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
+var view = "wholeEarth", motion = "fixed", iss = false, screens = "both";
+var nightSky = false, skyLabels = false, clouds = "bundled";
+var latitude = 50.09, longitude = 14.40;
+var all = desktops();
+for (var i = 0; i < all.length; i++) {
+    var d = all[i];
+    var g = screenGeometry(d.screen);
+    if (screens !== "both" && screens !== (g.width > g.height ? "landscape" : "portrait")) {
+        d.wallpaperPlugin = "org.kde.color";
+        d.currentConfigGroup = ["Wallpaper", "org.kde.color", "General"];
+        d.writeConfig("Color", "#000000");
+        continue;
+    }
+    d.wallpaperPlugin = "io.github.m5x.earthlive";
+    d.currentConfigGroup = ["Wallpaper", "io.github.m5x.earthlive", "General"];
+    d.writeConfig("Body", "earth");
+    d.writeConfig("View", view);
+    d.writeConfig("FineTuned", false);
+    d.writeConfig("Motion", motion);
+    d.writeConfig("NightSky", nightSky);
+    d.writeConfig("SkyLabels", skyLabels);
+    d.writeConfig("Clouds", clouds);
+    d.writeConfig("Auroras", false);
+    d.writeConfig("InfoLine", false);
+    d.writeConfig("Iss", iss);
+    d.writeConfig("IssPath", true);
+    d.writeConfig("PlaceChosen", true);
+    d.writeConfig("PlaceLatitude", latitude);
+    d.writeConfig("PlaceLongitude", longitude);
+    d.writeConfig("DebugFrameCounter", true);
+}'
+```
+
+The info line is off because its minute tick adds redraws ([pacing.md](pacing.md#info-line)).
+
+**Few requests.** CelesTrak updates its files every 2 hours and asks for one download per update
+([iss-data.md](iss-data.md#the-file)). Nothing is kept on disk, so every start of plasmashell with the station on or
+an ISS view chosen sends one request at once ([iss-data.md](iss-data.md#no-disk-cache)). Switching the station, the
+views or the body within one plasmashell sends none while the orbit is held. So restart plasmashell only where the
+table says so, before 14h, and with the station off: writing the set-up with the station on and then restarting would
+send two requests. Leave at least 2 hours between two requests, here between the last one of 14b to 14g and the start
+of 14i.
+
+**Expected rates, Whole Earth.** This steps the pacing model through the 24 hours from now, by day or with the night
+sky off, for the place `LAT`, `LON` and the screen scale `SCALE` (2 for 200 %) (`pacing.mjs`, `iss.mjs`). It uses the
+[fallback orbit](iss.md#fallback-orbit), which is a typical orbit and not the station's live position: it gives
+typical rates, and does not tell whether the station is in view at this moment. No command of this section makes a
+request:
+
+```sh
+LAT=50.09 LON=14.40 SCALE=1 nix develop --command node --input-type=module -e 'import { redrawIntervalMs, issMarkerIntervalMs, issMarkerPxPerSec } from "./package/contents/ui/pacing.mjs"; import { VIEWS } from "./package/contents/ui/camera.mjs"; import { FALLBACK_ORBIT } from "./package/contents/ui/iss.mjs"; const env = process.env, v = VIEWS.wholeEarth, camera = Object.assign({ lat: Number(env.LAT ?? 50.09), lon: Number(env.LON ?? 14.40) }, v), t0 = Date.now(), end = t0 + 86400000; for (const [w, h] of [[3840, 2160], [2160, 3840]]) { const lim = { pixelWidth: w, pixelHeight: h, maxFps: 30 }; const base = redrawIntervalMs(Object.assign({ motion: "fixed", speed: 0.4, zoom: v.zoom, pitch: v.pitch, maxIntervalMs: 60000 }, lim)); const args = (t) => Object.assign({ orbit: FALLBACK_ORBIT, timeMs: t, cameraAt: () => camera, pixelScale: Number(env.SCALE ?? 1), baseMs: base }, lim); const sum = { true: [0, 0], false: [0, 0] }, times = [], starts = []; let most = 0, before = true; for (let t = t0; t < end;) { const shown = issMarkerPxPerSec(args(t)) > 0, wait = issMarkerIntervalMs(args(t)); if (shown && !before && t < end - 600000) starts.push(t); if (shown) most = Math.max(most, 60000 / wait); before = shown; times.push(t); sum[shown][0] += 1; sum[shown][1] += wait; t += wait; } const fpm = (s) => (60000 * s[0] / s[1]).toFixed(2), tens = starts.map((s) => times.filter((t) => t >= s && t < s + 600000).length / 10); console.log(w + "x" + h + ": station off " + (60000 / base).toFixed(2) + " fpm; on, hidden " + fpm(sum.false) + ", shown " + fpm(sum.true) + " in the mean (" + (100 * sum.true[1] / (sum.true[1] + sum.false[1])).toFixed(0) + " % of the day), at most " + most.toFixed(1) + "; 10 minutes from its appearance " + Math.min(...tens).toFixed(1) + " to " + Math.max(...tens).toFixed(1)); }'
+```
+
+For the place and the scale above it prints, on both screens, about: station off 2.92; on, 2.9 while the marker is
+hidden, 9.2 in the mean while it is shown (about 61 % of the day) and at most 13.8; a run of 10 minutes from the marker's
+appearance has 3.1 to 11.0 in the mean, because the marker is slow near the globe's edge and fast over its middle, and
+comes in elsewhere on every pass. The figures differ by a few hundredths with the day. They hold at a screen scale of
+100 %: the marker moves in steps of 4 logical pixels, so at 200 % (`SCALE=2`) a step is 8 device pixels, with 4.8 in
+the mean and at most 6.9.
+
+**Expected rates, the ISS views,** now, on both 4K screens, by the same orbit, whose place on the way matters
+little (`pacing.mjs` `issViewIntervalMs`):
+
+```sh
+nix develop --command node --input-type=module -e 'import { issViewIntervalMs } from "./package/contents/ui/pacing.mjs"; import { FALLBACK_ORBIT } from "./package/contents/ui/iss.mjs"; for (const view of ["issChase", "issAbove"]) console.log(view + ": expected updates a minute " + [[3840, 2160], [2160, 3840]].map(([w, h]) => (60000 / issViewIntervalMs({ view, orbit: FALLBACK_ORBIT, timeMs: Date.now(), pixelWidth: w, pixelHeight: h, maxFps: 30, maxIntervalMs: 60000 })).toFixed(0)).join(" / ") + " (3840x2160 / 2160x3840)");'
+```
+
+It prints 610 to 656 / 1060 to 1102 for ISS Chase and 422 to 431 / 422 to 431 for Above the ISS. In these views the
+window draws more frames than the scheduler makes updates: every new pose of the station's model costs one frame more,
+at most every 2700 ms in ISS Chase and every 4700 ms in Above the ISS, so about 22 and 13 a minute
+([pacing.md](pacing.md#the-iss-views)). While the station crosses the edge of the Earth's shadow, for 20 s, the poses
+follow its light, at most 50 of them. The `frames per minute` row counts the frames; the updates are in the journal
+lines as `updates_pm`:
+
+```sh
+journalctl --user -o cat --since "-10min" | grep earthlive-pacing
+```
+
+The timer waits whole milliseconds, rounded up, so the measured rates can be up to 2 % lower. The screen scale does not
+change these rates: they follow device pixels.
+
+Run 14a to 14g in this order without a restart of plasmashell, with the traffic log below from before 14a. The
+default lengths are 600 s, ten periods of the frame counter.
+
+| # | Scenario | Set-up | Command | Expected `fpm` (landscape / portrait) |
+|---|---|---|---|---|
+| 14a | Whole Earth by day, ISS off | the script as printed, at a place by day (`dark` 0.00 in the first command of the [night-sky scenarios](#night-sky-scenarios)) | `tools/measure.sh iss-day-off 600 > iss-day-off.md` | 2.92 / 2.92, as 2b by day ([pacing.md](pacing.md#rates-with-the-sky)) |
+| 14b | Whole Earth by day, ISS on | as 14a with `iss = true`; start when the marker has just come into view | `tools/measure.sh iss-day-on 600 > iss-day-on.md` | changes from minute to minute: 2.92 while the marker is hidden, at most about 14 while it is shown ([settings.md](settings.md#costs-at-a-glance)); 3.1 to 11.0 in the mean of the run, 9.2 over whole appearances of about an hour, as the command above prints. The CPU, GPU busy and power rows against 14a price the station in the default view |
+| 14c | Whole Earth by night, ISS off | the script with `nightSky = true` at a dark place (`dark` above 0.01 in the same command) | `tools/measure.sh iss-night-off 600 > iss-night-off.md` | 18.60 / 18.71 ([pacing.md](pacing.md#rates-with-the-sky)) |
+| 14d | Whole Earth by night, ISS on | as 14c with `iss = true` | `tools/measure.sh iss-night-on 600 > iss-night-on.md` | 18.60 / 18.71 as 14c, the marker shown or hidden: the stars redraw the view more often than the marker needs ([pacing.md](pacing.md#rates-with-the-marker)) |
+| 14e | ISS Chase, landscape screen | the script with `view = "issChase"`, `iss = true`, `nightSky = true`, `screens = "landscape"` | `tools/measure.sh iss-chase-landscape 600 > iss-chase-landscape.md` | 638 updates a minute in the mean of a day (610 to 656) and about 22 frames for new poses: about 660 on the landscape screen, no line for the other ([pacing.md](pacing.md#the-iss-views)) |
+| 14f | ISS Chase, portrait screen | as 14e with `screens = "portrait"` | `tools/measure.sh iss-chase-portrait 600 > iss-chase-portrait.md` | 1085 updates a minute (1060 to 1102) and about 22 frames for new poses: about 1107 on the portrait screen |
+| 14g | Above the ISS, both screens | as 14e with `view = "issAbove"`, `screens = "both"` | `tools/measure.sh iss-above 600 > iss-above.md` | 427 / 427 updates a minute (422 to 431) and about 13 frames for new poses: about 440 / 440 |
+| 14h | The reference for memory and power: Whole Earth in `orbit`, ISS off, with everything else that is held | the script with `motion = "orbit"`, `nightSky = true`, `skyLabels = true`, `clouds = "live"`; then restart plasmashell (no request to CelesTrak: the station is off) and wait 20 minutes, one full orbit and the live map | `tools/measure.sh iss-memory-reference 900 > iss-memory-reference.md` (one orbit) | 280.48 by day and near 1800 over the dark side; 972.53 / 972.71 over an orbit that is dark for 45.6 % of its way (8f), more in winter and less in summer. GPU memory: below |
+| 14i | ISS Chase on both screens, otherwise as 14h | in the same plasmashell, at least 2 hours after the last request to CelesTrak, the script as in 14h with `view = "issChase"`, `iss = true` (one request, because the restart of 14h has dropped the orbit); wait a minute | `tools/measure.sh iss-memory 900 > iss-memory.md` | about 660 / 1107, as 14e and 14f. GPU memory: below. The GPU busy and power rows against 14h price the view; no figure for the power is known |
+
+**GPU memory in 14h and 14i.** [renderer.md](renderer.md#textures) counts per screen, in MB of 10⁶ bytes;
+`tools/measure.sh` prints MiB of 2²⁰ bytes, for the process and so for both screens together:
+
+| Per screen | 14h, MB | 14i, MB | Held when |
+|---|---|---|---|
+| The Earth's three maps, the 2048×1024 cloud map, the Earth's placeholder texture | 111.91 | 111.91 | always; the live map replaces the built-in one, of the same size |
+| Star table, star meshes and constellations, at most | 2.00 | 2.00 | always |
+| Milky Way map | 4.19 | 4.19 | once the camera has been over the dark side since the start of plasmashell, which the wait before 14h ensures |
+| The night sky's Moon with its placeholder texture | 2.86 | 2.86 | once the Moon has been in the picture; it can come in only during 14i |
+| The station's model | – | 23.23 | in ISS Chase (9.26 in Above the ISS) |
+| **Together** | **120.97** (115.4 MiB) | **144.20** (137.5 MiB) | |
+
+So 14i − 14h is 23.23 MB, 22.2 MiB per screen and 44.3 MiB for the process with both screens, and 2.73 MiB per screen
+more when the Moon has come into the picture only during 14i. The rows themselves are larger than the
+table: the driver counts the window's own buffers and Plasma's items too. renderer.md's largest total for ISS Chase,
+144.6 MB, also counts what this set-up does not hold: an aurora grid (0.31 MB) and the placeholder textures of the Sun and of another
+body (0.13 MB). When a new live cloud map replaces the last one, every three hours, both are held for one frame,
+11.18 MB per screen more; `tools/measure.sh` reads the memory once, at the end of the run, and practically never meets it.
+
+The lock screen's own entries, for [hardware-checklist.md section 31](hardware-checklist.md#31-iss-the-lock-screen)
+(see [Configure the lock screen](#configure-the-lock-screen)); the second run has `View=issChase`:
+
+```sh
+for kv in Body=earth View=wholeEarth FineTuned=false Motion=fixed NightSky=false SkyLabels=false Clouds=bundled PlaceChosen=true PlaceLatitude=50.09 PlaceLongitude=14.40 Auroras=false Iss=true IssPath=true InfoLine=true DebugFrameCounter=true; do
+    kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive \
+        --group General --key "${kv%%=*}" "${kv#*=}"
+done
+```
+
+Reading the ISS traffic: CelesTrak's server is `celestrak.org`. In a second terminal, from before the station is
+switched on:
+
+```sh
+sudo tcpdump -n -i any host celestrak.org
+```
+
+tcpdump resolves the host name once, when it starts, so a connection to an address handed out later is missed.
+Cross-check with the connections of plasmashell, sampled once per second; in 14a to 14g CelesTrak is the only server
+Earth Live contacts, in 14h and 14i the live clouds' server (`clouds.matteason.co.uk`) too (another widget on the
+desktop can open its own connections; tell them apart by the time):
+
+```sh
+while sleep 1; do date +%T; ss -tnp | grep plasmashell; done
+```
+
+One check is one burst of packets to `…:443`: the TCP and the TLS handshake (a few kilobytes, mostly the server's
+certificate), one request, and an answer whose body is one row of text, 269 bytes with gzip
+([iss-data.md](iss-data.md#the-file)). There is no answer "nothing changed": every check loads the row. Expect one
+burst at once when the station or an ISS view is first shown, and then one per 12-hour window aligned to UTC (00:00 and
+12:00), at the same time into each window (the process's offset), but none sooner than 2 hours after the last
+answer ([iss-data.md](iss-data.md#when-a-request-is-due)): usually 2 a day, at most 3 in 24 hours
+([iss-data.md](iss-data.md#requests-a-day)). Two bursts at once mean one QML engine per screen
+([hardware-checklist.md section 32](hardware-checklist.md#32-iss-the-one-real-request-to-celestrak)).
+
+Before other scenarios, run the script above once more with `view = "wholeEarth"` and `iss = false`: the
+[base script](#configure-the-desktop) does not write `View`. Like the other procedures in this document, these scripts
+and commands are untested on real hardware; the `node` commands were run on the development host.
 
 ## The table
 

@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: MIT
 // The README pictures: the assembled EarthView (build/package, see tools/build.sh) with the
-// shipped textures and the bundled cloud map at three fixed views, places and instants,
-// each grabbed at 1280×720 and saved losslessly as build/readme-pictures/raw/<name>.png.
+// shipped textures and the bundled cloud map at six fixed views, places and instants, each
+// grabbed at 1280×720 and saved losslessly as build/readme-pictures/raw/<name>.png.
 // tools/readme-pictures.sh encodes them as JPEG and compares them byte for byte with
 // docs/images/<name>.jpg. The README's captions state the same views, places and instants.
 // The clouds are the bundled map, so no case can reach the live-cloud server; the info line
-// is left off, because its text depends on the fonts. Everything else is the product default:
-// the night sky on (the stars and the Milky Way) and the constellations off.
+// is left off, because its text depends on the fonts. The night sky is on (the stars and the
+// Milky Way) and the constellations are off, as by default. The first three cases show no space
+// station; the earth-live-iss-* cases show it, on a fixed element set through
+// issElementsOverride, so no case asks CelesTrak for the orbit.
 import QtQuick
 import QtTest
+import "../../build/package/contents/ui/issorbit.mjs" as OrbitAgent
+import "../node/fixtures/iss-reference.mjs" as Reference
 
 // TestCase itself is invisible, so the views are parented to this visible root.
 Item {
@@ -23,9 +27,16 @@ Item {
         name: "ReadmePictures"
         when: windowShown
 
+        // The orbit of the ISS cases: a set of CelesTrak's, epoch 2026-12-22 13:02 UTC.
+        readonly property var elements: Reference.ELEMENT_SETS.find(s => s.source === "celestrak-1.raw").elements
+
         SignalSpy {
             id: frameSpy
             signalName: "frameSwapped"
+        }
+
+        function cleanupTestCase() {
+            compare(JSON.stringify(OrbitAgent.sharedAgent.requestLog), "[]", "an orbit was requested");
         }
 
         function localPath(relative) {
@@ -37,7 +48,10 @@ Item {
             return [
                 { tag: "earth-live-whole-earth", view: "wholeEarth", lat: 50.09, lon: 14.40, time: "2024-03-20T17:30:00Z" },
                 { tag: "earth-live-side-view", view: "sideView", lat: 28, lon: -20, time: "2024-06-20T19:00:00Z" },
-                { tag: "earth-live-horizon", view: "horizon", lat: 45, lon: 10, time: "2024-06-20T18:00:00Z" }
+                { tag: "earth-live-horizon", view: "horizon", lat: 45, lon: 10, time: "2024-06-20T18:00:00Z" },
+                { tag: "earth-live-iss-whole-earth", view: "wholeEarth", lat: 50.09, lon: 14.40, time: "2026-12-23T09:46:00Z", iss: true },
+                { tag: "earth-live-iss-chase", view: "issChase", lat: 50.09, lon: 14.40, time: "2026-12-22T15:08:00Z", iss: true },
+                { tag: "earth-live-iss-above", view: "issAbove", lat: 50.09, lon: 14.40, time: "2026-12-23T05:08:00Z", iss: true }
             ];
         }
 
@@ -49,7 +63,7 @@ Item {
             verify(frameSpy.valid, "the test window does not expose frameSwapped");
 
             // The clock starts at the instant and stands still; the camera stays above the place.
-            const view = createTemporaryObject(component, root, {
+            const properties = {
                 width: root.width,
                 height: root.height,
                 view: data.view,
@@ -59,7 +73,10 @@ Item {
                 timeScale: 0,
                 clockStart: new Date(data.time).getTime(),
                 cloudMode: "bundled"
-            });
+            };
+            if (data.iss)
+                Object.assign(properties, { iss: true, issElementsOverride: elements, issUrl: "http://127.0.0.1:9/no-celestrak" });
+            const view = createTemporaryObject(component, root, properties);
             verify(view, "EarthView could not be instantiated");
             const effect = findChild(view, "earthEffect");
             verify(effect, "ShaderEffect 'earthEffect' not found");
@@ -83,6 +100,11 @@ Item {
             const milkyWay = findChild(view, "milkyWay"), milkyWayImage = findChild(view, "milkyWayImage");
             tryVerify(() => milkyWayImage.status !== Image.Loading && (milkyWayImage.status !== Image.Ready || milkyWay.shown),
                 60000, "the Milky Way map did not settle");
+            tryVerify(() => findChild(view, "skyBodies").settled, 60000, "the night sky's Moon map did not settle");
+            if (data.iss)
+                waitForStation(view, data);
+            else
+                compare(findChild(view, "issLayer"), null, "the station is off");
 
             // Two frames rendered with everything loaded.
             for (let i = 0; i < 2; ++i) {
@@ -109,6 +131,31 @@ Item {
 
             // tools/readme-pictures.sh checks that every picture was written.
             image.save(localPath("../../build/readme-pictures/raw/" + data.tag + ".png"));
+        }
+
+        // Waits until the station is drawn: in Whole Earth its marker with the label, inside the frame;
+        // in the ISS views its model, on the live orbit and without marker and label.
+        function waitForStation(view, data) {
+            const layer = () => findChild(view, "issLayer");
+            if (data.view === "wholeEarth") {
+                tryVerify(() => layer() !== null && findChild(view, "issMarker").visible, 60000, "the marker is not shown");
+                const marker = findChild(view, "issMarker"), label = findChild(view, "issLabel");
+                for (const item of [marker, label])
+                    verify(item.visible && item.x >= 0 && item.y >= 0 && item.x + item.width <= view.width && item.y + item.height <= view.height,
+                        item.objectName + " is not inside the frame");
+                verify(findChild(view, "issPath").visible, "the path is not shown");
+                return;
+            }
+            tryVerify(() => findChild(view, "issModel") !== null && findChild(view, "issModel").shown, 60000, "the model is not shown");
+            verify(findChild(view, "issModelMesh").status !== ShaderEffect.Error, "shader error: " + findChild(view, "issModelMesh").log);
+            verify(view.issLive, "the view does not fly the live orbit");
+            if (data.view === "issChase") {
+                compare(layer(), null, "ISS Chase draws neither marker, label nor path");
+                return;
+            }
+            verify(layer() !== null && findChild(view, "issPath").visible, "the path is not shown");
+            verify(!findChild(view, "issMarker").visible, "the marker is shown");
+            verify(!findChild(view, "issLabel").visible, "the label is shown");
         }
     }
 }

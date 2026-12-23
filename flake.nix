@@ -72,8 +72,30 @@
             GALLIUM_DRIVER = "llvmpipe";
             QSG_RHI_BACKEND = "opengl";
             LANG = "C.UTF-8";
-            # One fixed font set, so text renders identically in the dev shell and the sandbox.
-            FONTCONFIG_FILE = "${pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; }}";
+            # One fixed font set and fixed rules, so text renders identically in the dev shell, in the
+            # sandbox and on CI. pkgs.makeFontsConf would also read the host's /etc/fonts/conf.d and
+            # /usr/share/fonts, which choose another font or smoothing on each host.
+            FONTCONFIG_FILE = "${pkgs.writeText "earthlive-fonts.conf" ''
+              <?xml version="1.0"?>
+              <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+              <fontconfig>
+                <dir>${pkgs.dejavu_fonts}</dir>
+                <cachedir prefix="xdg">fontconfig</cachedir>
+                <match target="pattern">
+                  <test qual="any" name="family"><string>sans serif</string></test>
+                  <edit name="family" mode="assign" binding="same"><string>sans-serif</string></edit>
+                </match>
+                <match target="pattern">
+                  <edit name="antialias" mode="append"><bool>true</bool></edit>
+                  <edit name="hintstyle" mode="append"><const>hintslight</const></edit>
+                  <edit name="rgba" mode="append"><const>rgb</const></edit>
+                  <edit name="lcdfilter" mode="append"><const>lcddefault</const></edit>
+                </match>
+                <alias><family>sans-serif</family><prefer><family>DejaVu Sans</family></prefer></alias>
+                <alias><family>serif</family><prefer><family>DejaVu Serif</family></prefer></alias>
+                <alias><family>monospace</family><prefer><family>DejaVu Sans Mono</family></prefer></alias>
+              </fontconfig>
+            ''}";
             # KI18n's QML library, preloaded by the UI test scripts so it starts on the main thread as
             # in plasmashell and kscreenlocker_greet, which link it (docs/development.md "Settings page").
             EARTHLIVE_KI18N_QML_LIBRARY = "${kde.ki18n}/lib/libKF6I18nQml.so.6";

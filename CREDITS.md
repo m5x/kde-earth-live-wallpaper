@@ -157,7 +157,9 @@ The pictures `docs/images/earth-live-*.jpg` in the repository (not part of the p
 of the shipped textures above, the day map, the night lights, the normal-specular map and the
 bundled cloud map, made by [`tools/readme-pictures.sh`](tools/readme-pictures.sh). They carry those
 textures' credits: "NASA Earth Observatory", "NASA Earth Observatory / Suomi NPP VIIRS" and the
-three.js licence.
+three.js licence. The pictures of the views ISS Chase and Above the ISS also show the station's model ("NASA"), and
+the three `earth-live-iss-*.jpg` use an orbit from CelesTrak ([International Space Station](#international-space-station),
+[Test reference data](#test-reference-data)).
 
 ### Test reference data
 

@@ -19,11 +19,25 @@ wallpaper for macOS by Henning Sobota, written in pure QML and GLSL.
 
 *Horizon above 45° N, 10° E, 2024-06-20 18:00 UTC.*
 
+![Whole Earth above Prague Castle on 23 December 2026 at 09:46 UTC: the space station's marker with the label "ISS" over the Sahara and its path as a thin line across the Atlantic and Africa, Europe in daylight, the Arctic in the dark](docs/images/earth-live-iss-whole-earth.jpg)
+
+*Whole Earth above Prague Castle (50.09° N, 14.40° E) with the space station and its path, 2026-12-23 09:46 UTC.*
+
+![ISS Chase on 22 December 2026 at 15:08 UTC: the sunlit space station from behind with its golden solar arrays, below it the clouds over North America, ahead of it Florida and the Gulf of Mexico under the curved horizon](docs/images/earth-live-iss-chase.jpg)
+
+*ISS Chase, 2026-12-22 15:08 UTC.*
+
+![Above the ISS on 23 December 2026 at 05:08 UTC: the space station from above on its path, which runs straight up the picture over India, with Tibet on the left, the Arabian Sea on the right and the coast of Arabia below right](docs/images/earth-live-iss-above.jpg)
+
+*Above the ISS, 2026-12-23 05:08 UTC.*
+
 The pictures are software-rendered, headless, by Earth Live's own renderer (Mesa llvmpipe) with the
-built-in cloud map and otherwise the default settings (the night sky on, the constellations off),
-but without auroras and without the space station, which need live data, at 1280×720. They are
-regenerated with `nix develop --command tools/readme-pictures.sh --update`, and the project's checks
-fail unless the renderer produces them byte for byte
+built-in cloud map, without a network and otherwise with the default settings (the night sky on, the
+constellations off), at 1280×720. None shows auroras, and the first three do not show the space station, because
+both need live data. The other three use a fixed orbit of the station, of 22 December 2026, in place of the live
+one; in ISS Chase and Above the ISS the station is shown much enlarged. The pictures are regenerated with
+`nix develop --command tools/readme-pictures.sh --update`, and the project's checks fail unless the
+renderer produces them byte for byte
 ([docs/development.md](docs/development.md#readme-pictures)).
 
 ## Features

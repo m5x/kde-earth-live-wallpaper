@@ -1419,16 +1419,22 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
 - `tests/pacing/tst_pacing.qml` (run by `tools/pacing-test.sh` on Xvfb with Mesa llvmpipe in a
   192×108 window, every view with the cloud mode `off`, the night sky off and the `solarEclipse`
   input off, so that the cases at the real clock count the globe alone also during an eclipse) counts frames the
-  window actually swapped:
+  window actually swapped. A view counts as shown once its maps are loaded and every frame requested so far has
+  been swapped (`drainFrames`: request a frame, wait for a swap after a synchronisation made after the request),
+  because the first frame compiles the globe's shader, which takes more than 10 s on a loaded host:
   - **Per motion mode and size:** the four sizes are simulated with `pixelWidth`/`pixelHeight`, and
     `timeScale` is chosen so that the computed interval is 100 ms (neither clamp binds); 2000 ms are
     counted. The count must lie within `[expected · 0.8 − 1, expected · 1.1 + 1]` of the expected
     20 frames. In the runs made for this document every case counted 19 to 21 frames, i.e. a
     measured rate (normalised to the simulated clock) within 5 % of the computed frames per minute
     in the table above.
-  - **Caps:** orbit at 3 °/s with `maxFps` 30 and at 6 °/s with `maxFps` 60 at 3840×2160: at most
-    `2 · maxFps + 1` and at least `0.8 · 2 · maxFps − 1` frames in 2000 ms; measured 58 to 59 and
-    113 to 117.
+  - **Caps:** orbit at 3 °/s with `maxFps` 30 and at 6 °/s with `maxFps` 60 at 3840×2160, followed for
+    `2 · maxFps` scheduler updates, however long they take: every update has the interval `1000 / maxFps` and
+    was armed with at most that (rounded up) and at least half of it (rounded down), the updates do not exceed
+    `maxFps` over the time that passed by more than one, and the frames are within 2 of the updates. Measured
+    60 updates in 2074 ms and 120 in 2124 ms on an idle host, 60 to 61 in 2020 to 2119 ms and 120 to 123 in
+    2180 to 2781 ms on an [overloaded one](development.md#continuous-integration); Qt Quick draws a frame for
+    every update there too.
   - **Maximum interval:** a frozen clock and Far Out arm the timer with `maxIntervalMs`; with
     `maxIntervalMs` 300 the count over 2000 ms is in the band (measured 6).
   - **Pause:** zero frames in 2000 ms with `pauseRequested`, with the item hidden, and with the view
@@ -1444,8 +1450,10 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     the resume, so no frame requested before the pause is counted in the resume's window; logged as
     `pacing: resume (<row>): drained <n> frames in <ms> ms after the pause`.
   - **Picture time after a pause:** a place on the equator at local solar noon (grey fixture day
-    map, black night map, flat normal-specular map without ocean; the clock is set to noon once the view is shown) is lit; after a 2 s pause at 21 600× time warp the first update shows the clock's instant
-    (about 12 h later) and the place is dark.
+    map, black night map, flat normal-specular map without ocean) is lit; after a 2 s pause at 21 600× time warp the first
+    update shows the clock's instant at the resume (about 12 h later) and the place is dark. The clock stands still
+    (`timeScale` 0) while the view is shown and while each picture is read, and runs only from the turn of the pause
+    to the turn of the resume, because a frame can take hours of that time on a loaded host.
   - **Orbit after a pause:** the camera longitude equals `cameraLonAt` at the resume instant.
   - **Boost, default motion, frame counter:** `boost(0)` renders one frame and re-arms the timer;
     `boost(400)` makes at most `0.4 · maxFps + 2` scheduler updates and hands over to the timer;
@@ -1456,8 +1464,13 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     JavaScript turn and read when the counter logs, so both receive the same frames.
   - **Texture load:** in a settled `fixed` real-time view, swapping the night map's source for an ordinary
     picture or for another [packed pyramid](renderer.md#textures), or the day map's from a picture to a pyramid, each
-    loading asynchronously, makes exactly one scheduler update once the map is `Image.Ready`, and a frame is
-    rendered; no update and no frame follow in 1000 ms.
+    loading asynchronously, makes exactly one scheduler update once the map is `Image.Ready` and none before, and
+    exactly one frame is synchronised and swapped for it, however long that takes, with no further update or frame in
+    1000 ms. The test requests no frame itself, because that frame would stand in for a missing one. Qt Quick asks
+    for a frame of its own for the changed `Image`; synchronised before the update, it is not counted. The update's
+    frame took 0.6 s to 0.7 s on an idle host in the row from a pyramid to a picture, because llvmpipe compiles the
+    shader again for the other kind of map, and 20 to 30 ms in the other rows; 10 to 14 s and up to 0.5 s on an
+    overloaded one.
   - **Pause during a map's load:** a view paused while its day map, or its night map, loads for the first time makes
     no update and does not show the globe when the maps arrive; once the frames requested up to then have been
     drained, no frame in 1000 ms. The resume makes one update, which shows the globe. The rows load
@@ -1639,9 +1652,12 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
 - `tests/pacing/tst_skylabels.qml`: the [constellations](renderer.md#constellations-and-deep-sky-objects),
   with the setup of `tst_skypacing.qml`, at Prague Castle in deep night (2024-12-21 23:00 UTC):
   - **One layout per update:** a night Whole Earth orbit (0.4°/s) warped to a 100 ms interval with
-    the constellations on keeps the night sky's interval, makes 20 updates, 20 layouts and 20 frames
-    in 2000 ms (the layout count rises exactly with the update count) and its frame count lies in the
-    band.
+    the constellations on is followed for 20 scheduler updates, however long they take: each one has the
+    night sky's interval, was armed with at most that and at least half of it, and lays out exactly once,
+    with no layout between two updates or after the last. The updates are not faster than the interval over
+    the time that passed (the upper side of the band), and the frames are within 2 of them. Measured 2.1 s
+    for the 20 updates on an idle host and 2.7 to 3.2 s on an [overloaded one](development.md#continuous-integration),
+    where the GUI thread is late.
   - **Settled:** with a frozen clock no frame, no update and no layout in 2000 ms.
   - **Switching on:** with a frozen clock, switching the constellations on makes one or two scheduler
     updates (the switch, the line table ready; 2 measured), after which they are ready and no frame
@@ -1655,12 +1671,12 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     constellations on, none exists either and the interval is the globe's.
   - **Window start:** as in `tst_skypacing.qml`, each view counts only once every frame requested
     so far has been swapped (`drainFrames`); the first frame also draws the constellations' names,
-    whose text pipelines add to it. The paused window starts after another drain, once the frame of
-    the last update before the pause has been swapped, which on a loaded host can take longer than
-    any fixed wait; the settled view paused, switched off and resumed drains after the pause as well,
-    so its zero-frame window and its resume window count no frame requested before the pause. The
-    `skylabels pacing` log lines end with the drains (`drained <n> frames in <ms> ms`, for the pause
-    both drains, and `settled resume: drained … after the pause`).
+    whose text pipelines add to it. A paused window, the settled view's among them, starts after two more
+    drains: the first waits for the frame of the last update before the pause, which on a loaded host can
+    take longer than any fixed wait, and the second for the one frame a pause draws of its own, swapped 20
+    to 40 ms after it on an idle host, which the first can leave in flight. The `skylabels pacing` log
+    lines end with the drains (`drained <n> frames in <ms> ms`, for the pause also the two after it
+    together, and `settled resume: drained … after the pause`).
 - `tests/pacing/tst_skybodies.qml`: the [Moon and the planets](renderer.md#the-moon-and-the-planets)
   and [the Moon's day term](#the-moons-day-term), with the setup of `tst_pacing.qml`, Whole Earth
   over 0° N 0° E on 2026-01-06 by day, the Moon in frame at 15:00 UTC and out of frame at 12:00 UTC

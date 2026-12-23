@@ -2,10 +2,11 @@
 // Headless pacing tests of the night sky's constellations (SkyLabels.qml in the assembled
 // EarthView, build/package, see tools/build.sh) under Mesa llvmpipe on Xvfb
 // (tools/pacing-test.sh). Frames are counted with a SignalSpy on the window's frameSwapped, as in
-// tests/pacing/tst_skypacing.qml: the time warp makes each computed interval 100 ms, counted over
-// 2000 ms. At Prague Castle in deep night:
-// - the layout runs once per scheduler update and never otherwise, and the constellations add no
-//   update to the night sky's interval;
+// tests/pacing/tst_skypacing.qml: the time warp makes each computed interval 100 ms. The running orbit
+// with the constellations is followed for 20 scheduler updates, however long they take
+// (followUpdates), and the one without them is counted over 2000 ms. At Prague Castle in deep night:
+// - the layout runs once per scheduler update and never otherwise, every update arms the next one
+//   with the night sky's interval, to which the constellations add no update, and draws one frame;
 // - a settled view with a frozen clock draws and lays out nothing;
 // - switching the constellations on redraws only through the scheduler's updates;
 // - zero frames, updates and layouts while paused with the constellations on; a switch while paused
@@ -37,7 +38,7 @@ Item {
         // Target real interval of the frame-count cases, milliseconds.
         readonly property real targetInterval: 100
         // Band of the frame counts: measured within [expected · (1 − low) − 1,
-        // expected · (1 + high) + 1].
+        // expected · (1 + high) + 1]; the high side also bounds the updates of followUpdates.
         readonly property real bandLow: 0.2
         readonly property real bandHigh: 0.1
         // Prague Castle and a deep-night instant there.
@@ -132,6 +133,43 @@ Item {
             return frameSpy.count;
         }
 
+        // Pauses the view and waits until no frame of the time before the pause is in flight; returns
+        // the drains, for the log. The frame of the last update before the pause is still to be drawn,
+        // and on a loaded host it can take longer than any fixed wait, so the frames requested so far
+        // are drained. A pause also draws one frame of its own, swapped 20 to 40 ms after it on an idle
+        // host: the first drain can leave that frame in flight on a loaded one, and the second, made
+        // at least 50 ms (tryVerify's step) after the pause, waits for it.
+        function pauseAndDrain(r) {
+            r.view.pauseRequested = true;
+            verify(r.view.paused);
+            frameSpy.clear();
+            const drainStart = Date.now();
+            drainFrames(r.view.Window.window);
+            drainFrames(r.view.Window.window);
+            return frameSpy.count + " frames in " + (Date.now() - drainStart) + " ms after the pause";
+        }
+
+        // Follows a running orbit with the constellations, drained before, for count scheduler updates,
+        // however long they take. Returns the updates recorded (in each one's frameRequested, after its
+        // layout: the real time at, the interval in effect and the wait armed before it, the layouts so
+        // far) and, over the whole window, the updates, layouts and frames counted and the real time
+        // that passed. The last update's frame may still be in flight at the end.
+        function followUpdates(r, labels, count) {
+            const records = [];
+            const layouts = labels.layoutCount, updates = r.scheduler.updateCount;
+            const onUpdate = () => {
+                records.push({ at: Date.now(), intervalMs: r.scheduler.intervalMs, waitMs: r.scheduler.timerIntervalMs,
+                    layouts: labels.layoutCount - layouts });
+            };
+            r.scheduler.frameRequested.connect(onUpdate);
+            frameSpy.clear();
+            const start = Date.now();
+            tryVerify(() => records.length >= count, 30000, "the orbit did not make " + count + " updates");
+            r.scheduler.frameRequested.disconnect(onUpdate);
+            return { records: records, updates: r.scheduler.updateCount - updates, layouts: labels.layoutCount - layouts,
+                frames: frameSpy.count, elapsedMs: Date.now() - start };
+        }
+
         function inBand(count, expected) {
             return count >= expected * (1 - bandLow) - 1 && count <= expected * (1 + bandHigh) + 1;
         }
@@ -185,16 +223,24 @@ Item {
             const r = o.r, labels = findChild(r.view, "skyLabels");
             verify(Math.abs(r.scheduler.intervalMs - o.intervals.withSky) < 1e-6,
                 "the night sky's interval: " + r.scheduler.intervalMs + " against " + o.intervals.withSky);
-            const layouts = labels.layoutCount, updates = r.scheduler.updateCount;
-            const count = countFrames(period);
-            const dLayouts = labels.layoutCount - layouts, dUpdates = r.scheduler.updateCount - updates;
-            const expected = period / targetInterval;
-            console.log("skylabels pacing: night orbit with the constellations: " + dUpdates + " updates, " + dLayouts + " layouts, "
-                + count + " frames in " + period + " ms (expected " + expected.toFixed(1) + "); interval "
-                + r.scheduler.intervalMs.toFixed(3) + " ms; drained " + o.drained);
-            compare(dLayouts, dUpdates, "one layout per update");
-            verify(dUpdates > 0, "the orbit updates");
-            verify(inBand(count, expected), count + " frames, expected " + expected.toFixed(1));
+            const interval = o.intervals.withSky;
+            const run = followUpdates(r, labels, period / targetInterval);
+            console.log("skylabels pacing: night orbit with the constellations: " + run.updates + " updates, " + run.layouts
+                + " layouts, " + run.frames + " frames in " + run.elapsedMs + " ms; interval " + r.scheduler.intervalMs.toFixed(3)
+                + " ms, armed waits " + Math.min(...run.records.map(u => u.waitMs)) + " to "
+                + Math.max(...run.records.map(u => u.waitMs)) + " ms; drained " + o.drained);
+            run.records.forEach((u, i) => {
+                const label = "update " + (i + 1) + ": ";
+                verify(Math.abs(u.intervalMs - interval) < 1e-6, label + "the night sky's interval: " + u.intervalMs + " against " + interval);
+                // Armed with the interval, shortened by the previous firing's lateness.
+                verify(u.waitMs <= Math.ceil(interval) && u.waitMs >= Math.floor(interval / 2), label + "timer armed with " + u.waitMs);
+                compare(u.layouts, i + 1, label + "one layout per update and none between two");
+            });
+            compare(run.updates, run.records.length, "every update requests one frame");
+            compare(run.layouts, run.updates, "no layout after the last update");
+            verify(run.updates - 1 <= run.elapsedMs / interval * (1 + bandHigh) + 1,
+                run.updates + " updates in " + run.elapsedMs + " ms are faster than the interval");
+            verify(Math.abs(run.frames - run.updates) <= 2, run.frames + " frames, " + run.updates + " updates");
         }
 
         // --- A settled view draws and lays out nothing ---------------------------------
@@ -239,16 +285,8 @@ Item {
             verify(countFrames(900) >= 2, "the orbit draws before the pause");
             const labels = findChild(r.view, "skyLabels");
 
-            r.view.pauseRequested = true;
-            verify(r.view.paused);
-            // The frame of the last update before the pause is still to be drawn, and on a loaded
-            // host it can take longer than any fixed wait: the zero-frame window starts once every
-            // frame requested so far has been swapped.
-            frameSpy.clear();
-            const drainStart = Date.now();
-            drainFrames(r.view.Window.window);
             console.log("skylabels pacing: paused with the constellations: drained " + o.drained + " when shown, "
-                + frameSpy.count + " frames in " + (Date.now() - drainStart) + " ms after the pause");
+                + pauseAndDrain(r));
             const updates = r.scheduler.updateCount, layouts = labels.layoutCount;
             compare(countFrames(period), 0, "frames while paused");
             compare(r.scheduler.updateCount, updates, "updates while paused");
@@ -272,16 +310,7 @@ Item {
             const r = create({ view: "wholeEarth", motion: "fixed", timeScale: 0, nightSky: true, skyLabels: true });
             waitShown(r);
             settle(200);
-            r.view.pauseRequested = true;
-            verify(r.view.paused);
-            // A frame requested before the pause can take longer than any fixed wait on a loaded
-            // host: the zero-frame and resume windows start once every frame requested so far has
-            // been swapped.
-            frameSpy.clear();
-            const drainStart = Date.now();
-            drainFrames(r.view.Window.window);
-            console.log("skylabels pacing: settled resume: drained " + frameSpy.count + " frames in "
-                + (Date.now() - drainStart) + " ms after the pause");
+            console.log("skylabels pacing: settled resume: drained " + pauseAndDrain(r));
             const updates = r.scheduler.updateCount;
             r.view.skyLabels = false;
             compare(countFrames(300), 0, "frames after switching the constellations off while paused");

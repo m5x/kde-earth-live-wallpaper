@@ -571,8 +571,12 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   frame requested so far swapped (it requests a frame and waits for a swap that follows a
   synchronisation made after the request), so no window starts while a frame requested before it is
   in flight; a fixed wait does not show that on a loaded host. In `tests/pacing/tst_pacing.qml` this
-  holds for the requested pause, the hidden item and the resume window. They count frames over real
-  time and wait for camera flights to settle, so the run lasts as long as its longest file,
+  holds for the requested pause, the hidden item and the resume window, and every view it waits for is shown only
+  once drained. A frame the test requests is no evidence that the product drew one: where a frame of the
+  product is asserted, as for the update of a map that has loaded (`test_textureLoadRedraws`), the test requests none and
+  waits for a synchronisation and a swap delivered after the update. The caps are checked over a number of scheduler
+  updates, not over real time ([pacing.md](pacing.md#tests)). Other cases count frames over real
+  time or wait for camera flights to settle, so the run lasts as long as its longest file,
   `tst_aurora.qml`.
 - `tests/pacing/tst_flight.qml` flies an `EarthView` with a frozen clock and counts the flight's
   scheduler updates and frames ([camera.md](camera.md#tests)), counting the zero frames after a
@@ -667,12 +671,14 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   picture for Qt's pixmap cache. Every counted or zero-frame window starts after `drainFrames`. A run of the poses
   ends with an update after a span of the clock, and its expected number of poses follows from the updates recorded.
 - `tests/pacing/tst_skylabels.qml` tests the constellations' cost in updates, layouts and frames: one
-  layout per scheduler update in a running night orbit at the night sky's interval, nothing in a
+  layout per scheduler update in a running night orbit at the night sky's interval, followed for 20 updates
+  however long they take, nothing in a
   settled view, switching them on, pausing with them on and switching them off while paused, and no
   object of them with them or the night sky off ([pacing.md](pacing.md#tests)). As in
   `tst_skypacing.qml`, each view is shown only once every frame requested so far has been swapped
-  (`drainFrames`), and each paused window, the settled resume's among them, starts after another
-  drain, once the frame of the last update before the pause has been swapped.
+  (`drainFrames`), and each paused window, the settled resume's among them, starts after two more
+  drains, once the frame of the last update before the pause and the frame a pause draws of its own have
+  been swapped.
   `tools/pacing-test.sh` sets `TZ=UTC` and unsets every `LC_*` variable, so `LANG` (`C.UTF-8` in the
   gate environment) alone decides the info line's date and number formats, and preloads KI18n's QML
   library (below).
@@ -2636,17 +2642,28 @@ comes from a frame in flight at its start shows a frame that started before the 
 inside it, and a sync block across the window's start, often of seconds (the first frame drawing
 newly loaded maps or text); the deficit sits at the window's start. Starvation shows no such frame:
 the window starts with nothing in flight, and long frames, long sync blocks or gaps between the
-scheduler's updates spread over the window.
+scheduler's updates spread over the window. The gaps come first: a GUI thread that gets the CPU late fires the
+redraw timer late and takes longer for each update, so a 100 ms interval becomes 140 ms while the frames still take less
+than 100 ms each. A count over real time falls short then although every update is made and drawn, so a test follows a
+number of updates instead ([pacing.md](pacing.md#tests)).
 
 A long frame in flight can also be the first one that uses a shader: llvmpipe compiles it on the CPU while the frame
-waits, and the time shows in the frame's `swap=` part. Only the first test case that uses the shader in a process
-has such a frame.
+waits, and the time shows in the frame's `swap=` part. The first test case that uses the shader in a process has such
+a frame, and so has every case that first gives one of the shader's samplers another kind of map, for example an ordinary
+picture instead of a packed pyramid, because llvmpipe compiles the shader again for the sampler's other filtering.
 
 To load a single process far more than a second gate does, run many copies of one script on the same two CPUs. Give
 each copy its own tree with `build/package`, for example 14 trees made with
 `git archive HEAD | tar -x -C .scratch/<name>/<n>`, and start
 `taskset -c 0,1 .scratch/<name>/<n>/tools/readme-pictures.sh` in all of them at the same time inside `nix develop`.
 A frame that needs 3 s of CPU time on one thread then takes about 30 s.
+
+The hosted runner's load on single pacing files is reproduced with 6 such trees, each running
+`tools/pacing-test.sh tests/pacing/tst_skylabels.qml tests/pacing/tst_pacing.qml`, beside 24 busy loops
+(`while :; do :; done`), all on the same two CPUs. The measure is the first drain in the log of `tst_skylabels.qml`
+(`drained <n> frames in <ms> ms`), which holds the frame that compiles the shaders: 18 s on a slow hosted runner, 21 to
+26 s with 24 busy loops; change their number until it matches. In some runs that frame has been swapped before the drain
+begins, which then takes well under a second; take the figure from the others.
 
 Merges happen on the development host and are pushed to GitHub afterwards, so CI reports on `main`
 after the push; it does not gate merges. The badge in `README.md` shows the latest result on

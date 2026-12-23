@@ -5,13 +5,14 @@
 // on the window's frameSwapped, i.e. frames the scene graph actually rendered; the debug frame
 // counter's case counts them with a Connections, as the counter does.
 // - frame counts per motion mode at four screen sizes (time warp makes each computed
-//   interval about 100 ms), the frame-rate cap (30 and 60) and the maximum interval;
+//   interval about 100 ms), the frame-rate cap (30 and 60, followed for the updates of 2000 ms however
+//   long they take) and the maximum interval;
 // - pause: zero frames while paused, exactly one redraw on resume (each window after a pause
 //   starts once drainFrames has seen every frame requested so far swapped), the instant shown
 //   after a pause, the orbit after a pause, pause through visibility and window state;
-// - boost, one redraw when a texture finishes loading (an ordinary picture or a packed pyramid), none
-//   and no globe when one arrives while paused, a second view with cached maps, the default motion and
-//   the debug frame counter.
+// - boost, one update and its one frame, however long that takes, when a texture finishes loading (an
+//   ordinary picture or a packed pyramid), none and no globe when one arrives while paused, a second
+//   view with cached maps, the default motion and the debug frame counter.
 import QtQuick
 import QtQuick.Window
 import QtTest
@@ -113,7 +114,9 @@ Item {
         }
 
         // Waits until the view shows the globe with its textures (any of { day, night,
-        // normalSpecular } in maps replaced by fixtures) and has rendered a frame.
+        // normalSpecular } in maps replaced by fixtures) and has swapped every frame requested so far
+        // (drainFrames): the first one compiles the globe's shader, which can take many seconds on a
+        // loaded host.
         function waitShown(r, maps) {
             frameSpy.target = r.view.Window.window;
             verify(frameSpy.valid, "the window does not expose frameSwapped");
@@ -129,9 +132,7 @@ Item {
                 30000, "the view did not become ready");
             const effect = findChild(r.view, "earthEffect");
             verify(effect.status !== ShaderEffect.Error, "shader error: " + effect.log);
-            frameSpy.clear();
-            effect.update();
-            frameSpy.wait(10000);
+            drainFrames(r.view.Window.window);
         }
 
         // Waits until no frame has been swapped for quietMs (frames requested while loading
@@ -169,6 +170,25 @@ Item {
             tryVerify(() => swapped, 30000, "the requested frame was not swapped");
             window.afterSynchronizing.disconnect(onSync);
             window.frameSwapped.disconnect(onSwap);
+        }
+
+        // Follows a running view, drained before, for count scheduler updates, however long they take.
+        // Returns the updates recorded (in each one's frameRequested: the interval in effect and the wait
+        // armed before it) and, over the whole window, the updates and frames counted and the real time
+        // that passed. The last update's frame may still be in flight at the end.
+        function followUpdates(r, count) {
+            const records = [];
+            const updates = r.scheduler.updateCount;
+            const onUpdate = () => {
+                records.push({ intervalMs: r.scheduler.intervalMs, waitMs: r.scheduler.timerIntervalMs });
+            };
+            r.scheduler.frameRequested.connect(onUpdate);
+            frameSpy.clear();
+            const start = Date.now();
+            tryVerify(() => records.length >= count, 30000, "the view did not make " + count + " updates");
+            r.scheduler.frameRequested.disconnect(onUpdate);
+            return { records: records, updates: r.scheduler.updateCount - updates, frames: frameSpy.count,
+                elapsedMs: Date.now() - start };
         }
 
         function inBand(count, expected) {
@@ -270,12 +290,23 @@ Item {
                 pixelWidth: 3840, pixelHeight: 2160 });
             waitShown(r);
             compare(r.scheduler.intervalMs, 1000 / data.maxFps);
-            const count = countFrames(period);
-            const expected = period / 1000 * data.maxFps;
-            console.log("pacing cap " + data.maxFps + " fps: " + count + " frames in " + period + " ms (expected at most "
-                + (expected + 1) + ")");
-            verify(count <= expected + 1, count + " frames exceed the cap");
-            verify(count >= expected * (1 - bandLow) - 1, count + " frames, expected about " + expected);
+            const interval = 1000 / data.maxFps;
+            const run = followUpdates(r, period / interval);
+            const most = run.elapsedMs / interval + 1;
+            console.log("pacing cap " + data.maxFps + " fps: " + run.updates + " updates, " + run.frames + " frames in "
+                + run.elapsedMs + " ms (at most " + most.toFixed(1) + " updates), armed waits "
+                + Math.min(...run.records.map(u => u.waitMs)) + " to " + Math.max(...run.records.map(u => u.waitMs)) + " ms");
+            // The rate the scheduler asks for: every update arms the next one with the cap's interval,
+            // shortened by the previous firing's lateness.
+            run.records.forEach((u, i) => {
+                compare(u.intervalMs, interval, "update " + (i + 1) + ": interval");
+                verify(u.waitMs <= Math.ceil(interval) && u.waitMs >= Math.floor(interval / 2),
+                    "update " + (i + 1) + ": timer armed with " + u.waitMs);
+            });
+            compare(run.updates, run.records.length, "every update requests one frame");
+            verify(run.updates <= most, run.updates + " updates in " + run.elapsedMs + " ms exceed the cap");
+            // Qt Quick serves every update with a frame of its own, also a late one at 60 fps.
+            verify(Math.abs(run.frames - run.updates) <= 2, run.frames + " frames, " + run.updates + " updates");
         }
 
         function test_maximumInterval() {
@@ -430,34 +461,41 @@ Item {
         function test_timeAfterPause() {
             // A place on the equator at local solar noon at the March equinox, on the uniform
             // grey fixture day map without city lights or ocean (lit and dark classes as in
-            // the render tests); 2 s of real time are 12 h. The clock starts at noon once the view is shown,
-            // because the first frame, which compiles the shader, can take hours of that time.
+            // the render tests); 2 s of real time are 12 h. The clock stands still while a picture is
+            // read, because a frame can take hours of that time on a loaded host.
             const place = { lat: 0, lon: 20 };
             const noon = solarNoonAt(place.lon, Date.UTC(2024, 2, 20, 12, 0, 0));
             const timeScale = 12 * 3600 / 2;
             const r = create({ view: "wholeEarth", motion: "fixed", lat: place.lat, lon: place.lon, clockStart: noon - 86400000,
-                timeScale: timeScale });
+                timeScale: 0 });
             waitShown(r, { day: fixture("grey.png"), night: fixture("night-black.png"), normalSpecular: fixture("flat.png") });
             r.view.clockStart = noon;
-            tryVerify(() => r.view.time.getTime() >= noon, 5000, "the view did not show noon");
+            tryVerify(() => r.scheduler.timeMs === noon, 5000, "the view did not show noon");
             const litValue = maxChannelAt(r.view, place.lat, place.lon);
             verify(litValue >= litMin, "the place is lit at noon: " + litValue);
 
+            // The clock runs from here on; the pause comes in the same turn.
+            r.view.timeScale = timeScale;
             r.view.pauseRequested = true;
-            const pausedAt = r.view.time.getTime();
-            const pauseStartReal = Date.now();
+            const pauseFrom = Date.now();
+            const pausedAt = r.scheduler.now();
+            const pauseTo = Date.now();
             wait(2000);
             compare(countFrames(10), 0);
+            compare(r.scheduler.timeMs, noon, "the instant shown stands still while paused");
+            const resumeFrom = Date.now();
             r.view.pauseRequested = false;
-            const resumeReal = Date.now();
-            const shown = r.view.time.getTime();
-            const expected = pausedAt + (resumeReal - pauseStartReal) * timeScale;
-            // The instant shown follows the clock (about +12 h), not the pause start.
-            verify(Math.abs(shown - expected) <= 50 * timeScale, "shown " + new Date(shown).toISOString()
-                + ", expected about " + new Date(expected).toISOString());
+            const resumeTo = Date.now();
+            const shown = r.scheduler.timeMs;
+            r.view.timeScale = 0;
+            // The instant shown follows the clock (about +12 h), not the pause start: it is the clock's at
+            // some moment of the resume, however long that turn took (1 ms for rounding).
+            const least = pausedAt + (resumeFrom - pauseTo) * timeScale - 1;
+            const most = pausedAt + (resumeTo - pauseFrom) * timeScale + 1;
+            verify(shown >= least && shown <= most, "shown " + new Date(shown).toISOString() + ", expected "
+                + new Date(least).toISOString() + " to " + new Date(most).toISOString());
             verify(shown - pausedAt > 10 * 3600 * 1000, "more than 10 h passed while paused");
-            frameSpy.clear();
-            frameSpy.wait(5000);
+            drainFrames(r.view.Window.window);
             const darkValue = maxChannelAt(r.view, place.lat, place.lon);
             console.log("pacing: place at noon " + litValue + ", after the pause (" + ((shown - pausedAt) / 3600000).toFixed(2)
                 + " h later) " + darkValue);
@@ -531,7 +569,8 @@ Item {
             compare(countFrames(300), 1, "a size change renders one frame");
         }
 
-        // A texture that finishes loading requests exactly one redraw through the scheduler.
+        // A texture that finishes loading requests exactly one redraw through the scheduler, which draws
+        // exactly one frame.
         // Rows: the night map changed from the shipped pyramid to an ordinary picture and to another pyramid,
         // and the day map from an ordinary picture to a pyramid. Every new map is loaded by its row only, so
         // it is not in Qt's pixmap cache and loads asynchronously.
@@ -550,20 +589,51 @@ Item {
             verify(r.scheduler.intervalMs > 5000);
             settle(200);
             const image = findChild(r.view, data.image);
+            const window = r.view.Window.window;
             const updatesBefore = r.scheduler.updateCount;
-            frameSpy.clear();
+            // The frames that serve the map's update: a synchronisation and a swap delivered after it.
+            // The test requests none itself, because that frame would stand in for a missing one. Qt Quick
+            // asks for a frame of its own for the changed Image: synchronised before the update, as in
+            // pyramid-to-picture, it does not show the update's picture and is not counted; asked for
+            // together with the update, it is the update's frame. The window's signals come from the render
+            // thread through queued connections, so a synchronisation made before the update can be
+            // delivered after it; the update therefore arms the count with a queued call, which is
+            // delivered after every signal queued before it. The frame itself has no time to keep:
+            // with another kind of map llvmpipe compiles the globe's shader again before the swap.
+            let armed = false, early = 0, syncs = 0, swaps = 0, updateAt = 0, swapAt = 0;
+            const arm = () => { armed = true; };
+            const onUpdate = () => {
+                if (image.status !== Image.Ready)
+                    early += 1;
+                updateAt = Date.now();
+                Qt.callLater(arm);
+            };
+            const onSync = () => { if (armed) syncs += 1; };
+            const onSwap = () => {
+                if (syncs > swaps) {
+                    swaps += 1;
+                    swapAt = Date.now();
+                }
+            };
+            r.scheduler.updateCountChanged.connect(onUpdate);
+            window.afterSynchronizing.connect(onSync);
+            window.frameSwapped.connect(onSwap);
             image.source = fixture(data.map);
             verify(image.status !== Image.Ready, "the swapped-in map loads asynchronously");
             compare(r.scheduler.updateCount, updatesBefore, "no scheduler update before the texture is ready");
             tryVerify(() => image.status === Image.Ready && r.view.ready, 10000, "the map did not load");
-            wait(300);
-            compare(r.scheduler.updateCount, updatesBefore + 1, "one scheduler update when the texture is ready");
-            verify(frameSpy.count >= 1, "a frame was rendered with the loaded texture");
-            drainFrames(r.view.Window.window);
-            frameSpy.clear();
+            tryVerify(() => swaps >= 1, 30000, "the frame of the map's update was not swapped");
+            const servedMs = swapAt - updateAt;
             wait(1000);
-            compare(r.scheduler.updateCount, updatesBefore + 1, "no scheduler update after it");
-            compare(frameSpy.count, 0, "no frame after it");
+            r.scheduler.updateCountChanged.disconnect(onUpdate);
+            window.afterSynchronizing.disconnect(onSync);
+            window.frameSwapped.disconnect(onSwap);
+            console.log("pacing: texture load (" + data.tag + "): " + (r.scheduler.updateCount - updatesBefore) + " updates, "
+                + swaps + " frames, the first " + servedMs + " ms after the update");
+            compare(early, 0, "no scheduler update before the texture is ready");
+            compare(r.scheduler.updateCount, updatesBefore + 1, "one scheduler update when the texture is ready");
+            compare(syncs, 1, "one frame synchronised for the update");
+            compare(swaps, 1, "one frame swapped for the update");
         }
 
         // A view paused while one of its maps loads for the first time: no update, and the globe does not

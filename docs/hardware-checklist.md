@@ -57,11 +57,12 @@ systemctl --user restart plasma-plasmashell
    available after each, and the constellations switch greys out, still ticked, when the night sky
    goes off.
 4. Press **Defaults**, then **Apply**: the page shows Whole Earth, the default place line, Stay above
-   your place, Live clouds, info line off, night sky on, constellations off (and available), auroras on, the
-   space station and its orbit on, maximum quality off and frame counter off, and
+   your place, Live clouds, info line off, night sky on, constellations off (and available), **Auroras** on,
+   **Show the ISS (live position)** on, **Show its orbit** on, maximum quality off and frame counter off, and
    `kreadconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive --group General --key View`
-   prints `wholeEarth` (or nothing, which means the default); the same command with `--key NightSky`
-   prints `true` and with `--key SkyLabels` prints `false` (or nothing for either).
+   prints `wholeEarth` (or nothing, which means the default); the same command with `--key NightSky`,
+   `--key Auroras`, `--key Iss` and `--key IssPath` prints `true` and with `--key SkyLabels` prints `false` (or
+   nothing for any of them).
 5. Expected: the page loads without errors (`journalctl --user -b | grep -i earthlive` shows no QML
    warning from `config.qml` or `contents/ui/settings/`).
 
@@ -73,12 +74,23 @@ systemctl --user restart plasma-plasmashell
    Region & Language**, followed by "Live clouds" while a live map is shown and, with the space station on, by the next
    visible pass ([section 33](#33-iss-a-visible-pass)); the time changes exactly when the clock's minute changes; on
    the portrait screen the line stays inside the screen and wraps upwards if it is wider than the screen.
-3. With the space station switched off (its marker adds redraws by day, [section 28](#28-iss-the-markers-steps)) and the
-   frame counter on ([measurement.md](measurement.md#check-the-frame-counter)), a still camera
-   (Whole Earth, Stay above your place) by day or with the night sky off logs `updates_pm` of
-   3 on a 3840×2160 screen with the line on (2.9 with it off), see [pacing.md](pacing.md#info-line).
-   While the view is dark with the night sky on, it logs about 18.6 (the night sky's 18.60 per
-   minute), see [settings.md](settings.md#costs-at-a-glance).
+3. The redraws a minute: switch the frame counter on ([measurement.md](measurement.md#check-the-frame-counter)), choose
+   Whole Earth and Stay above your place, and set the switches of each row. Expected `updates_pm` on a 3840×2160 and a
+   2160×3840 screen at 100 %:
+
+   | Show the ISS | Night sky | View | Info line on | Info line off |
+   |---|---|---|---|---|
+   | off | off | by day or by night | 3 | 2.9 on average |
+   | off | on | dark | 19 | 18.6 (3840×2160), 18.7 (2160×3840) on average |
+   | on | off | the station's marker in view | changes from minute to minute, at most about 14 | the same |
+   | on | off | the marker out of view | 3 | 2.9 on average |
+
+   With the line on, every minute starts with a redraw, so the count is the rate rounded up
+   ([pacing.md](pacing.md#info-line), [the night sky's rates](pacing.md#rates-with-the-sky), [the marker's
+   rates](pacing.md#rates-with-the-marker)). The first row needs the night sky off also by day: with it on, the Moon in
+   view by day raises the rate to between 13.69 and 20.15, 18.20 in portrait
+   ([pacing.md](pacing.md#the-moons-day-term)). A minute in which a new aurora forecast or a new live cloud map arrives
+   can count one redraw more for each.
 
 ## 4. The info line on the lock screen
 

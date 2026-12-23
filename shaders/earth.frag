@@ -17,7 +17,9 @@
 // outside one a uniform flag skips it. With an aurora forecast drawn, the auroras are added
 // to the composed picture: upstream's flat aurora on one shell of radius AURORA_RADIUS, from
 // NOAA's OVATION grid, on the night side around the geomagnetic poles; without one a uniform
-// flag skips it.
+// flag skips it. While a detail window is shown, the ground inside it comes from tiles of the
+// full-resolution day and night maps instead of the 8K maps; without one a uniform flag skips
+// every read of them.
 // See docs/renderer.md.
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
@@ -79,6 +81,11 @@ layout(std140, binding = 0) uniform buf {
     // with Qt's mip chain.
     float dayLast;
     float nightLast;
+    // The detail window, from DetailTiles.qml, in tiles of 60°: its west edge from 180° W eastward (x), its
+    // width (y), its north edge from 90° N southward (z), and 1 while a window is shown, else 0 (w).
+    vec4 detailWindow;
+    // A tile's side without its gutter and the gutter, in texels: the day tiles' (x, y), the night tiles' (z, w).
+    vec4 detailTile;
 };
 
 layout(binding = 1) uniform sampler2D dayMap;             // colour: a pyramid reads as linear light, a picture as sRGB
@@ -91,6 +98,17 @@ layout(binding = 4) uniform sampler2D cloudMap;           // linear: grey (R) = 
 // north / south oval (columns 1 … 256 from there the magnetic longitudes, columns 0 and 257 their
 // wrapped neighbours; mid colatitude 16 bits in R, G, width 8 bits in B).
 layout(binding = 5) uniform sampler2D auroraMap;
+// The detail window's tiles, one texture each, without smaller levels: sampler (column mod 2) + 2 (row mod 2)
+// holds the tile of that column and row (detail.mjs tilesOf). The GPU decodes the day tiles from sRGB; the night
+// tiles are linear light.
+layout(binding = 6) uniform sampler2D dayTile0;
+layout(binding = 7) uniform sampler2D dayTile1;
+layout(binding = 8) uniform sampler2D dayTile2;
+layout(binding = 9) uniform sampler2D dayTile3;
+layout(binding = 10) uniform sampler2D nightTile0;
+layout(binding = 11) uniform sampler2D nightTile1;
+layout(binding = 12) uniform sampler2D nightTile2;
+layout(binding = 13) uniform sampler2D nightTile3;
 
 const float PI = 3.14159265358979;
 const int MAX_TAPS = 4;      // anisotropic taps along the footprint's major axis
@@ -188,13 +206,13 @@ float eclipseCloud(vec3 N)
 // --- Surface terms (upstream's Earth material) --------------------------------------
 
 // Relief: N bent by the normal map's tangent-space x/y (ns.xy, encoded 0..1) on the
-// sphere's tangent frame, relief amount 0.35.
-vec3 reliefNormal(vec3 N, vec2 ns)
+// sphere's tangent frame, relief amount 0.35 times share.
+vec3 reliefNormal(vec3 N, vec2 ns, float share)
 {
     vec3 T = normalize(vec3(-N.z, 0.0, N.x) + 1e-5);
     vec3 B = cross(N, T);
     vec2 nm = ns * 2.0 - 1.0;
-    return normalize(N + 0.35 * (nm.x * T + nm.y * B));
+    return normalize(N + 0.35 * share * (nm.x * T + nm.y * B));
 }
 
 // Sun glint on the oceans: Blinn-Phong, exponent 60, with the ocean mask; upstream uses
@@ -341,6 +359,80 @@ vec3 sampleNight(vec2 uv, vec2 duvX, vec2 duvY)
     if (nightLast >= 0.0)
         return samplePyramid(nightMap, nightTexSize, nightLast, uv, duvX, duvY);
     return sampleFootprint(nightMap, nightTexSize, false, uv, duvX, duvY);
+}
+
+// --- The detail window ------------------------------------------------------------------
+
+const vec2 TILES = vec2(6.0, 3.0);     // columns and rows of 60° × 60° (detail.mjs)
+const float DETAIL_EDGE = 0.08;        // width of the blend at the window's edge, tiles: 4.8°
+// The share of the coarse relief that goes under the tiles, whose picture shows the terrain itself: upstream's.
+const float DETAIL_RELIEF_CUT = 0.85;
+
+// The window's weight at uv: 0 outside it, rising to 1 over DETAIL_EDGE inside its edges. At the poles, where
+// the map ends, there is no edge.
+float detailWeight(vec2 uv)
+{
+    float x = mod(uv.x * TILES.x - detailWindow.x, TILES.x);
+    float y = uv.y * TILES.y - detailWindow.z;
+    float w = smoothstep(0.0, DETAIL_EDGE, x) * smoothstep(0.0, DETAIL_EDGE, detailWindow.y - x);
+    return w * (detailWindow.z > 0.5 ? smoothstep(0.0, DETAIL_EDGE, y) : smoothstep(0.0, DETAIL_EDGE, 2.0 - y));
+}
+
+// The footprint's taps as sampleFootprint() takes them, the same for every map twice as wide as high: their
+// number n, the axis they lie along, and in width the texels per pixel that remain after them for a map one
+// texel wide.
+void footprintTaps(vec2 duvX, vec2 duvY, out int n, out vec2 majorAxisUV, out float width)
+{
+    float lenX = length(duvX * vec2(1.0, 0.5)), lenY = length(duvY * vec2(1.0, 0.5));
+    float major = max(lenX, lenY);
+    float minor = max(min(lenX, lenY), 1e-9);
+    majorAxisUV = lenX >= lenY ? duvX : duvY;
+    n = int(clamp(ceil(major / minor - (ISOTROPIC_RATIO - 1.0)), 1.0, float(MAX_TAPS)));
+    width = max(major / float(n), minor);
+}
+
+// How much of a tile a pixel of that many texels shows: all of it up to 2^0.25 texels, nothing from 2 texels on,
+// where the tiles, which have no smaller levels, would alias.
+float detailLevelWeight(float texels)
+{
+    return 1.0 - smoothstep(0.25, 1.0, log2(max(texels, 1e-6)));
+}
+
+vec3 tileTexel(int tile, vec2 st)
+{
+    if (tile == 0) return textureLod(dayTile0, st, 0.0).rgb;
+    if (tile == 1) return textureLod(dayTile1, st, 0.0).rgb;
+    if (tile == 2) return textureLod(dayTile2, st, 0.0).rgb;
+    if (tile == 3) return textureLod(dayTile3, st, 0.0).rgb;
+    if (tile == 4) return textureLod(nightTile0, st, 0.0).rgb;
+    if (tile == 5) return textureLod(nightTile1, st, 0.0).rgb;
+    if (tile == 6) return textureLod(nightTile2, st, 0.0).rgb;
+    return textureLod(nightTile3, st, 0.0).rgb;
+}
+
+// The day tiles (first 0) or the night tiles (first 4) at uv in linear light, with the taps of footprintTaps(). Every
+// tap reads the tile that holds uv: wherever the tiles have a weight, the taps with their bilinear neighbours
+// reach less than 3.5 texels beyond it, which lies in the day tiles' gutter of 4; past the night tiles' gutter of
+// 3, where the weight is almost 0, the sampler repeats its last texel.
+vec3 sampleTile(int first, float core, float gutter, vec2 uv, int n, vec2 majorAxisUV)
+{
+    vec2 at = vec2(fract(uv.x), uv.y) * TILES;
+    vec2 cell = vec2(floor(at.x), clamp(floor(at.y), 0.0, TILES.y - 1.0));
+    int tile = first + int(mod(cell.x, 2.0) + 2.0 * mod(cell.y, 2.0) + 0.5);
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < MAX_TAPS; ++i) {
+        if (i >= n)
+            break;
+        vec2 tap = at - cell + ((float(i) + 0.5) / float(n) - 0.5) * majorAxisUV * TILES;
+        sum += tileTexel(tile, (tap * core + gutter) / (core + 2.0 * gutter));
+    }
+    return sum / float(n);
+}
+
+// The ocean mask under the tiles from the day map's colour in linear light, as upstream's: bluish and dark.
+float waterOfColour(vec3 colour)
+{
+    return smoothstep(0.02, 0.07, colour.b - colour.r) * (1.0 - smoothstep(0.3, 0.5, dot(colour, vec3(0.3, 0.5, 0.2))));
 }
 
 // Equirectangular coordinate of the unit vector N, upstream's sphere UVs with Qt's
@@ -635,17 +727,39 @@ void main()
     // dayAmt. The night map matters only where dayAmt < 1: the lights are scaled by
     // 1 − dayAmt. The cloud cover at the surface point only scales the glint and the
     // lights, so it is sampled only where one of them is non-zero.
-    vec3 dayLinear = sampleDay(uv, duvX, duvY);
+    //
+    // Inside a detail window its tiles take the place of the 8K maps, by the window's weight times the
+    // weight of the tile's resolution. Where that is 1 the 8K map is not sampled, where it is 0 no tile.
+    float dayDetail = 0.0, nightDetail = 0.0;
+    int taps = 1;
+    vec2 tapAxisUV = vec2(0.0);
+    float inWindow = detailWindow.w > 0.5 ? detailWeight(uv) : 0.0;
+    if (inWindow > 0.0) {
+        float width;
+        footprintTaps(duvX, duvY, taps, tapAxisUV, width);
+        dayDetail = inWindow * detailLevelWeight(width * TILES.x * detailTile.x);
+        nightDetail = inWindow * detailLevelWeight(width * TILES.x * detailTile.z);
+    }
+    vec3 dayLinear = dayDetail < 1.0 ? sampleDay(uv, duvX, duvY) : vec3(0.0);
+    vec3 dayTile = vec3(0.0);
+    if (dayDetail > 0.0) {
+        dayTile = sampleTile(0, detailTile.x, detailTile.y, uv, taps, tapAxisUV);
+        dayLinear = mix(dayLinear, dayTile, dayDetail);
+    }
     vec3 Nb = N;
     float ocean = 0.0;
     if (dayAmt > 0.0) {
         vec3 ns = sampleFootprint(normalSpecularMap, normalTexSize, false, uv, duvX, duvY);
-        Nb = reliefNormal(N, ns.xy);
-        ocean = ns.z;
+        Nb = reliefNormal(N, ns.xy, 1.0 - DETAIL_RELIEF_CUT * dayDetail);
+        ocean = dayDetail > 0.0 ? mix(ns.z, waterOfColour(dayTile), dayDetail) : ns.z;
     }
     vec3 night = vec3(0.0);
-    if (dayAmt < 1.0)
-        night = sampleNight(uv, duvX, duvY);
+    if (dayAmt < 1.0) {
+        if (nightDetail < 1.0)
+            night = sampleNight(uv, duvX, duvY);
+        if (nightDetail > 0.0)
+            night = mix(night, sampleTile(4, detailTile.z, detailTile.w, uv, taps, tapAxisUV), nightDetail);
+    }
 
     float lit = dot(Nb, sunDir);
     vec3 day = pow(dayLinear, vec3(1.12)) * 0.92;

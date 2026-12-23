@@ -75,6 +75,10 @@
 // (docs/camera.md "The ISS views").
 // With the info line (minuteTicks) and iss on, each update of the Earth asks isspasses.mjs passWatch for the
 // station's next visible pass over the place (issPass), which searches only when something relevant changed.
+// With the detail tiles wanted (detailTiles, off here and in the wallpaper) and their folder given, close views
+// of the Earth draw the 2×2 tiles of NASA's full-resolution day and night maps around the ground in view over
+// the 8K maps: the DetailTiles child loads and holds them, and only the scheduler's updates commit them
+// (docs/renderer.md "The detail window").
 // JavaScript runs only when an input changes and during a camera flight, never per frame
 // otherwise. See docs/renderer.md and docs/pacing.md.
 pragma ComponentBehavior: Bound
@@ -85,6 +89,7 @@ import "camera.mjs" as Camera
 import "astronomy.mjs" as Astronomy
 import "pacing.mjs" as Pacing
 import "clouds.mjs" as Clouds
+import "detail.mjs" as Detail
 import "shadow.mjs" as Shadow
 import "skybodies.mjs" as SkyBodies
 import "bodylook.mjs" as BodyLook
@@ -136,6 +141,17 @@ Item {
     property url nightMap: Qt.resolvedUrl("../textures/night-linear.ktx")
     property url normalSpecularMap: Qt.resolvedUrl("../textures/normal-specular.png")
     property url bodyMapBase: Qt.resolvedUrl("../textures/planets/")
+    // The detail tiles (docs/renderer.md "The detail window"): with this on and detailTileBase naming their
+    // folder (a directory URL ending in "/"; "" for none), close views of the Earth draw NASA's full-resolution
+    // maps around the ground in view. Off by default, and the wallpaper leaves both at their defaults. A change takes
+    // effect with the next scheduler update, which it asks for, and makes a folder that could not be used be tried again.
+    property bool detailTiles: false
+    property url detailTileBase: ""
+    // Read-only, changed only by the scheduler's updates: whether a complete window is drawn, and the tiles
+    // drawn: west column (0 begins at 180° W), width in columns, north row (0 begins at 90° N), and 1, or
+    // all 0 without any.
+    readonly property bool detailShown: detailLayer.complete
+    readonly property vector4d detailWindow: detailLayer.shownWindow
     // A local picture of the Sun's disc for sunEffect (a test input; the wallpaper leaves it empty):
     // read only while the Sun's maps are requested, its disc found by the limb rule (sunimage.mjs) and
     // shown like the live image, without any request. While it is set the live image is not requested.
@@ -488,6 +504,7 @@ Item {
             priv.bandAnimationActive = root.bandAnimation;
             root.updateIssPass(scheduler.timeMs);
             root.updateViewMoon();
+            root.updateDetail();
             earthEffect.update();
             if (issLayerLoader.item) {
                 const station = issLayerLoader.item as IssLayer;
@@ -718,6 +735,25 @@ Item {
         }
     }
 
+    // The detail window for the camera the view is at or flies to, once per scheduler update: tiles wanted
+    // no more are released, a window that has moved is replaced and one that is loaded is shown, only here.
+    // The camera a flight ends at decides, so a flight loads only the window it ends on.
+    function updateDetail() {
+        const camera = scheduler.targetCamera, base = root.detailTileBase.toString();
+        const wanted = camera !== null && Detail.windowWanted({
+            tiles: root.detailTiles,
+            base: base,
+            body: priv.body,
+            mapsBody: priv.mapsBody,
+            earthMoon: priv.earthMoonActive,
+            issView: priv.shownIssView,
+            zoom: camera.zoom,
+            motion: scheduler.shownMotion,
+            orbitSpeed: scheduler.shownOrbitSpeed
+        });
+        detailLayer.commit(wanted ? camera : null, root.pixelWidth, root.pixelHeight, base);
+    }
+
     // The view's Moon for the scheduler's instant and camera, once per scheduler update: computed
     // only in the Earth & Moon view, drawn once its map is loaded and the disc is in frame.
     function updateViewMoon() {
@@ -745,7 +781,14 @@ Item {
     onSkyLabelsChanged: scheduler.boost(0)
     onIssChanged: scheduler.boost(0)
     onIssPathChanged: scheduler.boost(0)
+    onDetailTilesChanged: root.detailInputChanged()
+    onDetailTileBaseChanged: root.detailInputChanged()
     onHeightChanged: scheduler.boost(0)
+
+    function detailInputChanged() {
+        detailLayer.inputChanged();
+        scheduler.boost(0);
+    }
 
     // The URL of a file under bodyMapBase.
     function bodyMapUrl(file: string): url {
@@ -878,6 +921,15 @@ Item {
         onMapShown: scheduler.boost(0)
     }
 
+    // The detail window's tiles, committed by each scheduler update (updateDetail). A window loaded, and tiles
+    // drawn that have to go because the next ones cannot be used, ask for one update.
+    DetailTiles {
+        id: detailLayer
+        objectName: "detailTiles"
+
+        onShownChanged: scheduler.boost(0)
+    }
+
     ShaderEffect {
         id: earthEffect
         objectName: "earthEffect"
@@ -925,6 +977,18 @@ Item {
         property vector3d poleS: root.vector3(root.auroraUniforms.poleS)
         property real auroraCapCos: root.auroraUniforms.auroraCapCos
         property real auroraTime: root.auroraUniforms.auroraTime
+        // The detail window: its place, its tiles' size and one sampler per tile (never an Image of another
+        // sampler; without a tile a never-loaded one, for which Qt binds its dummy texture).
+        property vector4d detailWindow: detailLayer.shownWindow
+        property vector4d detailTile: detailLayer.tileTexels
+        property Image dayTile0: detailLayer.dayTile0
+        property Image dayTile1: detailLayer.dayTile1
+        property Image dayTile2: detailLayer.dayTile2
+        property Image dayTile3: detailLayer.dayTile3
+        property Image nightTile0: detailLayer.nightTile0
+        property Image nightTile1: detailLayer.nightTile1
+        property Image nightTile2: detailLayer.nightTile2
+        property Image nightTile3: detailLayer.nightTile3
     }
 
     // The night sky over the globe (NightSky.qml), loaded only while the night sky is on as of

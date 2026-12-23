@@ -178,6 +178,8 @@ Item {
         ? root.motion : Pacing.DEFAULT_MOTION
     // The effective motion as of the last update (the motion of the instant and camera shown).
     readonly property string shownMotion: priv.shownMotion
+    // The orbit speed in effect, made safe (degrees per second; signed), whatever the motion.
+    readonly property real shownOrbitSpeed: priv.orbitSpeed
     readonly property bool otherBody: root.effectiveBody !== Config.DEFAULT_BODY
     readonly property var pauseInfo: Pacing.pauseState({
             itemVisible: root.visible,

@@ -13,6 +13,10 @@
 # build/render/fixtures/lines.mjs (tests/render/lines-fixture.mjs), and against skylayout.mjs;
 # tests/render/tst_milkyway.qml asserts the Milky Way against fixture maps that this script
 # writes as BC1 KTX files (tests/render/milkyway-fixtures.mjs);
+# tests/render/tst_detailtiles.qml asserts the detail window of the close views (placement, edges, blend,
+# minification, relief, ocean mask, folders without usable tiles) on generated tile folders
+# (tests/render/detail-fixtures.mjs) and saves one grab per reference case and orientation as
+# build/render/detail-<case>-<orientation>.png;
 # tests/render/tst_eclipse.qml asserts the solar eclipse's umbra against NASA's greatest-eclipse
 # point in 3840×2160 and 2160×3840 frames and saves its grabs in build/render/eclipse-4k/, which
 # are not compared with references; tests/render/tst_pyramid.qml asserts the Earth's 8K maps (loading,
@@ -175,6 +179,9 @@ node tests/render/milkyway-fixtures.mjs "$fixture_dir"
 # Pyramids of the Earth's day map with known levels and level 0 of the assembled night map as an ordinary
 # picture, for tests/render/tst_pyramid.qml and test_pole of tests/render/tst_earthview.qml.
 node tests/render/pyramid-fixtures.mjs build/package/contents/textures/night-linear.ktx "$fixture_dir"
+# Folders of detail tiles (one colour a tile, a grey, a pattern, water and land, an incomplete one and two
+# with a tile that cannot be used) and base maps to go with them, for tests/render/tst_detailtiles.qml.
+node tests/render/detail-fixtures.mjs "$fixture_dir/detail"
 # Aurora grid pictures as the assembled aurora.mjs encodes them (an empty grid and upstream's
 # synthetic k = 7 oval) and their cap bounds, for tests/render/tst_aurora.qml.
 node tests/render/aurora-fixtures.mjs "$fixture_dir"

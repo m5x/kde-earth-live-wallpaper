@@ -40,7 +40,7 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `maxIntervalMs` | 60000 | Longest time between two redraws. |
 | `clockStart` | NaN | Instant (ms since the Unix epoch) the clock shows when it (re)starts; NaN = now. |
 | `timeScale` | 1 | Simulated seconds per real second; 0 freezes the clock. |
-| `pixelWidth`, `pixelHeight` | `width`, `height` × `Screen.devicePixelRatio` | Size in device pixels used for pacing. |
+| `pixelWidth`, `pixelHeight` | `width`, `height` × `Screen.devicePixelRatio` | Size in device pixels used for pacing and for choosing the [detail window](#the-detail-window). |
 | `pauseRequested` | false | Explicit pause (wrapper, tests). |
 | `paused`, `pauseReasons` | — | Read-only: whether the view is paused and why. |
 | `debugFrameCounter` | false | Logs frames per minute to the journal. |
@@ -72,10 +72,12 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `issPassSearchCount` | — | Read-only, for tests: how many searches for a pass have run. |
 | `effectiveBody`, `shownBody`, `bodySwitchPending` | — | Read-only: the body the input names (unknown → `earth`), the body drawn as of the last scheduler update, and whether a [body switch](renderer.md#other-bodies) is waiting for its frame without a globe. |
 | `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase` | the shipped files, `contents/textures/planets/` | Test inputs: the Earth's three maps and the directory of the body maps (ending in `/`); the wallpaper leaves them at their defaults. |
+| `detailTiles`, `detailTileBase` | false, `""` | The detail tiles of close views ([renderer.md](renderer.md#the-detail-window)): whether they are wanted, and their folder's URL, ending in `/`. Each change asks for one update, which takes it over and tries a folder that could not be used again ([below](#the-detail-window)). The wallpaper leaves both at their defaults; the tests set them. |
+| `detailShown`, `detailWindow` | — | Read-only, changed only by the scheduler's updates: whether a complete window is drawn, and the tiles drawn as west column, width in columns, north row and 1, or all 0. |
 | `skyLabels` | false | The constellation figures, names and deep-sky objects, drawn while the night sky is on ([renderer.md](renderer.md#constellations-and-deep-sky-objects)); laid out once per scheduler update, with no update of their own beyond the switch and their line table loading. Off, nothing of them exists. |
 
 `clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override, `solarEclipse`, `lunarEclipse`,
-`skyMoonMap`, `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase`, `sunImage`, `sunImageDisc`,
+`skyMoonMap`, `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase`, `detailTiles`, `detailTileBase`, `sunImage`, `sunImageDisc`,
 `auroraUrl`, `auroraGridImage`, `auroraCheckOffsetMs`, `auroraRequestTimeoutMs`, `issUrl`,
 `issElementsOverride`, `issCheckOffsetMs`, `issRequestTimeoutMs` and `debugLogPeriodMs` exist
 for tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
@@ -102,7 +104,8 @@ per simulated second; 0 when the term was not evaluated or needed no speed, or t
 and `issTermCount` (how often the term has been evaluated), `earthMoonActive` (the
 scheduler's `earthMoon` input as of the last update), for the [ISS views](#the-iss-views) `shownIssView` (its
 `issView` input as of the last update) and `issViewTermCount` (how often the ground's speed has been
-evaluated), `ownCamera` (the view places its own camera) and `effectiveBody` (its `body` input, unknown →
+evaluated), `ownCamera` (the view places its own camera), `shownMotion` (the effective motion as of the last update),
+`shownOrbitSpeed` (the safe orbit speed, whatever the motion) and `effectiveBody` (its `body` input, unknown →
 `earth`).
 
 `pacing.mjs` exports, besides the globe's functions, the sky section (`SKY_PACING`,
@@ -761,6 +764,35 @@ The Earth & Moon view's computed rate is 1.279 fpm at 3840×2160 and 0.719 fpm a
 time `maxIntervalMs` (60 s) raises the latter to 1.00 fpm. Every count lies in the band of the rate
 tests ([Tests](#tests)) with auroras and without them alike.
 
+## The detail window
+
+The [detail window](renderer.md#the-detail-window) adds no term to the redraw interval. Each scheduler update asks
+`detail.mjs` which window belongs to the target camera; only updates release, move and show tiles
+(`DetailTiles.commit()`).
+
+- **One more redraw per window.** The eight tiles of a first window, the four of the next column, load outside the Qt Quick
+  window, so their arrival draws nothing. When all are there, `DetailTiles` asks for `boost(0)`, and that update shows them.
+  Switching the tiles on costs two updates: the one that takes the inputs over and the one that shows the window.
+- **Replacing a window.** The update that notices the move, one that comes anyway, releases the tiles that leave and asks the
+  window for a frame. The new files are requested only after a frame synchronised after that update has been swapped,
+  observed as in a [body switch](renderer.md#other-bodies) (`afterAnimating`, `afterSynchronizing`, `frameSwapped`), so two
+  windows are never held. When the window moves by one column in its rows, the column both share stays drawn, with a
+  blended edge; otherwise the 8K maps show until the new window is complete. The wait holds for every request after a
+  release of drawn tiles, also when they are wanted again before that frame was drawn. A move that comes with a loaded window
+  wins, and the loaded tiles are dropped.
+- **Orbit.** Tiles are used at up to 1 °/s in either direction. One revolution in Close-up or Horizon shows 6 windows and loads
+  24 files, 108.6 MB with NASA's tile sizes, mostly from the system's file cache: 24 windows and 434.6 MB an hour at the
+  default 0.4 °/s, 60 windows and 1086 MB at 1 °/s. A speed raised above the limit releases the tiles with the update of that
+  change. `sun` shows 6 windows a day, and `fixed` keeps its window; both have no limit, whatever the stored orbit speed.
+- **Flights.** The target camera decides from the flight's first update on, so a flight loads only the window it ends on, and one
+  that ends at zoom 1.5 or below releases the tiles with its first update.
+- **Pause.** Tiles that arrive, the look into the folder, a failure and a change of the inputs draw nothing while paused. The
+  frame of the update before the pause is still drawn, and tiles released by it are replaced in the background. The
+  resume's single update shows a window that has loaded.
+- **Failures.** A folder that cannot be used causes no update, except where a shared column is still drawn: then one update
+  releases it. Nothing is requested again until `detailTiles` or `detailTileBase` changes.
+- Each view has its own tiles and its own updates.
+
 ## The ISS marker's term
 
 The marker of the space station ([renderer.md](renderer.md#the-space-stations-marker-label-and-path)) is
@@ -960,11 +992,14 @@ staleness or its release ([aurora-data.md](aurora-data.md#swap-and-redraw)), and
 ISS's elements and their release (committed by that update, `IssOrbit.commit()`,
 [iss-data.md](iss-data.md#commit-and-redraw)), each `iss` and `issPath` change, and in the [ISS
 views](#the-iss-views) the table of the station's model reaching `Image.Ready` (once per `IssModel` item), a
-failed orbit request while no elements are held, and the end of the wait for an orbit. A live-cloud check that
+failed orbit request while no elements are held, and the end of the wait for an orbit, each `detailTiles` and
+`detailTileBase` change, a [detail window](#the-detail-window) whose tiles are all loaded, and a detail tile or folder that
+cannot be used while tiles are still drawn. A live-cloud check that
 finds no new map, a failure, a cloud timer firing or a Milky Way map ending in `Image.Error` causes no
 redraw; nor does an aurora check answered 304, an aurora failure while no grid is shown or one that
 keeps the grid shown, or an aurora timer firing; nor does an ISS orbit answer with the same or an older
-epoch, a failure or a refusal outside the ISS views or with elements held, or a timer of `IssOrbit` firing.
+epoch, a failure or a refusal outside the ISS views or with elements held, or a timer of `IssOrbit` firing; nor does a
+single detail tile arriving, or a folder of tiles that cannot be used while no tile is drawn.
 
 A change of the camera's target (the place, a view parameter, `motion`, `sunOffset`) on a running,
 unpaused view starts a camera flight ([camera.md](camera.md#camera-flights)). It posts an update like
@@ -1178,7 +1213,8 @@ marker's term is evaluated inside them. The station's model (`IssModel.qml`) add
 updates it on the scheduler's updates. The solar eclipse adds none: its shadow and its notice change only on the scheduler's updates
 and its minute ticks; nor do the lunar eclipse and the Earth & Moon view, whose camera, Moon and
 notice change only on the scheduler's updates and its minute ticks. `SkyLabels.qml` lays its names and symbols out once per update, flight ticks included, and
-from no change handler or `Qt.callLater`. The aurora layer's `WorkerScript` has no timer: its
+from no change handler or `Qt.callLater`. `DetailTiles.qml` and `DetailFolder.qml` add none: they wait for a frame, a folder
+listing and files, never for a time. The aurora layer's `WorkerScript` has no timer: its
 request ends with its reply or the layer's request `Timer`. The settings page has no
 timer.
 
@@ -1283,6 +1319,22 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   `cleanupTestCase` checks that every request of the aurora agent was a GET to the loopback server and
   that no live-cloud request was made.
 
+- `tests/node/detail.test.mjs`: the [detail window](#the-detail-window)'s module. The window of every place in steps of 5°, the
+  move rule on both sides of its limit and across ±180°, no flip back, one revolution in Close-up and Horizon in both
+  directions, the centre, and when tiles are wanted.
+- `tests/pacing/tst_detailtiles.qml`: the redraws, the order of releases and requests, and the files of a detail window, on
+  generated tiles. The clock stands still; an orbit is moved by setting it, one update without a flight. Counted: the first
+  window (two updates, at most two frames, eight files, then nothing) and six replacements (a column east, west and over ±180°, a
+  jump, other rows, another folder), each with exactly two updates and two frames, its events in the order release, update,
+  frame synchronised, frame swapped, request, and never more than eight files held; tiles switched off and on, and a close
+  view left and entered, by two updates without a frame in between; a move back while the next tiles load; tiles that arrive in a
+  paused view (no frame), a pause during the load and one right after the release, each shown by the resume's single update; an
+  input changed while the column shared with a window that failed is still drawn;
+  a flight from Europe to Australia (one window) and to Whole Earth (none); a revolution in steps of 10°; the orbit limit on
+  both sides, and a speed changed on a running orbit; each folder that cannot be used, with its warnings, other windows and
+  the changes that try again; a damaged tile in the next window; a folder deleted while its window is shown; two views; and
+  Mars, the Sun, Earth & Moon and the ISS views entered and left. Every counted or zero-frame window starts after
+  `drainFrames`. A pause may draw one frame itself.
 - `tests/node/pacing.iss.test.mjs`: [the ISS marker's term](#the-iss-markers-term). The marker's speed
   against the difference of two places projected with the camera's own basis, in `fixed`, `orbit` and
   `sun`; the interval at one and two device pixels per logical pixel, sped-up, reversed and frozen clocks

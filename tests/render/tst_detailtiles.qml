@@ -1,0 +1,584 @@
+// SPDX-License-Identifier: MIT
+// Headless render tests of the detail window of the assembled EarthView (build/package): the 2×2 tiles drawn
+// over the 8K maps in close views (docs/renderer.md "The detail window"), on generated tile folders of 264×264
+// texels a tile (tests/render/detail-fixtures.mjs) in frames of 320×180 and 180×320:
+// - placement: inside the window every pixel whose tile has full weight shows that tile's own colour, outside
+//   it every pixel is exactly the base picture's; by day and at night, at ±180° and at both poles;
+// - scale and gutters: tiles and a base map of one pattern look alike, also across the tiles' borders, ±180°
+//   and beside a pole; edges: tiles and a base map of one grey look the same everywhere;
+// - the blend over 4.8° at the window's open edges and none towards a pole; the weight of the texels per pixel;
+// - under the tiles 15 % of the relief, and the ocean mask from the tiles' colour;
+// - a missing, an incomplete and a damaged folder give the base picture, with no, one and one warning;
+// - no tiles, and no file requested, at zoom 1.5, for another body, the Sun, the Earth & Moon view and the ISS
+//   views;
+// - reference cases of 960×540 and 540×960 pixels over the shipped maps.
+// Each pixel's place and texels per pixel are computed here from camera.mjs. pixelWidth and pixelHeight are
+// those of a 4K screen, so a small view chooses its window as one does. The shading is affine in the day
+// map's light to the power 1.12, so grabs with an all-black and an all-white day map turn an expected light into a
+// pixel (shaded()). Every view has clouds, night sky and eclipses off.
+import QtQuick
+import QtTest
+import "../../build/package/contents/ui/camera.mjs" as Camera
+import "../../build/package/contents/ui/astronomy.mjs" as Astronomy
+import "../../build/package/contents/ui/issorbit.mjs" as OrbitAgent
+import "../node/fixtures/iss-reference.mjs" as Reference
+
+Item {
+    id: root
+
+    width: 960
+    height: 960
+
+    TestCase {
+        id: testCase
+
+        name: "DetailTiles"
+        when: windowShown
+
+        readonly property var landscape: ({ name: "landscape", width: 320, height: 180, screen: [3840, 2160] })
+        readonly property var portrait: ({ name: "portrait", width: 180, height: 320, screen: [2160, 3840] })
+        readonly property var medium: [{ name: "landscape", width: 960, height: 540, screen: [3840, 2160] },
+            { name: "portrait", width: 540, height: 960, screen: [2160, 3840] }]
+        // The fixture tiles' texels round the globe, without their gutters.
+        readonly property int dayTexels: 6 * 256
+        readonly property int nightTexels: 6 * 258
+        readonly property string equinox: "2026-03-20T12:00:00Z"
+        readonly property string june: "2026-06-21T12:00:00Z"
+        readonly property string december: "2026-12-21T12:00:00Z"
+
+        SignalSpy {
+            id: frameSpy
+            signalName: "frameSwapped"
+        }
+
+        function init() {
+            // Any warning but the one of KI18n's library, which this harness loads late
+            // (docs/development.md "Settings page").
+            failOnWarning(/^(?!QObject::installEventFilter)/);
+        }
+
+        function initTestCase() {
+            compare(GraphicsInfo.api, GraphicsInfo.OpenGL, "scene graph is not using the OpenGL RHI");
+        }
+
+        function cleanupTestCase() {
+            compare(JSON.stringify(OrbitAgent.sharedAgent.requestLog), "[]", "an orbit was requested");
+        }
+
+        // --- Helpers ------------------------------------------------------------------
+
+        function fixture(name) {
+            return Qt.resolvedUrl("../../build/render/fixtures/" + name).toString();
+        }
+
+        function detail(name) {
+            return fixture("detail/" + name);
+        }
+
+        function localPath(relative) {
+            return decodeURIComponent(Qt.resolvedUrl(relative).toString().replace(/^file:\/\//, ""));
+        }
+
+        // The instant on the day of date at which the Sun stands over the longitude lon.
+        function sunOver(date, lon) {
+            const noon = Date.parse(date), offset = Astronomy.subsolarOfDate(noon).lon - lon;
+            return noon + (((offset + 180) % 360 + 360) % 360 - 180) * 240000;
+        }
+
+        function tileLayer(view) {
+            return findChild(view, "detailTiles");
+        }
+
+        // A view on the uniform maps, without tiles unless props switch them on.
+        function create(size, props) {
+            const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/EarthView.qml"));
+            compare(component.status, Component.Ready, "EarthView.qml failed to load: " + component.errorString());
+            frameSpy.target = root.Window.window;
+            const view = createTemporaryObject(component, root, Object.assign({ width: size.width, height: size.height,
+                pixelWidth: size.screen[0], pixelHeight: size.screen[1], motion: "fixed", timeScale: 0, cloudMode: "off",
+                nightSky: false, solarEclipse: false, lunarEclipse: false, dayMap: fixture("night-black.png"),
+                nightMap: fixture("night-black.png"), normalSpecularMap: fixture("flat.png") }, props));
+            verify(view, "EarthView could not be instantiated");
+            return view;
+        }
+
+        // Sets props on the view, waits until it shows its maps and returns a grab of it.
+        function grab(view, props) {
+            for (const key in props || {})
+                view[key] = props[key];
+            const loaded = (name, map) => findChild(view, name).status === Image.Ready && findChild(view, name).source.toString() === map.toString();
+            tryVerify(() => view.ready && (view.effectiveBody !== "earth" || loaded("dayMapImage", view.dayMap)
+                && loaded("nightMapImage", view.nightMap) && loaded("normalSpecularImage", view.normalSpecularMap)), 30000, "the view is not ready");
+            const effect = findChild(view, "earthEffect");
+            verify(effect.status !== ShaderEffect.Error, "shader error: " + effect.log);
+            for (let i = 0; i < 2; ++i) {
+                frameSpy.clear();
+                view.boost(0);
+                root.Window.window.update();
+                frameSpy.wait(30000);
+            }
+            return grabImage(view);
+        }
+
+        // The same with the tiles of a fixture folder shown.
+        function grabTiles(view, folder, props) {
+            view.detailTileBase = detail(folder + "/");
+            view.detailTiles = true;
+            tryVerify(() => view.detailShown, 30000, "the tiles are not shown");
+            return grab(view, props);
+        }
+
+        function rgb(image, x, y) {
+            return [image.red(x, y), image.green(x, y), image.blue(x, y)];
+        }
+
+        function linear(byte) {
+            const c = byte / 255;
+            return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        }
+
+        function encoded(l) {
+            const c = Math.max(0, Math.min(1, l));
+            return 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+        }
+
+        function smoothstep(a, b, x) {
+            const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+            return t * t * (3 - 2 * t);
+        }
+
+        function off(drawn, expected) {
+            return Math.max(...drawn.map((v, c) => Math.abs(v - expected[c])));
+        }
+
+        function largestDifference(a, b) {
+            let largest = 0;
+            for (let y = 0; y < a.height; ++y)
+                for (let x = 0; x < a.width; ++x)
+                    if (a.pixel(x, y) !== b.pixel(x, y))
+                        largest = Math.max(largest, off(rgb(a, x, y), rgb(b, x, y)));
+            return largest;
+        }
+
+        function verifySame(a, b, message) {
+            compare(largestDifference(a, b), 0, message);
+        }
+
+        // The pixel that a day map of the given light shows, from grabs with an all-black and an all-white map.
+        function shaded(black, white, x, y, light) {
+            const b = rgb(black, x, y).map(linear), w = rgb(white, x, y).map(linear);
+            return light.map((l, c) => encoded(b[c] + (w[c] - b[c]) * Math.pow(l, 1.12)));
+        }
+
+        // The pixel on the dark side of a day map and a night map of the given light (docs/renderer.md "Shading").
+        function shadedNight(day, night) {
+            const pass = smoothstep(0.12, 0.45, 0.3 * night[0] + 0.5 * night[1] + 0.2 * night[2]) * 2.2;
+            return [1, 0.8, 0.5].map((tint, c) => encoded(Math.pow(day[c], 1.12) * 0.92 * 0.012 + night[c] * pass * tint));
+        }
+
+        // The ground under the centres of the view's pixels: for one pixel { lat, lon, N, facing (the cosine of the
+        // angle to the camera), texels (per pixel, after the taps, of a map one texel wide) }, or null where the
+        // ray misses the Earth or the number of taps changes nearby.
+        function groundOf(view) {
+            const p = view.cameraParams, g = Camera.frameGeometry(p, view.width, view.height), b = Camera.cameraBasis(p), o = b.position;
+            const outside = o.x * o.x + o.y * o.y + o.z * o.z - 1;
+            const hit = (px, py) => {
+                const h = (px - g.centerX) / g.focal, v = (g.centerY - py) / g.focal;
+                const q = { x: b.forward.x + h * b.right.x + v * b.up.x, y: b.forward.y + h * b.right.y + v * b.up.y, z: b.forward.z + h * b.right.z + v * b.up.z };
+                const l = Math.hypot(q.x, q.y, q.z), along = -(o.x * q.x + o.y * q.y + o.z * q.z) / l, disc = along * along - outside;
+                if (along <= 0 || disc <= 1e-4)
+                    return null;
+                const t = (along - Math.sqrt(disc)) / l, N = { x: o.x + t * q.x, y: o.y + t * q.y, z: o.z + t * q.z };
+                return { N: N, facing: Math.sqrt(disc), lat: Math.asin(N.y) * 180 / Math.PI, lon: Math.atan2(-N.z, N.x) * 180 / Math.PI };
+            };
+            const step = 0.01;
+            return (x, y) => {
+                const c = hit(x + 0.5, y + 0.5), e = hit(x + 0.5 + step, y + 0.5), s = hit(x + 0.5, y + 0.5 + step);
+                if (c === null || e === null || s === null)
+                    return null;
+                const cap = Math.min(1, 4 * Math.cos(c.lat * Math.PI / 180));
+                const length = a => Math.hypot((((a.lon - c.lon) % 360 + 540) % 360 - 180) / 360 * cap, (a.lat - c.lat) / 360) / step;
+                const major = Math.max(length(e), length(s)), minor = Math.min(length(e), length(s)), stretch = major / minor - 0.25;
+                if (stretch > 0.9 && stretch < 3.1 && Math.abs(stretch - Math.round(stretch)) < 0.05)
+                    return null;
+                c.texels = Math.max(major / Math.max(1, Math.min(4, Math.ceil(stretch))), minor);
+                return c;
+            };
+        }
+
+        // The place in a window { col, row } in tiles from its north-west corner, x from 0 to 6, and its weights:
+        // edge, the blend over 4.8° at its open edges (0 outside), and level, that of the texels per pixel.
+        function inWindow(win, ground, texels) {
+            const x = (((ground.lon + 180) / 60 - win.col) % 6 + 6) % 6, y = (90 - ground.lat) / 60 - win.row;
+            const edge = smoothstep(0, 0.08, x) * smoothstep(0, 0.08, 2 - x) * (win.row === 0 ? smoothstep(0, 0.08, 2 - y) : smoothstep(0, 0.08, y));
+            return { x: x, y: y, edge: edge, level: 1 - smoothstep(0.25, 1, Math.log2(ground.texels * texels)) };
+        }
+
+        // The fixture's colours (tests/render/detail-fixtures.mjs, colours/) at a place, as light, and its tile.
+        function tileAt(ground) {
+            const col = Math.min(5, Math.floor((ground.lon + 180) / 60)), row = Math.min(2, Math.floor((90 - ground.lat) / 60)), blue = [0, 66, 132][row];
+            return { name: col + "/" + row,
+                day: [[255, 132][col % 2], [0, 130, 255][col >> 1], blue].map(linear),
+                night: [[99, 132][col % 2], [65, 97, 130][col >> 1], blue].map(v => v / 255) };
+        }
+
+        // --- Placement ------------------------------------------------------------------
+
+        readonly property var places: [
+            { name: "Europe", view: { view: "horizon", lat: 20, lon: 13 }, date: june, win: { col: 2, row: 0 }, tiles: 2 },
+            { name: "dateline-north", view: { view: "horizon", lat: 30, lon: 178 }, date: june, win: { col: 5, row: 0 }, tiles: 2 },
+            { name: "dateline-south", view: { view: "horizon", lat: -50, lon: -177 }, date: december, win: { col: 5, row: 1 }, tiles: 2 },
+            { name: "north-pole", view: { view: "horizon", lat: 78, lon: 20 }, date: june, win: { col: 2, row: 0 }, tiles: 2 },
+            { name: "south-pole", view: { view: "horizon", lat: -78, lon: 20, heading: 180 }, date: december, win: { col: 2, row: 1 }, tiles: 2 },
+            { name: "side", view: { view: "wholeEarth", lat: 1.5, lon: 28.5, zoom: 2, tilt: 0 }, date: equinox, win: { col: 2, row: 0 }, tiles: 2 }
+        ]
+
+        function test_placement_data() {
+            const rows = [];
+            for (const p of places)
+                for (const size of [landscape, portrait])
+                    for (const night of [false, true])
+                        rows.push({ tag: p.name + "-" + size.name + (night ? "-night" : "-day"), place: p, size: size, night: night });
+            return rows;
+        }
+
+        function test_placement(data) {
+            const p = data.place, sun = data.night ? p.view.lon + 180 : p.view.lon;
+            const date = data.night ? (p.date === june ? december : p.date === december ? june : equinox) : p.date;
+            const view = create(data.size, Object.assign({ clockStart: sunOver(date, sun) }, p.view));
+            const black = grab(view), white = grab(view, { dayMap: fixture("clouds-full.png") });
+            const base = data.night ? grab(view, { nightMap: fixture("night-grey.png") }) : white;
+            const image = grabTiles(view, "colours");
+            compare(view.detailWindow, Qt.vector4d(p.win.col, 2, p.win.row, 1), "the window");
+
+            const ground = groundOf(view), sunDir = view.sunDirection, seen = {};
+            let inside = 0, outside = 0, changed = 0, worst = 0, where = "";
+            for (let y = 0; y < data.size.height; y += 2) {
+                for (let x = 0; x < data.size.width; x += 3) {
+                    const g = ground(x, y);
+                    if (g === null)
+                        continue;
+                    const w = inWindow(p.win, g, data.night ? nightTexels : dayTexels);
+                    if (w.x > 2.001 && w.x < 5.999 || w.y < -0.001 || w.y > 2.001) {
+                        ++outside;
+                        if (image.pixel(x, y) !== base.pixel(x, y))
+                            ++changed;
+                        continue;
+                    }
+                    const sunN = g.N.x * sunDir.x + g.N.y * sunDir.y + g.N.z * sunDir.z;
+                    if (w.edge < 1 || w.level < 1 || g.facing < 0.1 || data.night && sunN > -0.2)
+                        continue;
+                    const tile = tileAt(g), expected = data.night ? shadedNight(tile.day, tile.night) : shaded(black, white, x, y, tile.day);
+                    // A white pixel at its limit gives no scale.
+                    if (!data.night && Math.max(...rgb(white, x, y)) >= 254)
+                        continue;
+                    // A pixel on the border of two tiles may show either.
+                    if (Math.abs(g.lon / 60 - Math.round(g.lon / 60)) < 0.002 || Math.abs((g.lat - 30) / 60 - Math.round((g.lat - 30) / 60)) < 0.002)
+                        continue;
+                    ++inside;
+                    seen[tile.name] = true;
+                    const d = off(rgb(image, x, y), expected);
+                    if (d > worst) {
+                        worst = d;
+                        where = x + "," + y + " (" + g.lat.toFixed(1) + ", " + g.lon.toFixed(1) + "), tile " + tile.name + ": " + rgb(image, x, y)
+                            + ", expected " + expected.map(v => v.toFixed(0));
+                    }
+                }
+            }
+            console.log(data.tag + ": " + inside + " pixels of the tiles " + Object.keys(seen).join(" ") + ", largest difference " + worst.toFixed(1)
+                + (where ? " at " + where : "") + "; " + outside + " outside");
+            verify(inside > 300, "pixels inside the window: " + inside);
+            verify(Object.keys(seen).length >= p.tiles, "tiles seen: " + Object.keys(seen).join(" "));
+            verify(worst <= 3, "at " + where);
+            if (p.name === "side")
+                verify(outside > 50, "pixels outside the window: " + outside);
+            compare(changed, 0, "pixels outside the window that differ from the base picture");
+        }
+
+        // --- Scale and gutters ------------------------------------------------------------
+
+        function test_pattern_data() {
+            const rows = [];
+            for (const p of [{ name: "four-tiles", view: { view: "wholeEarth", lat: 30, lon: 1, zoom: 5 } }, { name: "dateline", view: { view: "wholeEarth", lat: -20, lon: 179, zoom: 5 } },
+                    { name: "south-pole", view: { view: "wholeEarth", lat: -86, lon: 40, zoom: 5 } }, { name: "horizon", view: { view: "horizon", lat: 10, lon: -1 } }])
+                for (const size of [landscape, portrait])
+                    for (const night of [false, true])
+                        rows.push({ tag: p.name + "-" + size.name + (night ? "-night" : "-day"), view: p.view, size: size, night: night });
+            return rows;
+        }
+
+        // Tiles and base map show one pattern that changes by up to 7 of 255 a texel. The differences that BC1's colours
+        // leave, measured on llvmpipe: by day at most 6, root-mean-square 1.0 to 1.7, at night 12 and 2.6 to 3.3;
+        // with gutters taken one texel too small, by day 7 to 11 and 1.7 to 4.2, at night 14 to 19 and 3.8 to 5.9.
+        function test_pattern(data) {
+            const south = data.view.lat < -60 !== data.night;
+            const view = create(data.size, Object.assign({ clockStart: sunOver(Math.abs(data.view.lat) > 60 ? (south ? december : june) : equinox,
+                data.view.lon + (data.night ? 180 : 0)), dayMap: detail("pattern-day.png"), nightMap: detail("pattern-night.png") }, data.view));
+            const base = grab(view), image = grabTiles(view, "pattern"), ground = groundOf(view);
+            let largest = 0, sum = 0, count = 0;
+            for (let y = 0; y < data.size.height; ++y) {
+                for (let x = 0; x < data.size.width; x += 2) {
+                    const g = ground(x, y);
+                    if (g === null || g.facing < 0.1)
+                        continue;
+                    const d = off(rgb(base, x, y), rgb(image, x, y));
+                    largest = Math.max(largest, d);
+                    sum += d * d;
+                    ++count;
+                }
+            }
+            const rms = Math.sqrt(sum / count);
+            console.log(data.tag + ": largest difference " + largest + ", root-mean-square " + rms.toFixed(2) + " over " + count + " pixels");
+            verify(rms > 0.1, "the tiles are drawn");
+            verify(largest <= (data.night ? 14 : 8), "largest difference " + largest);
+            verify(rms <= (data.night ? 4 : 2.5), "root-mean-square difference " + rms);
+        }
+
+        // --- Edges ------------------------------------------------------------------------
+
+        function test_edges_data() {
+            const rows = [];
+            for (const p of [{ name: "tile-corner", view: { view: "horizon", lat: 18, lon: 0.2 } }, { name: "dateline", view: { view: "closeUp", lat: 5, lon: 179 } },
+                    { name: "south-edge", view: { view: "closeUp", lat: 3, lon: 30 } }, { name: "side", view: { view: "wholeEarth", lat: 0, lon: 28, zoom: 2.4, tilt: 0 } }])
+                for (const size of [landscape, portrait])
+                    rows.push({ tag: p.name + "-" + size.name, view: p.view, size: size });
+            return rows;
+        }
+
+        function test_edges(data) {
+            const view = create(data.size, Object.assign({ clockStart: sunOver(equinox, data.view.lon), dayMap: detail("base-grey.png") }, data.view));
+            const base = grab(view), largest = largestDifference(base, grabTiles(view, "grey"));
+            console.log(data.tag + ": largest difference " + largest);
+            verify(largest <= 2, "largest difference " + largest);
+        }
+
+        // --- The blend at the edges and the texels per pixel -------------------------------------
+
+        // Tiles over a black base map, so the light shown is the tile's times its weight. bands: the pixels counted
+        // outside the window, in its ramp and inside at full weight.
+        function checkWeights(data, bands) {
+            const view = create(data.size, Object.assign({ clockStart: sunOver(data.date || equinox, data.view.lon + (data.night ? 180 : 0)) }, data.view));
+            const black = grab(view), white = grab(view, { dayMap: fixture("clouds-full.png") });
+            const image = grabTiles(view, "colours", { dayMap: fixture("night-black.png") });
+            compare(view.detailWindow, Qt.vector4d(data.win.col, 2, data.win.row, 1), "the window");
+            const ground = groundOf(view), counts = { none: 0, part: 0, full: 0 };
+            let worst = 0, where = "";
+            for (let y = 0; y < data.size.height; ++y) {
+                for (let x = 0; x < data.size.width; x += 2) {
+                    const g = ground(x, y);
+                    if (g === null || g.facing < 0.2)
+                        continue;
+                    const day = inWindow(data.win, g, dayTexels), night = inWindow(data.win, g, nightTexels), w = data.night ? night : day;
+                    if (data.edgesOnly && w.level < 1)
+                        continue;
+                    const weight = w.edge * w.level;
+                    counts[weight === 0 ? "none" : weight === 1 ? "full" : "part"] += 1;
+                    if (Math.abs(g.lon / 60 - Math.round(g.lon / 60)) < 0.002 || Math.abs((g.lat - 30) / 60 - Math.round((g.lat - 30) / 60)) < 0.002)
+                        continue;
+                    const tile = tileAt(g);
+                    const expected = data.night ? shadedNight(tile.day.map(l => l * day.edge * day.level), tile.night.map(l => l * weight))
+                        : shaded(black, white, x, y, tile.day.map(l => l * weight));
+                    const d = off(rgb(image, x, y), expected);
+                    if (d > worst) {
+                        worst = d;
+                        where = x + "," + y + " (" + g.lat.toFixed(1) + ", " + g.lon.toFixed(1) + "), weight " + weight.toFixed(3) + ": " + rgb(image, x, y)
+                            + ", expected " + expected.map(v => v.toFixed(0));
+                    }
+                }
+            }
+            console.log(data.tag + ": " + JSON.stringify(counts) + ", largest difference " + worst.toFixed(1) + " at " + where);
+            for (const band of bands)
+                verify(counts[band] >= 100, band + ": " + counts[band] + " pixels");
+            verify(worst <= 4, "at " + where);
+        }
+
+        function test_blend_data() {
+            const close = { view: "wholeEarth", zoom: 2, tilt: 0 };
+            return [
+                { tag: "east-edge", size: landscape, view: Object.assign({ lat: 5, lon: 28.5 }, close), win: { col: 2, row: 0 } },
+                { tag: "west-edge", size: landscape, view: Object.assign({ lat: 5, lon: -28.5 }, close), win: { col: 2, row: 0 } },
+                { tag: "west-edge-dateline", size: landscape, view: Object.assign({ lat: 5, lon: 151.5 }, close), win: { col: 5, row: 0 } },
+                { tag: "south-edge", size: portrait, view: Object.assign({ lat: 1.5, lon: 5 }, close), win: { col: 2, row: 0 } },
+                { tag: "north-edge", size: portrait, view: Object.assign({ lat: -1.5, lon: 5 }, close), win: { col: 2, row: 1 } }
+            ];
+        }
+
+        function test_blend(data) {
+            data.edgesOnly = true;
+            checkWeights(data, ["none", "part", "full"]);
+        }
+
+        // Towards a pole the map ends without a ramp.
+        function test_noBlendAtThePoles_data() {
+            return [
+                { tag: "north", size: landscape, view: { view: "wholeEarth", zoom: 5, tilt: 0, lat: 84, lon: 5 }, date: june, win: { col: 2, row: 0 } },
+                { tag: "south", size: portrait, view: { view: "wholeEarth", zoom: 5, tilt: 0, lat: -84, lon: 5 }, date: december, win: { col: 2, row: 1 } }
+            ];
+        }
+
+        function test_noBlendAtThePoles(data) {
+            data.edgesOnly = true;
+            checkWeights(data, ["full"]);
+        }
+
+        function test_texelsPerPixel_data() {
+            const at = zoom => ({ view: "wholeEarth", zoom: zoom, tilt: 0, lat: 20, lon: 5 }), win = { col: 2, row: 0 };
+            const rows = [];
+            for (const size of [landscape, portrait]) {
+                rows.push({ tag: "fine-" + size.name, size: size, view: at(1.9), win: win, bands: ["part", "full"] });
+                rows.push({ tag: "coarse-" + size.name, size: size, view: at(1.51), win: win, bands: ["none", "part"] });
+                rows.push({ tag: "coarse-" + size.name + "-night", size: size, view: at(1.51), win: win, bands: ["none", "part"], night: true });
+            }
+            return rows;
+        }
+
+        function test_texelsPerPixel(data) {
+            checkWeights(data, data.bands);
+        }
+
+        // --- Relief and ocean ---------------------------------------------------------------
+
+        // A map whose normal leans to the east by the relief amount 0.35, the Sun 40° east of the camera, white base
+        // and the red channel of tiles that are fully red.
+        function test_relief_data() {
+            return [landscape, portrait].map(size => ({ tag: size.name, size: size }));
+        }
+
+        function test_relief(data) {
+            const view = create(data.size, { view: "wholeEarth", zoom: 5, tilt: 0, lat: 10, lon: -30, clockStart: sunOver(equinox, 10) });
+            const black = grab(view), flat = grab(view, { dayMap: fixture("clouds-full.png") });
+            const base = grab(view, { normalSpecularMap: detail("tilted.png") }), tiles = grabTiles(view, "colours");
+            const ground = groundOf(view), sun = view.sunDirection;
+            const lean = (N, share) => {   // the lit term with the relief's share
+                const r = Math.hypot(N.x, N.z), t = 0.35 * share * 1, b = 0.35 * share * (128 / 255 * 2 - 1);
+                const T = { x: -N.z / r, y: 0, z: N.x / r };
+                const B = { x: N.y * T.z - N.z * T.y, y: N.z * T.x - N.x * T.z, z: N.x * T.y - N.y * T.x };
+                const M = { x: N.x + t * T.x + b * B.x, y: N.y + t * T.y + b * B.y, z: N.z + t * T.z + b * B.z };
+                return 0.04 + 0.95 * Math.max(0, (M.x * sun.x + M.y * sun.y + M.z * sun.z) / Math.hypot(M.x, M.y, M.z));
+            };
+            let count = 0, worstBase = 0, worstTiles = 0, steps = 0;
+            for (let y = 0; y < data.size.height; y += 3) {
+                for (let x = 0; x < data.size.width; x += 3) {
+                    const g = ground(x, y);
+                    if (g === null || g.texels * dayTexels > 1.15 || g.lon < -55 || g.lon > -1)
+                        continue;
+                    const none = linear(black.red(x, y)), light = (linear(flat.red(x, y)) - none) / lean(g.N, 0);
+                    const show = share => encoded(none + light * lean(g.N, share));
+                    ++count;
+                    steps += Math.abs(show(1) - show(0.15)) / show(0) * 255;
+                    worstBase = Math.max(worstBase, Math.abs(base.red(x, y) - show(1)));
+                    worstTiles = Math.max(worstTiles, Math.abs(tiles.red(x, y) - show(0.15)));
+                }
+            }
+            console.log(data.tag + ": " + count + " pixels, largest difference with the whole relief " + worstBase.toFixed(1) + ", with 15 % under the tiles "
+                + worstTiles.toFixed(1) + ", between the two " + (steps / count).toFixed(1));
+            verify(count > 1000);
+            verify(steps / count > 10, "the relief shows");
+            verify(worstBase <= 2, "the relief of the base picture is off by " + worstBase);
+            verify(worstTiles <= 2, "the relief under the tiles is off by " + worstTiles);
+        }
+
+        // The Sun and the camera over one place, where the glint is strongest: the tiles' colour decides, not the mask.
+        function test_ocean_data() {
+            const rows = [];
+            for (const size of [landscape, portrait]) {
+                rows.push({ tag: "water-" + size.name, size: size, folder: "water", mask: "flat.png", other: "ocean.png" });
+                rows.push({ tag: "land-" + size.name, size: size, folder: "land", mask: "ocean.png", other: "flat.png" });
+            }
+            return rows;
+        }
+
+        function test_ocean(data) {
+            const view = create(data.size, { view: "wholeEarth", zoom: 5, tilt: 0, lat: 0, lon: 13, clockStart: sunOver(equinox, 13),
+                dayMap: detail("base-" + data.folder + ".png") });
+            const asTiles = grab(view, { normalSpecularMap: fixture(data.other) }), base = grab(view, { normalSpecularMap: fixture(data.mask) });
+            const tiles = grabTiles(view, data.folder), x = data.size.width / 2, y = data.size.height / 2;
+            console.log(data.tag + ": base " + rgb(base, x, y) + ", tiles " + rgb(tiles, x, y) + ", base with the other mask " + rgb(asTiles, x, y));
+            verify(off(rgb(base, x, y), rgb(asTiles, x, y)) > 40, "the mask shows in the base picture");
+            verify(off(rgb(tiles, x, y), rgb(asTiles, x, y)) <= 2, "the tiles' colour decides about the glint");
+        }
+
+        // --- Folders without usable tiles ----------------------------------------------------
+
+        function test_unusableFolder_data() {
+            const rows = [];
+            for (const f of [{ folder: "nowhere", warnings: 0 }, { folder: "incomplete", warnings: 1 }, { folder: "damaged", warnings: 1, qt: true }, { folder: "sizes", warnings: 1 }])
+                for (const size of [landscape, portrait])
+                    rows.push(Object.assign({ tag: f.folder + "-" + size.name, size: size }, f));
+            return rows;
+        }
+
+        function test_unusableFolder(data) {
+            // Each ignoreWarning takes one message; any further one fails.
+            for (let i = 0; i < data.warnings; ++i)
+                ignoreWarning(/DetailTiles: .*; the 8K maps are shown instead/);
+            if (data.qt) {
+                ignoreWarning(/Invalid values in header of KTX file day-4-0\.ktx/);
+                ignoreWarning(/QML Image: Error decoding: .*day-4-0\.ktx/);
+            }
+            // The window of columns 3 and 4, with the tile that is damaged or of another size.
+            const view = create(data.size, { view: "horizon", lat: 20, lon: 60, clockStart: sunOver(june, 100), dayMap: fixture("quadrants.png"),
+                nightMap: fixture("night-grey.png") });
+            const base = grab(view);
+            view.detailTileBase = detail(data.folder + "/");
+            view.detailTiles = true;
+            tryVerify(() => tileLayer(view).failed, 30000, "the folder is not refused");
+            wait(200);
+            const image = grab(view);
+            verify(!view.detailShown);
+            compare(view.detailWindow, Qt.vector4d(0, 0, 0, 0));
+            verifySame(image, base, "the picture without tiles");
+        }
+
+        // --- Where no tiles are shown ---------------------------------------------------------
+
+        function test_noTiles_data() {
+            const elements = Reference.ELEMENT_SETS.find(s => s.source === "celestrak-1.raw").elements;
+            const iss = { clockStart: Date.UTC(2026, 11, 23, 5, 8), issUrl: "http://127.0.0.1:9/iss-off", issElementsOverride: elements };
+            const rows = [];
+            for (const c of [{ name: "zoom-1.5", props: { zoom: 1.5 } }, { name: "mars", props: { body: "mars", zoom: 3 } }, { name: "sun", props: { body: "sun", zoom: 3 } },
+                    { name: "earth-moon", props: { view: "earthMoon" } }, { name: "iss-chase", props: Object.assign({ view: "issChase" }, iss) },
+                    { name: "iss-above", props: Object.assign({ view: "issAbove" }, iss) }, { name: "zoom-1.51", props: { zoom: 1.51 }, shown: true }])
+                for (const size of [landscape, portrait])
+                    rows.push({ tag: c.name + "-" + size.name, size: size, props: c.props, shown: c.shown === true });
+            return rows;
+        }
+
+        function test_noTiles(data) {
+            const view = create(data.size, Object.assign({ lat: 10, lon: 13, clockStart: sunOver(equinox, 13), dayMap: fixture("clouds-full.png") }, data.props));
+            const model = () => findChild(view, "issModel");
+            if (data.props.issUrl)
+                tryVerify(() => view.ready && model() !== null && model().shown, 30000, "the station is not shown");
+            const base = grab(view);
+            view.detailTileBase = detail("colours/");
+            view.detailTiles = true;
+            if (data.shown) {
+                tryVerify(() => view.detailShown, 30000, "a close view shows tiles");
+                return;
+            }
+            wait(200);
+            const image = grab(view);
+            compare(tileLayer(view).filesRequested, 0, "files requested");
+            verify(!view.detailShown);
+            verifySame(image, base, "the picture without tiles");
+        }
+
+        // --- Reference cases ----------------------------------------------------------------
+
+        function test_reference_data() {
+            const rows = [];
+            for (const c of [{ name: "detail-horizon", folder: "colours", time: "2026-06-21T11:00:00Z", view: "horizon", lat: 58, lon: 24 },
+                    { name: "detail-dateline", folder: "pattern", time: "2026-03-20T06:00:00Z", view: "closeUp", lat: 25, lon: 179 }])
+                for (const size of medium)
+                    rows.push({ tag: c.name + "-" + size.name, c: c, size: size });
+            return rows;
+        }
+
+        function test_reference(data) {
+            const c = data.c, textures = "../../build/package/contents/textures/";
+            const view = create(data.size, { view: c.view, lat: c.lat, lon: c.lon, clockStart: Date.parse(c.time), dayMap: Qt.resolvedUrl(textures + "day.ktx"),
+                nightMap: Qt.resolvedUrl(textures + "night-linear.ktx"), normalSpecularMap: Qt.resolvedUrl(textures + "normal-specular.png") });
+            grabTiles(view, c.folder).save(localPath("../../build/render/" + data.tag + ".png"));
+        }
+    }
+}

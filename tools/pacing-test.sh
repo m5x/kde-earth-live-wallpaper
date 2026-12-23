@@ -20,8 +20,8 @@
 # the aurora grids and OVATION files in build/pacing/fixtures/aurora/) and the info-line screenshots
 # to build/screenshots/.
 #
-# When tests/pacing/tst_aurora.qml or tests/pacing/tst_iss.qml runs, the script also starts the
-# loopback server tests/clouds/server.mjs (bound to 127.0.0.1 only, serving
+# When tests/pacing/tst_aurora.qml, tests/pacing/tst_detailtiles.qml or tests/pacing/tst_iss.qml runs, the
+# script also starts the loopback server tests/clouds/server.mjs (bound to 127.0.0.1 only, serving
 # build/pacing/fixtures/aurora/, which also holds the live-cloud stand-in map1.jpg; the proxy variables
 # unset), writes its address to build/pacing/server.mjs and its log to build/pacing/server.log, stops
 # it on exit, prints how many aurora, cloud-map and orbit requests reached it, and fails when a request
@@ -138,6 +138,11 @@ done
 # The live-cloud stand-in of tools/clouds-test.sh, served to tests/pacing/tst_iss.qml.
 magick -size 64x32 gradient:white-black -colorspace Gray -strip -quality 90 "$aurora_dir/map1.jpg"
 
+# Folders of detail tiles for tests/pacing/tst_detailtiles.qml in fixtures/detail/ (the render tests'
+# generated ones), and a copy of one in the loopback server's directory, which one case has it delete.
+node tests/render/detail-fixtures.mjs "$out_dir/fixtures/detail"
+cp -r "$out_dir/fixtures/detail/grey" "$aurora_dir/detail-removed"
+
 # Map sets for tests/pacing/tst_bodies.qml (the body maps of set-0 also for tst_iss.qml): set-<n>/ holds the Earth's fixture maps, a grey cloud
 # map, a grey map per body and Saturn's white ring strip; each set is loaded by one case only, so
 # none of its maps is in Qt's pixmap cache when that case requests it.
@@ -167,8 +172,8 @@ export QML_XHR_ALLOW_FILE_READ=1
 
 # The loopback server for tests/pacing/tst_aurora.qml (tests/clouds/server.mjs, bound to 127.0.0.1
 # only, serving the aurora fixtures; the stale forecast's removal needs a grid fetched through the
-# agent) and tests/pacing/tst_iss.qml (the orbit's requests and the live cloud map), started only when
-# one of them runs. Its address goes to build/pacing/server.mjs, its log
+# agent), tests/pacing/tst_iss.qml (the orbit's requests and the live cloud map) and
+# tests/pacing/tst_detailtiles.qml (a folder removed while in use), started only when one of them runs. Its address goes to build/pacing/server.mjs, its log
 # (every request line received) to build/pacing/server.log. It is stopped on exit, also on failure
 # and interrupt.
 server_pid=
@@ -188,7 +193,7 @@ trap 'exit 143' TERM
 server_test=false
 for file in "${files[@]}"; do
     case "$(basename "$file")" in
-        tst_aurora.qml | tst_iss.qml) server_test=true ;;
+        tst_aurora.qml | tst_detailtiles.qml | tst_iss.qml) server_test=true ;;
     esac
 done
 if [ "$server_test" = true ]; then

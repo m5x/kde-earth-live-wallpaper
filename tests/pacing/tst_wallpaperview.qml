@@ -7,6 +7,7 @@
 // - hostile configuration values: only finite camera values and shader inputs, the view
 //   renders and the scheduler keeps going; switching to them flies to finite values;
 // - fine-tuning, reset to the view and Side View on the left;
+// - no detail tiles in a close view: the wallpaper leaves the view's tile inputs at their defaults;
 // - hostile values assigned to the EarthView directly;
 // - the Earth & Moon view: its own camera whatever the stored fine-tuning, a cut into and out of
 //   it, and the live cloud map's resolution chosen by its camera (read from the cloud layer with
@@ -116,6 +117,19 @@ Item {
             View: 42, SideViewLeft: "yes", PlaceChosen: true, PlaceLatitude: "north", PlaceLongitude: 1e20,
             OrbitSpeed: "fast", Motion: {}
         })
+
+        // --- Detail tiles ---------------------------------------------------------------
+
+        // The wallpaper shows no detail tiles, whatever the view: it leaves the view's inputs alone.
+        function test_noDetailTiles() {
+            const r = create(config({ View: "horizon" }));
+            waitShown(r);
+            verify(r.scheduler.targetCamera.zoom > 1.5, "a close view");
+            compare(r.view.detailTiles, false);
+            compare(r.view.detailTileBase.toString(), "");
+            compare(findChild(r.view, "detailTiles").filesRequested, 0);
+            verify(!r.view.detailShown);
+        }
 
         // --- Place ----------------------------------------------------------------------
 

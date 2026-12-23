@@ -55,12 +55,12 @@ Every change must pass the gate. Its steps:
   `kpackagetool6` installs the built package into a scratch data directory and the gate checks that
   the installed package lists the plugin and contains the metadata, the configuration schema
   (`contents/config/main.xml`), the QML files (`main.qml`, `WallpaperView.qml`, `EarthView.qml`,
-  `RedrawScheduler.qml`, `CloudLayer.qml`, `SunImageLayer.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
+  `RedrawScheduler.qml`, `CloudLayer.qml`, `SunImageLayer.qml`, `DetailTiles.qml`, `DetailFolder.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
   `IssOrbit.qml`, `IssLayer.qml`, `IssModel.qml`, `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
   `SkyLabels.qml`, `SkyBodies.qml`, `SkyBodyNames.qml`), the settings page (`config.qml` and the six
   section files in `contents/ui/settings/`), the astronomy, sky, sky-layout, sky-bodies, shadow,
   Earth & Moon, ISS (`sgp4.mjs`, `iss.mjs`, `isspasses.mjs`, `issorbit.mjs`), body-look, camera, pacing, clouds,
-  Sun-image, config, flight, place, city-search, settings-logic and info-line modules, the
+  detail-window, Sun-image, config, flight, place, city-search, settings-logic and info-line modules, the
   generated sky names (`contents/ui/SkyNames.qml`), the
   six data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
   `contents/data/sky-labels.mjs`, `contents/data/sky-tables.mjs`, `contents/data/moon-series.mjs`,
@@ -99,8 +99,8 @@ end even when another one fails; the gate then exits non-zero with
 with `gate: PASS (<seconds>s)`. An interrupt or termination of the gate stops every running step
 together with everything it started (X servers, test runners, the loopback server): each step runs
 in its own process group, and the gate signals the groups. On this project's 16-CPU development host,
-with other work running on it, the gate measured 392 s; the render step (e) takes nearly all of it, and
-steps (h) and (i) 194 s and 244 s.
+with other work running on it, the gate measured 464 s; the render step (e) takes nearly all of it, and
+steps (h) and (i) 193 s and 249 s.
 
 A single step runs alone with its own command in the dev shell (for (b) to (d), the commands in the
 list above); every step but (c), (f) and (g) needs `build/package` from `tools/build.sh` first:
@@ -142,7 +142,7 @@ use the refused port `http://127.0.0.1:9/…`, `tests/clouds/tst_isswallpaper.qm
 `EarthView`s that turn either on or are an ISS view have `issUrl` on the loopback server
 (`tests/clouds/tst_iss.qml`, cases of `tests/pacing/tst_iss.qml`) or on a refused loopback port, mostly with
 `issElementsOverride` in place of a request (`tests/render/tst_iss.qml`, `tests/render/tst_issviews.qml`,
-`tests/pacing/tst_issmarker.qml`, `tests/pacing/tst_iss.qml`).
+`tests/pacing/tst_issmarker.qml`, `tests/pacing/tst_iss.qml`, `tst_detailtiles.qml` in both directories).
 
 `nix flake check` runs the same `tools/verify.sh` in the Nix build sandbox (`checks.gate`, whose
 output holds the gate log) and also builds the package (`checks.package`). Unlike the dev shell
@@ -311,6 +311,15 @@ poles and at the levels' borders, no aliasing of city lights at 4K, and a map th
 ordinary picture. It chooses the maps with the view's `dayMap` and `nightMap`; a source ending in `.ktx` is a pyramid.
 Its reference cases, `maps-*`, render at 960×540 and 540×960. The assertions are listed in
 [renderer.md](renderer.md#render-tests).
+
+`tests/render/tst_detailtiles.qml` asserts the [detail window](renderer.md#the-detail-window). No tile is stored in the
+repository: `node tests/render/detail-fixtures.mjs <directory>` writes folders of 36 tiles of 264×264 texels in generated colours,
+encoded with `tools/bc1.mjs`, and base maps to go with them; every run writes the same bytes. The folders are `colours/` (one
+colour a tile), `grey/`, `pattern/`, `water/`, `land/`, `incomplete/`, `damaged/` and `sizes/` (one tile smaller than the others);
+the script's header describes them. The render test takes them from `build/render/fixtures/detail/`. Its views are 320×180
+and 180×320 pixels with `pixelWidth` and `pixelHeight` of a 4K screen, so they choose their window as one does, and a tile of
+264 texels is magnified there as a real one is at 4K. A JavaScript variable holding a value-type property such as
+`detailWindow` follows the property: copy it to compare it later.
 
 `tests/render/tst_skytextures.qml` checks that the shipped BC1 Milky
 Way map (`contents/textures/milkyway.ktx`) loads as a 4096×2048 image under the OpenGL RHI. A
@@ -520,8 +529,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   of `tst_aurora.qml`, and `aurora/aurora-grid-0.bmp` to `aurora-grid-6.bmp`, copies of the strong
   grid, `grid-a.bmp`, `grid-b.bmp` and `grid-empty.bmp`, each loaded by one case of `tst_aurora.qml`
   only, the mapping named in the script; and there `map1.jpg`, the live-cloud tests' stand-in map, for
-  `tst_iss.qml`, which also takes its body maps from `set-0/`). When `tests/pacing/tst_aurora.qml` or
-  `tests/pacing/tst_iss.qml` is among the files, it also unsets the proxy variables, starts the loopback server `tests/clouds/server.mjs` on 127.0.0.1
+  `tst_iss.qml`, which also takes its body maps from `set-0/`; `detail/`, the render tests' folders of detail tiles, and
+  `aurora/detail-removed/`, a copy of `detail/grey/`, for `tst_detailtiles.qml`). When `tests/pacing/tst_aurora.qml`,
+  `tests/pacing/tst_detailtiles.qml` or `tests/pacing/tst_iss.qml` is among the files, it also unsets the proxy variables, starts the loopback server `tests/clouds/server.mjs` on 127.0.0.1
   over `build/pacing/fixtures/aurora/` (its log in `build/pacing/server.log`), writes its address to
   `build/pacing/server.mjs` for the test to import, stops it on every exit path, prints
   `pacing-test: <n> aurora, <n> cloud-map and <n> orbit requests reached the loopback server` after the runs, and
@@ -631,6 +641,11 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   or hold its answer; the case without a server asks the refused port. Its live-cloud cases use the server too. Pausing
   an `EarthView` may itself draw one frame, also outside the ISS views, so a paused window starts after a drain that follows the
   pause. `cleanupTestCase` checks that every orbit and cloud-map request went to 127.0.0.1.
+- `tests/pacing/tst_detailtiles.qml` tests the detail tiles' redraws, their loading order and their folders
+  ([pacing.md](pacing.md#tests)). Its inputs are `detailTiles` and `detailTileBase` (a folder of
+  `build/pacing/fixtures/detail/`). It records the window's frames with a QML `Connections` made before the view exists, so
+  they are delivered in the order of the view's own. One case removes the folder in use: `POST /_remove/<folder>` has the
+  loopback server delete a folder of its fixture directory, by a plain name only.
 - `tests/pacing/tst_issmodel.qml` tests when the station's model draws a new pose and how many frames that costs
   ([pacing.md](pacing.md#tests)). The test needs a model whose updates it controls, so it puts an `IssModel` over an
   `EarthView`, sets its instant and calls its `update()` on `redrawScheduler`'s `frameRequested`. The view orbits at a speed that gives
@@ -656,8 +671,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `timeScale` (simulated seconds per real second) warps it: the pacing tests simulate minutes in
   seconds, and a render test pins an instant with `motion: "fixed"`, `timeScale: 0` and
   `clockStart`.
-- `pixelWidth`/`pixelHeight` override the size in device pixels used for pacing, so a small test
-  window paces like a large screen.
+- `pixelWidth`/`pixelHeight` override the size in device pixels used for pacing and for choosing the
+  detail window, so a small test window paces and chooses like a large screen.
 - `debugLogPeriodMs` shortens the frame counter's log period.
 - `nightSky` is set to `false` in every test that creates an `EarthView` (and `NightSky: false` in
   every `WallpaperView` configuration), so those views draw and pace as the globe alone; only the
@@ -695,9 +710,13 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tests/pacing/tst_bodies.qml`) and the live-cloud tests set them to fixtures; older harnesses that
   assign the Earth `Image`s' `source` directly keep working for the Earth, but a view whose sources
   were assigned that way no longer clears them on a body switch.
+- `detailTiles` (default `false`) and `detailTileBase` (default `""`, a directory URL ending in `/`) switch the
+  [detail tiles](renderer.md#the-detail-window) on and name their folder. Only `tst_detailtiles.qml` in `tests/render/` and
+  `tests/pacing/` sets them, to folders of generated tiles; `test_noDetailTiles` of `tst_wallpaperview.qml` asserts that the
+  wallpaper leaves both alone.
 - `body` (default `"earth"`) shows another body or the Sun; only the body tests, the Sun's tests
   (`tests/render/tst_sun.qml`, `tests/pacing/tst_sun.qml`) and the body and Sun cases of
-  `tst_wallpaperview.qml`, `tst_infoline.qml` and `tst_liveclouds.qml` set it, so no other helper pins
+  `tst_wallpaperview.qml`, `tst_infoline.qml`, `tst_liveclouds.qml` and `tst_detailtiles.qml` set it, so no other helper pins
   it.
 - `sunImage` (default `""`) gives the Sun's item a local picture of its disc, read and shown as the
   live image is, without any request ([renderer.md](renderer.md#the-sun)); the read-only
@@ -1358,6 +1377,13 @@ refused loopback port), after `issModel.shown`. Its picture is the 2048 texels w
 a one-level texture of the layer's size and two multisampled buffers, `glRenderbufferStorageMultisample` with
 `samples = 4` (`GL_RGBA8` and `GL_DEPTH24_STENCIL8`, both 4 bytes a sample); its mesh is in two `glBufferData` calls.
 What is freed is in `glDeleteTextures`, `glDeleteRenderbuffers` and `glDeleteBuffers`.
+
+For a [detail window](renderer.md#the-detail-window), generate a folder of 36 tiles in the real sizes, 3608×3608 for the day and
+2256×2256 for the night, in single colours under `.scratch/`: encode one 4×4 block a tile with `encodeBc1` of `tools/bc1.mjs`,
+repeat it and write the file with `ktx1` of `tools/sky/milkyway.mjs`, as `flatTile` in `tests/render/detail-fixtures.mjs` does. Set
+`detailTileBase` and `detailTiles` on the view and wait for `detailShown`. The tiles are `glCompressedTexImage2D` calls of those
+sizes. To replace a window without a flight, let the view orbit with `timeScale: 0` and set `clockStart`. Replaying the
+uploads and the deletes in their order gives the tiles held at every moment.
 
 ## The station's model
 

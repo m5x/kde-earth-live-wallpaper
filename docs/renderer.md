@@ -19,7 +19,9 @@ night side with the city lights, the atmospheric rim haze on the lit side, the
 During a solar eclipse the Moon's umbra and penumbra darken the surface and the cloud shell
 ([Solar eclipse](#solar-eclipse)); outside one a uniform flag skips the term. With the auroras on
 and a fresh forecast committed, NOAA's aurora forecast lights the night side around the geomagnetic
-poles ([Auroras](#auroras)); otherwise a uniform flag skips that term too. Where the cloud map comes from (live, bundled or none) is described in
+poles ([Auroras](#auroras)); otherwise a uniform flag skips that term too. With the detail tiles switched on and their
+folder given, close views draw the ground in view from tiles of full-resolution maps over the 8K maps
+([The detail window](#the-detail-window)); the wallpaper does not switch them on. Where the cloud map comes from (live, bundled or none) is described in
 [clouds.md](clouds.md). With another body shown instead of the Earth (the Moon or a planet,
 `EarthView.body`), `earth.frag`'s item is hidden and the body shader `shaders/body.frag` draws that
 body on its own item ([Other bodies](#other-bodies)).
@@ -43,6 +45,10 @@ body on its own item ([Other bodies](#other-bodies)).
   grid `Image`s, `"auroraImageA"` and `"auroraImageB"` (`mipmap: false`, `asynchronous: true`,
   `cache: false`), outside the window until one is committed, and the never-loaded `"auroraImageNone"`: the
   committed grid picture, or that one while none is committed, is the aurora sampler's source;
+- `DetailTiles { objectName: "detailTiles" }` ([The detail window](#the-detail-window)), with eight invisible tile
+  `Image`s, `"detailDay0"` to `"detailDay3"` and `"detailNight0"` to `"detailNight3"` (`mipmap: false`,
+  `asynchronous: true`, `cache: false`), outside the window until an update shows them, and the never-loaded
+  `"detailTileNone"`, the source of every tile sampler without a tile;
 - `ShaderEffect { objectName: "earthEffect" }` with `blending: false`, which draws the globe, its
   clouds, the atmosphere glow and the [auroras](#auroras);
 - two invisible `Image`s for [another body](#other-bodies), `"bodyMapImage"` (`mipmap: true`) and
@@ -361,6 +367,11 @@ pyramid; each texture uses its own size for its texel-space footprint, level of 
   edge, the ±180° meridian, it fetches the last and the first column and mixes them as the GPU mixes neighbouring
   columns, so the map continues across the meridian without a step.
 
+- **Detail tiles** (`sampleTile()`, inside a [detail window](#the-detail-window)): the same footprint and taps, one
+  fetch a tap at the tile's only level. All taps of a pixel read the tile that holds the pixel: up to 2 texels per pixel
+  after the taps, where a tile has a weight, the outermost tap and its bilinear neighbours reach less than 3.5 texels
+  past the tile, into its gutter (past a night tile's gutter of 3 texels its last one repeats).
+
 The `Image`s of the normal-specular map and of the cloud maps provide a full mip chain to the `ShaderEffect`
 (`mipmap: true`); Qt generates it on the upload.
 
@@ -396,7 +407,16 @@ pixels for the day map, computed from the shader's footprint at 3840×2160 and, 
 | Close-up | 1.86 (2.08) | 2.85 (2.73) |
 | Horizon | 1.81 (1.74) | 1.95 (1.79) |
 
-The table is also the work with the cloud mode `off` (`cloudsOn` 0: no cloud sample anywhere). The
+Inside a [detail window](#the-detail-window) a pixel samples the tile alone where its weight is 1, the 8K map alone where
+it is 0 and both in between, for the day and for the night map by the weight of each. A tile takes `n` calls. Averages for
+the day map, computed in the same way with NASA's tile sizes, and the share of the globe's pixels in each case:
+
+| View | `textureLod` calls | Tile only | Both | 8K map only |
+|---|---|---|---|---|
+| Close-up | 3.28 (3.09) | 11 % (48 %) | 21 % (17 %) | 68 % (34 %) |
+| Horizon | 2.28 (1.94) | 80 % (92 %) | 13 % (6 %) | 7 % (3 %) |
+
+The table of regions is also the work with the cloud mode `off` (`cloudsOn` 0: no cloud sample anywhere). The
 [solar eclipse](#solar-eclipse) term samples no texture, during an eclipse or outside one. The
 [aurora](#auroras) term, with `auroraOn` 1, adds to every region whose ray meets the aurora shell
 (globe, limb and glow-only pixels): no fetch on the day side (`sP ≥ 0.06`) and outside the cap, one
@@ -508,6 +528,8 @@ the horizon); the twilight tint peaks at the terminator. The night side keeps 1.
 
 - **Relief** bends only the lighting normal `lit`; `sunN`, the transition, the glint and the haze use
   the geometric `N`, as upstream does.
+- **Detail tiles** change `dayLinear`, `night`, the relief's 0.35 and `ocean` inside a
+  [detail window](#the-detail-window); nothing else.
 - **Ocean glint:** a Blinn-Phong highlight with exponent 60, only where the ocean mask is set, fading
   out with `dayAmt`.
 - **City lights:** the night map also holds faint terrain; the threshold on its weighted brightness
@@ -520,6 +542,85 @@ the horizon); the twilight tint peaks at the terminator. The night side keeps 1.
   `v` offset changes sign and points the same way on the globe.
 - **Clouds over the glint and the lights:** the glint vanishes under full cover (`1 − cloud`), the
   lights keep a quarter (`1 − 0.75 · cloud`), before the [cloud shell](#clouds) covers both.
+
+## The detail window
+
+With `EarthView.detailTiles` on and `detailTileBase` naming a folder of tiles, a close view of the Earth draws the ground
+in view from NASA's full-resolution day and night maps, cut into tiles, over the 8K maps. Both inputs are off by default and
+the wallpaper leaves them so. The 2×2 tiles drawn are the detail window. `package/contents/ui/detail.mjs` decides which
+window belongs to a view, `DetailTiles.qml` loads and holds it, `shaders/earth.frag` samples it. When it loads and what
+that costs is in [pacing.md](pacing.md#the-detail-window).
+
+**The tiles.** 6 columns × 3 rows of 60° × 60°. Column 0 begins at 180° W and the columns count eastward, row 0 begins at
+90° N and the rows count southward. A folder holds 36 files, directly in it and with these names:
+
+| File | Tile | Format | Side | Gutter |
+|---|---|---|---|---|
+| `day-<column>-<row>.ktx` | the day map | sRGB BC1 (`GL_COMPRESSED_SRGB_S3TC_DXT1_EXT`, 0x8C4C) | 3608 texels | 4 texels |
+| `night-<column>-<row>.ktx` | the night map in linear light | BC1 (`GL_COMPRESSED_RGB_S3TC_DXT1_EXT`, 0x83F0) | 2256 texels | 3 texels |
+
+Each is a square KTX 1.1 file with one level, north on top. The gutter around a tile holds the neighbouring tiles' texels: it
+wraps at ±180° and repeats the edge row at the poles, so the bilinear filter and the taps never need a second tile. The
+renderer takes the side from the file (all day tiles of a window alike, and all night tiles) and the gutter from
+`DAY_GUTTER` and `NIGHT_GUTTER`, so the tests use tiles of 264 texels.
+
+**When a window is shown** (`windowWanted()`): the tiles are switched on and have a folder, the Earth is drawn and its maps
+are held, the view is neither Earth & Moon nor an ISS view, the zoom of the target camera is above 1.5 (`CLOSE_ZOOM`, as for
+the live clouds), and the motion is not an orbit faster than 1 °/s in either direction (`MAX_ORBIT_SPEED`).
+
+**Which window** (`detailTarget()`, `windowFor()`):
+
+- The centre is the mean direction of the ground hit by a grid of 9×9 rays over the frame, each point weighted by how
+  large it is drawn: screen pixels per texel of the 8K maps, at most 4, less 0.5, so ground with 2 texels or more a pixel
+  counts nothing. Without such ground it is the place below the camera. In Horizon it therefore lies ahead of the camera. The
+  size is `pixelWidth` × `pixelHeight`, in device pixels.
+- A window belongs to the centre nearest to it. The window shown stays until the centre is more than 8° beyond the midline
+  to the next one, 38° from its own centre in longitude and 8° beyond the equator in latitude, so a centre that swings over a
+  midline replaces nothing.
+- The columns wrap at ±180°. There are two rows of windows, 90° N to 30° S and 30° N to 90° S, so a window never leaves the
+  map and a place near a pole has one stable window.
+
+**Weights.** The tile replaces the 8K map by the product of two weights:
+
+- the window's: a `smoothstep` over 0.08 tile, 4.8°, inside each of its edges, and no ramp towards a pole, where the map ends;
+- the resolution's: `1 − smoothstep(0.25, 1, log2 t)` with `t` the tile's texels per pixel after the footprint's taps: 1 up to
+  2^0.25 texels, 0 from 2 texels on, because the tiles have no smaller levels and would alias. The day and the night tiles
+  each have their own.
+
+With `w` the day map's weight, the coarse relief under the tiles is `0.35 · (1 − 0.85 w)`, because the map shows the terrain
+itself, and the ocean mask is mixed by `w` with one from the tile's colour `c` in linear light, `smoothstep(0.02, 0.07, c.b −
+c.r) · (1 − smoothstep(0.3, 0.5, dot(c, (0.3, 0.5, 0.2))))`. Both rules are upstream's.
+
+**Uniforms.** `detailWindow` is the west column, the width in columns, the north row and 1, or 0 without a window; the width is
+1 while only the column is drawn that the last window and the coming one share. `detailTile` is the side without the gutter
+and the gutter, for the day and the night tiles. A tile's sampler is `(column mod 2) + 2 (row mod 2)`, so it keeps its sampler
+in every window it belongs to. With `detailWindow.w` 0 the shader reads no tile and its result is the one without tiles.
+
+**Coverage.** The share of the pixels that magnify the 8K map which the window covers, over 168 places at seven latitudes
+from 60° S to 65° N (3840×2160 and, in brackets, 2160×3840):
+
+| View | Mean | Worst place |
+|---|---|---|
+| Close-up | 88 % (95 %) | 27 % (66 %) |
+| Horizon | 100 % (100 %) | 95 % (99 %) |
+| Pitch 0, zoom 1.51 | 90 % (93 %) | 74 % (78 %) |
+| Pitch 0, zoom 4 | 100 % (100 %) | 100 % (100 %) |
+
+The low values are Close-up at high latitudes, where the view spans more longitude than two tiles: in landscape 97 to 100 %
+from 60° S to 35° N, 92 % at 50° N and 34 % at 65° N. The rest shows the 8K maps.
+
+**The folder.** `DetailFolder.qml` lists the folder once before the files of each window are requested and is destroyed with
+its answer, so nothing watches the folder. It is the only user of the QML module `Qt.labs.folderlistmodel` and is created
+dynamically: where the module is missing, the view logs one warning and shows the 8K maps.
+
+| Folder | Picture | Log | Afterwards |
+|---|---|---|---|
+| none given, or it does not exist | 8K maps | nothing | not asked again until `detailTiles` or `detailTileBase` changes or the view is created anew |
+| some of the 36 files are missing | 8K maps, no file requested | one warning with the number found | the same |
+| all are there, but one of the window cannot be read or has another size | 8K maps; the other loads are given up | one warning, and Qt's own lines about a file it cannot read | the same |
+| removed after a window was loaded | the window stays, the next one falls back to the 8K maps | nothing | the same |
+
+Until every tile of a window is loaded, the 8K maps show in its place, so there is never a gap.
 
 ## Solar eclipse
 
@@ -1647,8 +1748,10 @@ output, returns 0 and reads only the aurora sampler.
 ## Shader variants
 
 `shaders/earth.frag` is one shader: the [solar eclipse](#solar-eclipse) is switched by the uniform
-`eclipseOn` and the [auroras](#auroras) by the uniform `auroraOn`, not by compiled variants, so no
-pipeline is compiled when an eclipse starts or ends or a forecast is shown or removed.
+`eclipseOn`, the [auroras](#auroras) by the uniform `auroraOn` and the [detail window](#the-detail-window) by
+`detailWindow.w`, not by compiled variants, so no pipeline is compiled when an eclipse starts or ends, a forecast is shown or
+removed or a window appears. It has 13 samplers: five maps and eight tiles. OpenGL 3.0 and later, OpenGL ES 3.0 and Vulkan
+guarantee at least 16 per fragment stage; OpenGL ES 2.0 guarantees only 8, so a context of that version may not run it.
 
 `shaders/body.frag`, next to it, is the body shader: it draws [the Moon of the night
 sky](#the-moon-and-the-planets), [the Earth & Moon view's Moon](#the-earth--moon-views-moon) and
@@ -1794,6 +1897,20 @@ two maps is one `glCompressedTexImage2D` of 8192×6144 pixels and 25165824 bytes
 is to be measured with
 [hardware-checklist.md section 37](hardware-checklist.md#37-8k-maps-gpu-memory).
 
+A [detail window](#the-detail-window) adds, while it is shown, eight compressed textures of one level:
+
+| Texture | Pixels | Format, levels | Bytes |
+|---|---|---|---|
+| Day tile | 3608×3608 | sRGB BC1, 1 level | 6508832 (6.5 MB) |
+| Night tile | 2256×2256 | BC1, 1 level | 2544768 (2.5 MB) |
+| A window, four of each, per screen | | | 36214400 (34.5 MiB, 36.2 MB) |
+
+Measured with apitrace traces of Horizon on llvmpipe at 3840×2160 and 2160×3840, with generated tiles of these sizes: the eight
+textures are `glCompressedTexImage2D` uploads of the sizes above, and none enters an atlas. Replacing a window by one column,
+by one without a common tile, and leaving a close view and entering it again before a frame was drawn: the frame that uploads the new
+tiles begins by deleting the old ones, so the tiles held never exceed one window. Tiles that are wanted no more are deleted with the
+frame after the update that releases them.
+
 The night sky adds, while it is on, the star table (loaded without mipmaps) and the two star meshes,
 and, once the view has been dark, the Milky Way map. A `GridMesh` of resolution `(w, h)` holds
 `(w + 1)(h + 1)` vertices of 16 bytes (position and texture coordinate, two floats each) and
@@ -1831,23 +1948,20 @@ the frame, the night sky is switched off or another body is shown; its map stays
 apitrace trace on llvmpipe shows the night sky's Moon uploading its dummy texture with its first frame
 and keeping it in the Earth & Moon view (below).
 
-The Earth's `ShaderEffect` (`earthEffect`) has two samplers that can be without a texture: the cloud
-sampler, bound to a cloud `Image` without a source in the cloud mode `off`, and the aurora sampler,
+The Earth's `ShaderEffect` (`earthEffect`) has ten samplers that can be without a texture: the cloud
+sampler, bound to a cloud `Image` without a source in the cloud mode `off`, the aurora sampler,
 bound to the never-loaded `auroraImageNone` while no aurora grid is committed (always with the
-auroras off, [Auroras](#auroras)). Qt gives both the material's one 128×128 dummy texture, one level
-of RGBA8, 65536 bytes (0.07 MB). Measured with apitrace traces of a 3840×2160 Whole Earth view on
+auroras off, [Auroras](#auroras)), and the eight tile samplers, bound to the never-loaded `detailTileNone` while no
+[detail window](#the-detail-window) is shown (always in the wallpaper). Qt gives all of them the material's one 128×128
+dummy texture, one level of RGBA8, 65536 bytes (0.07 MB). Measured with apitrace traces of 3840×2160 views on
 llvmpipe: with the auroras off, in the cloud mode `off` the view uploads the three maps and one
-128×128 texture with its first globe frame, shared by both samplers, and in `bundled` the three maps,
-the cloud map and one 128×128 texture; in `bundled` with a grid committed by the first globe frame it
-uploads no 128×128 texture. The Earth's dummy texture is created with the first frame that draws the
-Earth without a cloud map or without a committed grid and, computed from the sources above, kept
-until the Earth's item has an empty rectangle or the view is destroyed. Measured, the traces keep it
+128×128 texture with its first globe frame, in `bundled` the three maps, the cloud map and one 128×128 texture, and in
+`bundled` with a grid committed by the first globe frame the grid too and still one 128×128 texture. The Earth's dummy
+texture is therefore created with the first frame that draws the Earth without a detail window and, computed from the
+sources above, kept until the Earth's item has an empty rectangle or the view is destroyed. Measured, the traces keep it
 after a change from `off` to `bundled`, after a change from `bundled` to `off` and back, while Mars
-and then the Sun are shown after the Earth was drawn with `off`, and after a grid is committed; a
-grid released by switching the auroras off creates it with the next frame. With the auroras off,
-without a network and until the first forecast is committed, the Earth is drawn without a grid, so a
-view that has drawn the Earth holds it unless a grid and a cloud map were both there for its first globe
-frame. Once the view holds the Earth's
+and then the Sun are shown after the Earth was drawn with `off`, after a grid is committed and while a detail window is
+shown. In the wallpaper every view that has drawn the Earth holds it. Once the view holds the Earth's
 dummy texture, every total below that holds a cloud map, and every total of another body and of the
 Sun, is 65536 bytes (0.07 MB) higher. The dummy textures of the other bodies' and of the Sun's `ShaderEffect` are likewise kept
 after their body is left (below): once the view has drawn a body without rings, and once it has
@@ -2081,6 +2195,19 @@ same. With the station off nothing of this is allocated. The totals per screen w
 The largest total of the close views is within the 155 MB budget by 39.2 MB, the views up to zoom 1.5
 within the 125 MB budget by 42.7 MB and Earth & Moon by 42.6 MB. The cloud swap peaks above are 0.02 MB higher.
 
+With a [detail window](#the-detail-window) shown, which only close views have, 36214400 bytes more:
+
+| Case, close views | Without a window | With a window | Against 155 MB |
+|---|---|---|---|
+| Largest total | 115839806 | 152054206 (152.1 MB) | within by 2.9 MB |
+| From an aurora commit to the next frame | 116151102 | 152365502 (152.4 MB) | within by 2.6 MB |
+| Cloud swap, 2048×1024 to 4096×2048 (everything held, without the station) | 127004444 | 163218844 (163.2 MB) | above by 8.2 MB |
+| Cloud swap, 4096×2048 to 4096×2048 (the same) | 160558876 | 196773276 (196.8 MB) | above by 41.8 MB |
+
+A window replaced adds nothing to these, because the old tiles go before the new ones come. The two swaps last from the frame that
+uploads the new cloud map to the next one. The larger one is the peak that [decisions.md](decisions.md#8kultra-detail) names as
+the one that may lie above the budget.
+
 Traced on llvmpipe in one view at 3840×2160 and at 2160×3840 that went through Whole Earth, Earth & Moon, Close-up
 and both ISS views with everything switched on: the textures it held in each are the ones of these tables, and their
 sizes, with this section's figures for the meshes, for the glyphs and for the textures the traced path did not hold,
@@ -2149,7 +2276,7 @@ therefore have a side of at least 2048 pixels, half of a 4K window's atlas:
 | Mesh of the station's model | 2048×64 | 170 triangles a row, zero texels after them |
 | Moon map | 2048×256 | the map's halves side by side ([The Moon and the planets](#the-moon-and-the-planets)) |
 | SDO picture | 1024×2048 | empty rows below the picture ([sun-image.md](sun-image.md#the-texture)); a progressive JPEG or one with restart markers stays 1024×1024 and would enter the atlas |
-| The Earth's day and night maps, the Milky Way map | 8192×6144, 4096×2048 | compressed textures, which Qt keeps out of the atlas |
+| The Earth's day and night maps, their detail tiles, the Milky Way map | 8192×6144, 3608×3608 and 2256×2256, 4096×2048 | compressed textures, which Qt keeps out of the atlas |
 | All other maps | 2048 to 4096 wide | their own size |
 
 Measured with apitrace traces on llvmpipe ([development.md](development.md#texture-census)), at 3840×2160,
@@ -2171,7 +2298,8 @@ process for all views that show the same version. For a KTX file it keeps the fi
 as qtbase's KTX reader read them (`QKtxHandler::read`, `src/gui/util/qktxhandler.cpp`, held by
 qtdeclarative's `QSGCompressedTextureFactory`): 25165892 bytes (24.0 MiB) each for the day and the night map, 4194372
 bytes (4.0 MiB) for the Milky Way map, once per process. For the Moon map it keeps the decoded colour JPEG as a 32-bit image: 2048 × 256 × 4 = 2097152
-bytes (2.0 MiB) once per process.
+bytes (2.0 MiB) once per process. A [detail window](#the-detail-window)'s tiles load without that cache: each view that shows
+one keeps the bytes of its own eight files, 36214944 bytes (34.5 MiB), and frees them with the tiles.
 
 `tools/build-earth-maps.sh` produces `day.ktx` and `night-linear.ktx` from NASA's two files, pinned by URL and SHA-256,
 with the encoder `tools/bc1.mjs`; every run gives the same bytes ([development.md](development.md#textures)):
@@ -2340,6 +2468,29 @@ shading is affine in the map's light raised to 1.12:
 - **Reference cases** at 960×540 and 540×960, where the 8192-texel maps show: `maps-close-up-day` (Close-up,
   2026-06-21 11:00, lat 25, lon 13), `maps-horizon-day` (Horizon, same instant, lat 36, lon 13), `maps-side-view-day`
   (Side View, same instant, lat 42, lon 13) and `maps-close-up-night` (Close-up, 2026-12-21 23:00, lat 25, lon 9).
+
+`tests/render/tst_detailtiles.qml` holds [the detail window](#the-detail-window) to its rules, at 320×180 and 180×320 with
+`pixelWidth` and `pixelHeight` of a 4K screen and on generated tiles of 264×264 texels
+([development.md](development.md#headless-rendering)). It computes the place and the texels per pixel of every pixel from
+`camera.mjs` and turns light into pixels as `tst_pyramid.qml` does:
+
+- **Placement**, by day and at night, in Horizon over Europe, on both sides of ±180° and at both poles and from above at a
+  window's side: the window is the expected one, every pixel at full weight shows its own tile's colour (at most 3 of 255 off;
+  1.0 measured) and every pixel outside the window is exactly the base picture's.
+- **Scale and gutters:** tiles and a base map of one pattern differ by no more than BC1 does (at most 8 of 255 by day and 14 at
+  night, root-mean-square 2.5 and 4), over four tiles' corner, at ±180°, beside the south pole and in Horizon; a gutter taken
+  one texel too small fails.
+- **Edges:** with one grey for tiles and base map no pixel changes by more than 2 of 255.
+- **Weights:** the share of the tile along each open edge, none towards a pole, and by the texels per pixel, each pixel within
+  4 of 255 of the formula.
+- **Relief and ocean:** with a steep normal map 15 % of the relief is left under the tiles; a water-coloured tile glints where
+  the mask says land, a land-coloured one does not where it says sea.
+- **Folders:** a missing one, one without a file, one with a damaged and one with a smaller tile leave the picture without
+  tiles, with no warning for the first and one of ours for each other.
+- **Elsewhere** no file is requested and the picture is the one without tiles: zoom 1.5, Mars, the Sun, Earth & Moon and both ISS
+  views.
+- **Reference cases** at 960×540 and 540×960 over the shipped maps: `detail-horizon` (one colour a tile, Horizon, 2026-06-21
+  11:00, lat 58, lon 24) and `detail-dateline` (the pattern, Close-up, 2026-03-20 06:00, lat 25, lon 179).
 
 Cloud assertions use the bundled mode with fixture cloud maps (`clouds-none.png`, `clouds-full.png`,
 `clouds-patch.png`), the grey day map and the flat normal-specular map; expected values are derived

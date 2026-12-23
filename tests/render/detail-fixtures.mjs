@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MIT
+// Writes the fixture folders of the detail-window tests (tests/render/tst_detailtiles.qml and
+// tests/pacing/tst_detailtiles.qml): generated colours, no NASA data. Each folder is laid out as a real
+// one (package/contents/ui/detail.mjs; docs/renderer.md "The detail window"): 18 day tiles in sRGB BC1 and 18
+// night tiles in linear BC1, all of 264×264 texels, gutters of 4 and 3 texels included, encoded with the
+// shipped maps' own tool (tools/bc1.mjs):
+// - colours/: one colour a tile. Day: red 255 or 132 and green 0, 130 or 255 by the column, blue 0, 66 or 132
+//   by the row; night (linear light): red 99 or 132, green 65, 97 or 130, blue 0, 66 or 132. No day colour
+//   is one that the shader takes for water, and every night colour passes the city lights' threshold;
+// - grey/: day tiles of 132,130,132, night black; with base-grey.png, a base map of the same grey;
+// - pattern/: one smooth pattern of longitude and latitude over all tiles, the gutters holding the
+//   neighbours' texels, wrapped at ±180° and repeating the edge row at the poles; with pattern-day.png and
+//   pattern-night.png, base maps of the same pattern;
+// - water/ and land/: day tiles of a colour the shader takes for water and of one it takes for land, night
+//   black; with base-water.png and base-land.png of the same colours;
+// - tilted.png: a normal-specular map with one steep slope everywhere and no ocean;
+// - incomplete/: colours/ without night-0-2.ktx;
+// - damaged/: colours/ with day-4-0.ktx cut off after 1000 bytes;
+// - sizes/: colours/ with a night-4-0.ktx of 260×260 texels.
+// BC1 holds every one of the single colours exactly. Deterministic: every run writes the same bytes.
+//
+// Usage: node tests/render/detail-fixtures.mjs <out-dir>
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { COLUMNS, DAY_GUTTER, NIGHT_GUTTER, ROWS, TILE_DEG, folderFiles, tileFile } from "../../package/contents/ui/detail.mjs";
+import { GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, GL_RGB, encodeBc1 } from "../../tools/bc1.mjs";
+import { ktx1 } from "../../tools/sky/milkyway.mjs";
+
+const SIDE = 264;
+const FORMAT = { day: GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, night: GL_COMPRESSED_RGB_S3TC_DXT1_EXT };
+const GUTTER = { day: DAY_GUTTER, night: NIGHT_GUTTER };
+
+const outDir = process.argv[2];
+if (!outDir) {
+    console.error("usage: node tests/render/detail-fixtures.mjs <out-dir>");
+    process.exit(2);
+}
+
+// A tile of one colour: one encoded block, repeated.
+function flatTile(map, colour, side = SIDE) {
+    const block = encodeBc1(Buffer.concat(Array(16).fill(Buffer.from(colour))), 4, 4);
+    return ktx1(side, side, FORMAT[map], GL_RGB, Buffer.alloc(side * side / 2, block));
+}
+
+function writeFolder(name, tile) {
+    mkdirSync(join(outDir, name), { recursive: true });
+    for (const map of ["day", "night"])
+        for (let row = 0; row < ROWS; row++)
+            for (let col = 0; col < COLUMNS; col++)
+                writeFileSync(join(outDir, name, tileFile(map, col, row)), tile(map, col, row));
+}
+
+function writePicture(name, width, height, colour) {
+    const px = Buffer.alloc(width * height * 3);
+    for (let y = 0; y < height; y++)
+        for (let x = 0; x < width; x++)
+            px.set(colour(x, y), (y * width + x) * 3);
+    execFileSync("magick", ["-size", `${width}x${height}`, "-depth", "8", "rgb:-", "-define", "png:exclude-chunks=all",
+        "PNG24:" + join(outDir, name)], { input: px });
+}
+
+mkdirSync(outDir, { recursive: true });
+
+// A normal-specular map whose normal leans to the east as far as the map can say, without ocean.
+writePicture("tilted.png", 64, 32, () => [255, 128, 0]);
+
+const flat = (day, night) => (map) => flatTile(map, map === "day" ? day : night);
+const BLACK = [0, 0, 0], GREY = [132, 130, 132], WATER = [0, 65, 132], LAND = [132, 130, 66];
+const BLUES = [0, 66, 132];
+
+writeFolder("colours", (map, col, row) => flatTile(map, map === "day"
+    ? [[255, 132][col % 2], [0, 130, 255][col >> 1], BLUES[row]]
+    : [[99, 132][col % 2], [65, 97, 130][col >> 1], BLUES[row]]));
+
+writeFolder("grey", flat(GREY, BLACK));
+writePicture("base-grey.png", 64, 32, () => GREY);
+writeFolder("water", flat(WATER, BLACK));
+writePicture("base-water.png", 64, 32, () => WATER);
+writeFolder("land", flat(LAND, BLACK));
+writePicture("base-land.png", 64, 32, () => LAND);
+
+// The pattern at a longitude and latitude in degrees: 18 waves round a circle of latitude and, over them, as
+// many from pole to pole and on. Its colours lie on one line, so that BC1 can follow it. The night map's values
+// keep every city light above the shader's threshold and below full brightness.
+function pattern(map, lon, lat) {
+    const wave = (Math.sin(lon * 18 * Math.PI / 180) + Math.sin(lat * 18 * Math.PI / 180)) / 2;
+    return (map === "day" ? [140 + 100 * wave, 140 + 100 * wave, 40] : [78 + 46 * wave, 78 + 46 * wave, 58]).map(Math.round);
+}
+
+writeFolder("pattern", (map, col, row) => {
+    const gutter = GUTTER[map], core = SIDE - 2 * gutter, step = TILE_DEG / core;
+    const px = Buffer.alloc(SIDE * SIDE * 3);
+    for (let y = 0; y < SIDE; y++) {
+        const south = Math.max(0, Math.min(ROWS * core - 1, row * core + y - gutter));
+        for (let x = 0; x < SIDE; x++) {
+            const east = (col * core + x - gutter + COLUMNS * core) % (COLUMNS * core);
+            px.set(pattern(map, (east + 0.5) * step - 180, 90 - (south + 0.5) * step), (y * SIDE + x) * 3);
+        }
+    }
+    return ktx1(SIDE, SIDE, FORMAT[map], GL_RGB, encodeBc1(px, SIDE, SIDE));
+});
+for (const map of ["day", "night"]) {
+    const width = COLUMNS * (SIDE - 2 * GUTTER.day);
+    writePicture(`pattern-${map}.png`, width, width / 2, (x, y) => pattern(map, (x + 0.5) * 360 / width - 180, 90 - (y + 0.5) * 360 / width));
+}
+
+for (const name of ["incomplete", "damaged", "sizes"]) {
+    mkdirSync(join(outDir, name), { recursive: true });
+    for (const file of folderFiles())
+        copyFileSync(join(outDir, "colours", file), join(outDir, name, file));
+}
+rmSync(join(outDir, "incomplete", tileFile("night", 0, 2)));
+truncateSync(join(outDir, "damaged", tileFile("day", 4, 0)), 1000);
+writeFileSync(join(outDir, "sizes", tileFile("night", 4, 0)), flatTile("night", [99, 130, 0], 260));

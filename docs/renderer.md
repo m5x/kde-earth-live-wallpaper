@@ -590,8 +590,37 @@ the live clouds), and the motion is not an orbit faster than 1 °/s in either di
   each have their own.
 
 With `w` the day map's weight, the coarse relief under the tiles is `0.35 · (1 − 0.85 w)`, because the map shows the terrain
-itself, and the ocean mask is mixed by `w` with one from the tile's colour `c` in linear light, `smoothstep(0.02, 0.07, c.b −
-c.r) · (1 − smoothstep(0.3, 0.5, dot(c, (0.3, 0.5, 0.2))))`. Both rules are upstream's.
+itself. That rule is upstream's. The ocean mask `m` of the normal-specular map is mixed by `w` with one from the tile's
+colour `c` in linear light (`waterOfColour()`):
+
+```
+hue   = (c.b − c.r + 0.006 m) / (c.b + c.r + 0.006)
+water = smoothstep(0.4, 0.7, hue) · (1 − smoothstep(0.3, 0.5, dot(c, (0.3, 0.5, 0.2))))
+```
+
+- **The hue is a ratio,** because deep ocean is almost black in NASA's day map, yet much bluer than dark land. Upstream's rule,
+  `smoothstep(0.02, 0.07, c.b − c.r)` in its place, asks for an amount of blue that deep ocean does not have. From 0.4 on,
+  bluish snow in shade is no water.
+- **The mask decides only where the tile is almost black,** where `c.b + c.r` is not much above 0.006, for example on
+  Lake Victoria. Elsewhere the tile's colour does, so a coast is as sharp as the tile draws it, and an island that the
+  mask lacks, such as Hawaii, does not glint.
+- **The brightness** keeps ice out. The mask calls the Ross and Ronne ice shelves sea, so they glint on the 8K maps, but not
+  under the tiles.
+
+Over the real day tiles, weighted by area, the mean of `water` is 0.9993 on the ocean (mask above 0.99, brightness below 0.3, up to
+66° latitude), with 0.07 % of that area below one half, and 0.0001 on land (mask below 0.01). Upstream's rule gives
+0.289, 71.9 % and 0.0093. Means over boxes of 1° × 1°, with that of the mask:
+
+| Place | Tiles | Mask |
+|---|---|---|
+| Lake Victoria | 1.00 | 1.00 |
+| Lake Superior | 0.96 | 0.97 |
+| Lake Erie | 0.77 | 0.80 |
+| Great Slave Lake, whose picture is dark green | 0.36 | 0.92 |
+| Río de la Plata, whose water is brown | 0.03 | 0.77 |
+
+Along steep coasts, as on the south coast of Cuba, one or two texels that the tile draws black or dark green stay without a
+glint, and a few beside them with little blue glint weaker.
 
 **Uniforms.** `detailWindow` is the west column, the width in columns, the north row and 1, or 0 without a window; the width is
 1 while only the column is drawn that the last window and the coming one share. `detailTile` is the side without the gutter
@@ -674,7 +703,7 @@ eclipseCloud = 1 − 0.985 · hidden                             // at the cloud
 4. Outside an eclipse each term costs one uniform comparison and branch. During an eclipse, outside
 the penumbra the pre-test stops each term after 10 operations and 3 calls; inside the penumbra a
 globe pixel with the cloud shell does 68 operations and 25 calls for both terms. No texture is
-sampled. The compiled `earth.frag.qsb` is 21615 bytes.
+sampled. The compiled `earth.frag.qsb` is 28803 bytes.
 
 ## Auroras
 
@@ -787,8 +816,8 @@ agree. Fetches per item pixel = (one-fetch pixels + 3 × pattern pixels) / item 
 The worst case is Horizon looking at the lit oval: 2.2 fetches per item pixel and the pattern on up
 to 2.8 million pixels; from Tromsø, inside the strong oval's polar cap, the view looks into the cap,
 where the grid is below the floor, so every night-side pixel takes its one fetch and none the
-pattern. The compiled `earth.frag.qsb` is 21615 bytes, 15724 bytes measured the same way without
-the term.
+pattern. The compiled `earth.frag.qsb` is 28803 bytes, 23365 bytes compiled the same way without
+the term's functions and calls.
 
 ## Lunar eclipse
 
@@ -2485,8 +2514,14 @@ shading is affine in the map's light raised to 1.12:
 - **Edges:** with one grey for tiles and base map no pixel changes by more than 2 of 255.
 - **Weights:** the share of the tile along each open edge, none towards a pole, and by the texels per pixel, each pixel within
   4 of 255 of the formula.
-- **Relief and ocean:** with a steep normal map 15 % of the relief is left under the tiles; a water-coloured tile glints where
-  the mask says land, a land-coloured one does not where it says sea.
+- **Relief:** with a steep normal map 15 % of the relief is left under the tiles.
+- **Water:** under the Sun, tiles of one colour give the pixel of a base map of that colour with a mask of sea or of land,
+  within 2 of 255. Clear blue water glints also where the mask says land, deep ocean and a colour that is almost black where it
+  says sea. The almost black one over land, and bright land, forest, bluish snow in shade and ice over sea do not.
+- **Coast:** where the tiles' and the mask's coast coincide, the sea glints in full and the land not at all to within two of
+  the tiles' texels (at most 3 of 255 off; 1 measured), while the mask alone fades by up to 44 of 255 beside it.
+- **Glint at the window's edge:** over deep ocean the glint across the east and west edges, also near ±180°, is that of the base
+  picture within 2 of 255.
 - **Folders:** a missing one, one without a file, one with a damaged and one with a smaller tile leave the picture without
   tiles, with no warning for the first and one of ours for each other.
 - **Elsewhere** no file is requested and the picture is the one without tiles: zoom 1.5, Mars, the Sun, Earth & Moon and both ISS

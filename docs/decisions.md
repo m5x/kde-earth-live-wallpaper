@@ -398,9 +398,11 @@ The decisions of the 8K/Ultra detail milestone. Upstream is Earth Now.
 - **Detail window:** the 2×2 tiles around the ground in view, by day and by night, while the target zoom is above 1.5.
   Its centre is the weighted mean of the ground in view, from a grid of 9×9 rays; the window moves when the centre
   is more than 8° beyond the midline of the next one. It blends into the 8K maps over 4.8° at its edge, has full weight up to
-  2^0.25 texels a pixel and none from 2 texels on. Under the tiles the relief is reduced by 85 % and the ocean mask comes
-  from the map's colour, as upstream's. The rows stay on the map at the poles, the columns wrap at ±180°. A
-  camera flight loads only the window it ends on.
+  2^0.25 texels a pixel and none from 2 texels on. Under the tiles the relief is reduced by 85 %. The rows stay on
+  the map at the poles, the columns wrap at ±180°. A camera flight loads only the window it ends on.
+- **Water under the tiles:** the tile's hue, blue against red, decides what is water and mirrors the Sun, and the shipped
+  ocean mask only where the tile is almost black. Upstream's rule asks for an amount of blue, which NASA's deep ocean
+  is too dark to have.
 - **Replacing a window:** the redraw that notices the move releases the old tiles and shows the 8K maps there; one
   further redraw shows the new tiles once they are loaded. Nothing is drawn while paused.
 - **Tiles while orbiting:** only while the orbit speed is at most 1° a second. The other motions have no limit.

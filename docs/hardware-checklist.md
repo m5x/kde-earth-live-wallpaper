@@ -1007,8 +1007,9 @@ off (**Apply** after each change). The 8K maps on their own are checked in
 2. **By night,** the same views over Europe, India and the eastern United States: the lights of towns and roads are finer,
    not brighter or darker as a whole, and do not look square.
 3. **Coasts and water:** the Sun's glint stays on the water and off the land, also at lakes, rivers and shallow seas, and no
-   dark or bright fringe runs along the coasts. Under the tiles the relief is weaker, because the maps show the terrain
-   themselves. Does it look right?
+   dark or bright fringe runs along the coasts. Over deep ocean, with the Sun above it (the open Pacific around local noon),
+   the glint is one smooth bright spot without holes or hard edges, the same with the tiles as without them. Under the
+   tiles the relief is weaker, because the maps show the terrain themselves. Does it look right?
 4. **The window's edge:** in Close-up at 65° N on the landscape screen the window covers about a third of the ground that
    needs it, so its edge is in the picture. Expected: a soft change to the 8K maps over 4.8°, no line. Record whether it
    catches the eye.

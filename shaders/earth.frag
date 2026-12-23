@@ -429,10 +429,22 @@ vec3 sampleTile(int first, float core, float gutter, vec2 uv, int n, vec2 majorA
     return sum / float(n);
 }
 
-// The ocean mask under the tiles from the day map's colour in linear light, as upstream's: bluish and dark.
-float waterOfColour(vec3 colour)
+// The hue from which a tile's colour begins to count as water and from which it is water in full: blue against
+// red, 0 for grey, 1 for a colour without red. Snow in shade stays below it.
+const float WATER_HUE_FROM = 0.4;
+const float WATER_HUE_FULL = 0.7;
+// The light, blue and red together, around which the ocean mask takes over from a colour too dark to have a hue. A
+// larger value makes dark land under the mask's blurred coasts glint.
+const float WATER_HUE_FLOOR = 0.006;
+
+// The ocean mask under the tiles, from the day tile's colour in linear light and the shipped mask at the same
+// place: a blue hue that is not bright. The hue is a ratio because deep ocean is almost black in the tiles but
+// still far bluer than dark land; the brightness keeps ice out. The mask decides only where the tile is almost
+// black, so a coast is where the tile draws it.
+float waterOfColour(vec3 colour, float mask)
 {
-    return smoothstep(0.02, 0.07, colour.b - colour.r) * (1.0 - smoothstep(0.3, 0.5, dot(colour, vec3(0.3, 0.5, 0.2))));
+    float hue = (colour.b - colour.r + WATER_HUE_FLOOR * mask) / (colour.b + colour.r + WATER_HUE_FLOOR);
+    return smoothstep(WATER_HUE_FROM, WATER_HUE_FULL, hue) * (1.0 - smoothstep(0.3, 0.5, dot(colour, vec3(0.3, 0.5, 0.2))));
 }
 
 // Equirectangular coordinate of the unit vector N, upstream's sphere UVs with Qt's
@@ -751,7 +763,7 @@ void main()
     if (dayAmt > 0.0) {
         vec3 ns = sampleFootprint(normalSpecularMap, normalTexSize, false, uv, duvX, duvY);
         Nb = reliefNormal(N, ns.xy, 1.0 - DETAIL_RELIEF_CUT * dayDetail);
-        ocean = dayDetail > 0.0 ? mix(ns.z, waterOfColour(dayTile), dayDetail) : ns.z;
+        ocean = dayDetail > 0.0 ? mix(ns.z, waterOfColour(dayTile, ns.z), dayDetail) : ns.z;
     }
     vec3 night = vec3(0.0);
     if (dayAmt < 1.0) {

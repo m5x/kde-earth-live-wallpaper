@@ -11,8 +11,13 @@
 // - pattern/: one smooth pattern of longitude and latitude over all tiles, the gutters holding the
 //   neighbours' texels, wrapped at ±180° and repeating the edge row at the poles; with pattern-day.png and
 //   pattern-night.png, base maps of the same pattern;
-// - water/ and land/: day tiles of a colour the shader takes for water and of one it takes for land, night
-//   black; with base-water.png and base-land.png of the same colours;
+// - water/, land/, deep/, dark/, forest/, snow/ and ice/: day tiles of one colour, night black, each with a base
+//   map of the same colour, base-<name>.png: clear blue water, bright land, deep ocean (almost black, but blue),
+//   almost black without blue, dark land, bluish snow in shade, and ice, bright enough that the shader's
+//   brightness term alone rules out water and dark enough that the Sun's glint on it does not clip;
+// - coast/: in every day tile the western half in the colour of deep/ and the eastern half in that of forest/,
+//   the border between two BC1 blocks, night black; with coast-mask.png, a normal-specular map without relief
+//   whose ocean ends in the same place in the column that begins at 0°, at 30° E, with texels of 7.5°;
 // - tilted.png: a normal-specular map with one steep slope everywhere and no ocean;
 // - incomplete/: colours/ without night-0-2.ktx;
 // - damaged/: colours/ with day-4-0.ktx cut off after 1000 bytes;
@@ -67,6 +72,7 @@ writePicture("tilted.png", 64, 32, () => [255, 128, 0]);
 
 const flat = (day, night) => (map) => flatTile(map, map === "day" ? day : night);
 const BLACK = [0, 0, 0], GREY = [132, 130, 132], WATER = [0, 65, 132], LAND = [132, 130, 66];
+const DEEP = [0, 4, 16], FOREST = [24, 40, 8];
 const BLUES = [0, 66, 132];
 
 writeFolder("colours", (map, col, row) => flatTile(map, map === "day"
@@ -75,10 +81,18 @@ writeFolder("colours", (map, col, row) => flatTile(map, map === "day"
 
 writeFolder("grey", flat(GREY, BLACK));
 writePicture("base-grey.png", 64, 32, () => GREY);
-writeFolder("water", flat(WATER, BLACK));
-writePicture("base-water.png", 64, 32, () => WATER);
-writeFolder("land", flat(LAND, BLACK));
-writePicture("base-land.png", 64, 32, () => LAND);
+for (const [name, colour] of Object.entries({ water: WATER, land: LAND, deep: DEEP, dark: [0, 8, 0], forest: FOREST,
+    snow: [90, 105, 123], ice: [189, 190, 189] })) {
+    writeFolder(name, flat(colour, BLACK));
+    writePicture(`base-${name}.png`, 64, 32, () => colour);
+}
+
+const halves = Buffer.alloc(SIDE * SIDE * 3);
+for (let i = 0; i < SIDE * SIDE; i++)
+    halves.set(i % SIDE < SIDE / 2 ? DEEP : FOREST, i * 3);
+const coast = { day: ktx1(SIDE, SIDE, FORMAT.day, GL_RGB, encodeBc1(halves, SIDE, SIDE)), night: flatTile("night", BLACK) };
+writeFolder("coast", (map) => coast[map]);
+writePicture("coast-mask.png", 48, 24, (x) => [128, 128, x < 28 ? 255 : 0]);
 
 // The pattern at a longitude and latitude in degrees: 18 waves round a circle of latitude and, over them, as
 // many from pole to pole and on. Its colours lie on one line, so that BC1 can follow it. The night map's values

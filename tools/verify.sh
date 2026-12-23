@@ -5,7 +5,7 @@
 #
 # `nix flake check` runs this same script in the Nix sandbox (checks.gate).
 # It reads the working tree directly (no git), needs no network once the dev shell
-# is realised (the live-cloud tests and the aurora pacing test use a server on 127.0.0.1
+# is realised (the tests of step (i) and the aurora pacing test use a server on 127.0.0.1
 # only), and writes only below build/.
 #
 # Step (a) assembles build/package first; every other step reads only build/package and
@@ -73,7 +73,7 @@ step_d() {
         contents/ui/settings/DisplaySection.qml contents/ui/settings/AboutSection.qml contents/ui/settings/BodySection.qml contents/ui/settingslogic.mjs \
         contents/ui/infoline.mjs contents/ui/InfoLine.qml contents/ui/SkyNames.qml \
         contents/ui/NightSky.qml contents/ui/StarField.qml contents/ui/MilkyWay.qml contents/ui/SkyLabels.qml \
-        contents/ui/skylayout.mjs contents/ui/shadow.mjs contents/ui/earthmoon.mjs contents/ui/sgp4.mjs contents/ui/iss.mjs contents/ui/isspasses.mjs contents/ui/SkyBodies.qml contents/ui/skybodies.mjs contents/ui/SkyBodyNames.qml contents/ui/bodylook.mjs contents/ui/BodyNames.qml \
+        contents/ui/skylayout.mjs contents/ui/shadow.mjs contents/ui/earthmoon.mjs contents/ui/sgp4.mjs contents/ui/iss.mjs contents/ui/isspasses.mjs contents/ui/issorbit.mjs contents/ui/IssOrbit.qml contents/ui/SkyBodies.qml contents/ui/skybodies.mjs contents/ui/SkyBodyNames.qml contents/ui/bodylook.mjs contents/ui/BodyNames.qml \
         contents/data/cities.mjs contents/data/default-places.mjs contents/data/sky-labels.mjs \
         contents/data/sky-tables.mjs contents/data/moon-series.mjs contents/textures/day.jpg contents/textures/night-linear.png \
         contents/textures/normal-specular.png contents/textures/clouds.jpg contents/textures/star-table.png \
@@ -140,7 +140,7 @@ declare -A titles=(
     [f]="Node tests"
     [g]="QML tests"
     [h]="headless pacing tests"
-    [i]="live-cloud and live Sun image tests against a loopback server"
+    [i]="live-cloud, live Sun image, aurora and ISS orbit tests against a loopback server"
     [j]="headless settings page and translation tests"
     [k]="README pictures regenerate byte-identically"
 )

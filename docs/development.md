@@ -56,10 +56,10 @@ Every change must pass the gate. Its steps:
   the installed package lists the plugin and contains the metadata, the configuration schema
   (`contents/config/main.xml`), the QML files (`main.qml`, `WallpaperView.qml`, `EarthView.qml`,
   `RedrawScheduler.qml`, `CloudLayer.qml`, `SunImageLayer.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
-  `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
+  `IssOrbit.qml`, `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
   `SkyLabels.qml`, `SkyBodies.qml`, `SkyBodyNames.qml`), the settings page (`config.qml` and the six
   section files in `contents/ui/settings/`), the astronomy, sky, sky-layout, sky-bodies, shadow,
-  Earth & Moon, ISS (`sgp4.mjs`, `iss.mjs`, `isspasses.mjs`), body-look, camera, pacing, clouds,
+  Earth & Moon, ISS (`sgp4.mjs`, `iss.mjs`, `isspasses.mjs`, `issorbit.mjs`), body-look, camera, pacing, clouds,
   Sun-image, config, flight, place, city-search, settings-logic and info-line modules, the
   generated sky names (`contents/ui/SkyNames.qml`), the
   five data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
@@ -76,8 +76,8 @@ Every change must pass the gate. Its steps:
   offscreen platform suffices. A failing test and a test file that does not load (for example a
   broken import) both fail the step.
 - **(h) Pacing:** `tools/pacing-test.sh`, the headless pacing tests described below.
-- **(i) Live clouds and the Sun's live image:** `tools/clouds-test.sh`, the live-cloud and live Sun
-  image tests against a loopback server described below.
+- **(i) Live data:** `tools/clouds-test.sh`, the live-cloud, live Sun image, live aurora and live ISS
+  orbit tests against a loopback server described below.
 - **(j) Settings:** `tools/settings-test.sh`, the settings page and translation tests described
   below.
 - **(k) README pictures:** `tools/readme-pictures.sh` regenerates the pictures of `README.md` and
@@ -89,7 +89,7 @@ budget, so the load of the other steps must not enter its measurement. Steps (b)
 (k) then run concurrently: none of them writes anything another one reads, each headless step starts
 its own X server and uses its own scratch `HOME` and XDG directories under `build/scratch/`. The
 waits for frames, simulated minutes and settling flights that make up most of the headless steps'
-time therefore overlap; the longest steps, (e) and (h), set the gate's duration. Each step's output goes to
+time therefore overlap; the longest steps, (e), (h) and (i), set the gate's duration. Each step's output goes to
 `build/gate/<step>.log` (for example `build/gate/h.log`). The gate prints the steps in order (a) to
 (k): for each, the header `==> (<step>) …`, the step's full output and a status line,
 `(<step>) PASS (<seconds>s)` or `(<step>) FAIL (status <n>, <seconds>s)`. Every step runs to the
@@ -97,9 +97,9 @@ end even when another one fails; the gate then exits non-zero with
 `gate: FAIL: failed steps: (<step>) … (<seconds>s)`, naming every failed step. When all pass it ends
 with `gate: PASS (<seconds>s)`. An interrupt or termination of the gate stops every running step
 together with everything it started (X servers, test runners, the loopback server): each step runs
-in its own process group, and the gate signals the groups. On this project's 16-CPU development host
-the gate measured 135 s, and 140 s limited to 4 CPUs (`taskset -c 0-3`); the render step (e) takes
-nearly all of it.
+in its own process group, and the gate signals the groups. On this project's 16-CPU development host,
+with other work running on it, the gate measured 370 s; the render step (e) takes nearly all of it, and
+steps (h) and (i) 200 s and 227 s.
 
 A single step runs alone with its own command in the dev shell (for (b) to (d), the commands in the
 list above); every step but (c), (f) and (g) needs `build/package` from `tools/build.sh` first:
@@ -131,7 +131,10 @@ refused loopback port as `auroraUrl`; a bare `EarthView` has the auroras off, an
 creates a `WallpaperView` pins `Auroras: false` in its configuration or points
 `WallpaperView.auroraUrl` at 127.0.0.1 (`tests/pacing/tst_wallpaperview.qml` and
 `tests/settings/tst_settingspage.qml` use the refused port `http://127.0.0.1:9/…`,
-`tests/clouds/tst_aurorawallpaper.qml` the loopback server).
+`tests/clouds/tst_aurorawallpaper.qml` the loopback server). No test reaches `celestrak.org`: the orbit
+agent's Node tests use 127.0.0.1 URLs and answer them themselves, `EarthView`'s `iss` and `issWanted` are
+off by default and `WallpaperView` sets neither, and the only views that turn them on, those of
+`tests/clouds/tst_iss.qml`, have `issUrl` on the loopback server or on a refused loopback port.
 
 `nix flake check` runs the same `tools/verify.sh` in the Nix build sandbox (`checks.gate`, whose
 output holds the gate log) and also builds the package (`checks.package`). Unlike the dev shell
@@ -618,6 +621,14 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tst_eclipse.qml` and `tst_earthmoon.qml` `wallpaperConfig()`); the aurora cases of
   `tst_wallpaperview.qml` turn it on with `WallpaperView.auroraUrl` at `http://127.0.0.1:9/…`. Those
   files check in `cleanupTestCase` that the aurora agent made no request, or only to 127.0.0.1.
+- `iss` and `issWanted` (default false; the wallpaper sets neither) fetch the ISS's elements from
+  CelesTrak while the Earth is shown; `issUrl` (CelesTrak's URL by default), `issCheckOffsetMs` and
+  `issRequestTimeoutMs` (NaN: the agent's random offset and its 30 s limit) are the request's test inputs,
+  and `issElementsOverride` (default `null`) gives the view elements, an object with the fields of
+  `parseCsv`, in place of a request. The read-only `issElements` changes only with the scheduler's updates
+  ([iss-data.md](iss-data.md#tests)). Every test view that turns `iss` or `issWanted` on points `issUrl` at
+  127.0.0.1 or sets `issElementsOverride`; `tests/pacing/tst_wallpaperview.qml` checks in
+  `cleanupTestCase` that the wallpaper made no orbit request.
 - `bandAnimation` (default false) lets the bands of Jupiter and Saturn flow; only the band cases of
   the body tests set it. The flow's phase follows the scheduler's simulated instant, so a pinned
   `clockStart` with `timeScale: 0` pins it.
@@ -751,6 +762,30 @@ server as the live-cloud and Sun image tests:
   default nothing while paused, then exactly one GET and the grid committed with the file's cap bound
   and the shader's term on; with `Auroras` off, with Mars, the Sun or the Moon, and while paused no
   request; switched on or back to the Earth exactly one GET; switched off the grid released.
+
+## Live ISS orbit tests
+
+The orbit's request policy and its commit are described in [iss-data.md](iss-data.md).
+`tests/node/issorbit.test.mjs` tests the agent (`package/contents/ui/issorbit.mjs`) in Node (gate step (f))
+with fake views on a simulated clock and logs the largest numbers of requests of its 30-day simulations.
+`tools/clouds-test.sh` (gate step (i)) also runs `tests/clouds/tst_iss.qml`, in the same `qmltestrunner`
+process and against the same loopback server as the live-cloud, Sun image and aurora tests:
+
+- The server answers `GET` and `HEAD` `/<prefix>/NORAD/elements/gp.php?<query>` (CelesTrak's path) with
+  CelesTrak's headers (`Content-Type: text/plain; charset=UTF-8`, `Vary: Accept-Encoding`, no validators
+  and no cache headers), gzip-encoded when `Accept-Encoding` has gzip. `POST /_control/<prefix>` sets
+  `issText` (the body, by default an archived answer of CelesTrak), `issRedirect` (the address of a 301,
+  `""` for none), `status`, `hang` and `delayMs`. `/<prefix>/moved/gp.php` serves the same text and never
+  redirects: a target for `issRedirect`. `GET /_log/<prefix>` lists each request of both paths with its
+  query, `If-None-Match`, `If-Modified-Since` and `Accept-Encoding`. The script prints how many orbit
+  requests reached the server.
+- The views show the Earth with the fixture globe maps, `iss: true`, `issUrl` on their case's prefix and
+  `issCheckOffsetMs` of one hour. Their clocks stand still and the cases move them by setting `clockStart`;
+  views that share a URL are moved together, because the agent takes a view with an earlier clock for a
+  clock moved back. One case runs the clock to exercise the check timer. The refused connection and the
+  redirect to an address out of reach use `http://127.0.0.1:9/…`, where nothing listens.
+- Every case fails on any warning except the one the stop after two refusals is expected to log, and
+  `cleanupTestCase` checks that every request of the agent was a `GET` to 127.0.0.1.
 
 ## Aurora data tests
 
@@ -1881,8 +1916,8 @@ Qt Quick evaluates `earthMoonParams` to Node's values (relative 1e-9, gate step 
 
 `package/contents/ui/sgp4.mjs`, `iss.mjs` and `isspasses.mjs` compute where the International Space
 Station is, how the two ISS views see it and when it can be seen from the ground. What they compute, the
-frames, the accuracy and the age limits are in [iss.md](iss.md). No file of the package outside the three
-imports them. They have the [module form](#module-form): `sgp4.mjs` imports nothing, `iss.mjs` imports
+frames, the accuracy and the age limits are in [iss.md](iss.md). Outside the three only the request agent
+`issorbit.mjs` ([iss-data.md](iss-data.md)) imports one of them, `sgp4.mjs`. They have the [module form](#module-form): `sgp4.mjs` imports nothing, `iss.mjs` imports
 `astronomy.mjs`, `camera.mjs` and `sgp4.mjs`, and `isspasses.mjs` imports `astronomy.mjs` and `iss.mjs`.
 Time arguments are as in the astronomy module ([Time argument](#time-argument)): a `Date` or a finite
 number of milliseconds, anything else throws `TypeError`; no function reads the clock.

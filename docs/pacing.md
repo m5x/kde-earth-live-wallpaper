@@ -60,14 +60,18 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `auroras` | false | NOAA's aurora forecast ([aurora-data.md](aurora-data.md)): with the Earth shown, the grid is fetched and its picture committed by the scheduler's updates, and the globe draws the auroras from it ([renderer.md](renderer.md#auroras)). A new grid and its removal for staleness cost one update each; the forecast adds no term to the redraw interval. The wallpaper passes its `Auroras` entry (on by default). |
 | `auroraUrl`, `auroraGridImage`, `auroraCheckOffsetMs`, `auroraRequestTimeoutMs` | NOAA's URL, `""`, NaN, NaN | Test inputs: the forecast's URL, a local grid picture in place of the forecast, the check offset within each window and the request time limit ([aurora-data.md](aurora-data.md#tests)); the wallpaper leaves them at their defaults. |
 | `auroraGridShown`, `auroraCapBound`, `auroraObservationMs`, `auroraGridSource` | — | Read-only, changed only by the scheduler's updates: whether a grid is committed, its cap bound, its Observation Time and the committed picture's URL. |
+| `iss`, `issWanted` | false, false | The orbit of the ISS ([iss-data.md](iss-data.md)): with the Earth shown and either of them on, the station's elements are fetched from CelesTrak and committed by the scheduler's updates. `iss` is the station in the Earth's views, `issWanted` a view that needs its orbit whatever `iss` says. A new set costs one update; nothing is drawn from it and no term enters the redraw interval. The wallpaper sets neither. |
+| `issUrl` | CelesTrak's URL | The elements' URL; tests point it at 127.0.0.1. |
+| `issElementsOverride`, `issCheckOffsetMs`, `issRequestTimeoutMs` | null, NaN, NaN | Test inputs: elements used instead of a request, the offset of the request within each 12-hour window and the request time limit ([iss-data.md](iss-data.md#tests)); the wallpaper leaves them at their defaults. |
+| `issElements` | — | Read-only, changed only by the scheduler's updates: the station's elements, `null` while none are held, with another body and with `iss` and `issWanted` off. |
 | `effectiveBody`, `shownBody`, `bodySwitchPending` | — | Read-only: the body the input names (unknown → `earth`), the body drawn as of the last scheduler update, and whether a [body switch](renderer.md#other-bodies) is waiting for its frame without a globe. |
 | `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase` | the shipped files, `contents/textures/planets/` | Test inputs: the Earth's three maps and the directory of the body maps (ending in `/`); the wallpaper leaves them at their defaults. |
 | `skyLabels` | false | The constellation figures, names and deep-sky objects, drawn while the night sky is on ([renderer.md](renderer.md#constellations-and-deep-sky-objects)); laid out once per scheduler update, with no update of their own beyond the switch and their line table loading. Off, nothing of them exists. |
 
 `clockStart`, `timeScale`, the `pixelWidth`/`pixelHeight` override, `solarEclipse`, `lunarEclipse`,
 `skyMoonMap`, `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase`, `sunImage`, `sunImageDisc`,
-`auroraUrl`, `auroraGridImage`, `auroraCheckOffsetMs`, `auroraRequestTimeoutMs` and
-`debugLogPeriodMs` exist
+`auroraUrl`, `auroraGridImage`, `auroraCheckOffsetMs`, `auroraRequestTimeoutMs`, `issUrl`,
+`issElementsOverride`, `issCheckOffsetMs`, `issRequestTimeoutMs` and `debugLogPeriodMs` exist
 for tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
 configuration (`contents/config/main.xml`, group `General`) to `WallpaperView.qml`, which sets the
 body (with `Body`), the view, the camera parameters, the place (for another body its place of
@@ -792,10 +796,13 @@ first dark update requested it; [renderer.md](renderer.md#milky-way)), each `sky
 constellations' line table reaching `Image.Ready` (once per `SkyLabels` item;
 [renderer.md](renderer.md#constellations-and-deep-sky-objects)), each aurora grid picture reaching
 `Image.Ready` (committed by that update, `AuroraLayer.commit()`) and each removal of the grid for
-staleness or its release ([aurora-data.md](aurora-data.md#swap-and-redraw)). A live-cloud check that
+staleness or its release ([aurora-data.md](aurora-data.md#swap-and-redraw)), and each new set of the
+ISS's elements and their release (committed by that update, `IssOrbit.commit()`,
+[iss-data.md](iss-data.md#commit-and-redraw)). A live-cloud check that
 finds no new map, a failure, a cloud timer firing or a Milky Way map ending in `Image.Error` causes no
 redraw; nor does an aurora check answered 304, an aurora failure while no grid is shown or one that
-keeps the grid shown, or an aurora timer firing.
+keeps the grid shown, or an aurora timer firing; nor does an ISS orbit answer with the same or an older
+epoch, a failure, a refusal, or a timer of `IssOrbit` firing.
 
 A change of the camera's target (the place, a view parameter, `motion`, `sunOffset`) on a running,
 unpaused view starts a camera flight ([camera.md](camera.md#camera-flights)). It posts an update like
@@ -962,7 +969,8 @@ confirmed on real hardware.
 
 ## Timers in the package
 
-In `RedrawScheduler.qml`, `CloudLayer.qml`, `SunImageLayer.qml` and `AuroraLayer.qml`; nothing else in the package has a `Timer`,
+In `RedrawScheduler.qml`, `CloudLayer.qml`, `SunImageLayer.qml`, `AuroraLayer.qml` and `IssOrbit.qml`;
+nothing else in the package has a `Timer`,
 `FrameAnimation`, `Behavior` or running animation. Camera flights add none: they run on the boost's
 `FrameAnimation`. The info line adds none either: it has no timer object of its own, and the redraw
 `Timer` fires on its minute boundaries (the row below). The night-sky items (`NightSky.qml`,
@@ -993,6 +1001,8 @@ otherwise waits for D-Bus time-zone change signals and clock-skew notifications 
 | `SunImageLayer` request `Timer` (`repeat: false`) | 120 s (real time) | only while a live-image request owned by the view is in flight (its GET and the readback of the picture's disc) | the time limit of that one request; stopped when it completes |
 | `AuroraLayer` check `Timer` (`repeat: false`) | the time until the agent's next deadline for the aurora forecast, converted to real time (`/ timeScale`): up to one 30-minute window, a backoff of 1 to 60 minutes, or the staleness instant of the grid shown | only while the Earth is shown with `auroras` on, the view is not paused and a deadline lies ahead; not with a frozen clock | it fires when a check is due or the grid shown becomes stale ([aurora-data.md](aurora-data.md)); a firing that finds nothing due only re-arms |
 | `AuroraLayer` request `Timer` (`repeat: false`) | 120 s (real time) | only while an aurora request owned by the view is in flight | the time limit of that one request; stopped when it completes |
+| `IssOrbit` check `Timer` (`repeat: false`) | the time until the agent's next request for the ISS's orbit, converted to real time (`/ timeScale`): up to 24 hours (the next 12-hour window's offset, or the pause after a refusal), or a backoff of 1 to 60 minutes | only while the Earth is shown with `iss` or `issWanted` on, the view is not paused and a request lies ahead; not after two refusals in a row, not with a frozen clock | it fires when a request is due ([iss-data.md](iss-data.md)); a firing that finds nothing due only re-arms |
+| `IssOrbit` request `Timer` (`repeat: false`) | 30 s (real time) | only while an orbit request owned by the view is in flight | the time limit of that one request; stopped when it completes |
 
 ## Frame counter
 
@@ -1051,6 +1061,10 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   aurora grid, none for a 304, zero updates and frames while paused (a request in flight aborted), a
   grid ready while paused committed by the resume's single update, and the staleness removal as one
   update ([aurora-data.md](aurora-data.md#tests)).
+- `tests/clouds/tst_iss.qml`: against a loopback stand-in for CelesTrak, one update and one frame per new
+  set of the ISS's elements, none for the same or an older epoch or an unusable answer, zero updates and
+  frames while paused (a request in flight aborted), and elements that arrive while paused committed by the
+  resume's single update ([iss-data.md](iss-data.md#tests)).
 - `tests/pacing/tst_aurora.qml`: the rates of [Auroras](#auroras): every view of `Camera.VIEWS` in
   every motion mode and the Earth & Moon view at 3840×2160 and 2160×3840, each created with the clock
   standing still and the strong grid committed (`auroraGridImage`, the term on), drained, then warped

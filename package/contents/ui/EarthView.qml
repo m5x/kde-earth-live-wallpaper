@@ -55,6 +55,9 @@
 // the auroras from the committed grid while the auroras are on, a fresh grid with a cell of at least
 // 4 % is committed and the Earth is shown, also in the Earth & Moon view (aurora.mjs auroraUniforms,
 // latched with each scheduler update; docs/renderer.md "Auroras").
+// With the station on (iss, issWanted; both off here and in the wallpaper), the IssOrbit child fetches
+// the ISS's orbit from CelesTrak while the Earth is shown and holds its elements (issElements), committed
+// only by the scheduler's updates (docs/iss-data.md). Nothing is drawn from them.
 // JavaScript runs only when an input changes and during a camera flight, never per frame
 // otherwise. See docs/renderer.md and docs/pacing.md.
 pragma ComponentBehavior: Bound
@@ -70,6 +73,7 @@ import "skybodies.mjs" as SkyBodies
 import "bodylook.mjs" as BodyLook
 import "sunimage.mjs" as SunImage
 import "aurora.mjs" as Aurora
+import "issorbit.mjs" as OrbitAgent
 
 Item {
     id: root
@@ -153,6 +157,26 @@ Item {
     readonly property real auroraCapBound: auroraLayer.capBound
     readonly property real auroraObservationMs: auroraLayer.observationMs
     readonly property url auroraGridSource: auroraLayer.source
+
+    // The ISS's orbit (docs/iss-data.md): with the Earth shown (the Earth & Moon view included) and
+    // either of these on, the station's elements are fetched from CelesTrak (one GET per 12-hour
+    // window) and held in issElements. iss is the station in the Earth's views, issWanted a view that
+    // needs its orbit whatever iss says. Both are off by default, so that a bare EarthView never
+    // contacts CelesTrak; the wallpaper sets neither.
+    property bool iss: false
+    property bool issWanted: false
+    // The elements' URL (CelesTrak's by default; tests point it at a loopback server).
+    property string issUrl: OrbitAgent.ORBIT_URL
+    // Test inputs: elements used instead of a request (sgp4.mjs parseCsv's fields; null for none), the
+    // offset of the request within each window in ms (NaN = random) and the request time limit in real
+    // ms (NaN = the default). The wallpaper leaves them at their defaults.
+    property var issElementsOverride: null
+    property real issCheckOffsetMs: NaN
+    property real issRequestTimeoutMs: NaN
+    // Read-only: the station's elements (sgp4.mjs parseCsv's fields), changed only by the scheduler's
+    // updates; null while none are held, with another body shown and with iss and issWanted off. Not
+    // filtered by their age: iss.mjs usableOrbit applies the age limit.
+    readonly property var issElements: issOrbit.elements
 
     // Place under the camera, degrees (upstream's default place).
     property real lat: 28
@@ -377,6 +401,8 @@ Item {
         // update.
         onFrameRequested: {
             root.latchBody();
+            // The ISS's elements: new ones are committed, those no longer wanted released, only here.
+            issOrbit.commit();
             priv.solarEclipseActive = root.solarEclipse;
             priv.lunarEclipseActive = root.lunarEclipse;
             priv.aurorasActive = root.auroras;
@@ -938,6 +964,24 @@ Item {
         checkOffsetMs: root.auroraCheckOffsetMs
         requestTimeoutMs: root.auroraRequestTimeoutMs
         localImage: priv.mapsBody === "earth" && root.auroras ? root.auroraGridImage : ""
+
+        onShownChanged: scheduler.boost(0)
+    }
+
+    // The ISS's orbit and the view's agent (IssOrbit.qml): it takes part in the requests while the body
+    // drawn is the Earth, in every view of it. A body change makes `wanted` false in the update that
+    // starts it, which aborts a request in flight and releases the elements in that update. Elements
+    // that are new or to be released ask for one update, which commits them (onFrameRequested).
+    IssOrbit {
+        id: issOrbit
+        objectName: "issOrbit"
+
+        redrawScheduler: scheduler
+        wanted: priv.body === "earth" && (root.iss || root.issWanted)
+        url: root.issUrl
+        elementsOverride: root.issElementsOverride
+        checkOffsetMs: root.issCheckOffsetMs
+        requestTimeoutMs: root.issRequestTimeoutMs
 
         onShownChanged: scheduler.boost(0)
     }

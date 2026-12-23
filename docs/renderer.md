@@ -47,6 +47,8 @@ body on its own item ([Other bodies](#other-bodies)).
   while the Earth is shown;
 - `RedrawScheduler { objectName: "redrawScheduler" }`, a non-visual item without size that supplies
   the time and camera ([pacing.md](pacing.md));
+- `IssOrbit { objectName: "issOrbit" }`, a non-visual item without size that holds the ISS's elements
+  while they are wanted ([iss-data.md](iss-data.md)); nothing is drawn from them;
 - `Loader { objectName: "nightSkyLoader" }` above `earthEffect`, active while the night sky is on as
   of the scheduler's last update, which loads `NightSky { objectName: "nightSky" }`; that holds
   `MilkyWay { objectName: "milkyWay" }` with the invisible Milky Way map `Image`

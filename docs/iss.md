@@ -5,8 +5,9 @@ its two cameras are placed, and when it can next be seen from a place. The decis
 are in [decisions.md](decisions.md#iss); the modules' functions, fixture and tests are in
 [development.md](development.md#iss-modules).
 
-The wallpaper does not use these modules: it draws no station, offers no ISS setting and requests no
-orbit. The modules hold the mathematics alone:
+The wallpaper draws no station, offers no ISS setting and requests no orbit. `EarthView` can fetch and hold
+the station's current elements, off by default; how is in [iss-data.md](iss-data.md), and its request agent
+uses `parseCsv` alone. These modules hold the mathematics:
 
 - `package/contents/ui/sgp4.mjs`: from an element set to the position in space (SGP4), and the reader
   of CelesTrak's CSV answer.

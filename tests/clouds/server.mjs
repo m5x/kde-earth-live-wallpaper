@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Loopback test server for the live-cloud, live Sun image and aurora tests (tools/clouds-test.sh).
-// It binds to 127.0.0.1 on a free port only, prints "listening <port>", and serves a stand-in for
-// the live cloud server, for NASA's SDO image and for NOAA's OVATION aurora forecast under per-test
-// prefixes:
+// Loopback test server for the live-cloud, live Sun image, aurora and ISS orbit tests
+// (tools/clouds-test.sh). It binds to 127.0.0.1 on a free port only, prints "listening <port>", and
+// serves a stand-in for the live cloud server, for NASA's SDO image, for NOAA's OVATION aurora
+// forecast and for CelesTrak's elements of the ISS under per-test prefixes:
 //
 //   HEAD|GET /<prefix>/images/<resolution>/clouds.jpg   the map, per the prefix's behaviour
 //   HEAD|GET /<prefix>/assets/img/latest/latest_1024_HMIIC.jpg
@@ -17,6 +17,13 @@
 //            304 without a body when If-None-Match equals its ETag or, without If-None-Match,
 //            If-Modified-Since equals its Last-Modified; otherwise the file, gzip-encoded when the
 //            request's Accept-Encoding has gzip, and always chunked without Content-Length
+//   HEAD|GET /<prefix>/NORAD/elements/gp.php?<query>
+//            the ISS's elements (CelesTrak's path), per the prefix's behaviour, with the response
+//            headers CelesTrak sends (Content-Type text/plain; charset=UTF-8, Vary Accept-Encoding,
+//            and no ETag, Last-Modified, Cache-Control or Expires), gzip-encoded when the request's
+//            Accept-Encoding has gzip; with issRedirect set, a 301 to that address
+//   HEAD|GET /<prefix>/moved/gp.php?<query>
+//            the same text without a redirect: a target for issRedirect
 //   POST     /_control/<prefix>   JSON merged into the prefix's behaviour:
 //            etag (string; "" sends no ETag), status (HTTP status of map and image requests),
 //            hang (true: never answer), delayMs (answer after this delay),
@@ -24,12 +31,14 @@
 //            directory); for the Sun's image sdoBody ("sun1" | "sun2" | "nodisc" | "garbage"),
 //            sdoEtag and sdoLastModified ("" sends none); for the aurora forecast noaaFile
 //            ("ovation1" | "ovation2" | "garbage", the latter a truncated file), noaaEtag and
-//            noaaLastModified ("" sends none)
+//            noaaLastModified ("" sends none); for the ISS's elements issText (the body; by default
+//            a CSV answer of CelesTrak) and issRedirect ("" for none, or the Location of a 301)
 //   GET      /_log/<prefix>       JSON list of the prefix's requests: { method, path } for a map;
 //            { method, path, ifNoneMatch, ifModifiedSince, userAgent, acceptLanguage } for the
 //            Sun's image; { method, path, ifNoneMatch, ifModifiedSince, acceptEncoding, encoding }
 //            for the aurora forecast (encoding: what was served, "gzip", "identity", or "" for a
-//            304, an error status or a request not answered)
+//            304, an error status or a request not answered); { method, path, ifNoneMatch,
+//            ifModifiedSince, acceptEncoding } for the ISS's elements and their redirect's target
 //
 // Every request line received is printed (method and request target), so the calling script
 // can check what reached the server.
@@ -99,9 +108,16 @@ function has(table, name) {
     return Object.prototype.hasOwnProperty.call(table, name);
 }
 
+// An answer of CelesTrak for the ISS as archived on the web (docs/iss-data.md "The file").
+const ISS_CSV = "OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,ARG_OF_PERICENTER,"
+    + "MEAN_ANOMALY,EPHEMERIS_TYPE,CLASSIFICATION_TYPE,NORAD_CAT_ID,ELEMENT_SET_NO,REV_AT_EPOCH,BSTAR,MEAN_MOTION_DOT,"
+    + "MEAN_MOTION_DDOT\r\nISS (ZARYA),1998-067A,2026-10-19T18:10:53.957280,15.48944864,.0006748,51.6325,43.6462,284.4745,"
+    + "75.5495,0,U,25544,999,59106,.14619E-3,.76E-4,0\r\n";
+
 const DEFAULT_BEHAVIOUR = { etag: "\"map1\"", status: 200, hang: false, delayMs: 0, body: "map1",
     sdoBody: "sun1", sdoEtag: "\"319ed-6629680d69b83\"", sdoLastModified: "Mon, 14 Dec 2026 11:40:06 GMT",
-    noaaFile: "ovation1", noaaEtag: "W/\"e089e-6632efcbfd897\"", noaaLastModified: "Tue, 22 Dec 2026 01:35:20 GMT" };
+    noaaFile: "ovation1", noaaEtag: "W/\"e089e-6632efcbfd897\"", noaaLastModified: "Tue, 22 Dec 2026 01:35:20 GMT",
+    issText: ISS_CSV, issRedirect: "" };
 const behaviours = new Map();
 const logs = new Map();
 const sockets = new Set();
@@ -209,6 +225,27 @@ function answerNoaa(req, res, b, entry) {
     res.end();
 }
 
+// Answers the ISS's elements; the redirect's target (moved true) never redirects.
+function answerIss(req, res, b, moved) {
+    if (b.issRedirect && !moved) {
+        res.writeHead(301, { "location": b.issRedirect, "content-type": "text/html", "content-length": "5" });
+        res.end(req.method === "HEAD" ? undefined : "moved");
+        return;
+    }
+    if (b.status !== 200) {
+        res.writeHead(b.status, { "content-type": "text/plain", "content-length": "5" });
+        res.end(req.method === "HEAD" ? undefined : "error");
+        return;
+    }
+    const gzip = /\bgzip\b/.test(req.headers["accept-encoding"] || "");
+    const body = gzip ? zlib.gzipSync(b.issText) : Buffer.from(b.issText);
+    const headers = { "content-type": "text/plain; charset=UTF-8", "vary": "Accept-Encoding", "content-length": String(body.length) };
+    if (gzip)
+        headers["content-encoding"] = "gzip";
+    res.writeHead(200, headers);
+    res.end(req.method === "HEAD" ? undefined : body);
+}
+
 const server = http.createServer((req, res) => {
     console.log(req.method + " " + req.url);
     let m;
@@ -283,6 +320,25 @@ const server = http.createServer((req, res) => {
             setTimeout(() => answerNoaa(req, res, b, entry), b.delayMs);
         else
             answerNoaa(req, res, b, entry);
+        return;
+    }
+    if ((req.method === "HEAD" || req.method === "GET")
+        && (m = /^\/([A-Za-z0-9_-]+)\/(NORAD\/elements|moved)\/gp\.php(\?.*)?$/.exec(req.url))) {
+        log(m[1]).push({
+            method: req.method,
+            path: req.url,
+            ifNoneMatch: req.headers["if-none-match"] || "",
+            ifModifiedSince: req.headers["if-modified-since"] || "",
+            acceptEncoding: req.headers["accept-encoding"] || ""
+        });
+        const b = Object.assign({}, behaviour(m[1]));
+        const moved = m[2] === "moved";
+        if (b.hang)
+            return; // never answered; the client aborts or times out
+        if (b.delayMs > 0)
+            setTimeout(() => answerIss(req, res, b, moved), b.delayMs);
+        else
+            answerIss(req, res, b, moved);
         return;
     }
     // Anything else, including a request target with a fragment, is logged above and refused.

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Headless live-cloud, live Sun image and aurora tests: runs tests/clouds/ (qmltestrunner:
-# tst_liveclouds.qml, tst_sunimage.qml, tst_aurora.qml, and tst_aurorawallpaper.qml with the
+# Headless live-cloud, live Sun image, aurora and ISS orbit tests: runs tests/clouds/ (qmltestrunner:
+# tst_liveclouds.qml, tst_sunimage.qml, tst_aurora.qml, tst_iss.qml, and tst_aurorawallpaper.qml with the
 # assembled WallpaperView's aurora cases: the Auroras entry on, off, with another body and paused)
 # against the assembled EarthView (build/package, see tools/build.sh) and a loopback HTTP server (tests/clouds/server.mjs, bound
-# to 127.0.0.1 only) that stands in for the live cloud server, for NASA's SDO image server and
-# for NOAA's OVATION aurora forecast; no request goes to any other host. The tests move the
+# to 127.0.0.1 only) that stands in for the live cloud server, for NASA's SDO image server,
+# for NOAA's OVATION aurora forecast and for CelesTrak's elements of the ISS; no request goes to any other host. The tests move the
 # views' clocks by hand. The aurora fixtures (two OVATION files, a truncated one, three local grid
 # pictures and their expected facts) are written by tests/clouds/aurora-fixtures.mjs.
 # Environment as the render and pacing tests: the xcb platform plugin on an Xvfb display,
@@ -145,4 +145,6 @@ sun_requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/assets/img/latest/' "$serve
 echo "clouds-test: $sun_requests Sun image requests reached the loopback server"
 aurora_requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/json/ovation_aurora_latest\.json' "$server_log" || true)
 echo "clouds-test: $aurora_requests aurora requests reached the loopback server"
+iss_requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/NORAD/elements/gp\.php' "$server_log" || true)
+echo "clouds-test: $iss_requests ISS orbit requests reached the loopback server"
 echo "clouds-test: PASS"

@@ -24,12 +24,14 @@
 //   with the auroras on makes exactly one request (to a closed loopback port), the entry switched off
 //   and another body make none, the default is on with NOAA's URL; every aurora request of this test
 //   went to 127.0.0.1.
+// - no wallpaper of this test requested the ISS's orbit.
 import QtQuick
 import QtQuick.Window
 import QtTest
 import "../../build/package/contents/ui/earthmoon.mjs" as EarthMoon
 import "../../build/package/contents/ui/clouds.mjs" as Clouds
 import "../../build/package/contents/ui/aurora.mjs" as Aurora
+import "../../build/package/contents/ui/issorbit.mjs" as OrbitAgent
 
 Item {
     id: root
@@ -684,6 +686,7 @@ Item {
             compare(JSON.stringify(Clouds.sharedHub.requestLog), "[]", "live-cloud requests were made");
             for (const e of Aurora.sharedAgent.requestLog)
                 verify(e.url.indexOf("http://127.0.0.1") === 0, "an aurora request left the loopback interface: " + JSON.stringify(e));
+            compare(JSON.stringify(OrbitAgent.sharedAgent.requestLog), "[]", "the wallpaper requested the ISS's orbit");
         }
     }
 }

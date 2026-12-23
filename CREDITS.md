@@ -150,6 +150,18 @@ Tables of coefficients in the package's code, transcribed from pinned sources
 | `contents/ui/iss.mjs`, `contents/ui/isspasses.mjs`, `contents/ui/IssLayer.qml`, `contents/ui/IssModel.qml` and the shaders `isspath.vert`, `isspath.frag`, `issmarker.frag`, `issmodel.vert` and `issmodel.frag` | [Earth Now](https://github.com/Hensobo/earth-now) (commit `3688d667ab5c31df7db08966ccb49c839b381006`), `web/iss.js` and `web/index.html` | MIT License, Copyright (c) 2026 Henning Sobota ([`LICENSE`](LICENSE)) | Ported in parts: the station's local frame, the Earth's shadow, the globe in front of the station, the cameras of the two ISS views, the rule for a visible pass, the marker, the path and the label, and the strength and the colours of the lights on the station's model |
 | The fallback orbit in `contents/ui/iss.mjs` | [CelesTrak](https://celestrak.org) (T. S. Kelso), GP data for catalogue number 25544 | Public orbital data; CelesTrak's [usage policy](https://celestrak.org/usage-policy.php) | The drag set to 0 |
 
+### The detail pack
+
+The detail pack is a separate, optional download (package `io.github.m5x.earthlive.detail`); its files
+are not part of the wallpaper package. [`tools/build-detail-pack.sh`](tools/build-detail-pack.sh)
+produces them from the same two files of NASA's Earth Observatory as the day and night maps, which it
+fetches and verifies by SHA-256 ([docs/development.md](docs/development.md#the-detail-pack)):
+
+| File in the pack | Original source | Licence / required credit | Modification |
+|---|---|---|---|
+| `contents/tiles-1/day-<column>-<row>.ktx` (18 files) | NASA Earth Observatory, *Blue Marble: Next Generation* (October 2004, with topography & bathymetry), Reto Stöckli: [`world.topo.bathy.200410.3x21600x10800.jpg`](https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/october/world.topo.bathy.200410.3x21600x10800.jpg), SHA-256 `af9bea6c86e684923d72842e629be0a9401d0d4f0cb76411199c8519519114ce` | Public domain (US government work; [NASA media usage guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/)). Credit: "NASA Earth Observatory" | Cut into tiles of 60° with a gutter of the neighbouring pixels, not resampled, and BC1-compressed (sRGB) in KTX 1.1 files |
+| `contents/tiles-1/night-<column>-<row>.ktx` (18 files) | NASA Earth Observatory, *Black Marble 2016*: [`BlackMarble_2016_3km.jpg`](https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144898/BlackMarble_2016_3km.jpg), SHA-256 `230aac448ae68c358be433dd518888cccb3a85ccf66f7b44326441c324ad6725` | Public domain (US government work; [NASA media usage guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/)). Credit: "NASA Earth Observatory / Suomi NPP VIIRS" | Converted to linear light, cut into tiles of 60° with a gutter of the neighbouring pixels, not resampled, and BC1-compressed in KTX 1.1 files |
+
 ### Loaded at runtime
 
 | Content | Source | Licence / notice |

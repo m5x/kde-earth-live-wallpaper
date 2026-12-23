@@ -3,7 +3,8 @@
 How a version of Earth Live is published: the version number, the tag, what the release workflow
 builds and attaches, how a download is verified, and the steps the project owner performs. The build
 internals of the tarball and the workflows are described in
-[development.md](development.md#release-tarball).
+[development.md](development.md#release-tarball). The optional detail pack has a release of its own
+([The detail pack](#the-detail-pack)).
 
 ## The version
 
@@ -82,6 +83,92 @@ Releasing is done by hand by the project owner; nothing tags or publishes automa
 
 5. Watch the "Release" workflow run in the repository's Actions tab until both jobs succeed.
 6. Download the two files from the release page and verify them as above.
+
+## The detail pack
+
+The detail pack holds NASA's full-resolution day and night maps for close views. It is a package of its
+own with its own version, `KPlugin.Version` in
+[`tools/detail-pack/metadata.json`](../tools/detail-pack/metadata.json), and a release of the wallpaper
+needs no new pack. How it is built and laid out is in
+[development.md](development.md#the-detail-pack).
+
+What is published is one GitHub release, with the tag `detail-pack-1` and two files:
+
+- `io.github.m5x.earthlive.detail-1.0.tar.xz`, installable with `kpackagetool6`;
+- `io.github.m5x.earthlive.detail-1.0.tar.xz.sha256`, its SHA-256 in `sha256sum` format.
+
+The tag does not start with `v`, so the release workflow does not run; the project owner builds and
+attaches the files by hand.
+
+### Publishing it
+
+1. `main` with the commit to build from is pushed to GitHub, and that commit is checked out.
+2. Build the pack and check it:
+
+   ```sh
+   nix develop --command tools/build-detail-pack.sh
+   nix develop --command tools/build.sh
+   nix develop --command tools/check-detail-pack.sh .scratch/detail-pack/io.github.m5x.earthlive.detail-1.0.tar.xz
+   ```
+
+   The last command ends with `check-detail-pack: PASS`.
+3. The SHA-256 that the build prints is the documented one:
+
+   ```
+   1216559325ab617ebf0272b6165d46ccaa510321b4b95a59a5c8c8866ef913a0
+   ```
+
+   Another version of ImageMagick, its JPEG library or xz may write other bytes. Then find out what differs before
+   publishing: the build also prints the SHA-256 over the tiles alone, documented in
+   [development.md](development.md#the-detail-pack).
+4. Write the release notes into a file, for example `.scratch/detail-pack/notes.md`:
+
+   ````markdown
+   NASA's full-resolution day and night maps of the Earth for close views of the Earth Live wallpaper.
+   Optional: about 37 MB to download, 163 MB on disk.
+
+   Download both files into one directory, then check and install the pack:
+
+   ```sh
+   sha256sum -c io.github.m5x.earthlive.detail-1.0.tar.xz.sha256
+   kpackagetool6 --type KPackage/Generic --install io.github.m5x.earthlive.detail-1.0.tar.xz
+   ```
+
+   To remove it again:
+
+   ```sh
+   kpackagetool6 --type KPackage/Generic --remove io.github.m5x.earthlive.detail
+   ```
+
+   Day map: NASA Earth Observatory (Blue Marble: Next Generation, October 2004, Reto Stöckli).
+   Night map: NASA Earth Observatory / Suomi NPP VIIRS (Black Marble 2016). Public domain; NASA does not
+   endorse this project.
+   ````
+
+5. Create the release. This also creates the tag on the commit; `--latest=false` leaves the newest
+   version of the wallpaper marked as "Latest":
+
+   ```sh
+   cd .scratch/detail-pack
+   gh release create detail-pack-1 --target <commit> --latest=false \
+       --title "Earth Live detail pack 1.0" --notes-file notes.md \
+       io.github.m5x.earthlive.detail-1.0.tar.xz io.github.m5x.earthlive.detail-1.0.tar.xz.sha256
+   ```
+
+6. Check what users get: download both files from the release page into an empty directory and run the
+   three commands of the notes there.
+
+A published file is never replaced: users compare it with its published SHA-256.
+
+### When a new version is needed
+
+| Change | New pack |
+|---|---|
+| A release of the wallpaper; a toolchain that writes other bytes for the same picture | none |
+| The tiles' content, with the same layout: another source, a corrected derivation | Version 1.1, two more files on the release `detail-pack-1`; users install it with `--upgrade` instead of `--install` |
+| The grid, the names, the format, or a size that the renderer cannot read | Version 2.0 with the tiles in `contents/tiles-2/`, on a release `detail-pack-2`, published together with the version of the wallpaper that reads it |
+
+The number in the folder's name is the format's version: a wallpaper finds only the format it can read.
 
 ## Not offered
 

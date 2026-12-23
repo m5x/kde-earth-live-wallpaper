@@ -83,16 +83,20 @@ Every change must pass the gate. Its steps:
   below.
 - **(k) README pictures:** `tools/readme-pictures.sh` regenerates the pictures of `README.md` and
   compares them byte for byte with the committed ones ([README pictures](#readme-pictures)).
+- **(l) Detail pack:** `tools/detail-pack-test.sh` builds a small detail pack from generated tiles,
+  installs it with `kpackagetool6` into a scratch data directory and checks that it is found, survives
+  a reinstallation of the wallpaper and is gone after its removal
+  ([The detail pack](#the-detail-pack)).
 
 Step (a) runs first; when it fails, the gate stops, because most other steps read `build/package`.
 Step (g) then runs alone: `tests/qml/tst_places.qml` times city searches against a per-keystroke
 budget, so the load of the other steps must not enter its measurement. Steps (b) to (f) and (h) to
-(k) then run concurrently: none of them writes anything another one reads, each headless step starts
+(l) then run concurrently: none of them writes anything another one reads, each headless step starts
 its own X server and uses its own scratch `HOME` and XDG directories under `build/scratch/`. The
 waits for frames, simulated minutes and settling flights that make up most of the headless steps'
 time therefore overlap; the longest steps, (e), (h) and (i), set the gate's duration. Each step's output goes to
 `build/gate/<step>.log` (for example `build/gate/h.log`). The gate prints the steps in order (a) to
-(k): for each, the header `==> (<step>) …`, the step's full output and a status line,
+(l): for each, the header `==> (<step>) …`, the step's full output and a status line,
 `(<step>) PASS (<seconds>s)` or `(<step>) FAIL (status <n>, <seconds>s)`. Every step runs to the
 end even when another one fails; the gate then exits non-zero with
 `gate: FAIL: failed steps: (<step>) … (<seconds>s)`, naming every failed step. When all pass it ends
@@ -114,6 +118,7 @@ nix develop --command bash -c 'tools/build.sh && tools/pacing-test.sh tests/paci
 nix develop --command bash -c 'tools/build.sh && tools/clouds-test.sh'      # (i)
 nix develop --command bash -c 'tools/build.sh && tools/settings-test.sh'    # (j)
 nix develop --command bash -c 'tools/build.sh && tools/readme-pictures.sh'  # (k)
+nix develop --command bash -c 'tools/build.sh && tools/detail-pack-test.sh' # (l)
 ```
 
 The gate reads the working tree directly, including files not yet tracked by git, writes only below
@@ -1267,8 +1272,10 @@ The Earth's day and night maps, `day.ktx` and `night-linear.ktx`, are produced f
 nix develop --command tools/build-earth-maps.sh
 ```
 
-It is run by hand, never by the gate. Its source table pins each file by URL (under
-`https://assets.science.nasa.gov/content/dam/science/esd/eo/images/`), pixel size and SHA-256:
+It is run by hand, never by the gate. `tools/earth-map-sources.json` pins each file by URL (under
+`https://assets.science.nasa.gov/content/dam/science/esd/eo/images/`), pixel size and SHA-256;
+`tools/earth-map-sources.sh` holds the functions that fetch and verify them. The build of
+[the detail pack](#the-detail-pack) and the flake use the same pins:
 
 | Source | Pixels | Bytes | SHA-256 |
 |---|---|---|---|
@@ -2461,6 +2468,91 @@ checks it as `checks.release`.
 The release procedure (version, tag, what the workflow attaches, verifying a download, the owner's
 steps) is in [release.md](release.md).
 
+## The detail pack
+
+The detail pack is an optional package beside the wallpaper: NASA's full-resolution day and night maps
+as tiles, which the renderer can draw in close views ([renderer.md](renderer.md#the-detail-window)). It is
+not in git, and neither the gate nor CI builds it. How it is published is in
+[release.md](release.md#the-detail-pack).
+
+**Layout.** A KPackage of type `KPackage/Generic`; its metadata, with the pack's id and version, is
+`tools/detail-pack/metadata.json`:
+
+```
+io.github.m5x.earthlive.detail/
+  metadata.json
+  contents/tiles-1/day-<column>-<row>.ktx      18 files of 6508900 bytes
+  contents/tiles-1/night-<column>-<row>.ktx    18 files of 2544836 bytes
+```
+
+The columns 0 to 5 count eastward from 180° W, the rows 0 to 2 southward from 90° N, 60° each. A day tile
+holds 3600×3600 of NASA's pixels and a gutter of 4 (3608 a side), a night tile 2250×2250 and a gutter of 3
+(2256 a side). The pixels are cut out, never resampled; the night map is converted to linear light first.
+The number in `tiles-1` is the format's version. `kpackagetool6` installs the pack to
+`~/.local/share/kpackage/generic/`.
+
+**Building it.** By hand, in the dev shell:
+
+```sh
+nix develop --command tools/build-detail-pack.sh [--sources <dir>] [--no-archive] [<out-dir>]
+```
+
+It writes the package folder, `io.github.m5x.earthlive.detail-<Version>.tar.xz` and the archive's `.sha256`
+to `<out-dir>`, by default `.scratch/detail-pack/`. NASA's two files are those of the shipped maps, with the
+same pins (`tools/earth-map-sources.json`) and the same cache, `.scratch/earth-maps/` ([Textures](#textures)):
+a missing one is downloaded once. With `--sources` they come from `<dir>` and nothing is downloaded. SHA-256
+and pixel size of both are checked before anything is written; when NASA moves or changes a file, the build
+stops there, while a published pack stays usable. `--no-archive` writes the folder only. The script runs:
+
+- `tools/detail-tiles.mjs`, which cuts the tiles and encodes them with `tools/bc1.mjs`;
+- `tools/detail-pack.sh`, which assembles the folder, the archive and its `.sha256` from a folder of tiles.
+
+A run takes about 90 s on the development host, more than half of it for `xz`, and up to 2.7 GB of memory for
+decoding the day map. Every run gives the same bytes:
+
+| Output | Bytes | SHA-256 |
+|---|---|---|
+| All 36 tiles, in the order day, night, row, column | 162967248 | `1f2ae942e38edc37e75304cc221516b981f4d7aa49b98480e3f0bc572e44751a` |
+| `io.github.m5x.earthlive.detail-1.0.tar.xz` | 36808280 | `1216559325ab617ebf0272b6165d46ccaa510321b4b95a59a5c8c8866ef913a0` |
+
+The archive has sorted entries, owner 0, the modes 0755 and 0644 and the time 0. It is compressed with
+`xz -T1`: with several threads `xz` writes other bytes, so the hash would depend on the number of CPUs.
+
+**The flake output.**
+
+```sh
+nix build .#detail-pack
+```
+
+puts the same folder at `result/share/kpackage/generic/io.github.m5x.earthlive.detail/`. NixOS users install
+the output like any package; the folder is then found through `XDG_DATA_DIRS`. Nix downloads NASA's two files
+(37 MB) and derives the tiles with the script above, so the output does not depend on a published release. No
+check refers to it, so `nix flake check` never builds it. To use files that are already in the cache
+instead of downloading them, put them into the Nix store first:
+
+```sh
+for file in .scratch/earth-maps/*.jpg; do nix-store --add-fixed sha256 "$file"; done
+```
+
+**Checking a pack.** `tools/check-detail-pack.sh <archive>` needs `build/package` and works in a scratch data
+directory:
+
+```sh
+nix develop --command bash -c 'tools/build.sh && tools/check-detail-pack.sh .scratch/detail-pack/io.github.m5x.earthlive.detail-1.0.tar.xz'
+```
+
+It checks the `.sha256`, the archive's contents and metadata, and with `tools/check-detail-tiles.mjs` every
+tile's name, header, side and size against what the renderer reads. `kpackagetool6` then installs the
+wallpaper and the pack, and after each step `tests/pack/tst_detailpack.qml` looks for the pack with
+`StandardPaths.locate` and reads the folder with the package's `DetailFolder.qml`: the pack is found after the
+installation, after an upgrade and after a removal and new installation of the wallpaper, and after an upgrade
+of the pack; it is gone after its removal, which leaves the wallpaper installed. Last, the unpacked folder is
+found in a system data directory, the flake output's case.
+
+Gate step (l), `tools/detail-pack-test.sh`, does the same without NASA's files: it assembles a pack from the
+264×264 tiles of `tests/render/detail-fixtures.mjs` with `tools/detail-pack.sh` and checks it.
+`tests/node/detailtiles.test.mjs` tests the cutting and encoding on a generated map.
+
 ## Continuous integration
 
 GitHub Actions runs two workflows. Neither contains project logic: both call the flake.
@@ -2539,13 +2631,16 @@ when the tag is annotated, otherwise the tag's own line.
 - `build/readme-pictures/`: the README pictures as generated (`raw/*.png` and the JPEGs), the test log
   (`readme-pictures.log`) and `xvfb.log`.
 - `build/release-stage/`: the files `tools/release-tarball.sh` packs into the tarball.
+- `build/detail-pack/`: the small detail pack of gate step (l) and the generated tiles it is made of.
 - `build/scratch/`: `HOME` and the XDG directories used by the gate and its steps, the render,
-  pacing (one per test file), live-cloud and settings tests, the README pictures and the release tarball check, so Qt caches and the `kpackagetool6` test installs stay inside the
+  pacing (one per test file), live-cloud and settings tests, the README pictures, the release tarball check and the detail pack check, so Qt caches and the `kpackagetool6` test installs stay inside the
   repository, the fixture trees of `tests/node/measure.test.mjs`, the sample modules
   `tests/node/geonames.test.mjs` writes and the translation template `tests/node/sky.labels.test.mjs`
   writes (`node-sky/`).
 - `result`: the `nix build` output link.
-- `.scratch/earth-maps/`: NASA's two files `tools/build-earth-maps.sh` downloads, and the resized maps before compression.
+- `.scratch/earth-maps/`: NASA's two files `tools/build-earth-maps.sh` and `tools/build-detail-pack.sh` download, and the
+  resized maps before compression.
+- `.scratch/detail-pack/`: the detail pack `tools/build-detail-pack.sh` builds.
 - `.scratch/textures/`: the texture sources `tools/build-textures.sh` downloads.
 - `.scratch/geonames/`: the GeoNames dump `tools/build-places.mjs` downloads.
 - `.scratch/sky/`: the night-sky sources `tools/build-sky.sh` and `tools/sky-reference.sh` download,

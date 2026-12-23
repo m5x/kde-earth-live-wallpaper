@@ -8,52 +8,35 @@
 #     nix develop --command tools/build-earth-maps.sh
 #
 # Each source is downloaded once into the git-ignored cache .scratch/earth-maps/ and verified against
-# its pinned SHA-256 value and its pixel size on every run, before anything is built. Both maps are
-# resized to 8192x4096 in linear light, packed with their mip levels into one 8192x6144 picture and
-# encoded as BC1 by tools/bc1.mjs: the day map as sRGB BC1, the night map in linear light. The outputs
-# are byte-identical on every run; only they are committed, never the downloads. The uncompressed
-# 8192x4096 maps stay in the cache (day-8k.png, night-8k-linear.png) for tools/night-lights-model.mjs.
-# The resize needs about 5 GB of memory. See docs/renderer.md "Textures", docs/development.md
-# "Textures" and CREDITS.md.
+# its SHA-256 value and its pixel size, pinned in tools/earth-map-sources.json, on every run, before
+# anything is built. Both maps are resized to 8192x4096 in linear light, packed with their mip levels
+# into one 8192x6144 picture and encoded as BC1 by tools/bc1.mjs: the day map as sRGB BC1, the night
+# map in linear light. The outputs are byte-identical on every run; only they are committed, never the
+# downloads. The uncompressed 8192x4096 maps stay in the cache (day-8k.png, night-8k-linear.png) for
+# tools/night-lights-model.mjs. The resize needs about 5 GB of memory. See docs/renderer.md "Textures",
+# docs/development.md "Textures" and CREDITS.md.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-cache=.scratch/earth-maps
+earth_maps_tool=build-earth-maps
+. tools/earth-map-sources.sh
+
+cache=$earth_maps_cache
 out=package/contents/textures
-
-# The pinned sources: name | URL | pixel size | SHA-256.
-base=https://assets.science.nasa.gov/content/dam/science/esd/eo/images
-sources=(
-    "world.topo.bathy.200410.3x21600x10800.jpg|$base/bmng/bmng-topography-bathymetry/october/world.topo.bathy.200410.3x21600x10800.jpg|21600x10800|af9bea6c86e684923d72842e629be0a9401d0d4f0cb76411199c8519519114ce"
-    "BlackMarble_2016_3km.jpg|$base/imagerecords/144000/144898/BlackMarble_2016_3km.jpg|13500x6750|230aac448ae68c358be433dd518888cccb3a85ccf66f7b44326441c324ad6725"
-)
-day_source="$cache/world.topo.bathy.200410.3x21600x10800.jpg"
-night_source="$cache/BlackMarble_2016_3km.jpg"
-
-fail() {
-    echo "build-earth-maps: FAIL: $*" >&2
-    exit 1
-}
 
 for tool in magick curl node; do
     command -v "$tool" >/dev/null || fail "$tool not found; run in the dev shell"
 done
 
-# --- Fetch the pinned sources -------------------------------------------------------
-mkdir -p "$cache"
-for entry in "${sources[@]}"; do
-    IFS='|' read -r name url size sum <<<"$entry"
-    file="$cache/$name"
-    if [ ! -f "$file" ]; then
-        curl -sSfL -o "$file.part" "$url"
-        mv "$file.part" "$file"
-    fi
-    got=$(sha256sum "$file" | cut -d' ' -f1)
-    [ "$got" = "$sum" ] || fail "$name has sha256 $got, expected $sum"
-    got=$(magick identify -format '%wx%h' "$file")
-    [ "$got" = "$size" ] || fail "$name is $got, expected $size"
-done
+# --- Fetch and verify the pinned sources ----------------------------------------------
+fetch_earth_maps "$cache"
+verify_earth_maps "$cache"
+source_file() {
+    node -p 'JSON.parse(fs.readFileSync("tools/earth-map-sources.json", "utf8"))[process.argv[1]].name' "$1"
+}
+day_source="$cache/$(source_file day)"
+night_source="$cache/$(source_file night)"
 
 # --- Resize to 8192x4096 in linear light (Lanczos) ----------------------------------
 tmp="$cache/out"

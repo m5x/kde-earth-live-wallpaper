@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: MIT
+// The tiles of the detail pack: NASA's full-resolution day and night maps of the Earth cut into 6 columns ×
+// 3 rows of 60° × 60° and encoded as BC1. NASA's pixels are cut out, never resampled; the night map is
+// converted to linear light first. Column 0 begins at 180° W and the columns count eastward, row 0 begins at
+// 90° N and the rows count southward; north is on top. A gutter around each tile holds the neighbouring
+// tiles' pixels; it wraps at ±180° and repeats the edge row at the poles. package/contents/ui/detail.mjs
+// reads the tiles under the same names and with the same gutters (docs/renderer.md "The detail window").
+//
+// tools/build-detail-pack.sh runs it; it needs Node.js and ImageMagick and is deterministic. The sources are
+// the files named in tools/earth-map-sources.json; they must have been verified before.
+//
+// Usage: node tools/detail-tiles.mjs <sources-dir> <tiles-dir>
+import { execFileSync } from "node:child_process";
+import { closeSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, GL_RGB, encodeBc1 } from "./bc1.mjs";
+import { ktx1 } from "./sky/milkyway.mjs";
+
+export const COLUMNS = 6;
+export const ROWS = 3;
+
+/**
+ * The two maps: the gutter in texels, the KTX internal format, and ImageMagick's options that turn NASA's
+ * sRGB picture into the values stored.
+ */
+export const MAPS = {
+    day: { gutter: 4, format: GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, convert: [] },
+    night: { gutter: 3, format: GL_COMPRESSED_RGB_S3TC_DXT1_EXT, convert: ["-colorspace", "RGB"] },
+};
+
+/** The file of a tile: map "day" or "night", its column and its row. */
+export function tileName(map, col, row) {
+    return `${map}-${col}-${row}.ktx`;
+}
+
+/** The names of all 36 files: the day map, then the night map, each row by row. */
+export function tileNames() {
+    return Object.keys(MAPS).flatMap((map) => Array.from({ length: ROWS * COLUMNS },
+        (_, i) => tileName(map, i % COLUMNS, Math.floor(i / COLUMNS))));
+}
+
+/** The map's rows { first, end } that a row of tiles needs, gutters included; height is the map's. */
+export function rowsOf(row, height, gutter) {
+    const core = height / ROWS;
+    return { first: Math.max(0, row * core - gutter), end: Math.min(height, (row + 1) * core + gutter) };
+}
+
+/**
+ * The pixels of one tile with its gutter, as RGB bytes. px holds the map's rows from firstRow on, at least
+ * those of rowsOf(); width and height are the whole map's, with width / 6 = height / 3 the tile's core.
+ */
+export function cutTile(px, firstRow, width, height, gutter, col, row) {
+    const core = width / COLUMNS, side = core + 2 * gutter;
+    const tile = Buffer.alloc(side * side * 3);
+    for (let y = 0; y < side; y++) {
+        const south = Math.max(0, Math.min(height - 1, row * core - gutter + y)) - firstRow;
+        for (let x = 0; x < side;) {
+            const east = (col * core - gutter + x + width) % width;
+            const run = Math.min(side - x, width - east);
+            const from = (south * width + east) * 3;
+            px.copy(tile, (y * side + x) * 3, from, from + run * 3);
+            x += run;
+        }
+    }
+    return tile;
+}
+
+/** The KTX 1.1 file of a tile's pixels: BC1 in the map's format, one level. */
+export function encodeTile(map, px, side) {
+    return ktx1(side, side, MAPS[map].format, GL_RGB, encodeBc1(px, side, side));
+}
+
+function readRows(file, width, { first, end }) {
+    const px = Buffer.alloc((end - first) * width * 3);
+    for (let done = 0; done < px.length;) {
+        const n = readSync(file, px, done, px.length - done, first * width * 3 + done);
+        if (n === 0)
+            throw new Error("the decoded map is too short");
+        done += n;
+    }
+    return px;
+}
+
+/** Writes the tiles of one map. The source is decoded once, into a file, and read row of tiles by row of tiles. */
+function writeTiles(map, source, sourcesDir, tilesDir) {
+    const { gutter, convert } = MAPS[map], { width, height } = source, core = width / COLUMNS;
+    if (height / ROWS !== core || !Number.isInteger(core) || (core + 2 * gutter) % 4 !== 0)
+        throw new Error(`${source.name}: ${width}x${height} does not divide into tiles`);
+    const decoded = join(tilesDir, map + ".rgb");
+    execFileSync("magick", ["-limit", "memory", "8GiB", "-limit", "map", "16GiB", join(sourcesDir, source.name),
+        ...convert, "-depth", "8", "rgb:" + decoded], { stdio: "inherit" });
+    const file = openSync(decoded, "r");
+    try {
+        for (let row = 0; row < ROWS; row++) {
+            const rows = rowsOf(row, height, gutter), px = readRows(file, width, rows);
+            for (let col = 0; col < COLUMNS; col++)
+                writeFileSync(join(tilesDir, tileName(map, col, row)),
+                    encodeTile(map, cutTile(px, rows.first, width, height, gutter, col, row), core + 2 * gutter));
+        }
+    } finally {
+        closeSync(file);
+        rmSync(decoded);
+    }
+}
+
+if (import.meta.main) {
+    const [sourcesDir, tilesDir] = process.argv.slice(2);
+    if (!tilesDir) {
+        console.error("usage: node tools/detail-tiles.mjs <sources-dir> <tiles-dir>");
+        process.exit(2);
+    }
+    const sources = JSON.parse(readFileSync(new URL("earth-map-sources.json", import.meta.url), "utf8"));
+    mkdirSync(tilesDir, { recursive: true });
+    for (const map of Object.keys(MAPS)) {
+        const start = Date.now();
+        writeTiles(map, sources[map], sourcesDir, tilesDir);
+        console.log(`detail-tiles: ${ROWS * COLUMNS} ${map} tiles in ${((Date.now() - start) / 1000).toFixed(1)} s`);
+    }
+}

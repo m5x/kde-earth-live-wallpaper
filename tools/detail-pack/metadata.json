@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "KPackage/Generic",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "m5x",
+                "Website": "https://github.com/m5x"
+            }
+        ],
+        "Copyright": "Day map: NASA Earth Observatory. Night map: NASA Earth Observatory / Suomi NPP VIIRS.",
+        "Description": "NASA's full-resolution day and night maps of the Earth, cut into tiles, for close views of the Earth Live wallpaper.",
+        "Id": "io.github.m5x.earthlive.detail",
+        "License": "Public domain (NASA)",
+        "Name": "Earth Live detail pack",
+        "Version": "1.0",
+        "Website": "https://github.com/m5x/kde-earth-live-wallpaper"
+    }
+}

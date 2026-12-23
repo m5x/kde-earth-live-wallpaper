@@ -15,6 +15,8 @@
 
       metadata = builtins.fromJSON (builtins.readFile ./package/metadata.json);
       pluginId = metadata.KPlugin.Id;
+      detailMetadata = builtins.fromJSON (builtins.readFile ./tools/detail-pack/metadata.json);
+      earthMapSources = builtins.fromJSON (builtins.readFile ./tools/earth-map-sources.json);
 
       # The one toolset and environment shared by the dev shell and the gate check,
       # so `nix develop --command tools/verify.sh` and `nix flake check` cannot diverge.
@@ -198,6 +200,59 @@
               runHook postInstallCheck
             '';
           };
+
+        # The detail pack: NASA's full-resolution maps as tiles, for close views, installed beside the
+        # wallpaper. It downloads NASA's two pinned files and derives the tiles from them, so nothing
+        # else builds it: it is in no check and not used by the gate (docs/development.md "The detail
+        # pack").
+        detail-pack = pkgs.stdenvNoCC.mkDerivation {
+          pname = "earthlive-detail-pack";
+          version = detailMetadata.KPlugin.Version;
+          src = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              ./tools/bc1.mjs
+              ./tools/build-detail-pack.sh
+              ./tools/detail-pack.sh
+              ./tools/detail-pack/metadata.json
+              ./tools/detail-tiles.mjs
+              ./tools/earth-map-sources.json
+              ./tools/earth-map-sources.sh
+              ./tools/sky/milkyway.mjs
+            ];
+          };
+          nativeBuildInputs = [
+            pkgs.imagemagick
+            pkgs.nodejs
+          ];
+          env.LANG = "C.UTF-8";
+          dontConfigure = true;
+          buildPhase = ''
+            runHook preBuild
+            patchShebangs tools
+            tools/build-detail-pack.sh --no-archive --sources ${
+              pkgs.linkFarm "earthlive-earth-map-sources" (
+                lib.mapAttrsToList (_: source: {
+                  inherit (source) name;
+                  path = pkgs.fetchurl { inherit (source) url sha256; };
+                }) earthMapSources
+              )
+            } build
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            mkdir -p "$out/share/kpackage/generic"
+            cp -r build/${detailMetadata.KPlugin.Id} "$out/share/kpackage/generic/"
+            runHook postInstall
+          '';
+          meta = {
+            description = "NASA's full-resolution maps of the Earth for the Earth Live wallpaper";
+            homepage = detailMetadata.KPlugin.Website;
+            license = lib.licenses.publicDomain;
+            platforms = systems;
+          };
+        };
       });
 
       devShells = forAllSystems (

@@ -11,8 +11,8 @@
 # Step (a) assembles build/package first; every other step reads only build/package and
 # the working tree and writes only its own output and scratch directories. Step (g), which
 # times city searches against a per-keystroke budget, then runs alone; the other steps run
-# concurrently with each other. The output of each of (b) to (k) goes to build/gate/<step>.log;
-# the gate prints the steps in order (a) to (k), each with its header, its full output and
+# concurrently with each other. The output of each of (b) to (l) goes to build/gate/<step>.log;
+# the gate prints the steps in order (a) to (l), each with its header, its full output and
 # its status and duration. Every step runs to completion; the gate then fails naming every
 # failed step, or ends with "gate: PASS (<seconds>s)". An interrupt or termination stops
 # every running step with everything it started.
@@ -130,9 +130,13 @@ step_k() {
     tools/readme-pictures.sh
 }
 
-steps=(b c d e f g h i j k)
+step_l() {
+    tools/detail-pack-test.sh
+}
+
+steps=(b c d e f g h i j k l)
 alone_steps=(g)
-concurrent_steps=(b c d e f h i j k)
+concurrent_steps=(b c d e f h i j k l)
 declare -A titles=(
     [a]="compile shaders with qsb and assemble build/package"
     [b]="every shipped texture and data file is named in CREDITS.md"
@@ -145,6 +149,7 @@ declare -A titles=(
     [i]="live-cloud, live Sun image, aurora and ISS orbit tests against a loopback server"
     [j]="headless settings page and translation tests"
     [k]="README pictures regenerate byte-identically"
+    [l]="the detail pack installs, is found and is removed"
 )
 
 rm -rf "$gate_dir"

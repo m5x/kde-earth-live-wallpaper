@@ -1905,14 +1905,17 @@ views:
 
 The normal map's blue channel is dropped because the shading reads only its x and y. The packed map
 is a lossless PNG because JPEG's colour transform would bleed the channels into each other. The
-static clouds use the same greyscale-JPEG form as the live clouds.
+bundled cloud map is a one-component greyscale JPEG; the [live maps](clouds.md#live-map) are JPEGs that
+carry their grey values in three equal components.
 
 GPU memory: Qt uploads each loaded image texture that is not compressed as RGBA8 (4 bytes per texel) with a full
-mip chain, down to 1×1. Qt Quick's `QSGPlainTexture` (qtdeclarative `src/quick/scenegraph/util/qsgplaintexture.cpp`)
-uploads 32-bit images as they are and converts every other image format, including the greyscale
-(`Format_Grayscale8`) images decoded from the cloud JPEGs, to `Format_RGBA8888_Premultiplied`, so
-the greyscale cloud maps cost 4 bytes per texel on the GPU too. Each screen's view holds its own
-copy:
+mip chain, down to 1×1. Qt Quick holds these pictures at four bytes per pixel before the upload:
+`QQuickDefaultTextureFactory` (qtdeclarative `src/quick/util/qquickpixmapcache.cpp`) keeps `Format_RGB32` and
+`Format_ARGB32_Premultiplied` images as they are and converts every other integer format, such as the bundled cloud map's
+`Format_Grayscale8`, to `Format_ARGB32_Premultiplied`. The maps load asynchronously, so this happens on Qt's reader
+thread. The live cloud maps decode to `Format_RGB32` and need no conversion. `QSGPlainTexture`
+(`src/quick/scenegraph/util/qsgplaintexture.cpp`) uploads the 32-bit image, so the bundled and the live cloud maps
+cost 4 bytes per texel on the GPU too. Each screen's view holds its own copy:
 
 | Texture | Pixels | Format, levels | Bytes |
 |---|---|---|---|
@@ -2324,8 +2327,9 @@ maps, Saturn's ring strip, the Moon map and the SDO picture enter it, so the Ear
 every view; the day and the night map, the star table, the line table, the aurora grid and the 4096×2048 maps stay out of it.
 
 In the process's main memory, Qt Quick's pixmap cache keeps the decoded image of each map an `Image`
-shows (one byte per pixel for a greyscale JPEG: 2 MiB for 2048×1024, 8 MiB for 4096×2048), once per
-process for all views that show the same version. For a KTX file it keeps the file's bytes
+shows at four bytes per pixel, also that of a one-component JPEG, once per process for all views that show
+the same version: 2048 × 1024 × 4 = 8388608 bytes (8 MiB) for the bundled or a 2048×1024 live cloud map,
+4096 × 2048 × 4 = 33554432 bytes (32 MiB) for a 4096×2048 live map. For a KTX file it keeps the file's bytes
 as qtbase's KTX reader read them (`QKtxHandler::read`, `src/gui/util/qktxhandler.cpp`, held by
 qtdeclarative's `QSGCompressedTextureFactory`): 25165892 bytes (24.0 MiB) each for the day and the night map, 4194372
 bytes (4.0 MiB) for the Milky Way map, once per process. For the Moon map it keeps the decoded colour JPEG as a 32-bit image: 2048 × 256 × 4 = 2097152

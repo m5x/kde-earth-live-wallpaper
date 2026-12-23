@@ -1498,9 +1498,9 @@ commit. No item in the package loads them.
 | `package/contents/data/sky-tables.mjs` | 1704 | the facts needed to read the three textures |
 | `package/contents/ui/SkyNames.qml` | 11756 | every constellation name and common name as a literal `tr.i18nc(...)` message, 132 messages |
 
-The PNGs are opaque 8-bit RGB: Qt Quick uploads every image that is not 32-bit as RGBA8 and
-premultiplies RGB by alpha (qtdeclarative `qsgplaintexture.cpp`), so a data texture must have no
-alpha channel. Their records:
+The PNGs are opaque 8-bit RGB: when Qt Quick loads a picture, it makes it a 32-bit image with RGB
+premultiplied by alpha (qtdeclarative `qquickpixmapcache.cpp`, `QQuickDefaultTextureFactory`), so a
+data texture must have no alpha channel. Their records:
 
 - Both tables are 4096 texels wide (`DATA_TABLE_WIDTH`), which keeps them out of Qt Quick's texture
   atlas on windows up to 8192 pixels on their longer side ([renderer.md](renderer.md#textures)).

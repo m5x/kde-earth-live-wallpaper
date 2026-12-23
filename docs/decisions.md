@@ -80,7 +80,7 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
   3-hour window plus random jitter, and once more each time the user switches a view back to live
   clouds while it holds no live map and no failure backoff runs.
 - Failures back off from 1 to 60 minutes while the bundled clouds are shown.
-- The greyscale JPEG is used: 2K by default, 4K for close views.
+- The server's JPEG is used: 2K by default, 4K for close views.
 - There is no disk cache across plasmashell restarts.
 - A second host, NASA's Solar Dynamics Observatory (`sdo.gsfc.nasa.gov`), serves the Sun's live
   image. It follows these rules except where [Planets and Moon](#planets-and-moon) sets its own: one

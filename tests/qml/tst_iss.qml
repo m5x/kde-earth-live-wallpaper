@@ -2,7 +2,8 @@
 // Proof that Qt Quick imports the package's ISS modules (sgp4.mjs, iss.mjs and isspasses.mjs, the
 // same files the Node tests import) and that they meet the same references within the same bounds in
 // Qt's JavaScript engine: the published SGP4 cases, NASA's trajectory, JPL Horizons' points under
-// the station and the independent prediction of visible passes (tests/node/fixtures/iss-reference.mjs).
+// the station and the independent prediction of visible passes (tests/node/fixtures/iss-reference.mjs);
+// and the joints, the light and the camera of the station's model (iss.mjs with data/iss-model.mjs).
 // Where a test compares with Node, the expected values are what the modules return under Node for the
 // same inputs.
 import QtQuick
@@ -11,6 +12,7 @@ import "../../package/contents/ui/astronomy.mjs" as Astronomy
 import "../../package/contents/ui/sgp4.mjs" as Sgp4
 import "../../package/contents/ui/iss.mjs" as Iss
 import "../../package/contents/ui/isspasses.mjs" as IssPasses
+import "../../package/contents/data/iss-model.mjs" as Mesh
 import "../node/fixtures/iss-reference.mjs" as Reference
 import "../node/iss-frames.mjs" as Frames
 
@@ -157,5 +159,45 @@ TestCase {
         const p = Iss.issViewParams(data.view, Iss.stationShown(Iss.FALLBACK_ORBIT, instant), data.w, data.h);
         for (const key of ["lat", "lon", "zoom", "pitch", "heading", "tilt", "fov", "shiftX", "shiftY"])
             compare9(p[key], data.expected[key], Math.max(1, Math.abs(data.expected[key])), key);
+    }
+
+    // The Sun in the model frame at an instant, on the fallback orbit.
+    function modelSun(ms) {
+        return Iss.toModelFrame(Iss.localFrame(Iss.stationShown(Iss.FALLBACK_ORBIT, ms)), Iss.sunDirection(ms));
+    }
+
+    function test_wingsFaceTheSun() {
+        const sun = modelSun(instant);
+        compareVector(sun, [0.8732752006918492, 0.4753347143894958, 0.1069922107111867], "the Sun");
+        const port = [-0.4780789550901783, -0.0939730629302571, 0.8732752006918492, 31.50793748260308,
+            0.8783168634951075, -0.05115072429959229, 0.4753347143894961, 17.150168071221884,
+            0, 0.994259858813144, 0.10699221071118664, -33.52330776893258, 0, 0, 0, 1];
+        Iss.jointMatrices(sun, Mesh.WINGS)[2].forEach((v, i) => compare9(v, port[i], Math.max(1, Math.abs(port[i])), "joint 2, " + i));
+        for (let i = 0; i < 200; ++i) {
+            const s = modelSun(instant + i * dayMs / 200), matrices = Iss.jointMatrices(s, Mesh.WINGS);
+            for (const wing of Mesh.WINGS) {
+                const m = matrices[wing.id];
+                verify(Math.hypot(m[2] * wing.cells - s.x, m[6] * wing.cells - s.y, m[10] * wing.cells - s.z) <= 1e-12, "joint " + wing.id);
+            }
+        }
+    }
+
+    function test_modelCamera() {
+        const expected = {
+            issChase: { eye: [-267.4418604651163, 209.30232558139534, 37.2093023255814],
+                forward: [0.9031999202751032, -0.41984916218016854, -0.08919969188095851], right: [0.09828150257741712, 0, 0.9951586538090923],
+                up: [0.4178165270380918, 0.9075938965289544, -0.04126340651493665] },
+            issAbove: { eye: [-78.94736842105263, 657.8947368421052, 0], forward: [0.11914522061843065, -0.9928768384869221, 0],
+                right: [0, 0, 1], up: [0.9928768384869221, 0.11914522061843065, 0] }
+        };
+        const lights = { issChase: [0.8594366926962348, 0.11777465788800255, 0.22258810647781824, 0.47440905436832154],
+            issAbove: [0.8594366926962348, 0.11777465788800255, 0.22258810647781824, 0.12298143124126007] };
+        for (const view of Object.keys(expected)) {
+            const c = Iss.modelCamera(view), distance = Math.hypot(c.eye.x, c.eye.y, c.eye.z);
+            for (const key of Object.keys(expected[view]))
+                compareVector(c[key], expected[view][key], view + " " + key);
+            const light = Iss.stationLight(modelSun(instant), { x: c.eye.x / distance, y: c.eye.y / distance, z: c.eye.z / distance }, 0.6);
+            ["sun", "fill", "earth", "camera"].forEach((key, i) => compare9(light[key], lights[view][i], 1, view + " " + key));
+        }
     }
 }

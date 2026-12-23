@@ -1061,7 +1061,8 @@ nothing else in the package has a `Timer`,
 `StarField.qml`, `MilkyWay.qml`, `SkyBodies.qml`, `SkyLabels.qml`) add none: they change only on the
 scheduler's updates; the Moon's day term is evaluated inside the scheduler's update. The space station's
 layer (`IssLayer.qml`) adds none: marker, label and path change only on the scheduler's updates, and the
-marker's term is evaluated inside them. The solar eclipse adds none: its shadow and its notice change only on the scheduler's updates
+marker's term is evaluated inside them. The station's model (`IssModel.qml`), which no view creates, adds none: its
+owner updates it on the scheduler's updates. The solar eclipse adds none: its shadow and its notice change only on the scheduler's updates
 and its minute ticks; nor do the lunar eclipse and the Earth & Moon view, whose camera, Moon and
 notice change only on the scheduler's updates and its minute ticks. `SkyLabels.qml` lays its names and symbols out once per update, flight ticks included, and
 from no change handler or `Qt.callLater`. The aurora layer's `WorkerScript` has no timer: its
@@ -1185,6 +1186,13 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   update and one frame each; paused with the marker in view nothing happens for 2 s nor for changed inputs,
   and the resume makes one update; with Mars and the Sun there is no layer, no evaluation and the body's
   own interval. It logs the costs given above and checks that no orbit was requested.
+- `tests/pacing/tst_issmodel.qml`: the station's model ([renderer.md](renderer.md#the-space-stations-model)) over an
+  `EarthView` that updates about 10 times a second. Over 10 s in each view and through the edge of the Earth's
+  shadow the poses are those of the pose rule replayed over the recorded updates, and the frames are at most
+  updates + poses + 2; an update between two poses changes no uniform and draws one frame; paused nothing
+  happens for 2 s nor for a changed orbit, view and instant, and the resume draws the new state in one update; a table
+  loaded while paused shows with the resume; a clock set back by a minute draws a new pose; a new size and a frozen
+  clock draw none. It logs what an update costs.
 - `tests/node/pacing.test.mjs`: the one-pixel rule for each motion mode at the four sizes above,
   equal pacing of landscape and portrait frames (also at a non-zero pitch), the 30 and 60 fps caps,
   the maximum interval, the pitch factor and zoom clamp, time warp, the wall-clock motion modes,

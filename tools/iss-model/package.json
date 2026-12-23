@@ -1,0 +1,14 @@
+{
+  "name": "earthlive-iss-model",
+  "private": true,
+  "description": "Packages of tools/build-iss-model.mjs, installed by hand under .scratch/ (docs/development.md)",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "draco3dgltf": "1.5.7",
+    "meshoptimizer": "1.3.0",
+    "sharp": "0.35.6"
+  }
+}

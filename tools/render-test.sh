@@ -34,7 +34,11 @@
 # tests/render/tst_iss.qml asserts the space station's marker, label and path (their places, the
 # globe in front of them, the frame's edges, the names that give way, nothing without an orbit) with a
 # fixed element set and saves one grab per reference case and orientation as
-# build/render/iss-<case>-<orientation>.png. The script then compares every grab directly in
+# build/render/iss-<case>-<orientation>.png; tests/render/tst_issmodel.qml asserts the station's model
+# alone on black (which triangle hides which, its outline and the layer's rectangle in 24 poses, its light)
+# on tables this script writes into build/render/fixtures/ (tests/render/issmodel-fixture.mjs) and saves
+# one grab per view, in the Sun and in the Earth's shadow, as
+# build/render/iss-model-<view>-<light>-landscape.png. The script then compares every grab directly in
 # build/render/ with tests/render/reference/<case>-<orientation>.png. The X screen is
 # 3840×3840 at 24 bits, large enough for the 4K frames in both orientations. The X server
 # picks its own free display, so runs in several worktrees at the same time do not share or
@@ -165,6 +169,10 @@ node tests/render/milkyway-fixtures.mjs "$fixture_dir"
 # Aurora grid pictures as the assembled aurora.mjs encodes them (an empty grid and upstream's
 # synthetic k = 7 oval) and their cap bounds, for tests/render/tst_aurora.qml.
 node tests/render/aurora-fixtures.mjs "$fixture_dir"
+# Tables of the station's model for tests/render/tst_issmodel.qml: two overlapping triangles, the
+# assembled mesh in white, and its decoded triangles.
+node tests/render/issmodel-fixture.mjs build/package/contents/textures/iss-model.png \
+    build/package/contents/data/iss-model.mjs "$fixture_dir"
 
 shopt -s nullglob
 test_files=(tests/render/tst_*.qml)

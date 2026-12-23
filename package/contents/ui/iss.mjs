@@ -2,15 +2,16 @@
 //
 // The International Space Station in Earth Live's frames: where it is at an instant, where it stands
 // over the globe's maps, whether the Sun lights it and the globe hides it, where its marker, its label
-// and its path stand in a picture, the cameras of the two ISS views, the orbit flown without live data,
-// and how old an element set may be.
+// and its path stand in a picture, the cameras of the two ISS views, the joints, the light and the
+// camera of the station's model, the orbit flown without live data, and how old an element set may be.
 //
 // Ported in parts from Earth Now (https://github.com/Hensobo/earth-now, commit
 // 3688d667ab5c31df7db08966ccb49c839b381006): at, update (the Earth's shadow) and frame in
 // web/iss.js, updateIssCamera and placeIssLabel (the globe in front of the station) in
 // web/index.html; the marker's size and the path's span are from web/iss.js lines 29–62, the label's
-// place from web/index.html placeIssLabel. Copyright (c) 2026 Henning Sobota, MIT License. The full licence text is in the
-// repository's LICENSE file.
+// place from web/index.html placeIssLabel, the strength of the model's lights from web/iss.js pose.
+// Copyright (c) 2026 Henning Sobota, MIT License. The full licence text is in the repository's LICENSE
+// file.
 //
 // Deliberate deviations (docs/decisions.md "ISS", docs/iss.md):
 // - The station is shown over its geodetic latitude and longitude at its height above the WGS 84
@@ -21,6 +22,9 @@
 // - The path is a curve through 32 points instead of 140 straight pieces, and the label goes to the
 //   marker's left where it would leave the frame and stays inside the frame vertically.
 // - The orbit comes from this project's sgp4.mjs, and the orbit flown without live data has no drag.
+// - The model's wings face the Sun exactly, by a formula (arrayAngles); upstream searches the angles in
+//   steps of 2°. Its lights are four terms of one formula without highlights, and the station's own lamps
+//   and the Cupola's glow are left out.
 //
 // Frame: Earth-fixed, the layout of astronomy.mjs latLonToVec (y = north pole, lon 0 → +x, lon +90°
 // east → −z), in Earth radii of 6378.137 km (BODY_RADII_KM.earth), velocities in Earth radii a
@@ -252,6 +256,34 @@ export const ISS_VIEWS = Object.freeze({
 /** The frame used while the size is not known, as in earthmoon.mjs: 16:9 landscape. */
 const FALLBACK_WIDTH = 1920, FALLBACK_HEIGHT = 1080;
 
+/** The view's entry of ISS_VIEWS; anything else than its keys throws RangeError. */
+function viewOf(view) {
+    if (!Object.prototype.hasOwnProperty.call(ISS_VIEWS, view))
+        throw new RangeError("iss: unknown view " + view);
+    return ISS_VIEWS[view];
+}
+
+/**
+ * How the camera of a view (viewOf) stands to a station with the local frame f: { offset, forward,
+ * right, up }, the offset from the station in kilometres and the unit axes of the picture, in the frame
+ * f is given in.
+ */
+function viewBasis(v, f) {
+    const offset = add(add(scale(f.forward, -v.back), scale(f.up, v.up)), scale(f.right, v.right));
+    const toStation = scale(unit(offset), -v.look.station);
+    const forward = unit(add(add(toStation, scale(f.forward, v.look.forward)), scale(f.up, v.look.up)));
+    const right = unit(cross(forward, f[v.imageUp]));
+    return { offset: offset, forward: forward, right: right, up: cross(right, forward) };
+}
+
+/**
+ * The focal length of an ISS view in a frame of width × height pixels, in those pixels: fov spans the
+ * shorter side. An unknown view throws RangeError.
+ */
+export function viewFocal(view, width, height) {
+    return Math.min(width, height) / 2 / Math.tan(viewOf(view).fov * DEG / 2);
+}
+
 /**
  * The camera of an ISS view as camera.mjs parameters for a frame of width × height pixels, through
  * paramsFromBasis (shift 0). view is a key of ISS_VIEWS; anything else throws RangeError. station is
@@ -259,21 +291,118 @@ const FALLBACK_WIDTH = 1920, FALLBACK_HEIGHT = 1080;
  * 1920 × 1080 frame.
  */
 export function issViewParams(view, station, width, height) {
-    if (!Object.prototype.hasOwnProperty.call(ISS_VIEWS, view))
-        throw new RangeError("iss: unknown view " + view);
+    const b = viewBasis(viewOf(view), localFrame(station));
     const sized = Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0;
     const w = sized ? width : FALLBACK_WIDTH, h = sized ? height : FALLBACK_HEIGHT;
-
-    const v = ISS_VIEWS[view], f = localFrame(station);
-    const offset = add(add(scale(f.forward, -v.back), scale(f.up, v.up)), scale(f.right, v.right));
-    const position = add(station.pos, scale(offset, 1 / RADIUS_KM));
-    const toStation = scale(unit(offset), -v.look.station);
-    const forward = unit(add(add(toStation, scale(f.forward, v.look.forward)), scale(f.up, v.look.up)));
-    const right = unit(cross(forward, f[v.imageUp]));
     return paramsFromBasis({
-        position: position, forward: forward, up: cross(right, forward),
-        focal: Math.min(w, h) / 2 / Math.tan(v.fov * DEG / 2),
+        position: add(station.pos, scale(b.offset, 1 / RADIUS_KM)), forward: b.forward, up: b.up,
+        focal: viewFocal(view, w, h),
     }, w, h);
+}
+
+// --- The station's model ---------------------------------------------------------------------
+// The model frame: metres, x = flight direction, y = zenith, z = starboard, its origin the station's
+// point. Its parts hang on eleven joints: 0 the body, 1 the port and 6 the starboard outer truss, which
+// turn about the truss (the alpha joints, z through the origin), 2 to 5 and 7 to 10 the wings on them,
+// each turning about its mast (the beta joints, parallel to x in the file's pose). The mesh and the
+// wings' pivots (WINGS) are in ../data/iss-model.mjs.
+
+/** The model's joints. */
+const JOINT_COUNT = 11, PORT_TRUSS = 1, STARBOARD_TRUSS = 6;
+
+/** A direction of the Earth-fixed frame in the model frame of a station with the localFrame() f. */
+export function toModelFrame(f, direction) {
+    return vec(dot(direction, f.forward), dot(direction, f.up), dot(direction, f.right));
+}
+
+/**
+ * The angles of the joints that turn every wing's cells to the Sun: { alpha, betaPlus, betaMinus },
+ * radians. sun is the unit direction to the Sun in the model frame. The masts turn perpendicular to the
+ * Sun, along z × sun, and each wing turns about its mast until its cells look at the Sun: by betaPlus
+ * where they look along +z in the file's pose, by betaMinus where they look along −z.
+ */
+export function arrayAngles(sun) {
+    const alpha = Math.atan2(sun.x, -sun.y);
+    // The Sun with the alpha turn undone: (0, y, sun.z).
+    const y = sun.y * Math.cos(alpha) - sun.x * Math.sin(alpha);
+    return { alpha: alpha, betaPlus: Math.atan2(-y, sun.z), betaMinus: Math.atan2(y, -sun.z) };
+}
+
+/**
+ * The turns of the eleven joints for the Sun's direction (arrayAngles), as row-major 4×4 matrices
+ * (arrays of 16) that take the file's pose to the turned one. wings is WINGS of ../data/iss-model.mjs:
+ * { id, side, x, y, z, cells } of each wing, its joint, its truss's joint, the pivot of its mast and the
+ * sign of z its cells look along in the file's pose.
+ */
+export function jointMatrices(sun, wings) {
+    const a = arrayAngles(sun), c = Math.cos(a.alpha), s = Math.sin(a.alpha), out = [];
+    for (let i = 0; i < JOINT_COUNT; ++i) {
+        out.push(i === PORT_TRUSS || i === STARBOARD_TRUSS
+            ? [c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    }
+    for (const wing of wings) {
+        const beta = wing.cells > 0 ? a.betaPlus : a.betaMinus, cb = Math.cos(beta), sb = Math.sin(beta);
+        // The turn about the line parallel to x through the pivot, then the truss's turn.
+        const ty = wing.y - cb * wing.y + sb * wing.z, tz = wing.z - sb * wing.y - cb * wing.z;
+        out[wing.id] = [c, -s * cb, s * sb, -s * ty, s, c * cb, -c * sb, c * ty, 0, sb, cb, tz, 0, 0, 0, 1];
+    }
+    return out;
+}
+
+const smoothstep = (a, b, x) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+};
+
+/**
+ * The strength of the light on the model, { sun, fill, earth, camera }: the Sun's, a little from
+ * everywhere, the light the Earth throws up from below and a soft one from the camera's side, so that the
+ * unlit side and the station in the Earth's shadow can be seen. sun and toCamera are unit directions in
+ * the model frame, lit is sunlit() at the station, which carries the soft edge of the Earth's shadow.
+ */
+export function stationLight(sun, toCamera, lit) {
+    const night = 1 - lit;
+    // 1 over the night side of the Earth, and 1 while the camera looks at the unlit side.
+    const dark = Math.max(night, 1 - smoothstep(-0.1, 0.12, sun.y));
+    const back = Math.max(0, Math.min(1, (0.5 - dot(toCamera, sun)) / 0.8));
+    return {
+        sun: 4.5 * lit / Math.PI,
+        fill: ((0.35 + 0.45 * dark) * lit + 0.13 * night) / Math.PI,
+        earth: (lit * (0.4 + 1.4 * Math.max(0, sun.y)) + 0.15 * night) / Math.PI,
+        camera: (3.8 * lit * back * (0.3 + 0.7 * dark) + 0.42 * night) / Math.PI,
+    };
+}
+
+/**
+ * The camera of an ISS view in the model frame: { eye, forward, right, up }, the eye in metres of the
+ * model, which is drawn modelScale times its true size. It is the same at every instant. An unknown view
+ * throws RangeError.
+ */
+export function modelCamera(view) {
+    const v = viewOf(view), b = viewBasis(v, { forward: vec(1, 0, 0), up: vec(0, 1, 0), right: vec(0, 0, 1) });
+    return { eye: scale(b.offset, 1000 / v.modelScale), forward: b.forward, right: b.right, up: b.up };
+}
+
+/**
+ * The rectangle of an item of width × height that holds the model in every pose: { x, y, width, height }
+ * in item pixels, on whole device pixels, inside the item, with one device pixel to spare around box; all
+ * 0 for an item without area. box is [left, top, right, bottom] around the station's point in the picture,
+ * pixels at a shorter side of 2160 (MODEL_BOX of ../data/iss-model.mjs). An unknown view throws RangeError.
+ */
+export function modelRect(view, box, width, height, devicePixelRatio) {
+    const c = modelCamera(view);
+    if (!(width > 0 && height > 0))
+        return { x: 0, y: 0, width: 0, height: 0 };
+    const dpr = devicePixelRatio > 0 ? devicePixelRatio : 1;
+    const toStation = scale(c.eye, -1), depth = dot(toStation, c.forward), focal = viewFocal(view, width, height);
+    const x = width / 2 + dot(toStation, c.right) / depth * focal, y = height / 2 - dot(toStation, c.up) / depth * focal;
+    const k = Math.min(width, height) / 2160;
+    // The item's whole device pixels; a size that is one up to rounding counts as whole.
+    const w = Math.floor(width * dpr + 1e-6), h = Math.floor(height * dpr + 1e-6);
+    const from = (v, limit) => Math.max(0, Math.min(limit, Math.floor(v * dpr) - 1));
+    const to = (v, limit) => Math.max(0, Math.min(limit, Math.ceil(v * dpr) + 1));
+    const x0 = from(x + box[0] * k, w), y0 = from(y + box[1] * k, h), x1 = to(x + box[2] * k, w), y1 = to(y + box[3] * k, h);
+    return { x: x0 / dpr, y: y0 / dpr, width: (x1 - x0) / dpr, height: (y1 - y0) / dpr };
 }
 
 // --- Which orbit ----------------------------------------------------------------------------

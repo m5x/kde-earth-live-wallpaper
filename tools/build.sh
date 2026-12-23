@@ -5,6 +5,8 @@
 # qsb targets: SPIR-V (always generated; used by the Vulkan RHI) plus GLSL 150
 # (OpenGL core profile), 120 (desktop OpenGL compatibility contexts) and 100 es
 # (OpenGL ES contexts). HLSL and MSL are omitted: Plasma runs on Linux only.
+# The shaders of the ISS's model use centroid interpolation, which GLSL 100 es does not have,
+# and get GLSL 300 es in addition.
 #
 # Reads the working tree directly (no git), so untracked files are included.
 set -euo pipefail
@@ -32,6 +34,9 @@ failed=0
 for src in "${sources[@]}"; do
     name=$(basename "$src")
     args=(--glsl "100 es,120,150")
+    case "$src" in
+        shaders/issmodel.*) args=(--glsl "100 es,300 es,120,150") ;;
+    esac
     case "$src" in
         *.vert) args+=(-b) ;;
     esac

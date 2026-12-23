@@ -8,16 +8,19 @@ are in [decisions.md](decisions.md#iss); the modules' functions, fixture and tes
 The station is not switched on in the wallpaper: it offers no ISS setting, draws no station and requests no
 orbit. `EarthView` can do both with its input `iss`, off by default: it fetches and holds the station's
 current elements ([iss-data.md](iss-data.md)) and draws the station's [marker, label and
-path](#marker-label-and-path). These modules hold the mathematics:
+path](#marker-label-and-path). The station's [3D model](#the-model) is in the package too; no view shows it. These
+modules hold the mathematics:
 
 - `package/contents/ui/sgp4.mjs`: from an element set to the position in space (SGP4), and the reader
   of CelesTrak's CSV answer.
 - `package/contents/ui/iss.mjs`: the station's place over the Earth and on the map, its light, the places
-  of its marker, label and path, the cameras of the two ISS views, the fallback orbit and the age limit.
+  of its marker, label and path, the cameras of the two ISS views, the joints, the light and the camera of the
+  station's model, the fallback orbit and the age limit.
 - `package/contents/ui/isspasses.mjs`: the next visible pass over a place. Nothing uses it.
 
 The request agent uses `parseCsv`, `EarthView` `usableOrbit`, `IssLayer.qml` and `pacing.mjs` the marker's
-place, and `IssLayer.qml` the label's place and the path's points.
+place, `IssLayer.qml` the label's place and the path's points, and `IssModel.qml`, which nothing creates, the
+station's place, its light and everything of the model.
 
 ## Frames
 
@@ -116,6 +119,32 @@ at one place of the picture: in ISS Chase at (1845.2, 1613.8) px on a 3840×2160
 (1005.2, 2453.8) px on a 2160×3840 one, in Above the ISS in the middle. In ISS Chase the top of the
 globe stays between 1138 and 1150 px from the top of the picture in landscape and between 1978 and
 1990 px in portrait, above the station. The zoom is about 3.05 and 2.59, so both are close views.
+
+## The model
+
+The model of the station for the two ISS views is NASA's "International Space Station (ISS) (D) (IGOAL)"
+([CREDITS.md](../CREDITS.md)), reduced from 2.7 million triangles to 10847. The small parts that Earth Now leaves
+out are dropped; the largest error against what is kept is 0.36 m, two and a half pixels of a 4K screen in ISS
+Chase, where the station is 0.15 m a pixel. Each corner has one colour, the mean of the texture around it. How it is
+built is in [development.md](development.md#the-stations-model), how it is drawn in
+[renderer.md](renderer.md#the-space-stations-model).
+
+**Port is port.** NASA's file is a mirror image of the station: with the forward docking port ahead and the truss
+above the modules, the Japanese laboratory stands to starboard. The model takes x the other way round, so the
+Japanese laboratory is to port and Columbus to starboard, as on the station.
+
+**Frame:** metres; x is the flight direction, y the zenith, z starboard. The truss is 109 m long. The
+model is always level and flies with the forward port ahead.
+
+**The arrays** follow the Sun with the station's own joints: the outer truss of each side turns about the truss, and
+each of the eight wings about its mast. The masts turn perpendicular to the Sun and the wings until their cells look at
+it, so every wing faces the Sun exactly, on the night side of the Earth too. The trusses turn 15.5 times a day, at
+most 0.08° a second, without a jump. The radiators and the small arrays of the Russian modules stand still.
+
+**Light:** the Sun, the glow of the Earth below, and a weak light from the camera's side and from everywhere, which
+is not true to life but keeps the unlit side visible. In the Earth's shadow the Sun's light goes out over the 20 s of
+the soft edge and the station stays a dim shape. Its own lamps, the Cupola's glow and its shadow on itself are not
+shown.
 
 ## Visible passes
 

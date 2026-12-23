@@ -56,14 +56,15 @@ Every change must pass the gate. Its steps:
   the installed package lists the plugin and contains the metadata, the configuration schema
   (`contents/config/main.xml`), the QML files (`main.qml`, `WallpaperView.qml`, `EarthView.qml`,
   `RedrawScheduler.qml`, `CloudLayer.qml`, `SunImageLayer.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
-  `IssOrbit.qml`, `IssLayer.qml`, `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
+  `IssOrbit.qml`, `IssLayer.qml`, `IssModel.qml`, `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
   `SkyLabels.qml`, `SkyBodies.qml`, `SkyBodyNames.qml`), the settings page (`config.qml` and the six
   section files in `contents/ui/settings/`), the astronomy, sky, sky-layout, sky-bodies, shadow,
   Earth & Moon, ISS (`sgp4.mjs`, `iss.mjs`, `isspasses.mjs`, `issorbit.mjs`), body-look, camera, pacing, clouds,
   Sun-image, config, flight, place, city-search, settings-logic and info-line modules, the
   generated sky names (`contents/ui/SkyNames.qml`), the
-  five data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
-  `contents/data/sky-labels.mjs`, `contents/data/sky-tables.mjs`, `contents/data/moon-series.mjs`), the
+  six data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
+  `contents/data/sky-labels.mjs`, `contents/data/sky-tables.mjs`, `contents/data/moon-series.mjs`,
+  `contents/data/iss-model.mjs`), the mesh of the station's model (`contents/textures/iss-model.png`), the
   day map, the night map, the normal-specular map, the bundled cloud map, the night-sky textures
   (`contents/textures/star-table.png`, `contents/textures/sky-lines.png`, `contents/textures/milkyway.ktx`), the Moon map
   (`contents/textures/moon-sky.jpg`), the maps of the other bodies (`contents/textures/planets/`:
@@ -98,8 +99,8 @@ end even when another one fails; the gate then exits non-zero with
 with `gate: PASS (<seconds>s)`. An interrupt or termination of the gate stops every running step
 together with everything it started (X servers, test runners, the loopback server): each step runs
 in its own process group, and the gate signals the groups. On this project's 16-CPU development host,
-with other work running on it, the gate measured 361 s; the render step (e) takes nearly all of it, and
-steps (h) and (i) 194 s and 233 s.
+with other work running on it, the gate measured 370 s; the render step (e) takes nearly all of it, and
+steps (h) and (i) 195 s and 234 s.
 
 A single step runs alone with its own command in the dev shell (for (b) to (d), the commands in the
 list above); every step but (c), (f) and (g) needs `build/package` from `tools/build.sh` first:
@@ -163,7 +164,9 @@ uniform block at binding 0 starting with `qt_Matrix` and `qt_Opacity`).
 - **GLSL 150** for desktop OpenGL contexts that support it; the headless render test's Mesa
   llvmpipe context (OpenGL 4.6, compatibility profile) selects this variant;
 - **GLSL 120** for desktop OpenGL contexts without GLSL 150;
-- **GLSL 100 es** for OpenGL ES contexts.
+- **GLSL 100 es** for OpenGL ES contexts;
+- **GLSL 300 es** as well for `issmodel.vert` and `issmodel.frag`, whose `centroid` interpolation GLSL 100 es does not
+  have.
 
 The globe shader samples with `textureLod`, which the GLSL 120 variant expresses with
 `GL_ARB_shader_texture_lod` and the GLSL 100 es variant with `GL_EXT_shader_texture_lod`
@@ -373,6 +376,15 @@ KI18n's library ([Settings page](#settings-page)). Its scenarios are listed in
 [renderer.md](renderer.md#render-tests); its reference cases save
 `build/render/iss-<case>-<orientation>.png` at 960×540 and 540×960, compared like the others.
 
+`tests/render/tst_issmodel.qml` asserts the station's model, `IssModel.qml` of the assembled package on a black
+rectangle, without an `EarthView`. `tests/render/issmodel-fixture.mjs` writes its fixtures into
+`build/render/fixtures/`: tables of two overlapping triangles in both orders and with the nearer one wound the other
+way (`iss-depth-near-first.png`, `iss-depth-far-first.png`, `iss-depth-reversed.png`), the assembled mesh with every
+colour white (`iss-white.png`) and its decoded triangles (`iss-triangles.mjs`); the test sets the tables through the
+item's inputs `tableSource` and `triangles`. Any unexpected warning fails it. Its scenarios are listed in
+[renderer.md](renderer.md#render-tests); its reference cases save
+`build/render/iss-model-<view>-<light>-landscape.png` at 640×360, compared like the others.
+
 The script then compares every grab with `tests/render/reference/<case>-<orientation>.png`: the
 sizes must match, and at most 0.5 % of the pixels may differ by more than 2 % in any channel. A
 reference without a grab and a grab without a reference both fail. On failure it leaves a
@@ -556,6 +568,11 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   and the Sun. Its elements come through `issElementsOverride`, its `issUrl` is the refused port
   `http://127.0.0.1:9/…`, and every counted or zero-frame window starts after `drainFrames`. It logs
   what an update of the layer and an evaluation of the term cost in Qt's JavaScript engine.
+- `tests/pacing/tst_issmodel.qml` tests when the station's model draws a new pose and how many frames that costs
+  ([pacing.md](pacing.md#tests)). No view creates the model, so the test puts an `IssModel` over an `EarthView`, sets
+  its instant and calls its `update()` on `redrawScheduler`'s `frameRequested`. The view orbits at a speed that gives
+  about 10 updates a second. The table loaded while paused is the shipped one under a URL with a query, another
+  picture for Qt's pixmap cache. Every counted or zero-frame window starts after `drainFrames`.
 - `tests/pacing/tst_skylabels.qml` tests the constellations' cost in updates, layouts and frames: one
   layout per scheduler update in a running night orbit at the night sky's interval, nothing in a
   settled view, switching them on, pausing with them on and switching them off while paused, and no
@@ -1199,6 +1216,58 @@ nix build --inputs-from . nixpkgs#apitrace -o .scratch/apitrace
    sides are the window's rounded up to powers of two (4096×4096 for a 4K window), filled by
    `glTexSubImage2D` calls of the pictures' sizes; a `glCopyTexSubImage2D` is a `ShaderEffect` taking its
    copy of a picture out of it. `glViewport` confirms the window's size.
+
+For the station's model put an `IssModel` over the `EarthView` in the test, call its `update()` once its table is
+`ready`, and trace a run without it too. Its picture is the 2048 texels wide one-level texture; its layer is
+a one-level texture of the layer's size and two multisampled buffers, `glRenderbufferStorageMultisample` with
+`samples = 4` (`GL_RGBA8` and `GL_DEPTH24_STENCIL8`, both 4 bytes a sample); its mesh is in two `glBufferData` calls.
+What is freed is in `glDeleteTextures`, `glDeleteRenderbuffers` and `glDeleteBuffers`.
+
+## The station's model
+
+`package/contents/textures/iss-model.png` and `package/contents/data/iss-model.mjs`, the mesh of the
+[station's model](renderer.md#the-space-stations-model), are built by hand from NASA's original by
+[`tools/build-iss-model.mjs`](../tools/build-iss-model.mjs). The gate runs neither the tool nor `npm`; the tool makes
+no network request. Its inputs lie in the git-ignored `.scratch/iss-model/`:
+
+```sh
+mkdir -p .scratch/iss-model/npm
+curl -fL -o .scratch/iss-model/iss-original.glb "https://raw.githubusercontent.com/nasa/NASA-3D-Resources/11ebb4ee043715aefbba6aeec8a61746fad67fa7/3D%20Models/International%20Space%20Station%20(ISS)%20(D)%20(IGOAL)/International%20Space%20Station%20(ISS).glb"
+cp tools/iss-model/package.json tools/iss-model/package-lock.json .scratch/iss-model/npm/
+nix develop --command npm ci --prefix .scratch/iss-model/npm
+nix develop --command node tools/build-iss-model.mjs
+```
+
+- **NASA's file** has 95875648 bytes and the SHA-256
+  `57cecfaf332efb2127d07796c4b65ca570d95a11516c8e046feb5a12efee491d`. The tool checks it first and stops when it
+  differs.
+- **The packages** are pinned by `tools/iss-model/package-lock.json`: gltf-transform 4.5.1, draco3dgltf 1.5.7,
+  meshoptimizer 1.3.0 and sharp 0.35.6.
+
+The tool drops the small parts of Earth Now's list with everything on them, negates x, because the file is a mirror
+image of the station, and scales the truss to 109 m. It turns round the 1167 triangles that are wound against their
+normals: the renderer does not draw triangles seen from behind, so the parts they form would show their inside. Then,
+for each of the 11 joints, it welds the corners (5 mm), takes the mean of the texture under each triangle in sRGB and
+the mean of its triangles for each corner, and simplifies: 62 % of the target number of triangles go to the body, 9 %
+to each outer truss, 2.5 % to each wing. The texture's opacity is not used: a lattice drawn as a texture with holes
+is a closed plate in the model. An argument sets another target than 10900 triangles.
+
+It prints, per joint, the triangles before and after and the error in metres that the simplifier reports, the largest
+of them, the mean colour of both sides of each wing, the mean places of four modules, the size of the model and of
+its picture, and the size and SHA-256 of both files. It writes nothing when the triangles exceed 10922, the error
+0.4 m, a coordinate ±64 m, when a joint is missing, or when the side it takes for a wing's cells is not the darker one.
+With the default target:
+
+| Part | Triangles kept | In the mesh | Error |
+|---|---|---|---|
+| Body | 301352 | 6722 | 0.362 m |
+| Outer trusses, port and starboard | 23947, 24483 | 977, 980 | 0.271 m, 0.292 m |
+| Eight wings | 3667 to 18395 | 268 to 273 each | 0.248 to 0.293 m |
+| Together | 405057 | 10847 | 0.362 m |
+
+A run takes about 20 s. The same inputs give byte-identical files. `tests/node/issmodel.test.mjs` checks the shipped
+files; a rebuilt mesh changes the reference pictures `iss-model-*` ([Headless rendering](#headless-rendering)) and the
+figures of [renderer.md](renderer.md#the-space-stations-model) and [iss.md](iss.md#the-model).
 
 ## Place data
 
@@ -1950,7 +2019,8 @@ Qt Quick evaluates `earthMoonParams` to Node's values (relative 1e-9, gate step 
 Station is, how the two ISS views see it and when it can be seen from the ground. What they compute, the
 frames, the accuracy and the age limits are in [iss.md](iss.md). Outside the three the request agent
 `issorbit.mjs` ([iss-data.md](iss-data.md)) imports `sgp4.mjs`, and `EarthView.qml`, `IssLayer.qml`
-([renderer.md](renderer.md#the-space-stations-marker-label-and-path)) and `pacing.mjs`
+([renderer.md](renderer.md#the-space-stations-marker-label-and-path)), `IssModel.qml`
+([renderer.md](renderer.md#the-space-stations-model)) and `pacing.mjs`
 ([pacing.md](pacing.md#the-iss-markers-term)) import `iss.mjs`. They have the [module form](#module-form): `sgp4.mjs` imports nothing, `iss.mjs` imports
 `astronomy.mjs`, `camera.mjs` and `sgp4.mjs`, and `isspasses.mjs` imports `astronomy.mjs` and `iss.mjs`.
 Time arguments are as in the astronomy module ([Time argument](#time-argument)): a `Date` or a finite
@@ -1988,11 +2058,28 @@ raan, ecc, argp, ma, n }`, angles in degrees, `n` in revolutions a day:
 - `ISS_VIEWS`, keyed by `issChase` and `issAbove`, and `issViewParams(view, station, width, height)`: the
   camera as `camera.mjs` parameters through `paramsFromBasis`. `station` is `stationShown(…)`. A size that
   is not positive and finite stands for 1920 × 1080, as in the Earth & Moon module; an unknown view throws
-  `RangeError`.
+  `RangeError`. `viewFocal(view, width, height)`: the focal length of a view in such a frame, in its pixels.
+- The station's model, vectors in the model frame in metres ([iss.md](iss.md#the-model)):
+  - `toModelFrame(frame, direction)`: a direction of the Earth-fixed frame in the model frame, `frame` from
+    `localFrame`.
+  - `arrayAngles(sun)`: `{ alpha, betaPlus, betaMinus }`, radians, the turns of the outer trusses and of the wings
+    whose cells look along +z and −z in the mesh's pose; `sun` is the unit direction to the Sun.
+  - `jointMatrices(sun, wings)`: the turns of the 11 joints as row-major 4×4 arrays; `wings` is `WINGS` of the data
+    module.
+  - `stationLight(sun, toCamera, lit)`: the strengths `{ sun, fill, earth, camera }` of the four lights; `lit` is
+    `sunlit` at the station.
+  - `modelCamera(view)`: `{ eye, forward, right, up }`, the same at every instant.
+  - `modelRect(view, box, width, height, devicePixelRatio)`: the layer's rectangle `{ x, y, width, height }` in an
+    item; `box` is the view's `MODEL_BOX` of the data module.
 - `FALLBACK_ELEMENTS` and `FALLBACK_ORBIT`.
 - `MAX_ELEMENTS_AGE_MS` (14 days) and `usableOrbit(elements, now)`: `initOrbit(elements)`, or `null` when
   the epoch is farther than that from `now` on either side or the elements are not usable. Bad elements
   never throw.
+
+`../data/iss-model.mjs`, generated ([The station's model](#the-stations-model)), describes the mesh: `TRIANGLES`,
+`TABLE_WIDTH`, `TABLE_HEIGHT`, `TRIANGLES_PER_ROW`, `COORDINATE_RANGE`, `WINGS` (`{ id, side, x, y, z, cells }`: the
+joint, the joint of its truss, the pivot, the sign of z its cells look along), `MODEL_RADIUS` and `MODEL_BOX` (left,
+top, right and bottom around the station's point, pixels at a shorter side of 2160). `iss.mjs` does not import it.
 
 `isspasses.mjs`:
 
@@ -2051,11 +2138,19 @@ largest terms of the nutation).
   first pass against a plain scan of every 5 s all over the Earth, in three seasons, for the station's orbit
   and for the lowest, highest and most eccentric orbits `parseCsv` accepts; a pass in progress, the end of
   the search, places without night, the poles.
+- `tests/node/issmodel.test.mjs`: every wing's cells within 1e-12 of the Sun's direction at 2000 instants of
+  2026-12-23 and of the day the Sun stands farthest from the fallback orbit's plane, the joints without a jump, the
+  light through the soft edge, the model's camera within 0.01 px of the view's, the layer's rectangle; the shipped
+  mesh: its format, its triangles, port and starboard, the cells' side, normals and winding, the box and the depth
+  range at 500 directions of the Sun, and how far a wing moves between two poses.
 - `tests/qml/tst_iss.qml`: the same references with the same bounds in Qt's JavaScript engine, and Node's
-  values of `stationShown`, `geodetic` and `issViewParams` within 1e-9 (gate step (g)).
+  values of `stationShown`, `geodetic`, `issViewParams`, the joints, the light and the camera of the model within 1e-9
+  (gate step (g)).
 - `tests/node/pacing.iss.test.mjs`, `tests/pacing/tst_issmarker.qml` ([Pacing tests](#pacing-tests)) and
   `tests/render/tst_iss.qml` ([Headless rendering](#headless-rendering)): the marker's pacing, and marker,
   label and path as drawn.
+- `tests/pacing/tst_issmodel.qml` and `tests/render/tst_issmodel.qml` (the same sections): when the model draws a new
+  pose, and the model as drawn.
 
 ## Sky bodies module
 

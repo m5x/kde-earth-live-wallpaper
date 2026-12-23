@@ -66,8 +66,10 @@ body on its own item ([Other bodies](#other-bodies)).
   ([Other bodies](#other-bodies)).
 
 The globe needs no mesh: `earthEffect` is a plain quad. The star field, the constellation figures and
-the space station's path use a `GridMesh` each. There is no depth buffer, no MSAA, no
-`ShaderEffectSource`, no `layer` and no other render target. The effect is visible only when all three textures are loaded (`Image.Ready`), the cloud
+the space station's path use a `GridMesh` each. `EarthView` has no item with a depth buffer, multisampling, a
+`ShaderEffectSource` or a `layer`: everything is drawn straight into the window. The one part of the package
+that needs them is [the space station's model](#the-space-stations-model), a mesh in a multisampled `layer`
+with a depth buffer; no view creates it. The globe's effect is visible only when all three textures are loaded (`Image.Ready`), the cloud
 layer has been complete (a cloud map is shown, or the cloud mode is `off`) once since the start and
 again since the last return to the Earth from another body, and the globe is on screen; until then the
 item shows only its black background, so no half-shaded globe and no globe without its clouds ever
@@ -1275,6 +1277,77 @@ Earth and at most 7,400 in the views and instants of the render tests. Memory: [
 update of the layer takes 0.4 ms with the marker shown and 0.3 ms with it hidden in Whole Earth, 0.7 and
 0.4 ms in Earth & Moon (Qt's JavaScript engine, mean of 200, `tests/pacing/tst_issmarker.qml`).
 
+## The space station's model
+
+`IssModel.qml` draws the station itself for the two [ISS views](iss.md#cameras): NASA's model as a mesh of
+10847 triangles, with solar arrays that face the Sun and the light of its place on the orbit. No view creates
+the item; it is ready for the ISS views. How NASA's file becomes the mesh is in
+[development.md](development.md#the-stations-model), what the model shows in [iss.md](iss.md#the-model).
+
+**The table.** The triangles are in a picture, `contents/textures/iss-model.png`: 2048 texels wide, 170 triangles
+a row, 12 RGB texels a triangle, 4 a corner. A corner holds x, y and z as 16 bits each over ±64 m (steps of
+2 mm), its normal as two bytes of the octahedral map, its joint times 20 and its sRGB colour. The mesh has no
+other texture. `contents/data/iss-model.mjs` tells the number of triangles, the layout, the wings' pivots
+(`WINGS`), the radius of the sphere around the mesh (`MODEL_RADIUS`) and where the model can lie in the picture
+(`MODEL_BOX`).
+
+**The mesh.** One `ShaderEffect` with a `GridMesh` of resolution (3N − 1, 1) for N triangles: three columns of
+vertices are one triangle, and the cells between two triangles have no area. `shaders/issmodel.vert` reads the
+corner's four texels, turns it with its joint and places it with the camera of the view. The joints' matrices
+come from `iss.mjs` `jointMatrices`, the camera from `modelCamera`: it is the same at every instant, because the
+station stands still in the picture. The focal length and the picture's centre are bindings on the item's size.
+
+**Depth.** Qt Quick draws opaque items with depth test and depth write, and its matrix scales the z of an item's
+vertices into the item's own slice of the depth range (qtdeclarative
+`src/quick/scenegraph/coreapi/qsgbatchrenderer.cpp`). The vertex shader therefore writes the distance along the
+view direction, scaled so that the model's sphere spans 0 to 0.999, and with `blending: false` the item sorts its own
+triangles. In every pose the corners lie between 0.10 and 0.80 of that range. `cullMode:
+ShaderEffect.FrontFaceCulling` drops the triangles seen from behind; the name is that of the mesh's vertex order.
+
+**The layer.** The window has no multisampling, so the mesh is drawn in a `layer` of its own, `issModelLayer`,
+with `layer.samples: 4` and a depth buffer, one texel per device pixel. Its rectangle (`iss.mjs` `modelRect`) is
+`MODEL_BOX` scaled with the shorter side of the item, with one device pixel to spare, on whole device pixels: it
+holds the model for every direction of the Sun, so it moves only with the item's size. On a 4K screen in either
+orientation it is 939×637 pixels in ISS Chase and 568×370 in Above the ISS. The shaders interpolate normal and
+colour at the centroid of the samples a triangle covers (`centroid`): taken at the pixel's centre, which a triangle
+at an edge may not reach, they run past the corners' values and tint edge pixels red or cyan.
+
+**Light** (`iss.mjs` `stationLight`, `shaders/issmodel.frag`): matt surfaces under four lights with Earth Now's
+strengths: the Sun, a little light from everywhere, light from below that grows with the Sun's height over the
+ground, and a soft one from the camera's side. The Sun's share is `sunlit` at the station, so the station dims over
+the 20 s in which it crosses the soft edge of the Earth's shadow. In the shadow the last three keep it a dim shape.
+The station casts no shadow on itself.
+
+**When it changes.** `IssModel.update()` is the only place that changes what is drawn; the owner calls it on
+each `RedrawScheduler.frameRequested`, after it has set `orbit`, `timeMs`, `view` and `devicePixelRatio`, and asks for
+one update on `loaded()`. A change inside a layer costs a second frame of the window: the layer is drawn, and it
+marks the window dirty again. So an update draws a new pose of the arrays and the light only
+
+- when the pose drawn is 2700 ms (ISS Chase) or 4700 ms (Above the ISS) of clock time away, in either direction,
+- when the Sun's share differs from the pose's by more than 0.02,
+- or for another orbit or view, or when there was no pose.
+
+Every other update leaves the item as it is. An orbit counts as another one when its elements differ, so the
+owner may initialise it anew for each update. Without an orbit, a view, a position on the orbit or a loaded table
+the update hides the item. `shown`, `poseMs` and `poseCount` tell the state. In one step a corner of a wing moves
+at most 1.02 pixels on a 4K screen on 2026-12-23, and at most 1.28 on the day the Sun stands farthest
+(77°) from the fallback orbit's plane (`tests/node/issmodel.test.mjs`).
+
+**Cost.** An update takes 0.01 ms without a new pose and 0.1 ms with one (Qt's JavaScript engine, mean of 200,
+`tests/pacing/tst_issmodel.qml`). At 10 updates a second, 10 s of ISS Chase draw 3 poses and 104 frames for 101
+updates. The mesh is 65082 vertices in one draw call, each with 4 texel fetches, drawn only for a new pose. Memory:
+[Textures](#textures).
+
+**Limits.**
+
+- A `GridMesh` has 16-bit indices, so one item holds at most 10922 triangles.
+- Two items do not sort their triangles against each other, so the mesh cannot be split over two.
+- Qt Quick's depth buffer must be on: with the environment variable `QSG_NO_DEPTH_BUFFER` set the triangles are
+  drawn in the table's order.
+- The table is read in the vertex stage, which needs vertex texture fetch, as the star field does
+  ([Shader variants](#shader-variants)).
+- Checked on Mesa llvmpipe with OpenGL only.
+
 ## Other bodies
 
 `EarthView.body` (configuration entry `Body`, [camera.md](camera.md#views-for-another-body)) shows the
@@ -1559,7 +1632,10 @@ for vertex shaders), and so are the constellation figures' `shaders/skylines.ver
 `shaders/skylines.frag`, and the [space station's path](#the-space-stations-marker-label-and-path)
 `shaders/isspath.vert`, with `shaders/isspath.frag`; `shaders/issmarker.frag` draws the station's marker
 with the default vertex stage. The path's stages and the marker read no texture and have no variants.
-The star field and the figure lines read their tables in the vertex stage, so
+[The space station's model](#the-space-stations-model) has the vertex shader `shaders/issmodel.vert` and
+`shaders/issmodel.frag`, without variants of their own; both use `centroid` interpolation, which GLSL 100 es does
+not have, so `tools/build.sh` compiles them to GLSL 300 es too. An OpenGL ES 2.0 context cannot run them.
+The star field, the figure lines and the station's model read their tables in the vertex stage, so
 they need vertex texture fetch: OpenGL 3.0 and later and OpenGL ES 3.0 require at least 16 vertex texture units, while an
 OpenGL 2.x or OpenGL ES 2.0 context may offer none. `textureLod` in
 a fragment shader becomes `texture2DLod` with `GL_ARB_shader_texture_lod` in the GLSL 120 variant
@@ -1628,6 +1704,12 @@ quality 86 with 4:2:0 chroma subsampling, metadata stripped:
 | `planets/saturn-ring.png` | 5600 | 2048×4 | `8k_saturn_ring_alpha.png`, 8192×500, rows averaged (box filter) into an RGBA strip: `u` is the radius from the inner (1.22) to the outer (2.32) edge, alpha the rings' opacity |
 
 Together the nine files are 6144971 bytes.
+
+The mesh of [the space station's model](#the-space-stations-model) is a data texture too. No view loads it:
+
+| File | Bytes | Pixels | Source and derivation |
+|---|---|---|---|
+| `iss-model.png` | 136502 | 2048×64 | NASA's model of the station, reduced to 10847 triangles of 12 RGB texels each by `tools/build-iss-model.mjs` ([development.md](development.md#the-stations-model)), lossless PNG without colour chunks |
 
 The normal map's blue channel is dropped because the shading reads only its x and y. The packed map
 is a lossless PNG because JPEG's colour transform would bleed the channels into each other. The
@@ -1975,6 +2057,32 @@ The largest total of the close views is within the 155 MB budget by 13354 bytes,
 within the 125 MB budget by 3.6 MB and Earth & Moon by 3.5 MB; the commit peak of the close views is above
 their budget with and without the station. The cloud swap peaks above are 0.02 MB higher.
 
+[The space station's model](#the-space-stations-model) adds, while its item exists and shows the station (no view
+creates it):
+
+| Model item | Size | ISS Chase | Above the ISS |
+|---|---|---|---|
+| `iss-model.png` | 2048×64, RGBA8, 1 level | 524288 | 524288 |
+| Mesh, vertices and indices | 65082 and 65084 | 1041312 + 130168 | 1041312 + 130168 |
+| Layer | pixels on a 4K screen | 939×637 | 568×370 |
+| Layer, picture | RGBA8, 1 level | 2392572 | 840640 |
+| Layer, 4 samples a pixel | RGBA8 | 9570288 | 3362560 |
+| Layer, depth and stencil, 4 samples a pixel | 4 bytes a sample | 9570288 | 3362560 |
+| The model, per screen | | 23228916 (23.2 MB) | 9261528 (9.3 MB) |
+
+The layer is 36 bytes a device pixel. Measured with apitrace traces on llvmpipe of Whole Earth at 3840×2160 and
+2160×3840 with the bundled cloud map, without the model and with it for each view: these are all the model adds, the
+same in both orientations, and loading `iss-model.png` creates one 2048×64 texture of one level and no texture of an
+atlas's size. A second pose allocates nothing. Destroying the item frees the layer and the mesh with the next frame;
+the table's texture goes with Qt's 30 s expiry timer of the pixmap cache. At device pixel ratios of 1.25 and 1.5 the
+layer has one texel per device pixel too.
+
+An ISS view holds the 2048×1024 cloud map ([decisions.md](decisions.md#iss)). With everything held that a view with
+that map can hold (121412040 bytes, above), the model brings the total to 144640956 bytes (144.6 MB) in ISS Chase,
+within the 155 MB budget of close views by 10.4 MB, and to 130673568 bytes (130.7 MB) in Above the ISS, 130688728 with
+the path's mesh, within it by 24.3 MB. The swap of two 2048×1024 cloud maps adds 11184812 bytes for a frame: 155.8 MB in
+ISS Chase, 0.8 MB above the budget.
+
 **The texture atlas.** Qt Quick puts the picture of an `Image` into a texture atlas of the window when
 both of the picture's sides are below half the atlas's longer side, whether or not the `Image` has
 mipmaps (qtdeclarative `src/quick/util/qquickpixmapcache.cpp` `QQuickDefaultTextureFactory::createTexture`,
@@ -1988,6 +2096,7 @@ therefore have a side of at least 2048 pixels, half of a 4K window's atlas:
 |---|---|---|
 | Star table, constellation line table | 4096×7, 4096×1 | records laid out in rows of 4096 texels, zero texels after the last record of a row |
 | Aurora grid | 4096×19 | the grid's rows in ten blocks side by side ([Auroras](#auroras)) |
+| Mesh of the station's model | 2048×64 | 170 triangles a row, zero texels after them |
 | Moon map | 2048×256 | the map's halves side by side ([The Moon and the planets](#the-moon-and-the-planets)) |
 | SDO picture | 1024×2048 | empty rows below the picture ([sun-image.md](sun-image.md#the-texture)); a progressive JPEG or one with restart markers stays 1024×1024 and would enter the atlas |
 | All other maps | 2048 to 4096 wide | their own size; the Milky Way map is a compressed texture, which Qt keeps out of the atlas |
@@ -2277,6 +2386,26 @@ The reference cases, at 960×540 and 540×960 with the shipped maps, the bundled
 | `iss-whole-earth-night` | Whole Earth, 2026-12-23 04:57 | the station over Europe by night |
 | `iss-close-up` | Close-up, 2026-12-22 16:31 | the station above the horizon's top |
 | `iss-earth-moon` | Earth & Moon, 2026-12-30 02:02 | the small globe with the station and the half Moon |
+
+`tests/render/tst_issmodel.qml` asserts [the space station's model](#the-space-stations-model) alone on black: no
+view creates it, so the test calls its `update()` itself. The orbit is the element set of `tst_iss.qml`:
+
+- **Depth:** of two overlapping triangles, 10 m apart, the nearer one covers the farther one in both orders of the
+  table; wound the other way it is not drawn and the farther one is seen.
+- **Shape:** at 1920×1080 with every colour white, both views at 12 instants over the revolution from 2026-12-23
+  05:20 UTC and at 12 on the fallback orbit on 2027-07-07, when the Sun stands farthest from its plane, and one pose
+  in 1080×1920: the box around the drawn pixels lies within 2 pixels of that of the projected corners; the outermost
+  row and column of the layer's rectangle stay black, so nothing is cut; and every triangle that faces the camera
+  and is at least a pixel wide is drawn at its centre. Of all triangles at least 97.1 % are; the others are thinner
+  than a pixel or seen from behind.
+- **Light:** the mean brightness of the station is 93 and 85 (of 255) in the Sun and 37 and 38 in the Earth's shadow, in
+  ISS Chase and Above the ISS.
+- **Nothing:** the picture is black before the first `update()`, on a decayed orbit, without a view, without an
+  orbit and with a missing table, which logs one warning.
+
+Its reference cases, at 640×360 with the shipped table, are saved as `iss-model-<view>-<light>-landscape.png`:
+`chase` and `above`, `lit` at 2026-12-23 05:20 UTC and `shadow` at 06:08. The comparison allows 1152 differing pixels
+there and the station covers 2965 to 4584, so each case also asserts how many pixels are not black, within 5 %.
 
 `tests/render/tst_starfield.qml` asserts the [star field](#night-sky) in a 960×540 landscape and a
 540×960 portrait frame with the real textures, the cloud mode `off`, `motion: "fixed"` and a frozen

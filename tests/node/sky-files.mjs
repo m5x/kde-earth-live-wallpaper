@@ -2,7 +2,8 @@
 // Readers for the shipped night-sky files, written for the tests independently of the
 // encoders in tools/sky/: a PNG reader (chunk list, CRC check, inflate, all five row
 // filters), the 24-bit texel decoders, a BC1 (DXT1) block decoder, a KTX 1.1 header reader,
-// upstream's stars.bin reader and the inverse of the proper-motion propagation.
+// upstream's stars.bin reader and the inverse of the proper-motion propagation; and the decoder of the
+// space station's mesh (contents/textures/iss-model.png), independent of tools/build-iss-model.mjs.
 import zlib from "node:zlib";
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -179,4 +180,33 @@ export function unpropagate(ra, dec, pmRAmas, pmDEmas, years) {
     if (outRa < 0)
         outRa += 360;
     return { ra: outRa % 360, dec: Math.atan2(p[2], Math.hypot(p[0], p[1])) / DEG };
+}
+
+/**
+ * The triangles of the station's mesh: readPng() of iss-model.png as contents/data/iss-model.mjs (model)
+ * describes it, [{ joint, p, normal, colour }], p and normal three { x, y, z } (metres, unit vectors of
+ * the model frame), colour three [r, g, b] (sRGB bytes).
+ */
+export function decodeIssModel(png, model) {
+    const triangles = [], range = model.COORDINATE_RANGE;
+    for (let i = 0; i < model.TRIANGLES; i++) {
+        const first = (Math.floor(i / model.TRIANGLES_PER_ROW) * png.w + (i % model.TRIANGLES_PER_ROW) * 12) * 3;
+        const t = { joint: png.px[first + 8] / 20, p: [], normal: [], colour: [] };
+        for (let k = 0; k < 3; k++) {
+            const b = png.px.subarray(first + k * 12, first + k * 12 + 12);
+            const metres = (o) => (b[o] * 256 + b[o + 1]) / 65535 * 2 * range - range;
+            t.p.push({ x: metres(0), y: metres(2), z: metres(4) });
+            let x = b[6] / 255 * 2 - 1, y = b[7] / 255 * 2 - 1;
+            const z = 1 - Math.abs(x) - Math.abs(y);
+            if (z < 0)
+                [x, y] = [(1 - Math.abs(y)) * (x < 0 ? -1 : 1), (1 - Math.abs(x)) * (y < 0 ? -1 : 1)];
+            const l = Math.hypot(x, y, z);
+            t.normal.push({ x: x / l, y: y / l, z: z / l });
+            if (b[8] !== png.px[first + 8])
+                throw new Error("the corners of triangle " + i + " hang on two joints");
+            t.colour.push([b[9], b[10], b[11]]);
+        }
+        triangles.push(t);
+    }
+    return triangles;
 }

@@ -252,7 +252,8 @@ are not compared with references, and only the PNGs directly in `build/render/` 
   `#FCFCFC` texel at every even x and even y on black, whose average over any 2×2 block or larger is
   exactly 63; `night-quarter.png`, uniform `#3F3F3F`, that average (`test_sparseLights`);
 - normal-specular maps: `flat.png` (normal x and y at 0.5, no ocean); `ocean.png`, the same flat
-  map all ocean; `no-ocean.png`, the shipped map with its ocean mask (blue channel) cleared;
+  map all ocean; `no-ocean.png` and `all-ocean.png`, the shipped map with its ocean mask (blue channel) cleared
+  and at full;
 - cloud maps: `clouds-none.png` (no cover), `clouds-full.png` (full cover) and `clouds-patch.png`
   (4096×2048, a white patch over longitude 10.02° to 14.06° east and latitude 2.02° south to 2.02°
   north on black).
@@ -1353,6 +1354,13 @@ This script needs network access too (git comes from the host). It downloads int
 `.scratch/textures/`, verifies the sources' SHA-256 values and writes the outputs; running it again
 must give byte-identical files. Commit the outputs, never the downloads. A new file in the texture
 directory needs its row in `CREDITS.md`, or gate step (b) fails.
+
+Between combining the channels and writing `normal-specular.png` the script runs `tools/ocean-mask.mjs`, which corrects the
+ocean mask in listed regions from the shipped `day.ktx` and prints the number of texels changed in each
+([renderer.md](renderer.md#textures) gives the rule and the regions). So the order matters: after `tools/build-earth-maps.sh`
+has rebuilt `day.ktx`, run `tools/build-textures.sh` again. `tests/node/oceanmask.test.mjs` checks the shipped mask at ice
+shelves, islands, seas and lakes and the correction on small synthetic maps, and fails when `normal-specular.png` is not
+corrected from the shipped `day.ktx`.
 
 The maps of the Moon and the planets come from Solar System Scope's textures (CC BY 4.0) by:
 

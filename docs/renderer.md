@@ -603,13 +603,12 @@ water = smoothstep(0.4, 0.7, hue) · (1 − smoothstep(0.3, 0.5, dot(c, (0.3, 0.
   bluish snow in shade is no water.
 - **The mask decides only where the tile is almost black,** where `c.b + c.r` is not much above 0.006, for example on
   Lake Victoria. Elsewhere the tile's colour does, so a coast is as sharp as the tile draws it, and an island that the
-  mask lacks, such as Hawaii, does not glint.
-- **The brightness** keeps ice out. The mask calls the Ross and Ronne ice shelves sea, so they glint on the 8K maps, but not
-  under the tiles.
+  mask lacks, such as Niue, does not glint.
+- **The brightness** keeps ice out, as the [corrected mask](#textures) does around Antarctica on the 8K maps.
 
-Over the real day tiles, weighted by area, the mean of `water` is 0.9993 on the ocean (mask above 0.99, brightness below 0.3, up to
-66° latitude), with 0.07 % of that area below one half, and 0.0001 on land (mask below 0.01). Upstream's rule gives
-0.289, 71.9 % and 0.0093. Means over boxes of 1° × 1°, with that of the mask:
+Over the real day tiles, weighted by area, the mean of `water` is 0.9994 on the ocean (mask above 0.99, brightness below 0.3, up to
+66° latitude), with 0.06 % of that area below one half, and 0.0001 on land (mask below 0.01). Upstream's rule gives
+0.29, 72 % and 0.0092. Means over boxes of 1° × 1°, with that of the mask:
 
 | Place | Tiles | Mask |
 |---|---|---|
@@ -1862,7 +1861,7 @@ the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](c
 |---|---|---|---|---|
 | `day.ktx` | 25165892 | 8192×6144: the packed pyramid of an 8192×4096 map | RGB, BC1 (sRGB) | NASA's *Blue Marble: Next Generation*, October 2004, 21600×10800, resized in linear light (Lanczos) |
 | `night-linear.ktx` | 25165892 | 8192×6144: the packed pyramid of an 8192×4096 map | RGB, BC1 (linear light) | NASA's *Black Marble 2016*, 13500×6750, converted to linear light and resized in it (Lanczos) |
-| `normal-specular.png` | 1731890 | 2048×1024 | R = normal x, G = normal y, B = ocean mask | Earth Now's `normal.jpg` (red, green) and `specular.jpg` (red), lossless PNG |
+| `normal-specular.png` | 1718300 | 2048×1024 | R = normal x, G = normal y, B = ocean mask | Earth Now's `normal.jpg` (red, green) and `specular.jpg` (red), the ocean mask corrected from `day.ktx`, lossless PNG |
 | `clouds.jpg` | 671893 | 2048×1024 | grey = cloud coverage | the alpha channel of Earth Now's `clouds.png`, greyscale JPEG quality 90 |
 | `moon-sky.jpg` | 160629 | 2048×256 | RGB (sRGB) | Solar System Scope's `8k_moon.jpg` (CC BY 4.0, not Earth Now's), 8192×4096, resized to 1024×512 in linear light (Lanczos), the northern and the southern half side by side, JPEG quality 86 |
 
@@ -1883,6 +1882,29 @@ Milky Way map, which takes a block's bounding box, reaches 36.7 and 42.3 dB at l
 |---|---|---|---|---|---|---|---|---|---|---|
 | `day.ktx` | 38.5 | 38.5 | 37.9 | 36.8 | 35.0 | 32.9 | 30.9 | 28.6 | 27.3 | 24.1 |
 | `night-linear.ktx` | 43.8 | 44.2 | 44.6 | 45.1 | 45.7 | 46.0 | 46.4 | 46.3 | 45.9 | 44.4 |
+
+**The ocean mask.** The mask of Earth Now's `specular.jpg` calls the Antarctic ice shelves and some islands sea.
+`tools/ocean-mask.mjs` corrects it from the shipped day map, so that the glint ends where the picture shows ice or land. In
+the regions below a mask texel becomes the share of water among its 4×4 texels of `day.ktx`, unless it is smaller already:
+sea can become land, never the reverse. A day texel is water where `waterOfColour()` of
+[the detail window](#the-detail-window), with the mask at 1, is above one half. South of 79° S every texel is land: the day
+map has no open sea there, but some ice in shade that is blue enough to pass for water.
+
+| Region | Latitude | Longitude | Texels changed |
+|---|---|---|---|
+| Antarctica | 90° S to 60° S | all | 32837 |
+| Hawaii | 18.5° N to 22.6° N | 160.6° W to 154.5° W | 71 |
+| Kerguelen | 50.2° S to 48.3° S | 68.2° E to 71° E | 50 |
+| Samoa | 14.6° S to 13.2° S | 173.1° W to 169.2° W | 16 |
+| Society Islands (Tahiti) | 18.2° S to 16.2° S | 152.2° W to 148.8° W | 10 |
+| Chatham Islands | 44.6° S to 43.4° S | 177.3° W to 175.8° W | 7 |
+
+The correction is limited to these regions because the day map cannot tell land from muddy or shallow water: in it the
+mouths of the Amazon and the Yangtze, the Gulf of Ob and Lakes Winnipegosis and Manitoba look like land and would lose
+their glint. Elsewhere the mask is that of `specular.jpg`: it lacks islands of a single texel, such as Niue and Heard
+Island, and calls the dry bed of the Aral Sea, Lake Chad's marsh and the Rann of Kutch water. Around Antarctica fast ice
+and icebergs that the day map shows count as land. A mask texel is 0.18° wide, so the glint fades over about one texel
+along the corrected coasts, as along every other one.
 
 The maps of [the bodies shown instead of the Earth](#other-bodies) are in
 `package/contents/textures/planets/`, with upstream's file names; each is loaded only while its body
@@ -2351,7 +2373,8 @@ nix develop --command tools/build-earth-maps.sh
 ```
 
 `tools/build-textures.sh` produces `normal-specular.png` and `clouds.jpg` from Earth Now's files at commit
-`3688d667ab5c31df7db08966ccb49c839b381006`; it needs network access and runs in the dev shell:
+`3688d667ab5c31df7db08966ccb49c839b381006`, the ocean mask corrected with
+`tools/ocean-mask.mjs` from the shipped `day.ktx`; it needs network access and runs in the dev shell:
 
 ```sh
 nix develop --command tools/build-textures.sh
@@ -2475,6 +2498,12 @@ them. Assertions on rendered pixels, in both orientations:
   map is brighter by at least 40 in the maximum channel than the same map with its ocean mask
   cleared (`no-ocean.png`) over the Pacific (2024-03-20 22:00), and differs by at most 2 per channel
   over the Sahara (2024-06-20 12:00).
+- **No glint on ice shelves and islands** (`test_noGlintOnLand`): with the glint over the Ross Ice Shelf (Horizon from 88° S
+  178° W, 2024-12-22 00:00), the Ronne Ice Shelf (Horizon from 88° S 60° W, 2024-12-21 16:00) and Hawaii (Whole Earth at zoom
+  4 without tilt over 20° N 157° W, 2024-07-10 22:30), the pixels at 80° S 178° W, 79° S 60° W and 19.6° N 155.5° W equal
+  those of `no-ocean.png` within 2 per channel. Those of the sea beside them, at 76° S 178° W and 18° N 158° W, equal within
+  2 the ones of the same map with the mask at full (`all-ocean.png`). At every place these two maps differ by at least 40,
+  so the glint is there.
 - **Atmosphere glow:** in Whole Earth with zoom 0.9 over the equator 90° west of the sub-solar
   point (the lit limb at `sunN` above 0.5, the dark limb below −0.5), one pixel outside the lit limb
   is non-black and blue-dominant, two pixels outside the dark limb and two pixels outside the

@@ -946,6 +946,9 @@ whose `package/contents/textures/` holds `day.jpg`) and take screenshots of the 
    right?
 5. **No flicker:** in Whole Earth and Far Out with Motion **Orbit** at night the small lights glide without flashing on and
    off.
+6. **The Sun's glint on ice and islands,** without the detail pack: in December in Horizon near the Ross Ice Shelf (latitude
+   −88°, longitude −178°, about midnight UTC) and in July in Whole Earth at zoom 4 over Hawaii (latitude 20°, longitude −157°,
+   about 22:30 UTC) the glint lies on the sea and ends at the ice front and at the islands' coasts, which show as land.
 
 ## 37. 8K maps: GPU memory
 

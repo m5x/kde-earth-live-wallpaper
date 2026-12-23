@@ -71,6 +71,8 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
   them.
 - The day map, the night lights and the Milky Way map are BC1-compressed textures (KTX 1.1 files, uploaded without
   mipmaps); the other textures are uncompressed.
+- In the listed regions, Antarctica, Hawaii and four other island groups, the day map decides where the ocean mask has land,
+  so the Sun's glint does not shine on the ice shelves and the islands ([renderer.md](renderer.md#textures)).
 - The aurora texture counts toward both budgets.
 
 ## Live clouds

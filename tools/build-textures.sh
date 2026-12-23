@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # Produce the shipped relief and ocean map and the bundled cloud map in
 # package/contents/textures/ from Earth Now's texture files at a pinned commit (the day and night
-# maps come from tools/build-earth-maps.sh). Run it in the dev shell (ImageMagick) with network
-# access; git comes from the host:
+# maps come from tools/build-earth-maps.sh). Run it in the dev shell (ImageMagick, Node.js) with
+# network access; git comes from the host:
 #
 #     nix develop --command tools/build-textures.sh
+#
+# The ocean mask is corrected from the shipped day map day.ktx (tools/ocean-mask.mjs): the Antarctic
+# ice shelves and some islands are sea in the source. Run this script again whenever
+# tools/build-earth-maps.sh has rebuilt day.ktx.
 #
 # The sources are fetched into the git-ignored scratch directory .scratch/textures/
 # and verified against pinned SHA-256 values. The outputs are byte-identical on every
@@ -34,6 +38,8 @@ fail() {
 
 command -v magick >/dev/null || fail "magick (ImageMagick) not found; run in the dev shell"
 command -v git >/dev/null || fail "git not found"
+command -v node >/dev/null || fail "node not found; run in the dev shell"
+[ -f "$out/day.ktx" ] || fail "$out/day.ktx, which the ocean mask is corrected from, is missing"
 
 # --- Fetch the pinned sources -------------------------------------------------------
 mkdir -p "$scratch/src"
@@ -68,11 +74,14 @@ rm -rf "$tmp"
 mkdir -p "$tmp"
 
 # Normal + specular: R = normal R (tangent x), G = normal G (tangent y),
-# B = specular R (ocean mask). Lossless PNG keeps the channels independent.
+# B = specular R (ocean mask), corrected in the regions of tools/ocean-mask.mjs. Lossless PNG keeps
+# the channels independent.
 magick "$src/normal.jpg" -colorspace sRGB -separate +channel "$tmp/normal-%d.png"
 magick "$src/specular.jpg" -colorspace sRGB -channel R -separate +channel "$tmp/specular-r.png"
 magick "$tmp/normal-0.png" "$tmp/normal-1.png" "$tmp/specular-r.png" \
-    -set colorspace sRGB -combine -type TrueColor -depth 8 -strip \
+    -set colorspace sRGB -combine -type TrueColor -depth 8 "rgb:$tmp/combined.rgb"
+node tools/ocean-mask.mjs "$tmp/combined.rgb" "$out/day.ktx" "$tmp/corrected.rgb"
+magick -size 2048x1024 -depth 8 "rgb:$tmp/corrected.rgb" -set colorspace sRGB -type TrueColor -depth 8 -strip \
     -define png:exclude-chunks=date,time -define png:compression-level=9 \
     "PNG24:$tmp/normal-specular.png"
 

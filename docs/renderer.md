@@ -644,10 +644,17 @@ from 60° S to 35° N, 92 % at 50° N and 34 % at 65° N. The rest shows the 8K 
 its answer, so nothing watches the folder. It is the only user of the QML module `Qt.labs.folderlistmodel` and is created
 dynamically: where the module is missing, the view logs one warning and shows the 8K maps.
 
+`detailTileBase` is a URL: the `#`, `?` and `%` of the path are percent-encoded in it, and the path may hold any character.
+The module's `FolderListModel` turns that URL into a local path and parses the path as a URL again, where `#` and `?` end it
+and `%` before two hexadecimal digits is decoded. It would then list nothing, without an answer, or another folder. So
+`DetailFolder.qml` gives it the address with its percent signs encoded once more wherever that one leads to a folder. An
+address without a percent sign is listed once, another one up to twice.
+
 | Folder | Picture | Log | Afterwards |
 |---|---|---|---|
 | none given, or it does not exist | 8K maps | nothing | not asked again until `detailTiles` or `detailTileBase` changes or the view is created anew |
 | some of the 36 files are missing | 8K maps, no file requested | one warning with the number found | the same |
+| it exists but cannot be listed | 8K maps, no file requested | one warning that names the folder | the same |
 | all are there, but one of the window cannot be read or has another size | 8K maps; the other loads are given up | one warning, and Qt's own lines about a file it cannot read | the same |
 | removed after a window was loaded | the window stays, the next one falls back to the 8K maps | nothing | the same |
 

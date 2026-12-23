@@ -10,9 +10,9 @@
 // the station's switch (Iss) and the switch of its path (IssPath), which can be used only while the
 // station is on or an ISS view is shown (settingslogic.mjs issPathAvailable). The detail tiles' switch
 // (DetailTiles, on by default) is shown only with the Earth too. Its help says whether the optional detail pack
-// is installed, incomplete or of another format, and without one a button opens the project's Releases page in the
-// browser; the page itself downloads nothing. It looks for the pack (../DetailPack.qml) when the section is shown,
-// when the switch is used and when the application becomes active again. The constellations switch can be used only while the night sky is on; turning the night sky off
+// is installed, incomplete, of another format or cannot be read, and without one a button opens the project's
+// Releases page in the browser; the page itself downloads nothing. It looks for the pack (../DetailPack.qml) when
+// the section is shown, when the switch is used and when the application becomes active again. The constellations switch can be used only while the night sky is on; turning the night sky off
 // keeps the constellations choice. With Jupiter or Saturn shown (Body section) a band animation
 // switch lets their cloud bands flow (BandAnimation, off by default); it is hidden for every other
 // body and keeps its stored value while hidden. With the Sun shown, a live-image switch
@@ -53,6 +53,7 @@ Kirigami.FormLayout {
 
     Ui.DetailPack {
         id: detailPack
+        objectName: "detailPack"
     }
 
     // Back from another window, for example a terminal in which the pack was installed.
@@ -195,6 +196,8 @@ Kirigami.FormLayout {
                 "The detail pack is incomplete (%1 of 36 files). Remove it and install it again.", detailPack.present)
             : detailPack.state === "otherFormat" ? tr.i18nc("@info",
                 "The installed detail pack belongs to another version of Earth Live. Install the matching one.")
+            : detailPack.state === "unreadable" ? tr.i18nc("@info",
+                "The folder of the detail pack cannot be read, so close views show the 8K maps that come with the wallpaper.")
             : tr.i18nc("@info no detail pack is installed",
                 "In close views, draws the ground from NASA's full-resolution maps. This needs the optional detail pack (about 37 MB to download, 163 MB on disk), which is not installed. The README shows how to install and remove it.")
     }

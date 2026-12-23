@@ -1332,8 +1332,9 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   input changed while the column shared with a window that failed is still drawn;
   a flight from Europe to Australia (one window) and to Whole Earth (none); a revolution in steps of 10°; the orbit limit on
   both sides, and a speed changed on a running orbit; each folder that cannot be used, with its warnings, other windows and
-  the changes that try again; a damaged tile in the next window; a folder deleted while its window is shown; two views; and
-  Mars, the Sun, Earth & Moon and the ISS views entered and left. Every counted or zero-frame window starts after
+  the changes that try again; complete, incomplete and missing folders at paths with characters that mean something in a URL
+  (`#`, `?`, `%`), a space and letters outside ASCII; a damaged tile in the next window; a folder deleted while its
+  window is shown; two views; and Mars, the Sun, Earth & Moon and the ISS views entered and left. Every counted or zero-frame window starts after
   `drainFrames`. A pause may draw one frame itself.
 - `tests/node/pacing.iss.test.mjs`: [the ISS marker's term](#the-iss-markers-term). The marker's speed
   against the difference of two places projected with the camera's own basis, in `fixed`, `orbit` and

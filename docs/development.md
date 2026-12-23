@@ -540,8 +540,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   of `tst_aurora.qml`, and `aurora/aurora-grid-0.bmp` to `aurora-grid-6.bmp`, copies of the strong
   grid, `grid-a.bmp`, `grid-b.bmp` and `grid-empty.bmp`, each loaded by one case of `tst_aurora.qml`
   only, the mapping named in the script; and there `map1.jpg`, the live-cloud tests' stand-in map, for
-  `tst_iss.qml`, which also takes its body maps from `set-0/`; `detail/`, the render tests' folders of detail tiles, and
-  `aurora/detail-removed/`, a copy of `detail/grey/`, for `tst_detailtiles.qml`). When `tests/pacing/tst_aurora.qml`,
+  `tst_iss.qml`, which also takes its body maps from `set-0/`; `detail/`, the render tests' folders of detail tiles,
+  `detail-paths/`, copies of `detail/grey/` and `detail/incomplete/` in directories whose names have characters that mean
+  something in a URL, and `aurora/detail-removed/`, a copy of `detail/grey/`, for `tst_detailtiles.qml`). When `tests/pacing/tst_aurora.qml`,
   `tests/pacing/tst_detailtiles.qml` or `tests/pacing/tst_iss.qml` is among the files, it also unsets the proxy variables, starts the loopback server `tests/clouds/server.mjs` on 127.0.0.1
   over `build/pacing/fixtures/aurora/` (its log in `build/pacing/server.log`), writes its address to
   `build/pacing/server.mjs` for the test to import, stops it on every exit path, prints
@@ -653,8 +654,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   an `EarthView` may itself draw one frame, also outside the ISS views, so a paused window starts after a drain that follows the
   pause. `cleanupTestCase` checks that every orbit and cloud-map request went to 127.0.0.1.
 - `tests/pacing/tst_detailtiles.qml` tests the detail tiles' redraws, their loading order and their folders
-  ([pacing.md](pacing.md#tests)). Its inputs are `detailTiles` and `detailTileBase` (a folder of
-  `build/pacing/fixtures/detail/`). It records the window's frames with a QML `Connections` made before the view exists, so
+  ([pacing.md](pacing.md#tests)). Its inputs are `detailTiles` and `detailTileBase` (the URL of a
+  folder of `build/pacing/fixtures/detail/`, or of one below `detail-paths/` there, whose directory names the test encodes
+  with `encodeURIComponent`). It records the window's frames with a QML `Connections` made before the view exists, so
   they are delivered in the order of the view's own. One case removes the folder in use: `POST /_remove/<folder>` has the
   loopback server delete a folder of its fixture directory, by a plain name only.
 - `tests/pacing/tst_issmodel.qml` tests when the station's model draws a new pose and how many frames that costs
@@ -721,8 +723,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tests/pacing/tst_bodies.qml`) and the live-cloud tests set them to fixtures; older harnesses that
   assign the Earth `Image`s' `source` directly keep working for the Earth, but a view whose sources
   were assigned that way no longer clears them on a body switch.
-- `detailTiles` (default `false`) and `detailTileBase` (default `""`, a directory URL ending in `/`) switch the
-  [detail tiles](renderer.md#the-detail-window) on and name their folder. `tst_detailtiles.qml` in `tests/render/` and
+- `detailTiles` (default `false`) and `detailTileBase` (default `""`, a directory URL ending in `/`, with the
+  `#`, `?` and `%` of the path percent-encoded) switch the [detail tiles](renderer.md#the-detail-window) on and name their
+  folder. `tst_detailtiles.qml` in `tests/render/` and
   `tests/pacing/` sets them, to folders of generated tiles. The wallpaper sets them from its `DetailTiles` entry and the installed pack:
   `test_detailTilesWithoutPack` of `tst_wallpaperview.qml` checks the entry's values without a pack,
   `tests/pack/tst_packwallpaper.qml` the wallpaper with one ([The detail pack](#the-detail-pack)).
@@ -1086,10 +1089,12 @@ starts a browser. The passes:
 2. `tests/settings/tst_translation.qml`, see [Translations](#translations).
 3. `tests/settings/tst_detailpack.qml`, one function per pass, each with a data directory of its own that
    `tests/settings/detail-pack-states.mjs` writes to `build/settings/detail-pack/`: a complete pack, one with 35 of the 36
-   files and one of another format. The page shows the state's whole help and no button, the switch works, and nothing
-   extends beyond the page at both widths. Each runs under `LANG=C.UTF-8`, with a screenshot
-   `build/screenshots/settings-display-detail-{installed,incomplete,other-format}.png`, and again in German with the pseudo catalog. In
-   the last pass a complete pack for the user hides an incomplete one of the system; the loopback server
+   files, one of another format and one whose folder cannot be read. They lie below a directory named `d #?%41%é`, whose
+   characters mean something in a URL. No folder makes `DetailFolder.qml` give the last answer, so the test puts a stand-in
+   in its place (`folderComponent` of the page's `DetailPack`, `objectName` `detailPack`). The page shows the state's
+   whole help and no button, the switch works, and nothing extends beyond the page at both widths. Each runs under `LANG=C.UTF-8`, with a screenshot
+   `build/screenshots/settings-display-detail-{installed,incomplete,other-format,unreadable}.png`, and again in German with the pseudo catalog. In
+   the last pass, at an ordinary path, a complete pack for the user hides an incomplete one of the system; the loopback server
    (`tests/clouds/server.mjs`) deletes the first and then the second while the page is open, and the page notices when
    its window becomes active again and when the switch is used, not before.
 
@@ -2578,7 +2583,8 @@ Gate step (l), `tools/detail-pack-test.sh`, does the same without NASA's files: 
 264×264 tiles of `tests/render/detail-fixtures.mjs` with `tools/detail-pack.sh` and checks it.
 It then runs `tests/pack/tst_packwallpaper.qml`, a `WallpaperView` in the environment of the
 [render tests](#headless-rendering), once per state of the pack, each in a process and a scratch data directory of its own, because QML can
-neither write nor delete files: installed for the user (in a folder with a space in its name) and in a system folder only, the ground has
+neither write nor delete files: installed for the user (in a folder named `d #?%41%é`, with characters that mean something
+in a URL) and in a system folder only, the ground has
 the tile's colour, and with `DetailTiles` false it is the picture of a wallpaper without tiles; not installed, or of another format, that
 picture and no message; incomplete, that picture and one warning, repeated only by switching off and on; and removed while
 it is shown (by the loopback server), the window stays and the next one shows the 8K maps.

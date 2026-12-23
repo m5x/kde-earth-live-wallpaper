@@ -12,9 +12,9 @@
 // the 8K maps show until the new window is complete. That holds for every request that follows a release of
 // drawn tiles.
 // Before the files of a window are requested, DetailFolder.qml looks whether the folder holds all 36. A
-// missing folder is silent; an incomplete one, a file that does not load and tiles of unequal size give one
-// warning. After any of them the 8K maps are shown and nothing is requested until inputChanged(). A window
-// already loaded does not depend on its folder any more.
+// missing folder is silent; an incomplete one, one that cannot be listed, a file that does not load and tiles
+// of unequal size give one warning. After any of them the 8K maps are shown and nothing is requested until
+// inputChanged(). A window already loaded does not depend on its folder any more.
 // See docs/renderer.md "The detail window" and docs/pacing.md "The detail window".
 pragma ComponentBehavior: Bound
 
@@ -282,6 +282,8 @@ Item {
         folder.destroy();
         if (state === "complete")
             root.requestTiles();
+        else if (state === "unreadable")
+            root.fail("the tiles' folder " + priv.base + " cannot be listed");
         else
             root.fail(state === "missing" ? "" : "only " + present + " of the " + Detail.folderFiles().length + " tiles are in " + priv.base);
     }

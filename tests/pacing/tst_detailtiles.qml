@@ -15,6 +15,8 @@
 // - a missing, an incomplete and a damaged folder are not asked again until an input changes; a folder removed
 //   while in use (by the loopback server tests/clouds/server.mjs, its address in build/pacing/server.mjs)
 //   leaves the window shown and lets the next one fall back;
+// - a folder whose path has "#", "?", "%", a space or a letter like "ž" (fixtures/detail-paths/) shows its window at
+//   the same cost, and an incomplete or a missing one there falls back like any other;
 // - two views hold their own windows;
 // - the update that enters another body, the Sun, the Earth & Moon view or an ISS view releases the tiles.
 // The clock stands still. An orbit is moved by setting the clock, which moves the camera without a flight and
@@ -576,6 +578,49 @@ Item {
             r.view.detailTileBase = folder("grey");
             waitWindow(r);
             compare(r.view.detailWindow, Qt.vector4d(3, 2, 0, 1));
+        }
+
+        // Folders below directories whose names have characters that mean something in a URL (tools/pacing-test.sh says
+        // what each name is for): "grey" is complete, "incomplete" lacks a file, "nowhere" does not exist.
+        function test_folderPath_data() {
+            const names = ["plain", "hash#x", "query?x", "esc%41x", "per%cent", "enc%23x", "100% x", "a b", "žluť", "all #?% ž", "taken#x"];
+            const at = name => fixture("detail-paths/") + encodeURIComponent(name) + "/";
+            // With four slashes Qt parses the path only once.
+            return names.map(name => ({ tag: name, base: at(name) }))
+                .concat({ tag: "four slashes", base: at("hash#x").replace("file:///", "file:////") });
+        }
+
+        function test_folderPath(data) {
+            const r = create({});
+            const first = cost(r, () => {
+                r.view.detailTileBase = data.base + "grey/";
+                r.view.detailTiles = true;
+            }, () => r.view.detailShown);
+            compareFirst(first, data.tag);
+            compare(r.layer.filesRequested, 8);
+            orbitTo(r, 60);
+            tryVerify(() => r.view.detailShown && r.view.detailWindow.x === 3, 30000, "the next window");
+            compare(r.layer.filesRequested, 12);
+
+            // One warning, with the number of files. It prints the address as QML writes a URL: a space and a letter
+            // like "ž" as they are.
+            const address = Qt.resolvedUrl(data.base + "incomplete/").toString().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            ignoreWarning(new RegExp("DetailTiles: only 35 of the 36 tiles are in " + address + "; the 8K maps are shown instead"));
+            r.view.detailTileBase = data.base + "incomplete/";
+            tryVerify(() => r.layer.failed, 30000, "the incomplete folder is refused");
+            compare(r.view.detailWindow, none);
+            wait(300);
+
+            // No message for the missing one.
+            const updates = r.scheduler.updateCount;
+            r.view.detailTileBase = data.base + "nowhere/";
+            tryVerify(() => r.scheduler.updateCount > updates && r.layer.failed, 30000, "the missing folder is refused");
+            wait(300);
+            compare(r.layer.filesRequested, 12);
+
+            r.view.detailTileBase = data.base + "grey/";
+            waitWindow(r);
+            compare(r.layer.filesRequested, 20);
         }
 
         // The next window has the damaged tile: the shared column goes with one update of its own.

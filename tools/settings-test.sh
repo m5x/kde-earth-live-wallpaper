@@ -14,10 +14,11 @@
 #    build/settings/share first in XDG_DATA_DIRS. The pass covers the settings page, the info line and
 #    the night sky's names (SkyNames.qml, SkyLabels.qml). KI18n translates through gettext, which needs a
 #    glibc locale for de_DE.UTF-8: the dev shell's EARTHLIVE_TEST_LOCALE_ARCHIVE provides it.
-# 3. tst_detailpack.qml, one function per pass: the page with an installed, an incomplete and another format's
-#    detail pack, each under both locales, and with one that a server on 127.0.0.1 (tests/clouds/server.mjs)
-#    deletes while the page is open. Each state is a data directory (tests/settings/detail-pack-states.mjs) in
-#    build/settings/detail-pack/. The passes 1 and 2 run without a pack.
+# 3. tst_detailpack.qml, one function per pass: the page with an installed, an incomplete, another format's and an
+#    unreadable detail pack, each under both locales, and with one that a server on 127.0.0.1
+#    (tests/clouds/server.mjs) deletes while the page is open. Each state is a data directory
+#    (tests/settings/detail-pack-states.mjs) in build/settings/detail-pack/; all but the deleted one lie below a
+#    directory there whose name has characters that mean something in a URL. The passes 1 and 2 run without a pack.
 #
 # A stand-in for xdg-open is first in PATH, so no click reaches a browser: it notes the address it is given in
 # build/settings/opened-addresses.txt.
@@ -75,8 +76,12 @@ printf '#!%s\nprintf "%%s\\n" "$*" >>%q\n' "$BASH" "$PWD/$out_dir/opened-address
 chmod +x "$out_dir/bin/xdg-open"
 export PATH="$PWD/$out_dir/bin:$PATH"
 
-# The states of the detail pack, and the server that deletes one of them.
+# The states of the detail pack, and the server that deletes one of them. That one lies at an ordinary path, the
+# others below a directory whose name has "#", "?", "%" before two hexadecimal digits and before anything else, a
+# space and a letter outside ASCII.
+odd='d #?%41%é'
 node tests/settings/detail-pack-states.mjs "$out_dir/detail-pack"
+node tests/settings/detail-pack-states.mjs "$out_dir/detail-pack/$odd"
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
 export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1
 server_pid=
@@ -157,10 +162,10 @@ run_pass translation tests/settings/tst_translation.qml \
     LANG=de_DE.UTF-8 LANGUAGE=de LOCALE_ARCHIVE="$EARTHLIVE_TEST_LOCALE_ARCHIVE" \
     XDG_DATA_DIRS="$PWD/$out_dir/share:$XDG_DATA_DIRS"
 states=$PWD/$out_dir/detail-pack
-for state in complete:test_complete incomplete:test_incomplete other-format:test_otherFormat; do
+for state in complete:test_complete incomplete:test_incomplete other-format:test_otherFormat unreadable:test_unreadable; do
     test="tests/settings/tst_detailpack.qml@DetailPackPage::${state#*:}"
-    run_pass "detail-pack-${state%%:*}" "$test" XDG_DATA_HOME="$states/${state%%:*}"
-    run_pass "detail-pack-${state%%:*}-translation" "$test" XDG_DATA_HOME="$states/${state%%:*}" \
+    run_pass "detail-pack-${state%%:*}" "$test" XDG_DATA_HOME="$states/$odd/${state%%:*}"
+    run_pass "detail-pack-${state%%:*}-translation" "$test" XDG_DATA_HOME="$states/$odd/${state%%:*}" \
         LANG=de_DE.UTF-8 LANGUAGE=de LOCALE_ARCHIVE="$EARTHLIVE_TEST_LOCALE_ARCHIVE" \
         XDG_DATA_DIRS="$PWD/$out_dir/share:$XDG_DATA_DIRS"
 done
@@ -169,7 +174,7 @@ run_pass detail-pack-removed "tests/settings/tst_detailpack.qml@DetailPackPage::
 stop_server
 
 for section in body view place motion clouds display about place-jupiter motion-jupiter clouds-jupiter display-jupiter \
-    display-detail-installed display-detail-incomplete display-detail-other-format; do
+    display-detail-installed display-detail-incomplete display-detail-other-format display-detail-unreadable; do
     [ -s "build/screenshots/settings-$section.png" ] || fail "no screenshot of the $section section"
 done
 echo "settings-test: screenshots in build/screenshots/"

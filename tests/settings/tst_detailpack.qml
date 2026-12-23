@@ -2,7 +2,10 @@
 // The settings page with a detail pack in each state but "not installed" (tst_settingspage.qml and
 // tst_translation.qml run without one). tools/settings-test.sh calls one function per state in a process of its
 // own, with that state's data directory (tests/settings/detail-pack-states.mjs), first in the gate's C locale and
-// then, but for the last, in the German one with the pseudo catalog, where every text shows as "⟦<text>⟧":
+// then, but for the last, in the German one with the pseudo catalog, where every text shows as "⟦<text>⟧".
+// The data directories lie below one whose name has characters that mean something in a URL, but for the last.
+// No folder makes the real DetailFolder.qml answer "unreadable", so in that state the page's DetailPack gets a
+// stand-in for it. What is checked:
 // - the switch, its form label and the help for the state, whole; no button; the switch still works; nothing
 //   beyond the page's right edge at both widths; in the C locale a screenshot in build/screenshots/;
 // - a pack removed while the page is open (by the loopback server, tests/clouds/server.mjs): the page notices when
@@ -31,6 +34,19 @@ Item {
             + "Uses about 36 MB more graphics memory per screen in close views."
         readonly property string incomplete: "The detail pack is incomplete (35 of 36 files). Remove it and install it again."
         readonly property string otherFormat: "The installed detail pack belongs to another version of Earth Live. Install the matching one."
+        readonly property string unreadable: "The folder of the detail pack cannot be read, so close views show the 8K maps that come with the wallpaper."
+
+        // A DetailFolder that cannot list its folder.
+        Component {
+            id: unreadableFolder
+
+            QtObject {
+                property url folder
+                property var files
+                property string state: "unreadable"
+                property int present: 0
+            }
+        }
 
         function init() {
             failOnWarning(/.*/);
@@ -74,9 +90,16 @@ Item {
             return items;
         }
 
-        function verifyState(name, help) {
+        // The page with the pack in the state that help describes; with folderComponent, its DetailPack creates that
+        // in place of DetailFolder.qml.
+        function verifyState(name, help, folderComponent) {
             for (const width of [30 * Kirigami.Units.gridUnit, 640]) {
                 const host = createHost(width);
+                if (folderComponent) {
+                    const pack = find(host, "detailPack");
+                    pack.folderComponent = folderComponent;
+                    pack.look();
+                }
                 const toggle = find(host, "detailTilesSwitch"), label = find(host, "detailTilesHelp"), button = find(host, "detailPackButton");
                 tryCompare(label, "text", message(help));
                 verify(label.visible && toggle.visible && !button.visible, "the switch and the help, no button");
@@ -120,6 +143,10 @@ Item {
 
         function test_otherFormat() {
             verifyState("other-format", otherFormat);
+        }
+
+        function test_unreadable() {
+            verifyState("unreadable", unreadable, unreadableFolder);
         }
 
         // The user's pack is complete and hides the system's incomplete one.

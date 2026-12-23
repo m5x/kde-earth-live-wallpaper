@@ -15,7 +15,8 @@ QtObject {
     // - "missing": no pack is installed;
     // - "otherFormat": one is, but without tiles in the format this version draws (detail.mjs TILES_FOLDER);
     // - "installed": its folder is there, and holds every tile unless the answer is still to come;
-    // - "incomplete": files are missing; present says how many are there.
+    // - "incomplete": files are missing; present says how many are there;
+    // - "unreadable": its folder is there but cannot be listed, so the wallpaper shows the 8K maps.
     // Only the names are looked at, so a tile that cannot be read counts as there.
     property string state: ""
     property int present: 0
@@ -35,7 +36,7 @@ QtObject {
     }
 
     // Looks for the pack and counts its files. The count follows a moment later; until then a pack that was
-    // not known to be incomplete is "installed".
+    // not known to be incomplete or unreadable is "installed".
     function look() {
         root.drop();
         const base = root.tileBase();
@@ -43,7 +44,7 @@ QtObject {
             root.state = root.stateWithoutTiles();
             return;
         }
-        if (root.state !== "incomplete")
+        if (root.state !== "incomplete" && root.state !== "unreadable")
             root.state = "installed";
         if (root.folderComponent === null)
             root.folderComponent = Qt.createComponent("DetailFolder.qml");
@@ -72,7 +73,7 @@ QtObject {
         const answer = root.folder.state;
         root.present = root.folder.present;
         root.drop();
-        root.state = answer === "complete" ? "installed" : answer === "incomplete" ? "incomplete" : root.stateWithoutTiles();
+        root.state = answer === "complete" ? "installed" : answer === "missing" ? root.stateWithoutTiles() : answer;
     }
 
     function drop() {

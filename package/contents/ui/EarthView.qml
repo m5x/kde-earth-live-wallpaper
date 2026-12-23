@@ -142,10 +142,11 @@ Item {
     property url normalSpecularMap: Qt.resolvedUrl("../textures/normal-specular.png")
     property url bodyMapBase: Qt.resolvedUrl("../textures/planets/")
     // The detail tiles (docs/renderer.md "The detail window"): with this on and detailTileBase naming their
-    // folder (a directory URL ending in "/"; "" for none), close views of the Earth draw NASA's full-resolution
-    // maps around the ground in view. Off by default; the wallpaper sets both from its DetailTiles entry and the
-    // installed detail pack. A change takes effect with the next scheduler update, which it asks for, and makes a
-    // folder that could not be used be tried again.
+    // folder (a directory URL ending in "/"; "" for none; the path may hold any character, and its "#", "?" and
+    // "%" are percent-encoded in the URL), close views of the Earth draw NASA's full-resolution maps around the
+    // ground in view. Off by default; the wallpaper sets both from its DetailTiles entry and the installed detail
+    // pack. A change takes effect with the next scheduler update, which it asks for, and makes a folder that could
+    // not be used be tried again.
     property bool detailTiles: false
     property url detailTileBase: ""
     // Read-only, changed only by the scheduler's updates: whether a complete window is drawn, and the tiles

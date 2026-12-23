@@ -3,8 +3,9 @@
 // Xvfb. Not a test of its own: tools/detail-pack-test.sh fills one scratch data directory per state with the pack
 // of generated single-colour tiles (tests/render/detail-fixtures.mjs, colours/) and calls one function for each,
 // in a process of its own, because the state lies in files that QML can neither write nor delete:
-// - complete, in the user's folder (whose path has a space) or in a system folder only: the wallpaper finds
-//   the tiles and draws the ground in their colour; with DetailTiles false the picture is that of the 8K maps;
+// - complete, in the user's folder (whose path has a space, a letter outside ASCII and "#", "?" and "%", which mean
+//   something in a URL) or in a system folder only: the wallpaper finds the tiles and draws the ground in their
+//   colour; with DetailTiles false the picture is that of the 8K maps;
 // - no pack, or one of another format: the picture of the 8K maps, without a message;
 // - an incomplete one: the same picture and one warning, which only switching off and on repeats;
 // - one removed while it is shown (by the loopback server, tests/clouds/server.mjs): the window drawn stays, the

@@ -433,7 +433,10 @@ whatever the pack's state. The text below it tells that state:
 | incomplete: some of its 36 files are missing | 8K maps | one warning | how many files are there, and to install it again |
 | damaged: a file cannot be read | 8K maps | one warning, beside Qt's own lines about the file | that it is installed: the page counts the files and does not read them |
 | of another format, for another version of the wallpaper | 8K maps | nothing | to install the matching one |
+| its folder cannot be read | 8K maps | one warning, which names the folder | that the folder cannot be read and close views show the 8K maps |
 | removed while in use | the ground on screen stays full-resolution, the next window shows the 8K maps | nothing | not installed, as soon as the page looks again |
+
+The pack may lie at any path, also one with `#`, `?` or `%` in it.
 
 If the maps stay soft in close views although the page says that the pack is installed, look for the warning, which begins with
 `DetailTiles:`, in the journal and install the pack again.

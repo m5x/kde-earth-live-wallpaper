@@ -142,6 +142,16 @@ magick -size 64x32 gradient:white-black -colorspace Gray -strip -quality 90 "$au
 # generated ones), and a copy of one in the loopback server's directory, which one case has it delete.
 node tests/render/detail-fixtures.mjs "$out_dir/fixtures/detail"
 cp -r "$out_dir/fixtures/detail/grey" "$aurora_dir/detail-removed"
+# Copies of two of them in fixtures/detail-paths/<name>/, whose names have characters that mean something in a URL:
+# "#" and "?", which begin its fragment and its query; "%" before two hexadecimal digits, which is an escape ("%41"
+# is "A", "%ce" a byte that is no letter, "%23" a "#"); "%" before anything else; a space and letters that a URL
+# encodes; all of them; and "#" with an empty folder next to it whose name is the part before it.
+detail_paths=('plain' 'hash#x' 'query?x' 'esc%41x' 'per%cent' 'enc%23x' '100% x' 'a b' 'žluť' 'all #?% ž' 'taken#x')
+for name in "${detail_paths[@]}"; do
+    mkdir -p "$out_dir/fixtures/detail-paths/$name"
+    cp -r "$out_dir/fixtures/detail/grey" "$out_dir/fixtures/detail/incomplete" "$out_dir/fixtures/detail-paths/$name/"
+done
+mkdir "$out_dir/fixtures/detail-paths/taken"
 
 # Map sets for tests/pacing/tst_bodies.qml (the body maps of set-0 also for tst_iss.qml): set-<n>/ holds the Earth's fixture maps, a grey cloud
 # map, a grey map per body and Saturn's white ring strip; each set is loaded by one case only, so

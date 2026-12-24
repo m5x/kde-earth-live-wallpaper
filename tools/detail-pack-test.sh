@@ -119,6 +119,8 @@ expect incomplete test_incomplete
 
 start_state removed
 install "$out/$id"
+# The background process may create its log only after the first read of it below.
+: >"$wallpaper_dir/server.log"
 node tests/clouds/server.mjs "$pack/contents" >"$wallpaper_dir/server.log" 2>&1 &
 server_pid=$!
 port=

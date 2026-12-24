@@ -26,9 +26,11 @@
 // - back to the Earth from Mars with a delayed bundled (and live) cloud map, also when the return is
 //   made before the switch's second phase: the Earth is never drawn or shown without clouds, and the
 //   three Earth maps were Ready before the cloud map; in mode off it is shown without a cloud map;
-// - a cloud mode change bundled → off → bundled while the Earth is shown never hides the globe;
+// - a cloud mode change bundled → off → bundled while the Earth is shown never hides the globe, and the
+//   clouds stay off until the requested map, held back by the server, has been answered;
 // - every request of the hub went to the loopback server.
 import QtQuick
+import QtQuick.Window
 import QtTest
 import "../../build/package/contents/ui/clouds.mjs" as Clouds
 import "../../build/clouds/server.mjs" as Server
@@ -165,6 +167,21 @@ Item {
                 scheduler: findChild(view, "redrawScheduler"),
                 effect: findChild(view, "earthEffect")
             };
+        }
+
+        // Waits until the scene graph has drawn everything requested so far: requests one more frame and
+        // waits for a swap that follows a synchronisation made after the request.
+        function drainFrames(window) {
+            let synced = false;
+            let swapped = false;
+            const onSync = () => { synced = true; };
+            const onSwap = () => { if (synced) swapped = true; };
+            window.afterSynchronizing.connect(onSync);
+            window.frameSwapped.connect(onSwap);
+            window.update();
+            tryVerify(() => swapped, 30000, "the requested frame was not swapped");
+            window.afterSynchronizing.disconnect(onSync);
+            window.frameSwapped.disconnect(onSwap);
         }
 
         function setTime(r, t) {
@@ -730,7 +747,7 @@ Item {
             compare(serverLog(pb).length, 1);
             compare(r.effect.cloudsOn, 1);
 
-            control(pb, { delayMs: 2000 });
+            control(pb, { holdMap: true });
             const hidden = [];
             const check = kind => {
                 if (!r.view.ready || !r.effect.visible)
@@ -752,6 +769,10 @@ Item {
             tryVerify(() => serverLog(pb).length === 2, 5000, "the bundled map is requested again: " + JSON.stringify(serverLog(pb)));
             verify(r.view.ready && r.effect.visible, "the globe stays shown while the map loads");
             compare(r.effect.cloudsOn, 0);
+            drainFrames(r.view.Window.window);
+            verify(r.view.ready && r.effect.visible, "the globe is drawn while the map loads");
+            compare(r.effect.cloudsOn, 0, "no clouds before the map has been answered");
+            control(pb, { holdMap: false });
             tryVerify(() => r.effect.cloudsOn === 1, 10000, "the clouds are shown again");
             r.effect.visibleChanged.disconnect(onVisible);
             r.view.readyChanged.disconnect(onReady);

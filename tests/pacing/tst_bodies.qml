@@ -18,7 +18,8 @@
 //   bandIntervalMs, no floor); off for Jupiter without the switch and for Mars, the Moon and Uranus
 //   with it; nothing while paused; a toggle while running changes the interval at the next update
 //   and off leaves every flow uniform at rest;
-// - the rate of "As seen from the Earth" (fromEarth) for Jupiter and the Moon follows its rule.
+// - the rate of "As seen from the Earth" (fromEarth) for Jupiter and the Moon follows its rule, checked
+//   on 20 updates however long they take (followUpdates).
 // The clock stands still unless a case runs it; the night sky, the clouds and the eclipse are off
 // unless a case turns them on.
 import QtQuick
@@ -150,6 +151,29 @@ Item {
             tryVerify(() => swapped, 30000, "the requested frame was not swapped");
             window.afterSynchronizing.disconnect(onSync);
             window.frameSwapped.disconnect(onSwap);
+        }
+
+        // Follows a running view, drained before, for count scheduler updates, however long they take: a
+        // machine too busy to run the GUI thread in time makes them late, and a count over a fixed real
+        // time would measure the machine. Returns the updates recorded (in each one's frameRequested: the
+        // instant of the update before it and the interval and wait that one armed) and, over the whole
+        // window, the updates and frames counted and the real time that passed.
+        function followUpdates(r, count) {
+            const records = [];
+            const updates = r.scheduler.updateCount;
+            let armedAt = r.scheduler.timeMs;
+            const onUpdate = () => {
+                records.push({ armedAt: armedAt, intervalMs: r.scheduler.intervalMs, waitMs: r.scheduler.timerIntervalMs });
+                armedAt = r.scheduler.timeMs;
+            };
+            frameSpy.target = r.window;
+            r.scheduler.frameRequested.connect(onUpdate);
+            frameSpy.clear();
+            const start = Date.now();
+            tryVerify(() => records.length >= count, 30000, "the view did not make " + count + " updates");
+            r.scheduler.frameRequested.disconnect(onUpdate);
+            return { records: records, updates: r.scheduler.updateCount - updates, frames: frameSpy.count,
+                elapsedMs: Date.now() - start };
         }
 
         readonly property var earthImages: ["dayMapImage", "nightMapImage", "normalSpecularImage", "cloudMapImageA", "cloudMapImageB"]
@@ -505,7 +529,9 @@ Item {
         }
 
         // The time warp makes the fromEarth rule about 100 ms (computed without the interval's upper
-        // bound); the frame count over 2 s lies in the band.
+        // bound). Every update has the rule's interval at its instant and arms the next one with at most
+        // that, shortened by its own lateness; the updates do not exceed the rule's rate over the
+        // time that passed, and each has its frame.
         function test_fromEarthRate(data) {
             const timeScale = bodyRule(data.body, "fromEarth", "wholeEarth", 3840, 2160, 1, t0, 1e12) / targetInterval;
             compare(Math.round(bodyRule(data.body, "fromEarth", "wholeEarth", 3840, 2160, timeScale, t0)), targetInterval);
@@ -514,16 +540,21 @@ Item {
             waitReady(r, data.body);
             drainFrames(r.window);
             compare(r.scheduler.effectiveMotion, "fromEarth");
-            const expected = bodyRule(data.body, "fromEarth", "wholeEarth", 3840, 2160, timeScale, r.scheduler.timeMs);
-            verify(Math.abs(r.scheduler.intervalMs - expected) < 1e-6 * expected, "interval " + r.scheduler.intervalMs + ", rule " + expected);
-            frameSpy.target = r.window;
-            frameSpy.clear();
-            wait(period);
-            const count = frameSpy.count;
-            const expectedCount = period / expected;
-            console.log("bodies: fromEarth rate " + data.tag + ": " + count + " frames in " + period + " ms, expected "
-                + expectedCount.toFixed(1) + " (time scale " + timeScale.toFixed(1) + ")");
-            verify(inBand(count, expectedCount), data.tag + ": " + count + " frames, expected " + expectedCount);
+            const run = followUpdates(r, period / targetInterval);
+            const shortest = Math.min(...run.records.map(u => u.intervalMs));
+            const most = run.elapsedMs / shortest + 1;
+            console.log("bodies: fromEarth rate " + data.tag + ": " + run.updates + " updates and " + run.frames + " frames in "
+                + run.elapsedMs + " ms, at most " + most.toFixed(1) + " updates (time scale " + timeScale.toFixed(1) + "), armed waits "
+                + Math.min(...run.records.map(u => u.waitMs)) + " to " + Math.max(...run.records.map(u => u.waitMs)) + " ms");
+            run.records.forEach((u, i) => {
+                const rule = bodyRule(data.body, "fromEarth", "wholeEarth", 3840, 2160, timeScale, u.armedAt);
+                verify(Math.abs(u.intervalMs - rule) < 1e-6 * rule, "update " + (i + 1) + ": interval " + u.intervalMs + ", rule " + rule);
+                verify(u.waitMs <= Math.ceil(rule) && u.waitMs >= Math.floor(rule / 2),
+                    "update " + (i + 1) + ": timer armed with " + u.waitMs + ", rule " + rule);
+            });
+            compare(run.updates, run.records.length, "every update requests one frame");
+            verify(run.updates <= most, data.tag + ": " + run.updates + " updates in " + run.elapsedMs + " ms exceed the rule");
+            verify(Math.abs(run.frames - run.updates) <= 2, data.tag + ": " + run.frames + " frames, " + run.updates + " updates");
         }
 
         // --- Earth-only parts --------------------------------------------------------------

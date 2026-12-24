@@ -613,8 +613,8 @@ barely moves. Frames per minute at 3840×2160 and real time, the defaults, at th
 
 1.0 is the maximum interval of 60 s. For the fast rotators `fromEarth` costs what `fixed` costs.
 Measured as the pacing tests measure (`tests/pacing/tst_bodies.qml` `test_fromEarthRate`, the time
-warp making the interval 100 ms, Whole Earth at 3840×2160): Jupiter and the Moon 19 frames in 2000 ms
-against the expected 20.
+warp making the interval 100 ms, Whole Earth at 3840×2160): 20 updates of Jupiter with 20 frames in 2023 ms, and 20 of
+the Moon with 19 frames in 2030 ms, the last one still in flight.
 
 Measured as the pacing tests measure (`tests/pacing/tst_bodies.qml`, the time warp making the
 interval 100 ms): Jupiter in `sun` at 3840×2160 and 2160×3840 and Mars in `fixed` at 3840×2160,
@@ -1272,7 +1272,9 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   exposure with the light-time.
 - `tests/pacing/tst_bodies.qml`: the band term for Jupiter and Saturn and its absence otherwise
   (`test_bandTerm`), zero updates and frames while paused (`test_bandPaused`), a toggle while running
-  (`test_bandToggle`) and the `fromEarth` rate (`test_fromEarthRate`), besides the switch, the release
+  (`test_bandToggle`) and the `fromEarth` rate (`test_fromEarthRate`: 20 updates, however long they take, each with the
+  rule's interval at its instant and a timer armed with at most that, no more of them than the rule allows in the time
+  that passed, and a frame for each, within 2), besides the switch, the release
   order and the rates of [Other bodies](#other-bodies).
 - `tests/node/pacing.sun.test.mjs`: the Sun's motions (`fixed` 0, `orbit` the orbit speed), the
   granulation's image speed and interval per view at four sizes (the report lines are the table of
@@ -1577,6 +1579,9 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     (`build/screenshots/wallpaper-infoline-landscape.png`, `…-portrait.png`), 32 px from the left
     and 28 px above the bottom; narrower than the text, it wraps upwards and keeps its margins. The same
     with a pass of the ISS in the line (`wallpaper-infoline-iss-landscape.png`, `…-iss-portrait.png`).
+    `grabToImage` asks for a frame and draws the whole wallpaper once more inside it, which on a loaded host can take
+    longer than any fixed wait. The case therefore drains the first frame with the maps, requests the picture without
+    asking for a frame itself, waits for the swap of the picture's frame, and only then gives the file 10 s.
   - **ISS passes:** the text over Prague before, during and after a pass, for a place without a name and with no pass
     within 3 days. With a standing clock the updates, frames and searches of one change each: a pass ended, 6
     hours without a result, the clock moved back, new elements, each next to a change of the same kind that
@@ -1591,7 +1596,10 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
 - `tests/pacing/tst_maxquality.qml`: the "maximum quality" setting through `WallpaperView` (the
   view's `solarEclipse` input off, as the still camera runs at the real clock): `maxFps`
   60 when on, 30 when off, absent or not a boolean; an orbit at 3°/s at a simulated 11520×6480 (raw
-  interval 9.5 ms) made 115 updates in 2000 ms when on and 58 when off; an antipodal flight
+  interval 9.5 ms), followed for 120 updates when on and 60 when off however long they take, arms every update's timer
+  with at most the cap's interval rounded up, makes no more updates than the cap allows in the time that passed, and
+  swaps as many frames as it makes updates, within 2 (on the development host 121 updates in 2126 ms when on, 61 in
+  2074 ms when off); an antipodal flight
   (5691 ms) made 343 updates when on (341.4 at 60 per second) and 172 when off (170.7 at 30); a still
   camera has the same interval (20 536.1 ms at 3840×2160) and no frame in 2000 ms either way;
   switching it makes no flight. The still camera's 2000 ms start only once every frame requested so
@@ -1602,8 +1610,14 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   swapped while draining (1 when nothing was in flight) and how long the drain took. The antipodal
   flight's place change likewise waits for `drainFrames`: the flight runs on wall-clock time, so a
   frame in flight at the place change would keep the GUI thread blocked in its sync, without
-  scheduler updates, through the flight's start, and the flight would get too few updates. Its
-  `maxquality: antipodal flight` log line ends with `drained <n> frames in <ms> ms`.
+  scheduler updates, through the flight's start, and the flight would get too few updates.
+  A flight updates on animation ticks ([Boost](#boost)), and an overloaded machine delivers fewer of them than the cap
+  needs. The case therefore records the ticks delivered during the flight with a `FrameAnimation` of its own, steps the
+  boost's rule over them, and expects 0.8 times the updates due then, less one, to 1.15 times, plus two. The upper side
+  also stays bound to the cap over the flight's duration. On a machine that delivers every tick the updates due are the
+  cap's (343 against 341.4, 172 against 170.7). Its
+  `maxquality: antipodal flight` log line gives the updates made, due and at the cap, the ticks, and `drained <n>
+  frames in <ms> ms`.
 - `tests/pacing/tst_skypacing.qml`: the [scheduler's sky term](#the-schedulers-sky-term), with the
   setup of `tst_pacing.qml`, at the fallback place:
   - **Per motion mode and view:** with the night sky on in deep night, the interval equals

@@ -13,7 +13,8 @@
 //   switched off again, the grid released and no further request;
 // - another body (Mars, the Sun, the Moon) with the auroras on: no request; switched to the Earth,
 //   exactly one GET;
-// - the auroras on but never shown (paused): no request;
+// - the auroras on but never shown (paused): no request, counted once the view's worker has been set up
+//   (the reply of an echo worker created after it, tests/clouds/worker-echo.mjs);
 // - every request of the aurora agent went to 127.0.0.1, and none was made for the ISS's orbit.
 import QtQuick
 import QtTest
@@ -45,6 +46,18 @@ Item {
             failOnWarning(/./);
         }
 
+        Component {
+            id: echoComponent
+
+            WorkerScript {
+                id: echo
+                property var reply: null
+                source: "worker-echo.mjs"
+                onReadyChanged: if (ready) echo.sendMessage({ echo: 1 })
+                onMessage: message => echo.reply = message
+            }
+        }
+
         // --- Helpers ------------------------------------------------------------------
 
         function auroraUrl(prefix) {
@@ -54,6 +67,18 @@ Item {
         // The view is to create its worker (the forecast is wanted): Qt's warning for it is expected.
         function expectWorker() {
             ignoreWarning(workerWarning);
+        }
+
+        // Waits until every worker created or posted to be created so far has been set up: Qt runs them
+        // all in one low-priority thread, in the order of their creation, and an overloaded machine runs
+        // that thread late. The layer creates its worker in a call posted with Qt.callLater, so the
+        // echo worker is created in one posted after it, and its reply comes after the layer's worker.
+        function waitWorkersSetUp() {
+            const r = { echo: null };
+            expectWorker();
+            Qt.callLater(() => { r.echo = createTemporaryObject(echoComponent, root); });
+            tryVerify(() => r.echo !== null && r.echo.reply !== null, 30000, "the echo worker did not reply");
+            compare(JSON.stringify(r.echo.reply), "{\"echo\":1}");
         }
 
         // A request to the loopback server's log; returns { status, text }.
@@ -203,6 +228,7 @@ Item {
             expectWorker();
             const r = create(p, { Auroras: true }, false);
             verify(r.view.auroras);
+            waitWorkersSetUp();
             expectNone(p, 1500, "no request while paused");
             verify(!r.layer.active, "the layer takes no part while paused");
             verify(!r.view.auroraGridShown);

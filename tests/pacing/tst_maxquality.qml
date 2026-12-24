@@ -3,8 +3,10 @@
 // (build/package, see tools/build.sh) under Mesa llvmpipe on Xvfb (tools/pacing-test.sh). The
 // configuration is a plain JavaScript object with the cloud mode off:
 // - MaximumQuality sets the EarthView's frame-rate cap to 60 (30 when off or absent);
-// - a fast orbit then updates at up to 60 per second instead of 30;
-// - a camera flight then updates at up to 60 per second instead of 30;
+// - a fast orbit then updates at up to 60 per second instead of 30, followed for the updates of 2000 ms
+//   however long they take (followUpdates);
+// - a camera flight then updates at up to 60 per second instead of 30, on the animation ticks the
+//   machine delivers (updatesDue);
 // - a still camera's interval and frames are the same with the switch on and off;
 // - toggling the switch in a running view changes the cap without a flight.
 import QtQuick
@@ -27,15 +29,21 @@ Item {
         name: "MaximumQuality"
         when: windowShown
 
-        // Bands of tst_pacing.qml (orbit) and tst_flight.qml (flights).
-        readonly property real bandLow: 0.2
-        readonly property real bandHigh: 0.1
+        // Band of tst_flight.qml.
         readonly property real flightBandLow: 0.8
         readonly property real flightBandHigh: 1.15
 
         SignalSpy {
             id: frameSpy
             signalName: "frameSwapped"
+        }
+
+        // The animation ticks the machine delivers, with their times: an animation of the test's
+        // own, so it also sees the ticks at which the view makes no update.
+        FrameAnimation {
+            id: tickWatch
+            property var times: []
+            onTriggered: times.push(Date.now())
         }
 
         // --- Helpers ------------------------------------------------------------------
@@ -93,8 +101,44 @@ Item {
             window.frameSwapped.disconnect(onSwap);
         }
 
-        function inBand(count, expected) {
-            return count >= expected * (1 - bandLow) - 1 && count <= expected * (1 + bandHigh) + 1;
+        // Follows the scheduler for count updates, however long they take: a machine too busy to run the
+        // GUI thread in time makes them late, and a count over a fixed real time would measure the
+        // machine. Returns each update's interval and armed wait, and the updates, the frames and the
+        // real milliseconds they took.
+        function followUpdates(r, count) {
+            const records = [];
+            const updates = r.scheduler.updateCount;
+            const onUpdate = () => {
+                records.push({ intervalMs: r.scheduler.intervalMs, waitMs: r.scheduler.timerIntervalMs });
+            };
+            r.scheduler.frameRequested.connect(onUpdate);
+            frameSpy.clear();
+            const start = Date.now();
+            tryVerify(() => records.length >= count, 30000, "the view did not make " + count + " updates");
+            r.scheduler.frameRequested.disconnect(onUpdate);
+            return { records: records, updates: r.scheduler.updateCount - updates, frames: frameSpy.count,
+                elapsedMs: Date.now() - start };
+        }
+
+        // The updates of a flight started at startReal (its first update) and lasting durationMs, by
+        // the rule of docs/pacing.md "Boost" stepped over the animation ticks delivered: a tick
+        // updates once the next update is due, up to 4 ms early; an update late by at most one
+        // interval makes the next one due one interval after its own due instant, a later one one
+        // interval after itself; the first tick at or after the end lands the flight.
+        function updatesDue(ticks, startReal, durationMs, intervalMs) {
+            let count = 1;
+            let due = startReal + intervalMs;
+            for (const t of ticks) {
+                if (t < startReal)
+                    continue;
+                if (t >= startReal + durationMs)
+                    return count + 1;
+                if (t < due - 4)
+                    continue;
+                ++count;
+                due = (t <= due + intervalMs ? due : t) + intervalMs;
+            }
+            return count;
         }
 
         // --- Tests ----------------------------------------------------------------------
@@ -120,15 +164,25 @@ Item {
             const r = create(config({ MaximumQuality: data.on, Motion: "orbit", OrbitSpeed: 3 }));
             r.view.pixelWidth = size.w;
             r.view.pixelHeight = size.h;
-            wait(300);
-            compare(r.scheduler.intervalMs, 1000 / data.fps, "the interval is the cap");
-            const before = r.scheduler.updateCount;
-            frameSpy.clear();
-            wait(2000);
-            const updates = r.scheduler.updateCount - before;
+            drainFrames(r.view.Window.window);
+            const interval = 1000 / data.fps;
+            compare(r.scheduler.intervalMs, interval, "the interval is the cap");
+            const run = followUpdates(r, 2 * data.fps);
+            const most = run.elapsedMs / interval + 1;
             console.log("maxquality: orbit 3°/s at " + size.w + "x" + size.h + " (raw " + raw.toFixed(1) + " ms), switch "
-                + data.tag + ": " + updates + " updates and " + frameSpy.count + " frames in 2000 ms (cap " + data.fps + " fps)");
-            verify(inBand(updates, 2 * data.fps), updates + " updates in 2 s, expected about " + 2 * data.fps);
+                + data.tag + ": " + run.updates + " updates and " + run.frames + " frames in " + run.elapsedMs + " ms (cap "
+                + data.fps + " fps, at most " + most.toFixed(1) + " updates), armed waits "
+                + Math.min(...run.records.map(u => u.waitMs)) + " to " + Math.max(...run.records.map(u => u.waitMs)) + " ms");
+            // The rate the scheduler asks for: every update arms the next one with the cap's interval,
+            // shortened by the previous firing's lateness.
+            run.records.forEach((u, i) => {
+                compare(u.intervalMs, interval, "update " + (i + 1) + ": interval");
+                verify(u.waitMs <= Math.ceil(interval) && u.waitMs >= Math.floor(interval / 2),
+                    "update " + (i + 1) + ": timer armed with " + u.waitMs);
+            });
+            compare(run.updates, run.records.length, "every update requests one frame");
+            verify(run.updates <= most, run.updates + " updates in " + run.elapsedMs + " ms exceed the cap");
+            verify(Math.abs(run.frames - run.updates) <= 2, run.frames + " frames, " + run.updates + " updates");
         }
 
         function test_flightsFollowTheCap_data() {
@@ -148,6 +202,8 @@ Item {
             const drainStart = Date.now();
             drainFrames(r.view.Window.window);
             const drained = frameSpy.count + " frames in " + (Date.now() - drainStart) + " ms";
+            tickWatch.times = [];
+            tickWatch.running = true;
             const before = r.scheduler.updateCount;
             frameSpy.clear();
             r.wallpaper.configuration = config({ MaximumQuality: data.on, PlaceLongitude: 180 });
@@ -155,11 +211,16 @@ Item {
             const durationMs = r.view.flightDurationMs;
             tryVerify(() => !r.view.flying, durationMs + 3000, "the flight settles");
             const updates = r.scheduler.updateCount - before;
-            const expected = durationMs * data.fps / 1000;
+            tickWatch.running = false;
+            const due = updatesDue(tickWatch.times, r.scheduler.flightStartReal, durationMs, 1000 / data.fps);
+            const atCap = durationMs * data.fps / 1000;
+            const least = due * flightBandLow - 1;
+            const most = Math.min(due, atCap) * flightBandHigh + 2;
             console.log("maxquality: antipodal flight of " + durationMs.toFixed(0) + " ms, switch " + data.tag + ": "
-                + updates + " updates (" + expected.toFixed(1) + " at " + data.fps + " fps), " + frameSpy.count + " frames swapped; drained " + drained);
-            verify(updates >= expected * flightBandLow - 1 && updates <= expected * flightBandHigh + 2,
-                updates + " updates outside the band of " + expected.toFixed(1));
+                + updates + " updates (" + due + " due at " + tickWatch.times.length + " ticks, " + atCap.toFixed(1) + " at "
+                + data.fps + " fps), " + frameSpy.count + " frames swapped; drained " + drained);
+            verify(updates >= least && updates <= most, updates + " updates outside [" + least.toFixed(1) + ", "
+                + most.toFixed(1) + "]");
         }
 
         function test_stillCameraUnchanged() {

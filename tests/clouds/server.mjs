@@ -35,7 +35,8 @@
 //            a CSV answer of CelesTrak), issRedirect ("" for none, or the Location of a 301) and
 //            hold (true: a request for them or their redirect's target is logged and its answer,
 //            with the behaviour of the request's arrival, kept until a control request after which
-//            hold is false; that one sends the prefix's kept answers in order)
+//            hold is false; that one sends the prefix's kept answers in order); holdMap does the same
+//            for the map's requests, each of the two with its own kept answers
 //   POST     /_remove/<folder>    deletes that folder of the fixture directory, a plain name directly below it
 //            (tests/pacing/tst_detailtiles.qml, tests/pack/tst_packwallpaper.qml and tests/settings/tst_detailpack.qml:
 //            a folder of detail tiles removed while it is in use)
@@ -124,10 +125,11 @@ const ISS_CSV = "OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATIO
 const DEFAULT_BEHAVIOUR = { etag: "\"map1\"", status: 200, hang: false, delayMs: 0, body: "map1",
     sdoBody: "sun1", sdoEtag: "\"319ed-6629680d69b83\"", sdoLastModified: "Mon, 14 Dec 2026 11:40:06 GMT",
     noaaFile: "ovation1", noaaEtag: "W/\"e089e-6632efcbfd897\"", noaaLastModified: "Tue, 22 Dec 2026 01:35:20 GMT",
-    issText: ISS_CSV, issRedirect: "", hold: false };
+    issText: ISS_CSV, issRedirect: "", hold: false, holdMap: false };
 const behaviours = new Map();
-// The answers kept by hold: prefix → functions that send them, in the order of the requests.
+// The answers kept by hold and by holdMap: prefix → functions that send them, in the order of the requests.
 const kept = new Map();
+const keptMaps = new Map();
 const logs = new Map();
 const sockets = new Set();
 
@@ -143,9 +145,15 @@ function log(prefix) {
     return logs.get(prefix);
 }
 
-function sendKept(prefix) {
-    const answers = kept.get(prefix) || [];
-    kept.delete(prefix);
+function keep(store, prefix, answer) {
+    if (!store.has(prefix))
+        store.set(prefix, []);
+    store.get(prefix).push(answer);
+}
+
+function sendKept(store, prefix) {
+    const answers = store.get(prefix) || [];
+    store.delete(prefix);
     for (const answer of answers)
         answer();
 }
@@ -273,7 +281,9 @@ const server = http.createServer((req, res) => {
             try {
                 Object.assign(behaviour(m[1]), text ? JSON.parse(text) : {});
                 if (!behaviour(m[1]).hold)
-                    sendKept(m[1]);
+                    sendKept(kept, m[1]);
+                if (!behaviour(m[1]).holdMap)
+                    sendKept(keptMaps, m[1]);
                 res.writeHead(200, { "content-type": "application/json" });
                 res.end(JSON.stringify(behaviour(m[1])));
             } catch (e) {
@@ -303,7 +313,9 @@ const server = http.createServer((req, res) => {
         const b = Object.assign({}, behaviour(m[1]));
         if (b.hang)
             return; // never answered; the client aborts or times out
-        if (b.delayMs > 0)
+        if (b.holdMap)
+            keep(keptMaps, m[1], () => answerMap(req, res, b));
+        else if (b.delayMs > 0)
             setTimeout(() => answerMap(req, res, b), b.delayMs);
         else
             answerMap(req, res, b);
@@ -363,9 +375,7 @@ const server = http.createServer((req, res) => {
         if (b.hang)
             return; // never answered; the client aborts or times out
         if (b.hold) {
-            if (!kept.has(m[1]))
-                kept.set(m[1], []);
-            kept.get(m[1]).push(() => answerIss(req, res, b, moved));
+            keep(kept, m[1], () => answerIss(req, res, b, moved));
             return;
         }
         if (b.delayMs > 0)

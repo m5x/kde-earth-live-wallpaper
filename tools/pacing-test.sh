@@ -211,6 +211,8 @@ if [ "$server_test" = true ]; then
     # No proxy: the loopback server is reached directly.
     unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
     export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1
+    # The background process may create its log only after the first read of it below.
+    : >"$server_log"
     node tests/clouds/server.mjs "$aurora_dir" >"$server_log" 2>&1 &
     server_pid=$!
     port=

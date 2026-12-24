@@ -12,7 +12,7 @@
 //   search for it: one for each reason, inside updates that are made anyway, none while paused or off;
 // - the number of minutes until the pass and its unit on one visual line at every screen width;
 // - screenshots of the wallpaper with the line (landscape and portrait), also with a pass of the ISS, in
-//   build/screenshots/.
+//   build/screenshots/, each waited for by its frame.
 // The ISS cases take their elements from tests/node/fixtures/iss-reference.mjs through
 // issElementsOverride, set before the ISS is switched on, so that no request for them is ever started;
 // issUrl is a closed loopback port.
@@ -136,14 +136,19 @@ Item {
         // frame and waits for a swap that follows a synchronisation made after the request. A
         // quiet period alone does not show that, because the first frame with the line's text
         // can take longer than the period while the render thread prepares the text's pipelines.
-        function drainFrames(window) {
+        // With request, a function that makes the scene graph draw a frame itself, that frame is
+        // waited for and no other one is asked for.
+        function drainFrames(window, request) {
             let synced = false;
             let swapped = false;
             const onSync = () => { synced = true; };
             const onSwap = () => { if (synced) swapped = true; };
             window.afterSynchronizing.connect(onSync);
             window.frameSwapped.connect(onSwap);
-            window.update();
+            if (request)
+                request();
+            else
+                window.update();
             tryVerify(() => swapped, 30000, "the requested frame was not swapped");
             window.afterSynchronizing.disconnect(onSync);
             window.frameSwapped.disconnect(onSwap);
@@ -749,7 +754,9 @@ Item {
             else
                 setClock(r, instant, 0);
             tryVerify(() => r.view.ready, 30000, "the view did not become ready");
-            wait(200);
+            const drainStart = Date.now();
+            drainFrames(window);
+            const drainedMs = Date.now() - drainStart;
             const label = findChild(r.wallpaper, "infoLineText");
             verify(label, "infoLineText not found");
             const topLeft = label.mapToItem(window.contentItem, 0, 0);
@@ -759,10 +766,17 @@ Item {
             verify(label.contentWidth <= label.width + 0.5, "no line wider than the window: " + label.contentWidth);
             console.log("infoline: " + data.tag + " " + label.lineCount + " line(s), " + label.contentWidth.toFixed(0)
                 + " px wide, text height " + label.height);
+            // grabToImage asks for a frame and draws the item once more inside it, which can take longer
+            // than any fixed wait on a loaded host: the time for the file starts with that frame's swap.
             let saved = false;
-            verify(window.contentItem.grabToImage((result) => {
-                saved = result.saveToFile(localPath("../../build/screenshots/wallpaper-infoline-" + data.tag + ".png"));
-            }, Qt.size(data.w, data.h)));
+            const grabStart = Date.now();
+            drainFrames(window, () => {
+                verify(window.contentItem.grabToImage((result) => {
+                    saved = result.saveToFile(localPath("../../build/screenshots/wallpaper-infoline-" + data.tag + ".png"));
+                }, Qt.size(data.w, data.h)));
+            });
+            console.log("infoline: " + data.tag + " drained in " + drainedMs + " ms, the screenshot's frame swapped after "
+                + (Date.now() - grabStart) + " ms");
             tryVerify(() => saved, 10000, "the screenshot was not saved");
             // Narrower than the line (a portrait screen with a long place name): the line wraps
             // upwards, stays inside the window and keeps its margins.

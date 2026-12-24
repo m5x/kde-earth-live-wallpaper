@@ -576,7 +576,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   once drained: its first frame compiles the globe's shader, which takes many seconds on a loaded host. A frame the test
   requests is no evidence that the product drew one: where a frame of the product is asserted, as for the update of a map
   that has loaded (`test_textureLoadRedraws`), the test requests none and waits for a synchronisation and a
-  swap delivered after the update. The caps are checked over a number of scheduler updates, not over real time ([pacing.md](pacing.md#tests)). Other cases count frames over real
+  swap delivered after the update. The caps are checked over a number of scheduler updates, not over real time, also through `WallpaperView` in
+  `tests/pacing/tst_maxquality.qml` ([pacing.md](pacing.md#tests)). Other cases count frames over real
   time or wait for camera flights to settle, so the run lasts as long as its longest file,
   `tst_aurora.qml`. A test's `EarthView` gets the fixtures `grey.png`, `night-black.png` and `flat.png` as its maps, so its
   process does not load the shipped 8K maps; a `WallpaperView` has no input for them, so `tst_earthmoon.qml` and
@@ -593,7 +594,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   off or paused, frames per minute, the ISS's next visible pass, its minutes and their unit on one
   line, and the search for it) and writes the screenshots
   `build/screenshots/wallpaper-infoline-landscape.png` and `…-portrait.png`, and with a pass
-  `wallpaper-infoline-iss-landscape.png` and `…-iss-portrait.png`. Its ISS cases create the wallpaper with `Iss: false`
+  `wallpaper-infoline-iss-landscape.png` and `…-iss-portrait.png`, each saved after the swap of the frame that draws it
+  ([pacing.md](pacing.md#tests)). Its ISS cases create the wallpaper with `Iss: false`
   and `WallpaperView.issUrl` on the refused port `http://127.0.0.1:9/…`, set `issElementsOverride` on its
   `EarthView`, and switch `Iss` on or choose an ISS view only then (`createIss()`): in the other order the view
   starts a request before it has the elements. Its frames-per-minute
@@ -604,8 +606,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   have been swapped (`drainFrames`), and counts from the next minute boundary; its one-change-per-minute
   test likewise starts its clock, frozen until then, only after `drainFrames` ([pacing.md](pacing.md#tests));
   `tests/pacing/tst_maxquality.qml` tests the "maximum quality" setting and, the same way, starts
-  its still camera's zero-frame window and its antipodal flight's place change only after
-  `drainFrames` ([pacing.md](pacing.md#tests)).
+  its still camera's zero-frame window, the updates it follows in the orbit and its antipodal flight's place change
+  only after `drainFrames`; it expects of the flight the updates that were due at the animation ticks the machine
+  delivered ([pacing.md](pacing.md#tests)).
 - `tests/pacing/tst_skypacing.qml` tests the scheduler's sky term with the night sky on: the
   interval and frame counts per motion mode and view in deep night, no extra updates by day or with
   the night sky off, switching it on and pausing ([pacing.md](pacing.md#tests)). Each view is shown
@@ -838,8 +841,10 @@ tests:
   `file:`/`qrc:` URL, with the Sun's live image off (the `EarthView` default; its requests are tested
   in `tst_sunimage.qml`, below).
   Three cases take the view's `bundledCloudMap` from the loopback server (the big fixture under a
-  prefix of its own, so its reload reaches the server) and delay it with the prefix's `delayMs`, so
-  that it finishes loading after the three small Earth maps. `test_returnToEarthWaitsForClouds`
+  prefix of its own, so its reload reaches the server). The two returns to the Earth delay it with the prefix's
+  `delayMs`, so that it finishes loading after the three small Earth maps; the mode change holds it with `holdMap`.
+  While `holdMap` is true the server logs the requests of the prefix's maps and keeps their answers; the control
+  request that sets it to false sends them in order. `test_returnToEarthWaitsForClouds`
   (rows `bundled`, `live`, `off`) switches the Earth to Mars, delays the map (in the `live` row the
   live map too) and switches back; it records each window `afterAnimating` (through a QML
   `Connections`), each change of `earthEffect.visible` and of the view's `ready` at which the Earth is
@@ -849,7 +854,8 @@ tests:
   `test_pendingReturnWaitsForClouds` makes the same return with Earth → Mars → Earth issued in two
   scheduler updates of one event-loop turn, before the switch's second phase.
   `test_modeChangeKeepsGlobe` switches the cloud mode `bundled` → `off` → `bundled` while the Earth is
-  shown and asserts that the globe is never hidden and the clouds go off and on again.
+  shown and asserts that the globe is never hidden and the clouds go off and on again: they stay off, also in a frame
+  drawn meanwhile, until the case has the held map answered.
   Logs are kept in `build/clouds/` (`clouds.log`, `server.log`, `xvfb.log`).
 
 ## Live Sun image tests
@@ -926,7 +932,11 @@ server as the live-cloud and Sun image tests:
   2026-12-22T02:00Z (inside `ovation1.json`'s freshness) before it is shown: with `Auroras` at its
   default nothing while paused, then exactly one GET and the grid committed with the file's cap bound
   and the shader's term on; with `Auroras` off, with Mars, the Sun or the Moon, and while paused no
-  request; switched on or back to the Earth exactly one GET; switched off the grid released.
+  request; switched on or back to the Earth exactly one GET; switched off the grid released. The paused case counts
+  requests only once the view's worker is set up. Qt runs every worker script of an engine in one thread of the lowest
+  priority, in the order of their creation, and logs the warning above there. The case therefore creates a worker of its
+  own after the view's (`tests/clouds/worker-echo.mjs`, which sends every message back) and waits for its reply. The
+  layer creates its worker in a call posted with `Qt.callLater`, so the case posts the creation of its own after that.
 
 ## Live ISS orbit tests
 
@@ -2676,6 +2686,17 @@ The hosted runner's load on single pacing files is reproduced with 6 such trees,
 (`drained <n> frames in <ms> ms`), which holds the frame that compiles the shaders. With four pacing files in each tree it
 takes 14 to 18 s beside 6 busy loops, a load like that of a slow hosted runner, and 28 to 30 s beside 24; change their
 number until it matches the runner's log.
+
+To see how often a test fails in the gate, run whole gates at a chosen load. Give each its own tree
+(`git archive HEAD | tar -x -C .scratch/<name>/<n>`) and its own pair of CPUs
+(`taskset -c 2,3 nix develop --command .scratch/<name>/<n>/tools/verify.sh`); several can run at once on separate pairs as
+far as memory allows. Busy loops on the same pair raise the load. They make the render step, the longest, slower than
+the steps (h) and (i), so loops that end once `build/gate/h.status` and `i.status` exist load those two
+steps more at the same duration of the gate. The measures are the duration of the gate and the updates per second in the
+pacing logs. Start each run with `setsid`, limit every loop with `timeout`, and stop the run by its own session
+(`pkill -s <id>`), never by a name pattern: gates of other worktrees have the same names. On such a machine the
+GUI thread also gets fewer animation ticks, and Qt runs its worker script thread, which has the lowest priority, seconds
+late.
 
 Merges happen on the development host and are pushed to GitHub afterwards, so CI reports on `main`
 after the push; it does not gate merges. The badge in `README.md` shows the latest result on

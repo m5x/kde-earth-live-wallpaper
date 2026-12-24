@@ -85,6 +85,8 @@ stop_server() {
 }
 trap stop_server EXIT INT TERM
 
+# The background process may create its log only after the first read of it below.
+: >"$server_log"
 node tests/clouds/server.mjs "$fixture_dir" >"$server_log" 2>&1 &
 server_pid=$!
 port=

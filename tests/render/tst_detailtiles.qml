@@ -8,8 +8,9 @@
 //   and beside a pole; edges: tiles and a base map of one grey look the same everywhere;
 // - the blend over 4.8° at the window's open edges and none towards a pole; the weight of the texels per pixel;
 // - under the tiles 15 % of the relief;
-// - the Sun's glint under the tiles: on deep and on almost black ocean as on the base map, none on dark land, snow
-//   and ice; a coast where the tiles draw it, not where the mask blurs it; no step at the window's edges;
+// - the Sun's glint under the tiles: on deep, shallow and almost black sea and on a dark green lake as on the base
+//   map, also where the mask is only one half, as along a coast; none on dark land, snow, ice and blue ice; a coast
+//   where the tiles draw it, not where the mask blurs it; no step at the window's edges;
 // - a missing, an incomplete and a damaged folder give the base picture, with no, one and one warning;
 // - no tiles, and no file requested, at zoom 1.5, for another body, the Sun, the Earth & Moon view and the ISS
 //   views;
@@ -481,23 +482,24 @@ Item {
         }
 
         // The Sun and the camera over one place, where the glint is strongest: under tiles of each colour, over a mask of
-        // sea or of land, the pixel is that of the base map of this colour with the mask that the row expects.
+        // sea, of land or of one half, the pixel is that of the base map of this colour with the mask that the row expects.
         function test_ocean_data() {
             const rows = [];
             for (const size of [landscape, portrait])
                 for (const [folder, mask, look] of [["water", "land", "sea"], ["land", "sea", "land"], ["deep", "sea", "sea"],
                     ["dark", "sea", "sea"], ["dark", "land", "land"], ["forest", "sea", "land"], ["forest", "land", "land"],
-                    ["snow", "land", "land"], ["snow", "sea", "land"], ["ice", "sea", "land"]])
+                    ["snow", "land", "land"], ["snow", "sea", "land"], ["ice", "sea", "land"], ["dark", "half", "sea"], ["forest", "half", "land"],
+                    ["lake", "sea", "sea"], ["blueice", "land", "land"], ["blueice", "sea", "land"], ["shallow", "sea", "sea"]])
                     rows.push({ tag: folder + "-over-" + mask + "-" + size.name, size: size, folder: folder, mask: mask, look: look });
             return rows;
         }
 
         function test_ocean(data) {
-            const masks = { sea: fixture("ocean.png"), land: fixture("flat.png") };
+            const masks = { sea: fixture("ocean.png"), land: fixture("flat.png"), half: detail("half.png") };
             const view = create(data.size, { view: "wholeEarth", zoom: 5, tilt: 0, lat: 0, lon: 13, clockStart: sunOver(equinox, 13),
                 dayMap: detail("base-" + data.folder + ".png") });
             const x = data.size.width / 2, y = data.size.height / 2, base = {};
-            for (const name in masks)
+            for (const name of ["sea", "land"])
                 base[name] = rgb(grab(view, { normalSpecularMap: masks[name] }), x, y);
             const tiles = rgb(grabTiles(view, data.folder, { normalSpecularMap: masks[data.mask] }), x, y);
             console.log(data.tag + ": base with sea " + base.sea + ", with land " + base.land + ", tiles " + tiles);

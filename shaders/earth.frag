@@ -440,15 +440,23 @@ const float WATER_HUE_FULL = 0.7;
 // The light, blue and red together, around which the ocean mask takes over from a colour too dark to have a hue. A
 // larger value makes dark land under the mask's blurred coasts glint.
 const float WATER_HUE_FLOOR = 0.006;
+// The red from which a tile's colour begins to be ice and from which it is no water at all. Blue ice has the hue of
+// shallow sea but far more red. Smaller values take the glint from pale shallow sea, larger ones let blue ice glint.
+const float WATER_RED_FROM = 0.06;
+const float WATER_RED_NONE = 0.1;
+// How much the tile's blue gains where the ocean mask is full. A larger value lets more of the lakes glint whose
+// picture is dark green, and with them the green shores of islands that the mask lacks.
+const float WATER_BLUE_GAIN = 0.5;
 
 // The ocean mask under the tiles, from the day tile's colour in linear light and the shipped mask at the same
-// place: a blue hue that is not bright. The hue is a ratio because deep ocean is almost black in the tiles but
-// still far bluer than dark land; the brightness keeps ice out. The mask decides only where the tile is almost
-// black, so a coast is where the tile draws it.
+// place: a blue hue with little red. The hue is a ratio because deep ocean is almost black in the tiles but
+// still far bluer than dark land. Where the tile is almost black the mask decides, and half of it is enough, because
+// it is blurred along the coasts: a coast is where the tile draws it.
 float waterOfColour(vec3 colour, float mask)
 {
-    float hue = (colour.b - colour.r + WATER_HUE_FLOOR * mask) / (colour.b + colour.r + WATER_HUE_FLOOR);
-    return smoothstep(WATER_HUE_FROM, WATER_HUE_FULL, hue) * (1.0 - smoothstep(0.3, 0.5, dot(colour, vec3(0.3, 0.5, 0.2))));
+    float blue = colour.b * (1.0 + WATER_BLUE_GAIN * mask);
+    float hue = (blue - colour.r + WATER_HUE_FLOOR * min(1.0, 2.0 * mask)) / (blue + colour.r + WATER_HUE_FLOOR);
+    return smoothstep(WATER_HUE_FROM, WATER_HUE_FULL, hue) * (1.0 - smoothstep(WATER_RED_FROM, WATER_RED_NONE, colour.r));
 }
 
 // Equirectangular coordinate of the unit vector N, upstream's sphere UVs with Qt's

@@ -327,7 +327,7 @@ Its reference cases, `maps-*`, render at 960×540 and 540×960. The assertions a
 repository: `node tests/render/detail-fixtures.mjs <directory>` writes folders of 36 tiles of 264×264 texels in generated colours,
 encoded with `tools/bc1.mjs`, and base maps to go with them; every run writes the same bytes. The folders are `colours/` (one
 colour a tile), `grey/`, `pattern/`, one colour each for the water rule (`water/`, `land/`, `deep/`, `dark/`, `forest/`, `snow/`,
-`ice/`), `coast/` (half deep ocean, half forest, with the normal-specular map `coast-mask.png`), `incomplete/`, `damaged/` and
+`ice/`, `shallow/`, `lake/`, `blueice/`; `half.png` is a normal-specular map with an ocean of one half for them), `coast/` (half deep ocean, half forest, with the normal-specular map `coast-mask.png`), `incomplete/`, `damaged/` and
 `sizes/` (one tile smaller than the others); the script's header describes them. The render test takes them from
 `build/render/fixtures/detail/`. Its views are 320×180 and 180×320 pixels with `pixelWidth` and `pixelHeight` of a 4K
 screen, so they choose their window as one does, and a tile of 264 texels is magnified there as a real one is at 4K. A

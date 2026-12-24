@@ -86,9 +86,9 @@ function smoothstep(from, to, x) {
 }
 
 /**
- * Whether a colour of the day map (sRGB, 0..255) is water: waterOfColour() of shaders/earth.frag with
- * the ocean mask at 1, above one half. It is the shader's rule, so that the same colour is water in
- * this mask and under the detail tiles; its constants are the shader's.
+ * Whether a colour of the day map (sRGB, 0..255) is water: a blue hue, blue against red, that is not
+ * bright (docs/renderer.md "The ocean mask"). A rule of this tool alone: shaders/earth.frag judges the
+ * detail tiles' colours with waterOfColour(), which also weighs the mask that this tool writes.
  */
 function isWater(colour) {
     const [r, g, b] = colour.map((c) => LINEAR_OF_SRGB[Math.round(c)]);

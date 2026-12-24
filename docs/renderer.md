@@ -594,32 +594,53 @@ itself. That rule is upstream's. The ocean mask `m` of the normal-specular map i
 colour `c` in linear light (`waterOfColour()`):
 
 ```
-hue   = (c.b − c.r + 0.006 m) / (c.b + c.r + 0.006)
-water = smoothstep(0.4, 0.7, hue) · (1 − smoothstep(0.3, 0.5, dot(c, (0.3, 0.5, 0.2))))
+blue  = c.b · (1 + 0.5 m)
+hue   = (blue − c.r + 0.006 · min(1, 2 m)) / (blue + c.r + 0.006)
+water = smoothstep(0.4, 0.7, hue) · (1 − smoothstep(0.06, 0.1, c.r))
 ```
 
 - **The hue is a ratio,** because deep ocean is almost black in NASA's day map, yet much bluer than dark land. Upstream's rule,
   `smoothstep(0.02, 0.07, c.b − c.r)` in its place, asks for an amount of blue that deep ocean does not have. From 0.4 on,
   bluish snow in shade is no water.
-- **The mask decides only where the tile is almost black,** where `c.b + c.r` is not much above 0.006, for example on
-  Lake Victoria. Elsewhere the tile's colour does, so a coast is as sharp as the tile draws it, and an island that the
+- **The mask decides only where the tile is almost black,** where `blue + c.r` is not much above 0.006, for example on
+  Lake Victoria. Half of the mask is enough there, because its texels of 0.18° blur it along the coasts, where the tile draws
+  steep shores black. Elsewhere the tile's colour decides, so a coast is as sharp as the tile draws it, and an island that the
   mask lacks, such as Niue, does not glint.
-- **The brightness** keeps ice out, as the [corrected mask](#textures) does around Antarctica on the 8K maps.
+- **The mask adds to the blue,** up to half as much again where it is full, for lakes whose picture is dark green, with as
+  much blue as red. With more than that the green shores of Niue glint too.
+- **The limit on red** keeps ice out, white and blue. Blue ice has the hue of shallow sea, but a red of 0.1 and more, where
+  shallow sea has about 0.01.
 
-Over the real day tiles, weighted by area, the mean of `water` is 0.9994 on the ocean (mask above 0.99, brightness below 0.3, up to
-66° latitude), with 0.06 % of that area below one half, and 0.0001 on land (mask below 0.01). Upstream's rule gives
-0.29, 72 % and 0.0092. Means over boxes of 1° × 1°, with that of the mask:
+Over the real day tiles, weighted by area, the mean of `water` is 0.9995 on the ocean (mask above 0.99, brightness
+`dot(c, (0.3, 0.5, 0.2))` below 0.3, up to 66° latitude), with 0.05 % of that area below one half, and below 0.0001 on land (mask
+below 0.01). Upstream's rule in place of the hue's gives 0.29, 72 % and 0.0003. If the mask called all that land up to 66° one half,
+as it does along the coasts, the mean there would be 0.0003; if it called it sea, 0.0006. Means over boxes, with that of the
+mask:
 
-| Place | Tiles | Mask |
-|---|---|---|
-| Lake Victoria | 1.00 | 1.00 |
-| Lake Superior | 0.96 | 0.97 |
-| Lake Erie | 0.77 | 0.80 |
-| Great Slave Lake, whose picture is dark green | 0.36 | 0.92 |
-| Río de la Plata, whose water is brown | 0.03 | 0.77 |
+| Place | Latitude | Longitude | Tiles | Mask |
+|---|---|---|---|---|
+| Lake Victoria | 1.5° S to 0.5° S | 32.5° E to 33.5° E | 1.00 | 1.00 |
+| Lake Superior | 47.4° N to 48.2° N | 88.5° W to 86.5° W | 0.97 | 0.97 |
+| Lake Erie | 41.8° N to 42.4° N | 82° W to 80° W | 0.78 | 0.80 |
+| Lake Albert | 1.2° N to 2° N | 30.6° E to 31.2° E | 0.49 | 0.53 |
+| Lake Edward | 0.6° S to 0.1° S | 29.3° E to 29.8° E | 0.46 | 0.57 |
+| Lake Kyoga, whose picture is dark green | 1.2° N to 1.7° N | 32.6° E to 33.3° E | 0.02 | 0.40 |
+| Great Slave Lake, partly dark green, partly brown | 61° N to 62° N | 115° W to 113° W | 0.33 | 0.80 |
+| South coast of Cuba | 19.8° N to 20.05° N | 77.5° W to 76° W | 0.53 | 0.50 |
+| Río de la Plata, whose water is brown | 35.5° S to 34.5° S | 58° W to 56° W | 0.15 | 0.65 |
+| Mouth of the Amazon, whose water is brown | 0° to 1° N | 50° W to 49° W | 0.00 | 0.87 |
+| Blue ice in the Transantarctic Mountains | 86° S to 85° S | 154° W to 153° W | 0.00 | 0.00 |
+| North Greenland, in dark blue shade | 81° N to 82° N | 56° W to 55° W | 0.03 | 0.01 |
 
-Along steep coasts, as on the south coast of Cuba, one or two texels that the tile draws black or dark green stay without a
-glint, and a few beside them with little blue glint weaker.
+What the rule gets wrong:
+
+- **Brown water does not glint.** Its colour is that of bare soil, so only the mask could tell, and the mask also calls Niue, the dry
+  bed of the Aral Sea, Lake Chad's marsh and the Rann of Kutch water.
+- **Dark green lakes glint in part:** a lighter green, or one with less blue than red, is that of forest.
+- **Dark blue shade in the mountains of the far north** has the colour of shallow sea and little red. It covers at most 3 % of a
+  cell of 1° × 1°, and only the mask could tell it from the lakes that the mask lacks.
+- **Along steep coasts** single texels that the tile draws dark green, or black where the mask is below about one third, stay
+  without a glint.
 
 **Uniforms.** `detailWindow` is the west column, the width in columns, the north row and 1, or 0 without a window; the width is
 1 while only the column is drawn that the last window and the coming one share. `detailTile` is the side without the gutter
@@ -709,7 +730,7 @@ eclipseCloud = 1 − 0.985 · hidden                             // at the cloud
 4. Outside an eclipse each term costs one uniform comparison and branch. During an eclipse, outside
 the penumbra the pre-test stops each term after 10 operations and 3 calls; inside the penumbra a
 globe pixel with the cloud shell does 68 operations and 25 calls for both terms. No texture is
-sampled. The compiled `earth.frag.qsb` is 28532 bytes.
+sampled. The compiled `earth.frag.qsb` is 28590 bytes.
 
 ## Auroras
 
@@ -822,7 +843,7 @@ agree. Fetches per item pixel = (one-fetch pixels + 3 × pattern pixels) / item 
 The worst case is Horizon looking at the lit oval: 2.2 fetches per item pixel and the pattern on up
 to 2.8 million pixels; from Tromsø, inside the strong oval's polar cap, the view looks into the cap,
 where the grid is below the floor, so every night-side pixel takes its one fetch and none the
-pattern. The compiled `earth.frag.qsb` is 28532 bytes, 23181 bytes compiled the same way without
+pattern. The compiled `earth.frag.qsb` is 28590 bytes, 23369 bytes compiled the same way without
 the term's functions and calls.
 
 ## Lunar eclipse
@@ -1905,9 +1926,17 @@ Milky Way map, which takes a block's bounding box, reaches 36.7 and 42.3 dB at l
 **The ocean mask.** The mask of Earth Now's `specular.jpg` calls the Antarctic ice shelves and some islands sea.
 `tools/ocean-mask.mjs` corrects it from the shipped day map, so that the glint ends where the picture shows ice or land. In
 the regions below a mask texel becomes the share of water among its 4×4 texels of `day.ktx`, unless it is smaller already:
-sea can become land, never the reverse. A day texel is water where `waterOfColour()` of
-[the detail window](#the-detail-window), with the mask at 1, is above one half. South of 79° S every texel is land: the day
-map has no open sea there, but some ice in shade that is blue enough to pass for water.
+sea can become land, never the reverse. A day texel of the colour `c` in linear light is water where
+
+```
+smoothstep(0.4, 0.7, (c.b − c.r + 0.006) / (c.b + c.r + 0.006)) · (1 − smoothstep(0.3, 0.5, dot(c, (0.3, 0.5, 0.2))))
+```
+
+is above one half. The rule is the tool's own, without the limit on red of `waterOfColour()`
+([the detail window](#the-detail-window)), because that limit would change little here: 397 of the 133445 mask texels with sea
+south of 60° S would be lower, by 36 of 255 on average and by 143 at most, and none in the other regions. In those texels,
+along the Antarctic coast, blue ice can glint weakly on the 8K maps and not under the tiles. South of 79° S every texel is land: the day map has no open sea there, but some ice in shade that is blue enough
+to pass for water.
 
 | Region | Latitude | Longitude | Texels changed |
 |---|---|---|---|
@@ -2575,8 +2604,10 @@ shading is affine in the map's light raised to 1.12:
   4 of 255 of the formula.
 - **Relief:** with a steep normal map 15 % of the relief is left under the tiles.
 - **Water:** under the Sun, tiles of one colour give the pixel of a base map of that colour with a mask of sea or of land,
-  within 2 of 255. Clear blue water glints also where the mask says land, deep ocean and a colour that is almost black where it
-  says sea. The almost black one over land, and bright land, forest, bluish snow in shade and ice over sea do not.
+  within 2 of 255. Clear blue water glints also where the mask says land; deep ocean, shallow sea, a dark green lake and a colour
+  that is almost black where it says sea, the last also where it says one half, as along a coast. The almost black one over
+  land, forest over one half, and bright land, forest, bluish snow in shade, ice and blue ice over sea do not, nor does blue
+  ice over land.
 - **Coast:** where the tiles' and the mask's coast coincide, the sea glints in full and the land not at all to within two of
   the tiles' texels (at most 3 of 255 off; 1 measured), while the mask alone fades by up to 44 of 255 beside it.
 - **Glint at the window's edge:** over deep ocean the glint across the east and west edges, also near ±180°, is that of the base

@@ -59,7 +59,7 @@ Every change must pass the gate. Its steps:
   `IssOrbit.qml`, `IssLayer.qml`, `IssModel.qml`, `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
   `SkyLabels.qml`, `SkyBodies.qml`, `SkyBodyNames.qml`), the settings page (`config.qml` and the six
   section files in `contents/ui/settings/`), the astronomy, sky, sky-layout, sky-bodies, shadow,
-  Earth & Moon, ISS (`sgp4.mjs`, `iss.mjs`, `isspasses.mjs`, `issorbit.mjs`), body-look, camera, pacing, clouds,
+  Earth & Moon, ISS (`sgp4.mjs`, `iss.mjs`, `isspasses.mjs`, `issorbit.mjs`), body-look, camera, pacing, clouds, cloud-packer,
   detail-window, Sun-image, config, flight, place, city-search, settings-logic and info-line modules, the
   generated sky names (`contents/ui/SkyNames.qml`), the
   six data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
@@ -268,6 +268,13 @@ are not compared with references, and only the PNGs directly in `build/render/` 
 - a picture of the Sun's disc (`tests/render/tst_sun.qml`): `sun-disc.png`, 64×64, black with a
   uniform `#20C040` disc of radius 0.4 at the centre.
 
+The cloud maps of `tests/render/tst_clouds.qml` come from `node tests/render/clouds-fixtures.mjs <directory>`, which builds them
+with `tests/node/cloud-map-fixtures.mjs` in the live server's form at 1024×512 and packs them with the assembled `cloudpack.mjs`:
+`clouds-waves.jpg`, `clouds-blocks.jpg` (hard-edged squares) and `clouds-black.jpg` (no cloud within 67.5°), each with
+`…-packed.jpg` and its texels as plain bytes in `….grey`, and two uniform maps, `clouds-uniform-small.png` (64×32) and
+`clouds-uniform-large.png` (4096×2048). The JPEGs have quality 100, because coarser quantisation breaks the mirror image where
+the fade begins within a block.
+
 The packed pyramids of the Earth's maps ([renderer.md](renderer.md#textures)) come from
 `node tests/render/pyramid-fixtures.mjs <night map> <directory>`, which packs and encodes them with the shipped maps'
 own tool, `tools/bc1.mjs`: `levels.ktx`, a 1024×512 day map whose levels 0 to 6 are red, green, blue, yellow, magenta,
@@ -322,6 +329,11 @@ poles and at the levels' borders, no aliasing of city lights at 4K, and a map th
 ordinary picture. It chooses the maps with the view's `dayMap` and `nightMap`; a source ending in `.ktx` is a pyramid.
 Its reference cases, `maps-*`, render at 960×540 and 540×960. The assertions are listed in
 [renderer.md](renderer.md#render-tests).
+
+`tests/render/tst_clouds.qml` asserts the globe shader's sampling of cloud maps in a 960×960 window: packed maps against the
+whole ones, the fade towards the poles, the soft filter of enlarged clouds and maps that change. It chooses the map with the
+view's `bundledCloudMap` and reads the fixtures' bytes with `XMLHttpRequest` (`QML_XHR_ALLOW_FILE_READ=1`, set by the script).
+It saves no reference case. The assertions are listed in [renderer.md](renderer.md#render-tests).
 
 `tests/render/tst_detailtiles.qml` asserts the [detail window](renderer.md#the-detail-window). No tile is stored in the
 repository: `node tests/render/detail-fixtures.mjs <directory>` writes folders of 36 tiles of 264×264 texels in generated colours,
@@ -1923,6 +1935,38 @@ Steps (f) and (g) run them:
 - `tests/qml/tst_sky.qml` imports `sky.mjs` and `pacing.mjs` from QML and checks that Qt Quick
   evaluates a star direction, the exposure, the per-day cache and the interval with the sky to the
   values Node gives.
+
+## Cloud packer module
+
+`package/contents/ui/cloudpack.mjs` packs the live server's cloud map into a picture a quarter as high
+([renderer.md](renderer.md#textures)). It follows the codes of the JPEG without decoding a pixel, copies the bits of the brightness
+blocks as they are, writes only the first DC difference of each band anew and drops the empty colour blocks; the result is a
+JPEG with red, green and blue components. It has the [form](#module-form) of the other modules and exports:
+
+- `packCloudMap(bytes)`: takes the file as a `Uint8Array` and returns `{ bytes, width, height }`, or `{ reason }`, a short
+  English text, when the file cannot be packed. It throws for no input.
+- `cloudBands(width)`: `{ rows, step, first }`, the packed picture's rows and where the map's rows lie in it, for a map of that
+  width.
+- `isPackedCloudMap(width, height)`: whether a picture of this size is a packed map.
+
+Its long loops run in functions called once per run of bounded length (a row of blocks, 16 KiB of the file), because Qt's
+JavaScript engine compiles a function only between two calls of it.
+
+**Accepted:** a baseline JPEG of 8 bits in one scan, with one component, or three without subsampling of which two are empty;
+twice as wide as high, the height a multiple of 64 of at least 192. **Refused**, each with its own reason: no JPEG or a damaged
+header; another coding (progressive, for example); subsampled colour; a coloured picture; another number of components or
+another size; restart intervals; a 16-bit quantisation table; a missing or damaged table; data that are cut off, also when only
+the end marker is missing, or damaged; rows beyond 67.5° that are not the mirror image of the rows below; and a code table
+without a code for a band's first value.
+
+The mirror image is checked in the blocks' averages over the whole width of the map, in up to 8 rows of blocks on either side
+of both parallels and only below 76.5°, where the fade begins. Two averages may differ by one step of the file's quantisation
+or by one grey level, whichever is more.
+
+`tests/node/cloudpack.test.mjs` (gate step (f)) packs generated 1024×512 maps (`tests/node/cloud-map-fixtures.mjs`, encoded by
+ImageMagick) in three forms, coloured with empty colour, grey, and with code tables of its own, and compares every texel
+of the decoded pictures; it checks each refusal, and that 200 files with changed bytes never throw.
+`tests/render/tst_clouds.qml` packs the same maps in Qt's engine. No file of the cloud server is in the repository.
 
 ## Shadow module
 

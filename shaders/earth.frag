@@ -36,11 +36,11 @@
 //
 // Colour: the shading is done in linear light and its result encoded to sRGB, as upstream's sRGB
 // textures and sRGB output do. The shipped day and night maps are packed pyramids in BC1
-// (tools/build-earth-maps.sh, samplePyramid()): the GPU decodes the day map's sRGB BC1 to linear
+// (tools/build-earth-maps.sh, sampleMap()): the GPU decodes the day map's sRGB BC1 to linear
 // light before it filters, and the night map is stored in linear light; every level of both is the
 // average of the one above in linear light, so sparse city lights at small globe sizes keep their
 // light. An ordinary picture as day or night map (the tests' fixtures) is sampled as plain RGBA8
-// with Qt's mip chain (sampleFootprint()): the shader decodes each filtered tap of an sRGB day map
+// with Qt's mip chain: the shader decodes each filtered tap of an sRGB day map
 // and uses a night map, in linear light, raw. The normal-specular map and the cloud map hold linear
 // data and are used raw too. The cloud shell
 // is blended over the encoded surface colour, as upstream's blending in its sRGB-encoded
@@ -64,7 +64,11 @@ layout(std140, binding = 0) uniform buf {
     vec2 nightTexSize;  // night map size in texels (a pyramid's level 0)
     vec2 normalTexSize; // normal-specular map size in texels
     float cloudsOn;     // 1 when a cloud map is bound (cloud mode live or bundled), else 0
-    vec2 cloudTexSize;  // cloud map size in texels
+    vec2 cloudTexSize;  // size of the whole cloud map in texels, also of a packed one
+    // Where the texture holds the rows of the cloud map (cloudTexel()): the map's first row that it holds, as many
+    // being left out at the other pole (x), the rows of the texture (y), the rows from one band to the next (z), and
+    // 1 for a packed map, else 0 (w). An ordinary map is one band of all its rows.
+    vec4 cloudPack;
     // The solar eclipse, from shadow.mjs eclipseUniforms for the scheduler's instant.
     vec3 moonPos;       // the Moon's centre, Earth-fixed, Earth equatorial radii
     vec3 sunPos;        // the Sun's centre, Earth-fixed, Earth equatorial radii
@@ -91,7 +95,7 @@ layout(std140, binding = 0) uniform buf {
 layout(binding = 1) uniform sampler2D dayMap;             // colour: a pyramid reads as linear light, a picture as sRGB
 layout(binding = 2) uniform sampler2D nightMap;           // linear light, city lights
 layout(binding = 3) uniform sampler2D normalSpecularMap;  // linear: R, G = normal x, y; B = ocean
-layout(binding = 4) uniform sampler2D cloudMap;           // linear: grey (R) = cloud coverage
+layout(binding = 4) uniform sampler2D cloudMap;           // linear: grey = cloud coverage, or three bands of it (cloudpack.mjs)
 // The aurora picture of aurora.mjs, 4096 × 19: ten blocks side by side with the OVATION grid's rows
 // (row y = latitude 90° − y, column x = longitude x° E, column 360 = column 0), R = round(% · 2.55),
 // block b holding the rows 18 b … 18 b + 18; from column 3610 on, in rows 0 / 1, the ridge of the
@@ -263,36 +267,32 @@ vec3 atmosphereGlow(vec3 d, float tca)
 
 // --- Texture sampling ---------------------------------------------------------------
 
-// A texture at uv, filtered over the pixel footprint given by the texture-coordinate
-// derivatives along the two device-pixel axes (duvX, duvY, already capped towards the
-// poles, see main()). texSize is the texture's size in texels; srgb decodes each tap from
-// sRGB to linear light before averaging (sRGB-encoded maps), otherwise taps are averaged
-// raw (maps stored in linear light and data maps). The LOD is explicit (no implicit derivatives, so no seam at the ±180°
-// meridian); 1 to MAX_TAPS taps along the footprint's major axis approximate anisotropic
-// filtering. A footprint up to ISOTROPIC_RATIO : 1 takes a single tap. textureLod with an
-// explicit LOD is valid in non-uniform control flow, so callers sample only where the
-// texture contributes.
-vec3 sampleFootprint(sampler2D map, vec2 texSize, bool srgb, vec2 uv, vec2 duvX, vec2 duvY)
+// The taps for the pixel footprint given by the texture-coordinate derivatives along the two device-pixel axes
+// (duvX, duvY, already capped towards the poles, see sphereFootprint()): 1 to MAX_TAPS taps along the footprint's
+// major axis approximate anisotropic filtering, and a footprint up to ISOTROPIC_RATIO : 1 takes a single one. The
+// taps are the same for every map twice as wide as high, as all of this shader's are: their number n, the axis they
+// lie along, and for a map one texel wide the texels per pixel that remain after them (width) and those along the
+// major axis (major). A map's own are these times its width in texels. So a point needs one footprint for all maps.
+void footprintTaps(vec2 duvX, vec2 duvY, out int n, out vec2 majorAxisUV, out float width, out float major)
 {
-    vec2 gx = duvX * texSize, gy = duvY * texSize;   // texel-space footprint axes
-    float lenX = length(gx), lenY = length(gy);
-    float major = max(lenX, lenY);
-    float minor = max(min(lenX, lenY), 1e-6);
-    vec2 majorAxisUV = lenX >= lenY ? duvX : duvY;
-    int n = int(clamp(ceil(major / minor - (ISOTROPIC_RATIO - 1.0)), 1.0, float(MAX_TAPS)));
-    float lod = clamp(log2(max(major / float(n), minor)), 0.0, MAX_LOD);
+    float lenX = length(duvX * vec2(1.0, 0.5)), lenY = length(duvY * vec2(1.0, 0.5));
+    major = max(lenX, lenY);
+    float minor = max(min(lenX, lenY), 1e-9);
+    majorAxisUV = lenX >= lenY ? duvX : duvY;
+    n = int(clamp(ceil(major / minor - (ISOTROPIC_RATIO - 1.0)), 1.0, float(MAX_TAPS)));
+    width = max(major / float(n), minor);
+}
 
-    float vMin = 0.5 / texSize.y, vMax = 1.0 - vMin;
-    vec3 sum = vec3(0.0);
-    for (int i = 0; i < MAX_TAPS; ++i) {
-        if (i >= n)
-            break;
-        vec2 tap = uv + ((float(i) + 0.5) / float(n) - 0.5) * majorAxisUV;
-        tap = vec2(fract(tap.x), clamp(tap.y, vMin, vMax));
-        vec3 texel = textureLod(map, tap, lod).rgb;
-        sum += srgb ? srgbToLinear(texel) : texel;
-    }
-    return sum / float(n);
+// The place of tap i of n around uv.
+vec2 tapAt(vec2 uv, int i, int n, vec2 majorAxisUV)
+{
+    return uv + ((float(i) + 0.5) / float(n) - 0.5) * majorAxisUV;
+}
+
+// The level of detail of a map texels wide.
+float levelOfDetail(float width, float texels)
+{
+    return clamp(log2(width * texels), 0.0, MAX_LOD);
 }
 
 // Level l (whole) of a packed pyramid at uv, bilinear. The texture holds level 0, texSize texels, on
@@ -317,48 +317,42 @@ vec3 pyramidLevel(sampler2D map, vec2 texSize, vec2 uv, float l)
     return texel;
 }
 
-// sampleFootprint() for a packed pyramid, whose texels are linear light: the same footprint, taps and
-// level of detail, up to the pyramid's last level. Qt has no mip chain for it, so the filtering
-// between levels is done here: one fetch per tap at a whole level (all magnified pixels are at level
-// 0), else one at each of the two nearest levels.
-vec3 samplePyramid(sampler2D map, vec2 texSize, float last, vec2 uv, vec2 duvX, vec2 duvY)
+// A map at uv, filtered over the pixel footprint with the taps of footprintTaps(). texSize is the map's size in
+// texels, of a packed pyramid that of its level 0. last is a pyramid's last level: its texels are linear light, and
+// because Qt has no mip chain for it, the filtering between levels is done here, with one fetch per tap at a whole
+// level (all magnified pixels are at level 0), else one at each of the two nearest levels. last is negative for an
+// ordinary picture with Qt's mip chain, whose taps are decoded from sRGB before averaging when srgb is set, and
+// averaged raw otherwise (maps stored in linear light and data maps). The LOD is explicit (no implicit derivatives,
+// so no seam at the ±180° meridian), and textureLod with an explicit LOD is valid in non-uniform control flow, so
+// callers sample only where the texture contributes. Both kinds of maps share one loop, because every call compiles
+// it anew.
+vec3 sampleMap(sampler2D map, vec2 texSize, float last, bool srgb, vec2 uv, int n, vec2 majorAxisUV, float width)
 {
-    vec2 gx = duvX * texSize, gy = duvY * texSize;   // texel-space footprint axes
-    float lenX = length(gx), lenY = length(gy);
-    float major = max(lenX, lenY);
-    float minor = max(min(lenX, lenY), 1e-6);
-    vec2 majorAxisUV = lenX >= lenY ? duvX : duvY;
-    int n = int(clamp(ceil(major / minor - (ISOTROPIC_RATIO - 1.0)), 1.0, float(MAX_TAPS)));
-    float lod = clamp(log2(max(major / float(n), minor)), 0.0, last);
+    float lod = levelOfDetail(width, texSize.x);
+    if (last >= 0.0)
+        lod = min(lod, last);
     float level = floor(lod), between = lod - level;
 
+    float vMin = 0.5 / texSize.y, vMax = 1.0 - vMin;
     vec3 sum = vec3(0.0);
     for (int i = 0; i < MAX_TAPS; ++i) {
         if (i >= n)
             break;
-        vec2 tap = uv + ((float(i) + 0.5) / float(n) - 0.5) * majorAxisUV;
+        vec2 tap = tapAt(uv, i, n, majorAxisUV);
         tap.x = fract(tap.x);
-        vec3 texel = pyramidLevel(map, texSize, tap, level);
-        if (between > 0.0)
-            texel = mix(texel, pyramidLevel(map, texSize, tap, level + 1.0), between);
+        vec3 texel;
+        if (last < 0.0) {
+            texel = textureLod(map, vec2(tap.x, clamp(tap.y, vMin, vMax)), lod).rgb;
+            if (srgb)
+                texel = srgbToLinear(texel);
+        } else {
+            texel = pyramidLevel(map, texSize, tap, level);
+            if (between > 0.0)
+                texel = mix(texel, pyramidLevel(map, texSize, tap, level + 1.0), between);
+        }
         sum += texel;
     }
     return sum / float(n);
-}
-
-// The day map at uv in linear light, and the night map.
-vec3 sampleDay(vec2 uv, vec2 duvX, vec2 duvY)
-{
-    if (dayLast >= 0.0)
-        return samplePyramid(dayMap, dayTexSize, dayLast, uv, duvX, duvY);
-    return sampleFootprint(dayMap, dayTexSize, true, uv, duvX, duvY);
-}
-
-vec3 sampleNight(vec2 uv, vec2 duvX, vec2 duvY)
-{
-    if (nightLast >= 0.0)
-        return samplePyramid(nightMap, nightTexSize, nightLast, uv, duvX, duvY);
-    return sampleFootprint(nightMap, nightTexSize, false, uv, duvX, duvY);
 }
 
 // --- The detail window ------------------------------------------------------------------
@@ -376,19 +370,6 @@ float detailWeight(vec2 uv)
     float y = uv.y * TILES.y - detailWindow.z;
     float w = smoothstep(0.0, DETAIL_EDGE, x) * smoothstep(0.0, DETAIL_EDGE, detailWindow.y - x);
     return w * (detailWindow.z > 0.5 ? smoothstep(0.0, DETAIL_EDGE, y) : smoothstep(0.0, DETAIL_EDGE, 2.0 - y));
-}
-
-// The footprint's taps as sampleFootprint() takes them, the same for every map twice as wide as high: their
-// number n, the axis they lie along, and in width the texels per pixel that remain after them for a map one
-// texel wide.
-void footprintTaps(vec2 duvX, vec2 duvY, out int n, out vec2 majorAxisUV, out float width)
-{
-    float lenX = length(duvX * vec2(1.0, 0.5)), lenY = length(duvY * vec2(1.0, 0.5));
-    float major = max(lenX, lenY);
-    float minor = max(min(lenX, lenY), 1e-9);
-    majorAxisUV = lenX >= lenY ? duvX : duvY;
-    n = int(clamp(ceil(major / minor - (ISOTROPIC_RATIO - 1.0)), 1.0, float(MAX_TAPS)));
-    width = max(major / float(n), minor);
 }
 
 // How much of a tile a pixel of that many texels shows: all of it up to 2^0.25 texels, nothing from 2 texels on,
@@ -427,7 +408,7 @@ vec3 sampleTile(int first, float core, float gutter, vec2 uv, int n, vec2 majorA
     for (int i = 0; i < MAX_TAPS; ++i) {
         if (i >= n)
             break;
-        vec2 tap = at - cell + ((float(i) + 0.5) / float(n) - 0.5) * majorAxisUV * TILES;
+        vec2 tap = tapAt(at - cell, i, n, majorAxisUV * TILES);
         sum += tileTexel(first, slot, (tap * core + gutter) / (core + 2.0 * gutter));
     }
     return sum / float(n);
@@ -502,11 +483,100 @@ void sphereFootprint(vec3 d, float qLen, float t, vec3 N, float R, out vec2 duvX
 
 // --- Clouds (upstream's cloud material and the cloud terms of the Earth material) ----------
 
-// Cloud coverage at uv: the grey value of the cloud map (upstream's cloudAt with coverage
-// in the grey value; loaded as data, without sRGB decoding), footprint-filtered.
-float cloudAt(vec2 uv, vec2 duvX, vec2 duvY)
+// The coverage is the grey value of the cloud map (upstream's cloudAt with coverage in the grey value; loaded as
+// data, without sRGB decoding). A packed map (cloudpack.mjs) holds only the rows within 67.5° of latitude, where
+// the live server's map has data, as three bands in the red, the green and the blue of a texture a quarter as
+// high; beyond them the shader does what the server's map does: it mirrors the rows and fades to one grey.
+
+// The grey of the server's map at the poles, and the distances from the equator between which the map fades to it:
+// 76.5° and 87° in heights of the map.
+const float CLOUD_POLE = 232.0 / 255.0;
+const float CLOUD_FADE_FROM = 76.5 / 180.0;
+const float CLOUD_FADE_FULL = 87.0 / 180.0;
+// Neighbouring bands share 24 rows. The texture filter changes from one to the other in their middle, so that it
+// reaches 12 rows without leaving a band: bilinear filtering at level 3 reads up to 8 rows from the sample.
+const float CLOUD_BAND_MARGIN = 12.0;
+
+// The coverage at uv from one bilinear fetch at a level of detail, not yet faded towards the poles. acrossMeridian
+// continues a fetch at level 0 over ±180°, where Qt clamps the picture at its edge: within half a texel of it the
+// first and the last column are fetched and mixed as the GPU mixes neighbouring columns.
+float cloudTexel(vec2 uv, float lod, bool acrossMeridian)
 {
-    return sampleFootprint(cloudMap, cloudTexSize, false, uv, duvX, duvY).r;
+    // The row below the first one held, mirrored at that one's edge and at the end of the last. Between them it is not
+    // rounded anew, so a packed and a whole map are read at the same place.
+    float held = cloudTexSize.y - 2.0 * cloudPack.x;
+    float below = abs(clamp(uv.y, 0.0, 1.0) * cloudTexSize.y - cloudPack.x);
+    float row = min(below, 2.0 * held - below);
+    bool green = row >= cloudPack.z + CLOUD_BAND_MARGIN, blue = row >= 2.0 * cloudPack.z + CLOUD_BAND_MARGIN;
+    row -= blue ? 2.0 * cloudPack.z : green ? cloudPack.z : 0.0;
+    vec2 at = vec2(fract(uv.x), clamp(row, 0.5, cloudPack.y - 0.5) / cloudPack.y);
+    vec3 bands = textureLod(cloudMap, at, lod).rgb;
+    if (acrossMeridian) {
+        float x = at.x * cloudTexSize.x;
+        float across = clamp(x, 0.5, cloudTexSize.x - 0.5) - x;   // texels beyond the outermost column's centre
+        if (across != 0.0)
+            bands = mix(bands, textureLod(cloudMap, vec2(across > 0.0 ? 1.0 : 0.0, at.y), lod).rgb, abs(across));
+    }
+    return blue ? bands.b : green ? bands.g : bands.r;
+}
+
+// The coverage of a sample at uv with the fade of a packed map; an ordinary map holds its own.
+float cloudFaded(float grey, vec2 uv)
+{
+    return mix(grey, CLOUD_POLE, cloudPack.w * smoothstep(CLOUD_FADE_FROM, CLOUD_FADE_FULL, abs(uv.y - 0.5)));
+}
+
+// Cloud coverage at uv for the cloud shadow and the cover over the glint and the lights, with the taps of
+// footprintTaps().
+float cloudAt(vec2 uv, int n, vec2 majorAxisUV, float width)
+{
+    float lod = levelOfDetail(width, cloudTexSize.x);
+    float sum = 0.0;
+    for (int i = 0; i < MAX_TAPS; ++i) {
+        if (i >= n)
+            break;
+        sum += cloudTexel(tapAt(uv, i, n, majorAxisUV), lod, false);
+    }
+    return cloudFaded(sum / float(n), uv);
+}
+
+// Cloud coverage at uv for the cloud shell. Where the map is enlarged in both directions, bilinear filtering would
+// show its texels as a grid of facets. There a cubic B-spline takes over, whose share rises from 0 at 1 pixel per
+// texel to 1 from 2 pixels per texel on. Per axis the four weights of the mixed filter are paired, and each pair is
+// one bilinear fetch between its two texels, so the 4 × 4 texels take four fetches. With a share of 0 the four
+// fetches are the bilinear filter itself. Both kinds of samples share one loop (see sampleMap()).
+float cloudSoftAt(vec2 uv, vec2 duvX, vec2 duvY)
+{
+    int n;
+    vec2 majorAxisUV;
+    float width, major;
+    footprintTaps(duvX, duvY, n, majorAxisUV, width, major);
+    float lod = levelOfDetail(width, cloudTexSize.x);
+    float soft = smoothstep(0.0, 1.0, -log2(max(major * cloudTexSize.x, 1e-6)));
+
+    vec2 p = uv * cloudTexSize - 0.5, f = fract(p), g = 1.0 - f;
+    vec2 centre = floor(p) + 0.5;                      // of the texel up and left of uv: the second of the four
+    vec2 w0 = soft * g * g * g / 6.0, w3 = soft * f * f * f / 6.0;
+    vec2 w1 = mix(g, (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0, soft);
+    vec2 far = clamp(1.0 - w0 - w1, 1e-6, 1.0 - 1e-6);  // the weight of the third and the fourth
+    vec2 low = (centre - 1.0 + w1 / (1.0 - far)) / cloudTexSize, high = (centre + 1.0 + w3 / far) / cloudTexSize;
+
+    if (soft > 0.0)
+        n = MAX_TAPS;
+    float sum = 0.0;
+    for (int i = 0; i < MAX_TAPS; ++i) {
+        if (i >= n)
+            break;
+        vec2 tap = tapAt(uv, i, n, majorAxisUV);
+        float weight = 1.0 / float(n);
+        if (soft > 0.0) {
+            bool east = i == 1 || i == 3, south = i >= 2;
+            tap = vec2(east ? high.x : low.x, south ? high.y : low.y);
+            weight = (east ? far.x : 1.0 - far.x) * (south ? far.y : 1.0 - far.y);
+        }
+        sum += weight * cloudTexel(tap, lod, soft > 0.0);
+    }
+    return cloudFaded(sum, uv);
 }
 
 // The cloud shell where the view ray d enters it (camera outside the shell; tca and m as in
@@ -527,7 +597,7 @@ vec4 cloudShell(vec3 d, float qLen, float tca, float m, float shellCoverage)
     Ns = normalize(Ns);
     vec2 duvX, duvY;
     sphereFootprint(d, qLen, t, Ns, CLOUD_RADIUS, duvX, duvY);
-    float a = cloudAt(sphereUv(Ns), duvX, duvY);
+    float a = cloudSoftAt(sphereUv(Ns), duvX, duvY);
 
     float sunN = dot(Ns, sunDir);
     float light = smoothstep(-0.12, 0.25, sunN) * eclipseCloud(Ns);
@@ -545,12 +615,14 @@ vec4 cloudShell(vec3 d, float qLen, float tca, float m, float shellCoverage)
 // Without cloud the result is exactly the composite of the surface and the glow.
 vec3 composite(vec3 color, float coverage, vec4 cloud, vec3 glow)
 {
-    if (cloud.a <= 0.0)
-        return linearToSrgb(color * coverage + glow * (1.0 - coverage));
-    vec3 over = mix(linearToSrgb(color * coverage), linearToSrgb(cloud.rgb), cloud.a);
-    if (coverage >= 1.0)
-        return over;
-    return linearToSrgb(srgbToLinear(over) + glow * (1.0 - coverage));
+    vec3 behind = glow * (1.0 - coverage);
+    vec3 over = linearToSrgb(cloud.a > 0.0 ? color * coverage : color * coverage + behind);
+    if (cloud.a > 0.0) {
+        over = mix(over, linearToSrgb(cloud.rgb), cloud.a);
+        if (coverage < 1.0)
+            over = linearToSrgb(srgbToLinear(over) + behind);
+    }
+    return over;
 }
 
 // --- Auroras (upstream's aurora material, the Earth's flat layer) ----------------------------
@@ -753,16 +825,16 @@ void main()
         // Inside a detail window its tiles take the place of the 8K maps, by the window's weight times the
         // weight of the tile's resolution. Where that is 1 the 8K map is not sampled, where it is 0 no tile.
         float dayDetail = 0.0, nightDetail = 0.0;
-        int taps = 1;
-        vec2 tapAxisUV = vec2(0.0);
+        int taps;
+        vec2 tapAxisUV;
+        float width, major;
+        footprintTaps(duvX, duvY, taps, tapAxisUV, width, major);
         float inWindow = detailWindow.w > 0.5 ? detailWeight(uv) : 0.0;
         if (inWindow > 0.0) {
-            float width;
-            footprintTaps(duvX, duvY, taps, tapAxisUV, width);
             dayDetail = inWindow * detailLevelWeight(width * TILES.x * detailTile.x);
             nightDetail = inWindow * detailLevelWeight(width * TILES.x * detailTile.z);
         }
-        vec3 dayLinear = dayDetail < 1.0 ? sampleDay(uv, duvX, duvY) : vec3(0.0);
+        vec3 dayLinear = dayDetail < 1.0 ? sampleMap(dayMap, dayTexSize, dayLast, true, uv, taps, tapAxisUV, width) : vec3(0.0);
         vec3 dayTile = vec3(0.0);
         if (dayDetail > 0.0) {
             dayTile = sampleTile(0, detailTile.x, detailTile.y, uv, taps, tapAxisUV);
@@ -771,14 +843,14 @@ void main()
         vec3 Nb = N;
         float ocean = 0.0;
         if (dayAmt > 0.0) {
-            vec3 ns = sampleFootprint(normalSpecularMap, normalTexSize, false, uv, duvX, duvY);
+            vec3 ns = sampleMap(normalSpecularMap, normalTexSize, -1.0, false, uv, taps, tapAxisUV, width);
             Nb = reliefNormal(N, ns.xy, 1.0 - DETAIL_RELIEF_CUT * dayDetail);
             ocean = dayDetail > 0.0 ? mix(ns.z, waterOfColour(dayTile, ns.z), dayDetail) : ns.z;
         }
         vec3 night = vec3(0.0);
         if (dayAmt < 1.0) {
             if (nightDetail < 1.0)
-                night = sampleNight(uv, duvX, duvY);
+                night = sampleMap(nightMap, nightTexSize, nightLast, false, uv, taps, tapAxisUV, width);
             if (nightDetail > 0.0)
                 night = mix(night, sampleTile(4, detailTile.z, detailTile.w, uv, taps, tapAxisUV), nightDetail);
         }
@@ -791,7 +863,7 @@ void main()
         // so upstream's offset vec2(sunDir.x, sunDir.y) is vec2(sunDir.x, −sunDir.y) here.
         float shadow = 0.0;
         if (cloudsOn > 0.5 && dayAmt > 0.0)
-            shadow = cloudAt(uv + vec2(sunDir.x, -sunDir.y) * CLOUD_SHADOW_OFFSET, duvX, duvY);
+            shadow = cloudAt(uv + vec2(sunDir.x, -sunDir.y) * CLOUD_SHADOW_OFFSET, taps, tapAxisUV, width);
         color = day * (0.04 + 0.95 * max(lit, 0.0)) * (1.0 - 0.35 * shadow) * ecl;
 
         // The glint and the lights without clouds; the cover scales them below.
@@ -799,7 +871,7 @@ void main()
         vec3 lights = cityLights(night, 0.0) * (1.0 - dayAmt);
         float cloud = 0.0;
         if (cloudsOn > 0.5 && max(max(glint.r, glint.g), glint.b) + max(max(lights.r, lights.g), lights.b) > 0.0)
-            cloud = cloudAt(uv, duvX, duvY);
+            cloud = cloudAt(uv, taps, tapAxisUV, width);
         color += glint * (1.0 - cloud);
 
         // Twilight tint.

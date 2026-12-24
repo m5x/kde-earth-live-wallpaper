@@ -271,7 +271,8 @@ instant `t` (the neutral values of `eclipseUniforms(null)` with the `solarEclips
 | `dayLast`, `nightLast` | the last level of the day and the night map's pyramid, `log2(width) − 4` (9 for the shipped maps), or −1 for an ordinary picture |
 | `normalTexSize` | the normal-specular map's size in texels (from the loaded image) |
 | `cloudsOn` | 1 when the cloud layer's front image is `Image.Ready` and the cloud mode is not `off`, else 0 |
-| `cloudTexSize` | the cloud map's size in texels (from the front cloud image; 1×1 when none) |
+| `cloudTexSize` | the whole cloud map's size in texels (from the front cloud image; 1×1 when none); of a [packed map](#textures) the size of the map it was made from, the picture's width and half of it |
+| `cloudPack` | where the texture holds the map's rows, from `cloudpack.mjs`: of a packed map its first row held, its rows, the rows from one band to the next, and 1, which is (512, 1040, 1016, 1) for a map of 8192 texels; of an ordinary map (0, its rows, its rows, 0). `EarthView` tells a packed map by the picture's size (`isPackedCloudMap()`) |
 | `moonPos` | the Moon's centre, Earth-fixed, Earth equatorial radii |
 | `sunPos` | the Sun's centre, Earth-fixed, Earth equatorial radii |
 | `sunRadius` | the Sun's angular radius at the Earth, radians |
@@ -320,9 +321,9 @@ view, at the poles, at ±180° and for an empty rect or an item without area.
 (`texture()` with the GPU's 2×2-quad derivatives) would pick the smallest mip level along the
 meridian, a visible line, and blur a spot around each pole. The shader therefore computes the
 footprint analytically and samples with an explicit level of detail (`textureLod`). One footprint
-per sphere point (`sphereFootprint()`: the surface point, and the cloud shell's entry point) serves all four
-textures, sampled by `sampleFootprint()` for a texture with Qt's mip chain and by `samplePyramid()` for a packed
-pyramid; each texture uses its own size for its texel-space footprint, level of detail and `v` clamp:
+per sphere point (`sphereFootprint()`: the surface point, and the cloud shell's entry point) and one set of taps
+(`footprintTaps()`) serve all textures read there: `sampleMap()` samples the day, the night and the normal-specular
+map, `cloudAt()` and `cloudSoftAt()` the cloud map; each texture uses its own size for its level of detail and `v` clamp:
 
 - **Ray differentials:** one device pixel moves the tangent-plane point by
   `planePerPixel · camRight` (x) and `−planePerPixel · camUp` (y). The ray direction changes by
@@ -353,14 +354,15 @@ pyramid; each texture uses its own size for its texel-space footprint, level of 
 - **Wrap:** each tap uses `u = fract(u)` and `v` clamped to half a texel inside the image. Qt's image
   textures in a `ShaderEffect` clamp to edge, so where a tap's bilinear footprint straddles the seam
   the result shows at most a one-texel step at the chosen level, not a line; a packed pyramid shows none (below).
-- **Shared tap count:** the ratio `major / minor` does not change when both texel axes scale by the
-  same factor, so textures of the same aspect ratio take the same `n`; the shipped maps and the
-  live cloud maps are all 2 : 1, so a surface point takes the same `n` from each, and a map of twice the width
-  has a level of detail higher by 1. The cloud shell's entry point has its own footprint and tap count, `n_s`.
+- **Shared tap count:** the ratio `major / minor` does not change when both texel axes scale by the same factor, so
+  textures of the same aspect ratio take the same `n`; the shipped maps and the live cloud maps are all 2 : 1, so a
+  surface point takes the same `n` from each, and a map of twice the width has a level of detail higher by 1. The
+  shader relies on it: `footprintTaps()` gives the taps and the texels per pixel of a map one texel wide, and each map
+  multiplies the latter by its width. The cloud shell's entry point has its own footprint and tap count, `n_s`.
 - **Conditional sampling:** `textureLod` with an explicit level of detail is valid in non-uniform
   control flow, so the shader samples a texture only where it can change the result (see below).
 
-- **Packed pyramids** (`samplePyramid()`, the day and the night map): the same footprint, taps and level of detail,
+- **Packed pyramids** (in `sampleMap()`, the day and the night map): the same footprint, taps and level of detail,
   with `lod` clamped to the pyramid's last level. Every fetch reads the texture's one level (`textureLod(…, 0.0)`):
   per tap one fetch at the map's level `lod` where that is a whole number (0 wherever the map is magnified), else one
   at each of the two nearest levels, mixed by the fraction. `pyramidLevel()` places a fetch in the level's
@@ -368,6 +370,29 @@ pyramid; each texture uses its own size for its texel-space footprint, level of 
   black rest never bleed in; at the poles that is the `v` clamp. Within half a texel of a level's left or right
   edge, the ±180° meridian, it fetches the last and the first column and mixes them as the GPU mixes neighbouring
   columns, so the map continues across the meridian without a step.
+
+- **Packed cloud maps** (`cloudTexel()`): a [packed map](#textures) holds the rows within 67.5° of latitude in three bands,
+  the red, the green and the blue of its texture. Every fetch finds the row of its tap: beyond 67.5° the mirrored one, as
+  the server's map has it. It reads the band that holds this row. Neighbouring bands share 24 rows, and the band changes in
+  the middle of them, so up to level 3 the filter stays 12 rows away from the shared rows' ends and reads the same values as
+  from the whole map. A sample is then faded towards the poles, to grey 232 by `smoothstep(76.5°, 87°, |latitude|)` of its own
+  latitude, as the server fades every texel. An ordinary map takes the same path as a single band of all its rows without
+  the fade, so one read serves both kinds.
+
+- **Soft clouds** (`cloudSoftAt()`, the cloud shell alone): the bilinear filter would show the texels of an enlarged cloud
+  map as a grid of facets with hard edges. Where the longer axis of the footprint is below one texel, so that the map is
+  enlarged in both directions, a cubic B-spline takes over. Its share is `smoothstep(0, 1, −log2(major))`, with `major` in
+  texels per pixel: 0 at 1 pixel per texel, 1 from 2 pixels per texel on. Per axis the weights of the four texels around the
+  sample are mixed by that share from the bilinear filter's `(0, 1 − f, f, 0)` and the B-spline's
+  `((1 − f)³, 4 − 6f² + 3f³, 4 − 6(1 − f)² + 3(1 − f)³, f³) / 6`. Each half of them is one bilinear fetch between two texels, so the
+  4 × 4 texels take four fetches. The weights are never negative and add up to 1, so a uniform map stays uniform and
+  nothing rings; the price is some of the finest detail.
+  - Across ±180° the filter continues without a step: within half a texel of the edge a fetch reads the last and the
+    first column and mixes them.
+  - At exactly 1 pixel per texel a stretched footprint changes from its up to four taps to the four fetches of the filter.
+    With live maps this changes the grey by 0.6 to 1.3 of 255 (root mean square, the 4096 and the 8192 map in Close-up and
+    Horizon), where neighbouring pixels differ by 2.3 to 7.2. No line is seen.
+  - The cloud shadow and the cloud cover over the glint and the lights keep the bilinear filter and its taps.
 
 - **Detail tiles** (`sampleTile()`, inside a [detail window](#the-detail-window)): the same footprint and taps, one
   fetch a tap at the tile's only level. All taps of a pixel read the tile that holds the pixel: up to 2 texels per pixel
@@ -428,9 +453,10 @@ is above the floor; with `auroraOn` 0 it adds none.
 With clouds (`cloudsOn` 1) the cloud map is sampled up to three times per pixel, each time only where
 it contributes:
 
-- **Cloud shell:** wherever the shell covers the pixel (its alpha is never zero over cloud, on either
-  side of the terminator), `n_s` taps at the shell's entry point. A camera inside the cloud shell
-  (`|camPos|` ≤ 1.006) has no shell and takes none.
+- **Cloud shell:** wherever the shell covers the pixel (its alpha is never zero over cloud, on either side of the
+  terminator), `n_s` samples at the shell's entry point: the footprint's taps, or 4 where the map is enlarged in both
+  directions ([Filtering](#filtering)), and 2 more there where a fetch lies within half a texel of ±180°. A camera
+  inside the cloud shell (`|camPos|` ≤ 1.006) has no shell and takes none.
 - **Cloud shadow:** only where `dayAmt > 0`; where `dayAmt` is 0 the lit colour, which the shadow
   scales, is replaced by the night colour. `n` taps.
 - **Cloud cover at the surface point:** only where the glint or the lights, evaluated without clouds
@@ -444,6 +470,16 @@ it contributes:
 | Antialiased limb pixels | as the region of their shaded point | as that region |
 | Shell-only limb ring | Earth coverage 0, cloud shell coverage > 0: cloud shell | `n_s` (1 to 4) |
 | Glow-only pixels, pixels outside the shell, background | none | 0 |
+
+Averages of `n_s` over the shell's pixels, computed as those of the day map, and what the footprint's taps alone would take:
+
+| View | Taps alone | 2048×1024 map | 4096×2048 map | 8192×4096 map |
+|---|---|---|---|---|
+| Whole Earth | 1.83 (1.83) | 3.39 (3.39) | 1.97 (1.97) | 1.83 (1.83) |
+| Close-up | 1.86 (2.08) | 3.95 (3.99) | 3.69 (3.85) | 2.90 (3.42) |
+| Horizon | 1.81 (1.74) | 3.99 (4.00) | 3.97 (3.99) | 3.86 (3.95) |
+
+A packed map takes as many reads as the whole map it was made from.
 
 ## Colour
 
@@ -911,7 +947,7 @@ coverage is above 0 (step 2 of [Per-pixel work](#per-pixel-work)):
 ```
 t       = tca − sqrt(R² − m²)                 // the ray enters the shell (R = CLOUD_RADIUS)
 Ns      = (camPos + t · d) / R                 // for m ≥ R (limb pixels): the shell point closest to the ray
-a       = cloudAt(uv(Ns))                      // footprint-filtered at the shell point
+a       = cloudSoftAt(uv(Ns))                  // footprint-filtered at the shell point, soft where the map is enlarged
 sunNs   = dot(Ns, sunDir)
 light   = smoothstep(−0.12, 0.25, sunNs) · eclipseCloud(Ns)   // the solar eclipse at the shell
 col     = mix((0.02, 0.025, 0.04), (1, 1, 1), light)
@@ -925,6 +961,8 @@ most a quarter opaque on the night side, and warm-tinted where the Sun is just b
 the horizon. The shell is composited over the surface, and the glow over both (see
 [Colour](#colour) for the blend space).
 
+- **Map:** an ordinary picture, or one packed by `cloudpack.mjs` ([Textures](#textures)); both are drawn alike. Where the map is
+  enlarged the shell is drawn through a soft filter ([Filtering](#filtering)).
 - **Camera inside the cloud shell** (`|camPos|` ≤ 1.006, very close views): upstream's front faces
   are then behind the camera and its back faces culled, so no shell is drawn; the shader takes no
   shell sample. The surface's cloud shadow and cover remain.
@@ -1815,14 +1853,16 @@ removed or a window appears. It has 13 samplers: five maps and eight tiles. Open
 guarantee at least 16 per fragment stage; OpenGL ES 2.0 guarantees only 8, so a context of that version may not run it.
 
 **The first frame.** The first frame that draws the globe compiles `earth.frag` and is held until that is done. On
-llvmpipe this is most of its work: at 960×540 the frame costs 0.61 to 0.70 s of CPU time with the tests' small maps and 0.69
-to 0.77 s with the shipped ones, of which 0.11 to 0.13 s and 0.17 to 0.21 s remain with a shader that writes one colour
-(4 to 5 runs each on the 16-CPU development host). Reading the shipped maps before that frame costs 0.1 s more than reading
+llvmpipe this is most of its work: at 960×540 the frame costs 0.63 to 0.67 s of CPU time with the tests' small maps and 0.79
+to 0.89 s with the shipped ones, of which 0.11 to 0.13 s and 0.17 to 0.21 s remain with a shader that writes one colour
+(4 to 10 runs each on the 16-CPU development host). Reading the shipped maps before that frame costs 0.1 s more than reading
 the small ones.
 Mesa inlines every function at every call and writes a loop with a constant bound out pass by pass (llvmpipe up to 32
 passes), so a function costs as much compile time as it has call sites, times the taps of the loop it is called in.
 Therefore `main()` calls `composite()` and `auroraFlat()` once, for pixels on and beside the globe alike, and
-`tileTexel()` gets the constant `first`, which leaves four of the eight tile fetches in each of its calls. A loop bound
+`tileTexel()` gets the constant `first`, which leaves four of the eight tile fetches in each of its calls. For the same
+reason a point has one footprint for all its maps, `sampleMap()` reads pyramids and ordinary pictures in one loop, and
+`cloudSoftAt()` the footprint's taps and the B-spline's fetches in one. A loop bound
 too large to be written out would shorten the compilation further but makes every later frame dearer on llvmpipe: by 20 to
 28 % at 3840×2160 when all tap loops have it, and by 4 % in Close-up with a detail window when only the loop for
 ordinary pictures has it, although that loop does not run there. `tests/pacing/tst_globecost.qml` keeps the compile cost from growing.
@@ -1866,18 +1906,20 @@ OpenGL ES 2.0 context without that extension cannot run the shader. The headless
 Mesa llvmpipe in an OpenGL 4.6 compatibility-profile context, where Qt selects the GLSL 150
 variant.
 
-`body.frag.qsb` is `highp` too: its GLSL 100 es variant declares `precision highp float` and
-`precision highp int` for the whole shader, so the lunar-eclipse term, the ray–sphere and the
-ray–plane intersections all run at full precision; it carries `GL_EXT_shader_texture_lod`
-(`texture2DLodEXT` for the body map and the ring strip), and its GLSL 120 variant
-`GL_ARB_shader_texture_lod`. The compiled file is 13920 bytes. `sun.frag.qsb` (5209 bytes) is
-`highp` in the same way: its GLSL 100 es variant declares `precision highp float` and `highp int`, so
-the granulation's phase (up to 1e5 s) and the arguments of the hash's `sin` keep full precision (a
-`mediump` `sin` of such arguments would destroy the hash); it carries `GL_EXT_shader_texture_lod`
-(`texture2DLodEXT` for the picture of the disc), its GLSL 120 variant `GL_ARB_shader_texture_lod`. The eclipse and aurora terms are `highp` in every target of `earth.frag.qsb`: the GLSL 100 es variant declares
-`precision highp float` (and `highp int`), the GLSL 120 and 150 variants carry no precision
-qualifiers (their floats are full precision), and the SPIR-V has no `RelaxedPrecision` decoration.
-To repeat the check after `tools/build.sh`:
+`body.frag.qsb` is `highp` too: its GLSL 100 es variant declares `precision highp float` and `precision highp int` for
+the whole shader, so the lunar-eclipse term, the ray–sphere and the ray–plane intersections all run at full precision;
+it carries `GL_EXT_shader_texture_lod` (`texture2DLodEXT` for the body map and the ring strip), and its GLSL 120
+variant `GL_ARB_shader_texture_lod`. The compiled file is 13920 bytes. `earth.frag.qsb` is 45911 bytes, 170492
+unpacked: a `.qsb` file is compressed with a window of 32 KiB, and every GLSL variant of this shader is longer than
+that (about 35 KB), so the variants, almost equal, do not compress against each other. A shader that crosses that
+length changes its file by far more than its content. `sun.frag.qsb` (5209 bytes) is `highp` in the same way: its GLSL
+100 es variant declares `precision highp float` and `highp int`, so the granulation's phase (up to 1e5 s) and the
+arguments of the hash's `sin` keep full precision (a `mediump` `sin` of such arguments would destroy the hash); it
+carries `GL_EXT_shader_texture_lod` (`texture2DLodEXT` for the picture of the disc), its GLSL 120 variant
+`GL_ARB_shader_texture_lod`. The eclipse and aurora terms are `highp` in every target of `earth.frag.qsb`: the GLSL
+100 es variant declares `precision highp float` (and `highp int`), the GLSL 120 and 150 variants carry no precision
+qualifiers (their floats are full precision), and the SPIR-V has no `RelaxedPrecision` decoration. To repeat the check
+after `tools/build.sh`:
 
 ```sh
 nix develop --command qsb -d build/package/contents/shaders/earth.frag.qsb | grep -n "precision"
@@ -2040,6 +2082,25 @@ The normal map's blue channel is dropped because the shading reads only its x an
 is a lossless PNG because JPEG's colour transform would bleed the channels into each other. The
 bundled cloud map is a one-component greyscale JPEG; the [live maps](clouds.md#live-map) are JPEGs that
 carry their grey values in three equal components.
+
+**Packed cloud maps.** A live cloud map has four bytes per texel on the GPU for one grey value, and a quarter of its rows
+hold no data: beyond 67.5° of latitude the server's map is the mirror image of the rows below, faded to grey 232 between
+76.5° and 87°. `package/contents/ui/cloudpack.mjs` turns the server's JPEG into one a quarter as high, without decoding a
+pixel ([development.md](development.md#cloud-packer-module)): the rows within 67.5° are cut into three bands, which become
+the red, the green and the blue of one picture as wide as the map. Neighbouring bands share 24 rows. For a map `W` texels wide:
+
+| | Formula | 4096×2048 | 8192×4096 |
+|---|---|---|---|
+| Rows of the packed picture | `W / 8 + 16` | 528 | 1040 |
+| The map's row that is row 0 of the red band | `W / 16` | 256 | 512 |
+| Rows from the start of one band to that of the next | `W / 8 − 8` | 504 | 1016 |
+| GPU memory, all levels | RGBA8 | 11534012 bytes (11.5 MB), 13 levels | 45437628 bytes (45.4 MB), 14 levels |
+| GPU memory of the whole map | RGBA8 | 44739244 bytes (44.7 MB) | 178956972 bytes (179.0 MB) |
+
+Within the data rows a packed picture holds exactly the texels of the whole one; the shader mirrors and fades the rest
+([Filtering](#filtering)). Only a file of the server's form can be packed, because the shader replaces the rows beyond
+67.5° by what that form has there; any other is refused with a reason. The `Image` of a packed map keeps its mip levels. The
+wallpaper loads the live maps as the server sends them, and the shader takes both forms.
 
 GPU memory: Qt uploads each loaded image texture that is not compressed as RGBA8 (4 bytes per texel) with a full
 mip chain, down to 1×1. Qt Quick holds these pictures at four bytes per pixel before the upload:
@@ -2687,7 +2748,33 @@ shading is affine in the map's light raised to 1.12:
 - **Reference cases** at 960×540 and 540×960 over the shipped maps: `detail-horizon` (one colour a tile, Horizon, 2026-06-21
   11:00, lat 58, lon 24) and `detail-dateline` (the pattern, Close-up, 2026-03-20 06:00, lat 25, lon 179).
 
-Cloud assertions use the bundled mode with fixture cloud maps (`clouds-none.png`, `clouds-full.png`,
+`tests/render/tst_clouds.qml` holds the sampling of cloud maps to its rules ([Filtering](#filtering)) at 960×540 and 540×960,
+on generated maps of 1024×512 texels in the live server's form, whole and packed by `cloudpack.mjs`. Over a black
+surface the pictures with no and with full cover turn a drawn pixel into the map's value there; the expected values are
+computed in the test from `camera.mjs`, the map's texels and the filters' weights:
+
+- **Packed equals whole**, for a map of waves and one of hard-edged squares: no pixel differs in any of the three bands, at
+  both band borders, around 67.5° north and south and across ±180°, nor in any view on the rows with data where the clouds are
+  seen at less than 70° from above and at a level of detail up to 3. In the fade and at the limb a few pixels differ, because
+  the shader fades a sample where the map fades each texel: by up to 4 of 255 at the poles, 7 in Whole Earth, 8 in Far Out and
+  3 in Close-up and Horizon. The same holds with the shadow, the city lights and the glint drawn (8 in Whole Earth, none in a
+  close view).
+- **Fade:** a packed map without clouds shows the formula's grey at 72°, 80°, 82° and 88° in both hemispheres, within 2 of 255
+  (0.2 measured).
+- **Uniform map:** 64×32 texels of one grey, enlarged everywhere, and 4096×2048 of the same, enlarged nowhere, give the same
+  pixels.
+- **No texel shows:** over hard edges at 8 and more pixels per texel, at the equator, at a band border and across ±180°, and
+  around 67.5°, every checked pixel is within 3 of 255 of the B-spline (2.2 measured), whole and packed.
+- **Range of the filter:** in Whole Earth, where this map has 1 to 2 pixels per texel in the middle and more than a texel per
+  pixel towards the limb, every checked pixel is within 3 of 255 of the mixed filter and of the bilinear one (2.5 measured).
+- **Shadow and cover** follow the bilinear filter under an enlarged map: within 20 of 255 for the shadow and 6 for the cover (18.0
+  and 4.7 measured; a step of one in a pixel is a larger one in the light under the clouds), where the two filters are up to
+  more than 30 apart.
+- **Change of the map:** a view whose map changes between whole and packed ones shows exactly the picture of a new view.
+- **No map:** every uniform is finite in the cloud mode `off`.
+- **Qt's engine** packs both maps to the same bytes as Node.
+
+Cloud assertions of `tst_earthview.qml` use the bundled mode with fixture cloud maps (`clouds-none.png`, `clouds-full.png`,
 `clouds-patch.png`), the grey day map and the flat normal-specular map; expected values are derived
 in the test from upstream's constants:
 

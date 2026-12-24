@@ -48,7 +48,10 @@
 # build/render/iss-model-<view>-<light>-landscape.png; tests/render/tst_issviews.qml asserts the two ISS
 # views (the station's place, the path only in issAbove and behind the station, no marker and no label) and
 # saves one grab per reference case and orientation as
-# build/render/iss-<chase|above>-<light>-<orientation>.png. The script then compares every grab directly in
+# build/render/iss-<chase|above>-<light>-<orientation>.png; tests/render/tst_clouds.qml asserts the
+# globe shader's sampling of cloud maps (packed maps against the whole ones, the fade towards the poles, the soft
+# filter of enlarged clouds) on maps this script writes into build/render/fixtures/
+# (tests/render/clouds-fixtures.mjs), which it reads with XMLHttpRequest. The script then compares every grab directly in
 # build/render/ with tests/render/reference/<case>-<orientation>.png. The X screen is
 # 3840×3840 at 24 bits, large enough for the 4K frames in both orientations. The X server
 # picks its own free display, so runs in several worktrees at the same time do not share or
@@ -188,6 +191,9 @@ node tests/render/detail-fixtures.mjs "$fixture_dir/detail"
 # Aurora grid pictures as the assembled aurora.mjs encodes them (an empty grid and upstream's
 # synthetic k = 7 oval) and their cap bounds, for tests/render/tst_aurora.qml.
 node tests/render/aurora-fixtures.mjs "$fixture_dir"
+# Cloud maps in the live server's form, whole and packed by the assembled cloudpack.mjs, their texels, and two
+# uniform ones, for tests/render/tst_clouds.qml.
+node tests/render/clouds-fixtures.mjs "$fixture_dir"
 # Tables of the station's model for tests/render/tst_issmodel.qml: two overlapping triangles, the
 # assembled mesh in white, and its decoded triangles.
 node tests/render/issmodel-fixture.mjs build/package/contents/textures/iss-model.png \
@@ -200,6 +206,8 @@ shopt -u nullglob
 
 export QT_QPA_PLATFORM=xcb
 export QSG_RHI_BACKEND=opengl
+# tests/render/tst_clouds.qml reads its fixtures' bytes with XMLHttpRequest.
+export QML_XHR_ALLOW_FILE_READ=1
 
 # One Xvfb display of 3840×3840 for the renderer probe and every test file. --auto-display lets
 # the X server bind the first free display itself (Xvfb -displayfd), so

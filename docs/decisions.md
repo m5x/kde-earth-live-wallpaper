@@ -71,6 +71,10 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
   them.
 - The day map, the night lights and the Milky Way map are BC1-compressed textures (KTX 1.1 files, uploaded without
   mipmaps); the other textures are uncompressed.
+- Live cloud maps reach the graphics card whole and packed: the rows within 67.5° of latitude, where the server's map has
+  data, in three overlapping bands as the red, green and blue of one picture, with all mip levels. The shader mirrors and
+  fades the rest as the server's map does. A file without the server's form is not packed. The shader takes packed and
+  ordinary maps; the wallpaper loads the maps as the server sends them ([renderer.md](renderer.md#textures)).
 - At the listed places the day map decides where the ocean mask has land, so the Sun's glint does not shine there: Antarctica
   with its ice shelves, the ice off North Greenland and on the Lena delta, the dry land of the Aral Sea, of Lake Chad's
   northern pool and of the Rann of Kutch, Hawaii and four other island groups, and 84 small islands
@@ -85,6 +89,9 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
   clouds while it holds no live map and no failure backoff runs.
 - Failures back off from 1 to 60 minutes while the bundled clouds are shown.
 - The server's JPEG is used: 2K by default, 4K for close views.
+- Where its map is enlarged in both directions, the cloud layer is drawn through a cubic B-spline filter that fades in between
+  1 and 2 pixels per texel, for the live and the bundled clouds alike. The cloud shadow and the cover over the lights and the
+  glint keep the bilinear filter.
 - There is no disk cache across plasmashell restarts.
 - A second host, NASA's Solar Dynamics Observatory (`sdo.gsfc.nasa.gov`), serves the Sun's live
   image. It follows these rules except where [Planets and Moon](#planets-and-moon) sets its own: one

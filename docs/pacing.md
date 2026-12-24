@@ -1459,10 +1459,10 @@ with the update's frame, and the second, requested at least 50 ms after the paus
   the end of `drainFrames`. The median of the rounds' ratios of the Earth's CPU time to that of Mars is less than 2.35.
   Mars's shader is compiled on the same host in the same seconds, so the host's speed does not decide the result, and other
   work on the host, whose use of the CPU's caches lengthens single measurements by up to half, disturbs single rounds and not
-  the median. Measured 1.93 to 2.32, on average 2.15 with a standard deviation of 0.06, in 60 runs on a host without
-  extra load, in whole gates on two CPUs and on an [overloaded machine](development.md#continuous-integration); 2.48
-  to 2.97 with `composite()` and `auroraFlat()` called at two places each and all eight detail tiles looked at in
-  every tap. One of these two faults alone lies too close to the limit to be told apart reliably. No orbit and no
+  the median. Measured 2.03 to 2.26, on average 2.13 with a standard deviation of 0.05, in 34 runs on a host without
+  extra load, beside a whole gate, beside 32 busy loops on 16 CPUs and beside 6 on two CPUs; 2.69 to 2.72 with `composite()`
+  and `auroraFlat()` called at two places each and all eight detail tiles looked at in every tap. One of these two faults
+  alone gives 2.35 to 2.48, too close to the limit to be told apart reliably. No orbit and no
   cloud map was requested.
 - `tests/pacing/tst_issmodel.qml`: the station's model ([renderer.md](renderer.md#the-space-stations-model)) over an
   `EarthView` that updates about 10 times a second. Over 10 s of the clock and more than 50 updates, however long

@@ -89,6 +89,7 @@ import "camera.mjs" as Camera
 import "astronomy.mjs" as Astronomy
 import "pacing.mjs" as Pacing
 import "clouds.mjs" as Clouds
+import "cloudpack.mjs" as CloudPack
 import "detail.mjs" as Detail
 import "shadow.mjs" as Shadow
 import "skybodies.mjs" as SkyBodies
@@ -962,8 +963,15 @@ Item {
         property real planePerPixel: root.frame.planePerPixel
         property vector3d sunDir: root.vector3(root.frame.sunDir)
         property Image cloudMap: cloudLayer.front
-        property vector2d cloudTexSize: Qt.vector2d(Math.max(cloudLayer.front.sourceSize.width, 1),
+        // The size of the whole cloud map, and where the texture holds its rows (shaders/earth.frag, cloudPack): a
+        // packed map, told by its size, holds the rows within 67.5° in three bands (cloudpack.mjs), any other all rows.
+        readonly property size cloudPicture: Qt.size(Math.max(cloudLayer.front.sourceSize.width, 1),
             Math.max(cloudLayer.front.sourceSize.height, 1))
+        readonly property bool cloudPacked: CloudPack.isPackedCloudMap(cloudPicture.width, cloudPicture.height)
+        property vector2d cloudTexSize: Qt.vector2d(cloudPicture.width, cloudPacked ? cloudPicture.width / 2 : cloudPicture.height)
+        readonly property var cloudBands: CloudPack.cloudBands(cloudPicture.width)
+        property vector4d cloudPack: cloudPacked ? Qt.vector4d(cloudBands.first, cloudBands.rows, cloudBands.step, 1)
+            : Qt.vector4d(0, cloudPicture.height, cloudPicture.height, 0)
         property real cloudsOn: cloudLayer.cloudsOn ? 1 : 0
         property vector3d moonPos: root.vector3(root.eclipseUniforms.moonPos)
         property vector3d sunPos: root.vector3(root.eclipseUniforms.sunPos)

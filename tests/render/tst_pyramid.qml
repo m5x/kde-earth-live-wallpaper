@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Headless render tests of the Earth's 8K maps in the assembled EarthView (build/package): the packed
 // BC1 pyramids day.ktx and night-linear.ktx and the shader's sampling of them (shaders/earth.frag
-// samplePyramid(), docs/renderer.md "Filtering"), in landscape and portrait frames:
+// sampleMap(), docs/renderer.md "Filtering"), in landscape and portrait frames:
 // - the shipped maps load and a view with its default maps becomes ready;
 // - with levels.ktx, a map whose levels have one colour each, every probed ground point shows the mix of
 //   the two levels that its texels per pixel select: below the camera in a far, a middle and a close view,

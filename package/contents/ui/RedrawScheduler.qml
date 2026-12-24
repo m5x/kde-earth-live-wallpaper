@@ -515,7 +515,8 @@ Item {
     // The one place that sets the renderer inputs: shows the current instant, then
     // re-arms the single-shot timer (unless a boost drives the updates). lateMs is how
     // late the timer fired; the next wait is shortened by it (by at most half an
-    // interval), so the redraws keep the computed rate on average.
+    // interval), but not by this update's own duration, so on average the period is the interval
+    // plus that duration (docs/pacing.md "Scheduling").
     // During a flight the camera is the flight's camera for the wall-clock time since the
     // flight started; the update at or after the settle instant shows the exact target and
     // ends the flight. A pending cut (entering or leaving the Earth & Moon view or an ISS view, a change

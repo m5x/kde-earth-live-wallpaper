@@ -37,10 +37,12 @@ body on its own item ([Other bodies](#other-bodies)).
   levels itself, and `"normalSpecularImage"` (`contents/textures/normal-specular.png`, `mipmap: true`). A day or
   night map whose file does not end in `.ktx` is an ordinary picture of the map with `mipmap: true` (the tests'
   fixtures); the ending of the `Image`'s own `source` decides. The globe is shown by the first scheduler update
-  that finds all maps loaded, so a map that arrives while the view is paused shows with the resume's update;
+  that finds all maps loaded, so a map that arrives while the view is paused shows with the resume's update
+  ([pacing.md](pacing.md#pause));
 - `CloudLayer { objectName: "cloudLayer" }` ([clouds.md](clouds.md)), with two invisible cloud
   `Image`s, `"cloudMapImageA"` and `"cloudMapImageB"` (`mipmap: true`, `asynchronous: true`); the
-  front one is the cloud map, a new map loads into the other and they swap once it is ready;
+  front one is the cloud map, a new map loads into the other and they swap once it is ready, without waiting
+  for a scheduler update;
 - `AuroraLayer { objectName: "auroraLayer" }` ([aurora-data.md](aurora-data.md)), with two invisible
   grid `Image`s, `"auroraImageA"` and `"auroraImageB"` (`mipmap: false`, `asynchronous: true`,
   `cache: false`), outside the window until one is committed, and the never-loaded `"auroraImageNone"`: the
@@ -1240,7 +1242,8 @@ update before the stars:
   default `sun` motion stays on the day side), nothing is loaded.
 - The map reaching `Image.Ready` asks the scheduler for one update (`boost(0)`). Whether the loaded
   map is shown is latched in `update()`, so the load finishing never changes the picture outside a
-  scheduler update; a paused view draws nothing for it until the update on resume.
+  scheduler update. While the view is paused, the arrival costs one frame of Qt Quick's that repeats the
+  picture shown ([pacing.md](pacing.md#pause)), and the map shows from the update on resume.
 - The effect is drawn while the map is shown and `deep` exceeds 0.01.
 - A map that ends in `Image.Error` logs one warning, `MilkyWay: the Milky Way map failed to load:
   <url>`, asks for no update and is not loaded again; the stars and everything else are unchanged.

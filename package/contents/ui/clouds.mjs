@@ -43,7 +43,7 @@ export const RESOLUTION_CLOSE = "4096x2048";
 /** Zoom above which a view is close (upstream's cfg.zoom > 1.5). */
 export const CLOSE_ZOOM = 1.5;
 
-/** The live greyscale JPEG cloud map of the given resolution. */
+/** The live cloud map of the given resolution: a three-component JPEG with equal red, green and blue. */
 export function liveImageUrl(base, resolution) {
     return String(base) + resolution + "/clouds.jpg";
 }

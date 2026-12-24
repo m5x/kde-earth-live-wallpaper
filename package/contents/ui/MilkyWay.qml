@@ -10,7 +10,8 @@
 //   from then on, through day and night; before that no image is loaded;
 // - the map reaching Image.Ready emits mapReady(), for which EarthView asks the scheduler for one
 //   update; the update after it shows the map (latched in update(), so the load finishing never
-//   changes the picture outside a scheduler update, and a paused view draws nothing for it);
+//   changes the picture outside a scheduler update; in a paused view Qt Quick draws one frame for
+//   it that repeats the picture, docs/pacing.md "Pause");
 // - the effect is drawn while the map is shown and upstream's deep > 0.01, at upstream's
 //   strength 0.085 · deep;
 // - a map that ends in Image.Error logs one warning and is not retried; nothing is drawn and no

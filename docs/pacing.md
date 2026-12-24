@@ -1,8 +1,9 @@
 # Frame pacing and pause
 
 Earth Live draws a new frame only when the picture has moved by one device pixel, at most
-`maxFps` times per second and at least once per `maxIntervalMs`, and draws nothing while it is
-paused. Three files implement this:
+`maxFps` times per second and at least once per `maxIntervalMs`. While it is paused it makes no update
+and requests no redraw; a map that arrives and a change of the clouds can still cost a frame each
+([Pause](#pause)). Three files implement this:
 
 - `package/contents/ui/pacing.mjs`: pure functions and constants (motion modes, the redraw interval,
   the sky's pacing model, the solar eclipse's and the space station's pacing terms, the ISS views' rule, the pause predicate). No clock reads, no state; Node tests it directly.
@@ -199,7 +200,11 @@ pixel ratio of 1, by day and without [the space station](#the-iss-markers-term) 
 | 3840×2160 | 669.6 | 213.9 ms, 280.48 fpm | 20.54 s, 2.922 fpm | 20.48 s, 2.930 fpm |
 | 2160×3840 | 669.6 | 213.9 ms, 280.48 fpm | 20.54 s, 2.922 fpm | 20.48 s, 2.930 fpm |
 
-fpm = frames per minute. Other views at 3840×2160: Close-up (zoom 2.2, pitch 20) 35.8 ms /
+fpm = frames per minute. The computed rates in all tables of this document are 60000 / interval in ms. That is an
+upper bound: each update adds its own duration to the period, so the real rate approaches the computed one where the
+interval is long against an update of a few milliseconds ([Scheduling](#scheduling)).
+
+Other views at 3840×2160: Close-up (zoom 2.2, pitch 20) 35.8 ms /
 3436.6 ms / 3427.3 ms (orbit / fixed / sun); Horizon (zoom 4.2, pitch 66) reaches the 30 fps cap in
 `orbit` and takes 1072.3 ms in `fixed`; Far Out (zoom 0.3) 442.1 ms / 42 441.3 ms / 42 325.4 ms.
 No default view reaches `maxIntervalMs` at these sizes; a frozen clock (`timeScale` 0) or a still
@@ -339,8 +344,10 @@ Measured as the pacing tests measure (`tests/pacing/tst_skypacing.qml`, at the f
 deep night on 2024-12-21 23:00 UTC, the time warp making each interval 100 ms): every view in
 `fixed` at 3840×2160 and 2160×3840, Whole Earth and Horizon in `orbit` and Whole Earth in `sun`
 with offset 180 each made 20 updates with 19 or 20 frames in 1964 to 1970 ms on the development host, against the rule's
-2000 ms, so the measured rates equal the computed ones (for example 18.603 frames per minute in Whole Earth
-`fixed` at 3840×2160). The sky term binds in Whole Earth, Close-up, Side View and Far Out in `fixed` and in
+2000 ms; the first of them can come before a whole interval has passed. The updates therefore come at the rule's
+interval, and at real time, where it is seconds long in `fixed`, the real rate is the computed one (for example
+18.603 frames per minute in Whole Earth `fixed` at 3840×2160); in `orbit` at night, with 33 ms, it stays below by the
+update's [own duration](#scheduling). The sky term binds in Whole Earth, Close-up, Side View and Far Out in `fixed` and in
 Whole Earth in `orbit`; the globe binds in Horizon and in `sun`. By day (2024-06-20 11:00 UTC) and
 with the night sky off the interval equals the globe's, and the 20 updates came at it.
 
@@ -656,7 +663,7 @@ frame-rate floor and no timer of its own.
   `bandAnimation` is true and the body has a flow, and for a frozen clock. `BAND_THRESHOLD_PX` is 1.
 - `RedrawScheduler.qml` arms its timer with the shorter of its interval and the band term. Off, the
   term is absent: the interval is the body rule's exactly, no flow uniform changes between frames, and
-  the shader reads the map once per pixel. Paused, nothing is drawn, as always.
+  the shader reads the map once per pixel. Paused, the bands stand still ([Pause](#pause)).
 
 Frames per minute at real time, the defaults (`maxFps` 30), motion `fixed`, at 2026-01-15 12:00 UTC
 (`tests/node/bands.test.mjs`; the same at 3840×2160 and 2160×3840):
@@ -694,10 +701,11 @@ motion enters the one-pixel rule with no fixed frame-rate floor and no timer of 
   [sun-image.md](sun-image.md), or a local test picture) the term is off: the Sun stands still, a
   still camera waits `maxIntervalMs`, and each new picture adds exactly one update (its `Image.Ready`
   asks for `boost(0)`, and that update commits the picture). A picture that loads while the view is
-  paused is drawn by the resume's update; nothing is drawn while paused. `orbit` keeps its orbit term
+  paused is drawn by the resume's update; its arrival draws no frame, because it loads outside the
+  window ([Pause](#pause)). `orbit` keeps its orbit term
   with a picture (the stars move). The sky never enters with the Sun: its exposure is always "day"
   (`sky.mjs` `exposureAt(…, "sun")` gives `dark` 0); the Moon's day term, the eclipse's term and the
-  band term do not apply. Paused, nothing is drawn, as always.
+  band term do not apply.
 
 Frames per minute at real time, the defaults (`maxFps` 30), motion `fixed` (`tests/node/pacing.sun.test.mjs`;
 the same at 3840×2160 and 2160×3840):
@@ -920,8 +928,9 @@ and the updates of 10 s followed at real time from 2026-12-23 05:08 UTC (`tests/
 | Above the ISS | 2160×3840 | 7.04 to 7.19 | 4.92 | 7.12 | 427 | – | – |
 | Above the ISS | 1920×1080 | 3.51 to 3.59 | 2.01 | 3.56 | 213 | – | – |
 
-The timer's whole milliseconds, rounded up, take up to 2 % of the rate. The views redraw all the time; for
-comparison, Whole Earth in `orbit` redraws 280 times a minute by day and 1800 times by night.
+The timer's whole milliseconds, rounded up, and each update's [own duration](#scheduling) keep the real rate below the
+rule's, by 0.8 to 2.4 % in these measurements. The views redraw all the time; for comparison, Whole Earth in `orbit`
+redraws at most 280 times a minute by day and at most 1800 times by night.
 
 **The model's own frames.** The [station's model](renderer.md#the-space-stations-model) lies in a layer, and a
 change inside a layer costs the window a second frame. Its arrays and light are therefore drawn anew only every
@@ -948,9 +957,28 @@ interval from the values just applied ([with the night sky](#the-schedulers-sky-
 and re-arms one
 single-shot `Timer` with it. The timer is armed in whole milliseconds rounded up, so the rate never
 exceeds `maxFps` on average, and shortened by how late the previous firing was (by at most half an
-interval), so the redraws keep the computed rate on average. Under the headless test setup the
-timer fired about 8 ms late per 33 ms interval before this compensation (24.5 instead of 30 frames
-per second).
+interval), so the timer's lateness does not add up: under the headless test setup the timer fired about
+8 ms late per 33 ms interval, which without this compensation gave 24.5 instead of 30 frames per second.
+
+**The real period.** The update's own duration is not compensated: the wait is counted from the end of the
+update, when the timer is armed. The period from one update to the next is therefore, on average, the interval plus the
+update's duration, plus up to 1 ms for the rounding, and the real rate stays below the computed one,
+`60000 / interval`. An example, a night orbit in Whole Earth at a simulated 3840×2160, sped up so that the
+interval is exactly 100 ms:
+
+| Constellations | Interval | Update's duration | Period | Updates per minute, real / computed |
+|---|---|---|---|---|
+| on | 100 ms | 4.3 to 5.2 ms | 104.3 to 105.2 ms | 570 to 575 / 600 |
+| off | 100 ms | 1.8 to 2.0 ms | 101.9 to 102.1 ms | 588 to 589 / 600 |
+
+Each range covers the means of four runs of 100 updates, timed from the start of an update to its end and to the
+start of the next, headless on the 16-CPU development host at a load average of about 5. The duration depends on the
+machine and its load. It matters where the interval is short: at the cap of 30 frames per second, 33.3 ms, the
+same 4.3 ms would take 11 % of the rate, and at an interval of seconds an update of a few milliseconds is far below the
+digits given here.
+
+A [boost](#boost) and a camera flight are not affected: their next update is due from the due instant of the
+one before, not from its end, so they keep `maxFps` on average.
 
 In `aboutToUpdate`, before anything is read for the picture, `EarthView` sets what the target camera depends on:
 it latches the body, commits the ISS's elements and chooses the orbit an [ISS view](camera.md#the-iss-views)
@@ -1155,11 +1183,25 @@ reason to `pauseReasons`. When `paused` becomes true the scheduler stops the sin
 ends any boost and any camera flight (so the `FrameAnimation` stops): nothing wakes up while paused, and an update posted
 before the pause does nothing. When it becomes false the scheduler makes one synchronous update at
 `now()` (so it coalesces with any frame the state change itself causes) and then schedules
-normally. Settings changed while paused take effect with that update, and a map that has arrived while paused is shown by it:
-the globe appears only with a scheduler update. Qt Quick itself draws one frame when an `Image` finishes loading, also
-a hidden one's; while paused that frame repeats the picture shown. The cloud layer honours
-`paused` too: a paused view makes no live-cloud request, runs no cloud timer and aborts a request it
-owns ([clouds.md](clouds.md#pause-abort-and-resume)).
+normally. Settings changed while paused take effect with that update, except a change of the clouds (below).
+
+**A map that arrives while paused.** Qt Quick itself draws one frame when an `Image` in the window finishes loading, also
+a hidden one's. While paused that frame repeats the picture shown, without an update, because every layer but
+the clouds takes a new map over only in an update: the resume's update shows it. Which maps cost that frame depends
+on where they load:
+
+- **In the window, one frame each:** the Earth's day, night and normal-specular maps, another body's map and Saturn's ring
+  strip, the Moon map of the Earth & Moon view and that of the night sky, the Milky Way map, the star table, the
+  constellations' line table, the table of the space station's model and the cloud maps.
+- **Outside the window, no frame:** the auroras' grid ([aurora-data.md](aurora-data.md#swap-and-redraw)), the Sun's picture
+  ([sun-image.md](sun-image.md)) and the [detail tiles](#the-detail-window). Such an `Image` has no visual parent until an
+  update commits it.
+
+**The clouds are the exception.** The cloud layer does not wait for an update: a bundled cloud map that arrives while
+paused, whether it was loading at the pause or a change of the clouds' mode asked for it, is swapped in at once, and
+switching the clouds off clears them at once. With the globe shown, the frame drawn then shows the change, still without an
+update. A live map does not arrive while paused: a paused view makes no live-cloud request, runs no cloud timer and drops
+the request or the load it owns ([clouds.md](clouds.md#pause-abort-and-resume)).
 
 ### Signals
 
@@ -1767,7 +1809,7 @@ with the update's frame, and the second, requested at least 50 ms after the paus
   - **Loading** (a frozen clock): with the Moon out of frame the map is not requested; moving the
     clock to the Moon in frame costs exactly 2 updates (the clock change, the map ready) and draws the
     Moon; out of frame and back cost one update each without a reload; a map that becomes ready while
-    the view is paused makes no frame and no update until the one update on resume, which draws the
+    the view is paused makes no update and shows no Moon until the one update on resume, which draws the
     Moon; a missing map ends in `Image.Error` with one `SkyBodies: the Moon map failed to load`
     warning, no extra update, no Moon and no retry; with the night sky off there is no `SkyBodies`,
     `skyMoon`, `skyMoonImage` or `skyPlanet:*` object and `moonTermCount` stays 0; switching it off
@@ -1821,7 +1863,7 @@ with the update's frame, and the second, requested at least 50 ms after the paus
     `pixelHeight` gives one update, no flight and the portrait fit.
   - **Pause:** zero frames in 2000 ms, the timer stopped, no boost; leaving and entering the view
     while paused make one update on resume and no flight; a Moon map that becomes ready while paused
-    draws nothing until the update on resume; a missing map logs one warning and costs no update.
+    is not shown until the update on resume; a missing map logs one warning and costs no update.
   - **Notice:** through `WallpaperView` with the info line on (Prague, `fixed`, 3840×2160) in Whole
     Earth and in the Earth & Moon view, one simulated minute per 2 s across U1 and U4 of 2025-03-14:
     the lunar-eclipse notice appears at 05:10:00 and disappears at 08:49:00 UT, at most 150 ms real

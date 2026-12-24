@@ -252,7 +252,7 @@ the space station off, as the desktop script sets it ([pacing.md](pacing.md#rate
 | 8c | `fixed`, night sky on, deep night | as 8a, a place with `deep` near 1.00 | `tools/measure.sh sky-deep 300 > sky-deep.md` | 18.60 / 18.71, as 8b; the GPU busy and power rows against 8b price the Milky Way's pass |
 | 8d | `fixed`, night sky off, deep night | as 8c with `NightSky` false | `tools/measure.sh sky-off-deep 300 > sky-off-deep.md` | 2.92 / 2.92; every row of 8c against 8d prices the whole night sky at night |
 | 8e | `fixed`, constellations on, deep night | as 8c with `SkyLabels` true | `tools/measure.sh sky-labels 300 > sky-labels.md` | 18.60 / 18.71, as 8c; the `plasmashell CPU %` against 8c prices the labels |
-| 8f | `orbit`, night sky on, one full orbit | `Motion` `orbit` (default speed), `NightSky` true | `tools/measure.sh sky-orbit 900 > sky-orbit.md` | per minute near 1800 while the camera is over the dark side and 280.48 by day (2a's rate); 972.53 / 972.71 over the whole orbit, which is dark for 45.6 % of its 15 minutes when it starts above the default place at 00:00 UTC on 20 March 2026 (the share follows the season) |
+| 8f | `orbit`, night sky on, one full orbit | `Motion` `orbit` (default speed), `NightSky` true | `tools/measure.sh sky-orbit 900 > sky-orbit.md` | per minute at most 1800 while the camera is over the dark side and 280.48 by day (2a's rate); at most 972.53 / 972.71 over the whole orbit; every update's own duration keeps the real rates below these ([pacing.md](pacing.md#scheduling)). The orbit is dark for 45.6 % of its 15 minutes when it starts above the default place at 00:00 UTC on 20 March 2026 (the share follows the season) |
 | 8g | GPU memory once the Milky Way map has loaded | 8c and 8d in Whole Earth; then `View` `closeUp` with `Clouds` `live` in deep night, night sky on and off | the `… GPU memory` rows of 8c, 8d and the Close-up runs | the differences of [renderer.md](renderer.md#textures)'s night-sky table (the star table and meshes 1.42 MB, the Milky Way map 4.19 MB, and the Moon 2.86 MB, its map and the ring sampler's dummy texture, once the Moon has been drawn since the night sky was switched on); [hardware-checklist.md section 9](hardware-checklist.md#9-the-milky-way-map) checks that the map stays BC1 |
 | 8h | `fixed`, night sky on, by day with the Moon in frame | as 8a, a place with `dark` 0.00 where the Moon is in frame and visible (the second command below) | `tools/measure.sh sky-moon-day 300 > sky-moon-day.md` | the Moon's day term ([pacing.md](pacing.md#the-moons-day-term)): 13.69 to 20.15 / 13.69 to 18.20 while the Moon is in frame, depending on the Moon's speed on screen (60 divided by the seconds it takes to move one pixel: at 0.263 px/s, 15.79 / 15.79); 2.92 / 2.92 once it has left the frame |
 
@@ -569,7 +569,8 @@ lines as `updates_pm`:
 journalctl --user -o cat --since "-10min" | grep earthlive-pacing
 ```
 
-The timer waits whole milliseconds, rounded up, so the measured rates can be up to 2 % lower. The screen scale does not
+The timer waits whole milliseconds, rounded up, and every update adds its own duration to the wait
+([pacing.md](pacing.md#scheduling)), so the measured rates can be a few per cent lower. The screen scale does not
 change these rates: they follow device pixels.
 
 Run 14a to 14g in this order without a restart of plasmashell, with the traffic log below from before 14a. The
@@ -697,7 +698,8 @@ nix develop --command node --input-type=module -e 'import { redrawIntervalMs, fr
 ```
 
 It prints 17.46 / 17.46 for `fixed, closeUp`, 55.95 / 55.95 for `fixed, horizon`, 1676.05 / 1676.05 for `orbit, closeUp`
-and the cap, 1800.00 / 1800.00, for `orbit, horizon`.
+and the cap, 1800.00 / 1800.00, for `orbit, horizon`. The real rates of the orbits stay below these by each update's own
+duration ([pacing.md](pacing.md#scheduling)).
 
 Write the set-up of a run, then restart plasmashell (`systemctl --user restart plasma-plasmashell`), so that no memory of
 the run before is counted, wait two minutes and start the run. In 15b and 15d the ground sharpens soon after the globe
@@ -709,7 +711,7 @@ appears; if it does not, look for a line with `DetailTiles:` in the journal.
 | 15b | Close-up with the detail pack | as 15a with `tiles = true` | `tools/measure.sh detail-closeup 300 > detail-closeup.md` | `frames per minute` as 15a: a window that stays adds no redraw ([pacing.md](pacing.md#the-detail-window)). The GPU busy and power rows against 15a price the tiles in the shader; no figure for them is known | |
 | 15c | Horizon, 8K maps alone | as 15a with `view = "horizon"` | `tools/measure.sh detail-horizon-off 300 > detail-horizon-off.md` | `frames per minute` 55.95 / 55.95 | |
 | 15d | Horizon with the detail pack | as 15c with `tiles = true` | `tools/measure.sh detail-horizon 300 > detail-horizon.md` | `frames per minute` as 15c. Horizon is the still view with the most redraws, so its GPU busy and power rows against 15c price the tiles best | |
-| 15e | An orbit in Close-up with the detail pack | as 15b with `motion = "orbit"` | `tools/measure.sh detail-orbit 900 > detail-orbit.md` (15 minutes, one orbit) | `frames per minute` 1676.05 / 1676.05, by day and by night. The orbit shows 6 windows, one every 2.5 minutes, and reads 24 files, 108.6 MB, mostly from the system's file cache; the one more redraw per window does not show in the rate ([pacing.md](pacing.md#the-detail-window)). The CPU row against the same run with `tiles = false` prices the loading | |
+| 15e | An orbit in Close-up with the detail pack | as 15b with `motion = "orbit"` | `tools/measure.sh detail-orbit 900 > detail-orbit.md` (15 minutes, one orbit) | `frames per minute` at most 1676.05 / 1676.05, by day and by night; every update's own duration keeps the real rate below it ([pacing.md](pacing.md#scheduling)). The orbit shows 6 windows, one every 2.5 minutes, and reads 24 files, 108.6 MB, mostly from the system's file cache; the one more redraw per window does not show in the rate ([pacing.md](pacing.md#the-detail-window)). The CPU row against the same run with `tiles = false` prices the loading | |
 | 15f | GPU memory | the `… GPU memory` rows of 15b against 15a and of 15d against 15c | none of its own | 36.2 MB (34.5 MiB) more per screen with the tiles, so 69.1 MiB for the process with both screens ([renderer.md](renderer.md#textures)); 15e holds one window too, never two | |
 
 Before a scenario of another section that does not write `View`, run this script with `view = "wholeEarth"` and

@@ -7,8 +7,11 @@
 // and performs the requests the hub decides on: HEAD requests with XMLHttpRequest, map loads
 // through the back Image, and two single-shot timers (the next check, the request's time
 // limit). An owner that may not hold the close views' 4096x2048 map (closeMapAllowed) gets it
-// released at once. Nothing runs while the view is paused or in bundled or off mode. Time comes only
-// from the scheduler's now(). See docs/clouds.md.
+// released at once. No check, request or timer runs while the view is paused or in bundled or off
+// mode. The bundled map still loads while the view is paused: it is swapped in as soon as it is ready
+// and the window draws a frame with it, without a scheduler update; a change to off clears the clouds at
+// once in the same way. Time comes only from the scheduler's now(). See docs/clouds.md and docs/pacing.md
+// "Pause".
 import QtQuick
 import "clouds.mjs" as Clouds
 

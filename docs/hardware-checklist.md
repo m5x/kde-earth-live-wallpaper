@@ -177,8 +177,11 @@ says so. After such a section switch it off again and leave the two ISS views be
 ## 8. Maximum quality
 
 1. Switch **60 frames per second during motion** on, select Horizon and Orbit, frame counter on.
-2. Expected: `updates_pm` near 3600 (60 per second) while orbiting on a 3840×2160 screen, near 1800
-   with the setting off ([settings.md](settings.md#maximum-quality)); a camera flight after a view
+2. Expected: `updates_pm` below 3600 (60 per second) while orbiting on a 3840×2160 screen, below 1800
+   with the setting off ([settings.md](settings.md#maximum-quality)). Fewer than these caps is no fault: every update
+   adds its own duration to the wait for the next one ([pacing.md](pacing.md#scheduling)), which takes a larger share
+   with the setting on; the figures of the headless tests are in [pacing.md](pacing.md#the-tests)
+   (`tst_maxquality.qml`, and "Caps" of `tst_pacing.qml`). Record the values. A camera flight after a view
    change runs at the display's smoothness up to 60 updates per second also on a display faster than 60 Hz; with Stay
    above your place and **Show the ISS** switched off, `updates_pm` is the same with the setting on and off.
 
@@ -743,7 +746,8 @@ the scenarios 14e, 14f and 14g of [measurement.md](measurement.md#iss-scenarios)
    | ISS Chase | 2160×3840 | 1085, 1060 to 1102 | about 1107 |
    | Above the ISS | both | 427, 422 to 431 | about 440 |
 
-   Up to 2 % less is in order: the timer waits whole milliseconds. A minute in which the station enters or leaves the
+   A few per cent less is in order: the timer waits whole milliseconds, and every update adds its own duration to the
+   wait ([pacing.md](pacing.md#scheduling)). A minute in which the station enters or leaves the
    Earth's shadow has up to 50 frames more.
 2. `fpm` near twice `updates_pm` would mean that the model's layer is drawn anew with every update: record it.
 3. Switch **60 frames per second during motion** on in ISS Chase. Expected: `updates_pm` as before.
@@ -772,8 +776,8 @@ The ISS views redraw many times a second, day and night. How much power that tak
 
 1. Run the scenarios 14h and 14i of [measurement.md](measurement.md#iss-scenarios) and compare the GPU busy and power
    rows: ISS Chase on both screens against Whole Earth in `orbit`. For scale, the redraws a minute: 638 and 1085 in ISS
-   Chase, against 280.48 by day and near 1800 over the dark side in the orbit; a redraw of an ISS view shades more of
-   the screen than one of Whole Earth. Run 14g too when the figure for Above the ISS (427 on each screen) matters.
+   Chase, against at most 280.48 by day and at most 1800 over the dark side in the orbit; a redraw of an ISS view shades
+   more of the screen than one of Whole Earth. Run 14g too when the figure for Above the ISS (427 on each screen) matters.
 2. Record both figures. No expected value exists.
 3. Read the two help texts below the views' buttons in the settings page: they say "redraws up to about 11 times a second
    on a landscape and 18 times on a portrait 4K screen" and "about 7 times a second". With the measured figures in mind,

@@ -161,6 +161,10 @@ its own request.
 - When the view that owns a HEAD pauses or goes away while another active view wants the URL, the
   HEAD is aborted and sent again for that view at once. A GET instead continues: the other views load
   the same image, and one of them takes over the time limit.
+- The bundled map is not held back by a pause: one that is still loading when the view is paused, or that a
+  change of the mode asks for meanwhile, is swapped in when it is ready, and the window draws a frame with it;
+  a change to `off` clears the clouds at once. Neither makes a scheduler update
+  ([pacing.md](pacing.md#pause)).
 - On resume, a check or a reload happens only if one is due by the rules above.
 
 ### Sharing between views
@@ -181,7 +185,8 @@ its own request.
 ### Swap and redraw
 
 A new map loads into the back image; when it is `Image.Ready` the two images swap, the view asks the
-scheduler for one redraw (`boost(0)`), and the previous map's image source is cleared, releasing it.
+scheduler for one redraw (`boost(0)`, which does nothing while the view is paused), and the previous
+map's image source is cleared, releasing it.
 The shader always samples a ready image, and the Earth is shown only once a cloud map is shown, at
 start-up and again after each return from another body, whose switch cleared the cloud map
 ([renderer.md](renderer.md#other-bodies), "The switch"); so, in the modes `live` and `bundled`, no

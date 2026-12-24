@@ -398,15 +398,19 @@ float detailLevelWeight(float texels)
     return 1.0 - smoothstep(0.25, 1.0, log2(max(texels, 1e-6)));
 }
 
-vec3 tileTexel(int tile, vec2 st)
+// Tile slot 0 to 3 of the day tiles (first 0) or of the night tiles (first 4) at st. first is a constant at every
+// call, so the compiler, which repeats this for every tap of both callers, drops the other map's four fetches.
+vec3 tileTexel(int first, int slot, vec2 st)
 {
-    if (tile == 0) return textureLod(dayTile0, st, 0.0).rgb;
-    if (tile == 1) return textureLod(dayTile1, st, 0.0).rgb;
-    if (tile == 2) return textureLod(dayTile2, st, 0.0).rgb;
-    if (tile == 3) return textureLod(dayTile3, st, 0.0).rgb;
-    if (tile == 4) return textureLod(nightTile0, st, 0.0).rgb;
-    if (tile == 5) return textureLod(nightTile1, st, 0.0).rgb;
-    if (tile == 6) return textureLod(nightTile2, st, 0.0).rgb;
+    if (first == 0) {
+        if (slot == 0) return textureLod(dayTile0, st, 0.0).rgb;
+        if (slot == 1) return textureLod(dayTile1, st, 0.0).rgb;
+        if (slot == 2) return textureLod(dayTile2, st, 0.0).rgb;
+        return textureLod(dayTile3, st, 0.0).rgb;
+    }
+    if (slot == 0) return textureLod(nightTile0, st, 0.0).rgb;
+    if (slot == 1) return textureLod(nightTile1, st, 0.0).rgb;
+    if (slot == 2) return textureLod(nightTile2, st, 0.0).rgb;
     return textureLod(nightTile3, st, 0.0).rgb;
 }
 
@@ -418,13 +422,13 @@ vec3 sampleTile(int first, float core, float gutter, vec2 uv, int n, vec2 majorA
 {
     vec2 at = vec2(fract(uv.x), uv.y) * TILES;
     vec2 cell = vec2(floor(at.x), clamp(floor(at.y), 0.0, TILES.y - 1.0));
-    int tile = first + int(mod(cell.x, 2.0) + 2.0 * mod(cell.y, 2.0) + 0.5);
+    int slot = int(mod(cell.x, 2.0) + 2.0 * mod(cell.y, 2.0) + 0.5);
     vec3 sum = vec3(0.0);
     for (int i = 0; i < MAX_TAPS; ++i) {
         if (i >= n)
             break;
         vec2 tap = at - cell + ((float(i) + 0.5) / float(n) - 0.5) * majorAxisUV * TILES;
-        sum += tileTexel(tile, (tap * core + gutter) / (core + 2.0 * gutter));
+        sum += tileTexel(first, slot, (tap * core + gutter) / (core + 2.0 * gutter));
     }
     return sum / float(n);
 }
@@ -700,106 +704,105 @@ void main()
     // black and take no other texture samples.
     vec3 glow = coverage < 1.0 ? atmosphereGlow(d, tca) : vec3(0.0);
     vec4 shell = shellCoverage > 0.0 ? cloudShell(d, qLen, tca, m, shellCoverage) : vec4(0.0);
-    if (coverage <= 0.0) {
-        vec3 encoded = composite(vec3(0.0), 0.0, shell, glow);
-        if (auroraOn > 0.5)
-            encoded = min(encoded + auroraFlat(d, tca, m), vec3(1.0));
-        fragColor = vec4(encoded, 1.0) * qt_Opacity;
-        return;
+
+    // The globe's linear colour; black where the pixel misses the Earth. composite() and auroraFlat() below
+    // serve both kinds of pixels from one place: the compiler repeats a function at every call, and
+    // the first frame that draws the globe waits for it (docs/renderer.md "Shader variants").
+    vec3 color = vec3(0.0);
+    if (coverage > 0.0) {
+        // Surface point: the ray's hit, or for limb pixels that pass just outside, the
+        // sphere point closest to the ray.
+        vec3 P;
+        float t;
+        if (m < 1.0) {
+            t = tca - sqrt(1.0 - m * m);
+            P = camPos + t * d;
+        } else {
+            t = tca;
+            P = normalize(camPos + tca * d);
+        }
+        vec3 N = normalize(P);
+        vec2 uv = sphereUv(N);
+        vec2 duvX, duvY;
+        sphereFootprint(d, qLen, t, N, 1.0, duvX, duvY);
+
+        // Shading: upstream's Earth fragment shader in its order.
+        vec3 V = normalize(camPos - P);
+        float sunN = dot(N, sunDir);
+
+        // Day/night transition with a soft twilight zone. smoothstep is exactly 0 and 1
+        // outside its edges, so the branches below that skip a texture are exact.
+        float dayAmt = smoothstep(-0.06, 0.14, sunN);
+        float twilight = smoothstep(-0.18, 0.0, sunN) * (1.0 - smoothstep(0.0, 0.22, sunN));
+
+        // Every globe pixel shows the day map (lit, or at 1.2 % on the night side). The
+        // normal-specular map and the cloud shadow matter only where dayAmt > 0: where dayAmt
+        // is 0 the lit colour is replaced by the night colour and the glint is scaled by
+        // dayAmt. The night map matters only where dayAmt < 1: the lights are scaled by
+        // 1 − dayAmt. The cloud cover at the surface point only scales the glint and the
+        // lights, so it is sampled only where one of them is non-zero.
+        //
+        // Inside a detail window its tiles take the place of the 8K maps, by the window's weight times the
+        // weight of the tile's resolution. Where that is 1 the 8K map is not sampled, where it is 0 no tile.
+        float dayDetail = 0.0, nightDetail = 0.0;
+        int taps = 1;
+        vec2 tapAxisUV = vec2(0.0);
+        float inWindow = detailWindow.w > 0.5 ? detailWeight(uv) : 0.0;
+        if (inWindow > 0.0) {
+            float width;
+            footprintTaps(duvX, duvY, taps, tapAxisUV, width);
+            dayDetail = inWindow * detailLevelWeight(width * TILES.x * detailTile.x);
+            nightDetail = inWindow * detailLevelWeight(width * TILES.x * detailTile.z);
+        }
+        vec3 dayLinear = dayDetail < 1.0 ? sampleDay(uv, duvX, duvY) : vec3(0.0);
+        vec3 dayTile = vec3(0.0);
+        if (dayDetail > 0.0) {
+            dayTile = sampleTile(0, detailTile.x, detailTile.y, uv, taps, tapAxisUV);
+            dayLinear = mix(dayLinear, dayTile, dayDetail);
+        }
+        vec3 Nb = N;
+        float ocean = 0.0;
+        if (dayAmt > 0.0) {
+            vec3 ns = sampleFootprint(normalSpecularMap, normalTexSize, false, uv, duvX, duvY);
+            Nb = reliefNormal(N, ns.xy, 1.0 - DETAIL_RELIEF_CUT * dayDetail);
+            ocean = dayDetail > 0.0 ? mix(ns.z, waterOfColour(dayTile, ns.z), dayDetail) : ns.z;
+        }
+        vec3 night = vec3(0.0);
+        if (dayAmt < 1.0) {
+            if (nightDetail < 1.0)
+                night = sampleNight(uv, duvX, duvY);
+            if (nightDetail > 0.0)
+                night = mix(night, sampleTile(4, detailTile.z, detailTile.w, uv, taps, tapAxisUV), nightDetail);
+        }
+
+        float lit = dot(Nb, sunDir);
+        vec3 day = pow(dayLinear, vec3(1.12)) * 0.92;
+        float ecl = eclipse(P);
+
+        // Cloud shadow: the cloud map offset towards the Sun. This renderer's v grows southward,
+        // so upstream's offset vec2(sunDir.x, sunDir.y) is vec2(sunDir.x, −sunDir.y) here.
+        float shadow = 0.0;
+        if (cloudsOn > 0.5 && dayAmt > 0.0)
+            shadow = cloudAt(uv + vec2(sunDir.x, -sunDir.y) * CLOUD_SHADOW_OFFSET, duvX, duvY);
+        color = day * (0.04 + 0.95 * max(lit, 0.0)) * (1.0 - 0.35 * shadow) * ecl;
+
+        // The glint and the lights without clouds; the cover scales them below.
+        vec3 glint = oceanGlint(N, V, ocean, dayAmt, 0.0) * ecl;
+        vec3 lights = cityLights(night, 0.0) * (1.0 - dayAmt);
+        float cloud = 0.0;
+        if (cloudsOn > 0.5 && max(max(glint.r, glint.g), glint.b) + max(max(lights.r, lights.g), lights.b) > 0.0)
+            cloud = cloudAt(uv, duvX, duvY);
+        color += glint * (1.0 - cloud);
+
+        // Twilight tint.
+        color = mix(color, color * vec3(1.25, 0.75, 0.5) + vec3(0.06, 0.02, 0.0), twilight * 0.6);
+
+        // Night side: the day map at 1.2 % and the city lights, dimmed under clouds.
+        color = mix(color, day * 0.012, 1.0 - dayAmt);
+        color += lights * (1.0 - 0.75 * cloud);
+
+        color += rimHaze(N, V, sunN);
     }
-
-    // Surface point: the ray's hit, or for limb pixels that pass just outside, the
-    // sphere point closest to the ray.
-    vec3 P;
-    float t;
-    if (m < 1.0) {
-        t = tca - sqrt(1.0 - m * m);
-        P = camPos + t * d;
-    } else {
-        t = tca;
-        P = normalize(camPos + tca * d);
-    }
-    vec3 N = normalize(P);
-    vec2 uv = sphereUv(N);
-    vec2 duvX, duvY;
-    sphereFootprint(d, qLen, t, N, 1.0, duvX, duvY);
-
-    // Shading: upstream's Earth fragment shader in its order.
-    vec3 V = normalize(camPos - P);
-    float sunN = dot(N, sunDir);
-
-    // Day/night transition with a soft twilight zone. smoothstep is exactly 0 and 1
-    // outside its edges, so the branches below that skip a texture are exact.
-    float dayAmt = smoothstep(-0.06, 0.14, sunN);
-    float twilight = smoothstep(-0.18, 0.0, sunN) * (1.0 - smoothstep(0.0, 0.22, sunN));
-
-    // Every globe pixel shows the day map (lit, or at 1.2 % on the night side). The
-    // normal-specular map and the cloud shadow matter only where dayAmt > 0: where dayAmt
-    // is 0 the lit colour is replaced by the night colour and the glint is scaled by
-    // dayAmt. The night map matters only where dayAmt < 1: the lights are scaled by
-    // 1 − dayAmt. The cloud cover at the surface point only scales the glint and the
-    // lights, so it is sampled only where one of them is non-zero.
-    //
-    // Inside a detail window its tiles take the place of the 8K maps, by the window's weight times the
-    // weight of the tile's resolution. Where that is 1 the 8K map is not sampled, where it is 0 no tile.
-    float dayDetail = 0.0, nightDetail = 0.0;
-    int taps = 1;
-    vec2 tapAxisUV = vec2(0.0);
-    float inWindow = detailWindow.w > 0.5 ? detailWeight(uv) : 0.0;
-    if (inWindow > 0.0) {
-        float width;
-        footprintTaps(duvX, duvY, taps, tapAxisUV, width);
-        dayDetail = inWindow * detailLevelWeight(width * TILES.x * detailTile.x);
-        nightDetail = inWindow * detailLevelWeight(width * TILES.x * detailTile.z);
-    }
-    vec3 dayLinear = dayDetail < 1.0 ? sampleDay(uv, duvX, duvY) : vec3(0.0);
-    vec3 dayTile = vec3(0.0);
-    if (dayDetail > 0.0) {
-        dayTile = sampleTile(0, detailTile.x, detailTile.y, uv, taps, tapAxisUV);
-        dayLinear = mix(dayLinear, dayTile, dayDetail);
-    }
-    vec3 Nb = N;
-    float ocean = 0.0;
-    if (dayAmt > 0.0) {
-        vec3 ns = sampleFootprint(normalSpecularMap, normalTexSize, false, uv, duvX, duvY);
-        Nb = reliefNormal(N, ns.xy, 1.0 - DETAIL_RELIEF_CUT * dayDetail);
-        ocean = dayDetail > 0.0 ? mix(ns.z, waterOfColour(dayTile, ns.z), dayDetail) : ns.z;
-    }
-    vec3 night = vec3(0.0);
-    if (dayAmt < 1.0) {
-        if (nightDetail < 1.0)
-            night = sampleNight(uv, duvX, duvY);
-        if (nightDetail > 0.0)
-            night = mix(night, sampleTile(4, detailTile.z, detailTile.w, uv, taps, tapAxisUV), nightDetail);
-    }
-
-    float lit = dot(Nb, sunDir);
-    vec3 day = pow(dayLinear, vec3(1.12)) * 0.92;
-    float ecl = eclipse(P);
-
-    // Cloud shadow: the cloud map offset towards the Sun. This renderer's v grows southward,
-    // so upstream's offset vec2(sunDir.x, sunDir.y) is vec2(sunDir.x, −sunDir.y) here.
-    float shadow = 0.0;
-    if (cloudsOn > 0.5 && dayAmt > 0.0)
-        shadow = cloudAt(uv + vec2(sunDir.x, -sunDir.y) * CLOUD_SHADOW_OFFSET, duvX, duvY);
-    vec3 color = day * (0.04 + 0.95 * max(lit, 0.0)) * (1.0 - 0.35 * shadow) * ecl;
-
-    // The glint and the lights without clouds; the cover scales them below.
-    vec3 glint = oceanGlint(N, V, ocean, dayAmt, 0.0) * ecl;
-    vec3 lights = cityLights(night, 0.0) * (1.0 - dayAmt);
-    float cloud = 0.0;
-    if (cloudsOn > 0.5 && max(max(glint.r, glint.g), glint.b) + max(max(lights.r, lights.g), lights.b) > 0.0)
-        cloud = cloudAt(uv, duvX, duvY);
-    color += glint * (1.0 - cloud);
-
-    // Twilight tint.
-    color = mix(color, color * vec3(1.25, 0.75, 0.5) + vec3(0.06, 0.02, 0.0), twilight * 0.6);
-
-    // Night side: the day map at 1.2 % and the city lights, dimmed under clouds.
-    color = mix(color, day * 0.012, 1.0 - dayAmt);
-    color += lights * (1.0 - 0.75 * cloud);
-
-    color += rimHaze(N, V, sunN);
 
     // The Earth (antialiased by its limb coverage), the cloud shell over it, the glow; then the
     // auroras added in front of them all.

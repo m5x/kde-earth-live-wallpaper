@@ -177,7 +177,8 @@ export QT_QPA_PLATFORM=xcb
 export QSG_RHI_BACKEND=opengl
 # Logs the scene graph setup (render loop, graphics API) at the start of the run.
 export QSG_INFO=1
-# tests/pacing/tst_isspathcost.qml reads its process's CPU time from /proc/self/stat with XMLHttpRequest.
+# tests/pacing/tst_isspathcost.qml and tests/pacing/tst_globecost.qml read their process's CPU time from
+# /proc/self/stat with XMLHttpRequest.
 export QML_XHR_ALLOW_FILE_READ=1
 
 # The loopback server for tests/pacing/tst_aurora.qml (tests/clouds/server.mjs, bound to 127.0.0.1
@@ -235,6 +236,9 @@ run_file() {
     local file=$1 name
     name=$(basename "$file" .qml)
     earthlive_scratch_env "build/scratch/pacing-$name"
+    # tests/pacing/tst_globecost.qml compiles the same shaders in several windows of its process: without Mesa's
+    # shader cache each window compiles them again, Qt's own cache of program binaries or not.
+    [ "$name" != tst_globecost ] || export MESA_SHADER_CACHE_DISABLE=true
     local status=0
     xvfb-run --auto-display --wait=0 --error-file=>(cat >"$out_dir/$name-xvfb.log") bash -c '
         if [ "$DISPLAY" = ":" ]; then

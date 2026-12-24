@@ -78,7 +78,8 @@ Item {
             compare(component.status, Component.Ready, "EarthView.qml failed to load: " + component.errorString());
             const view = createTemporaryObject(component, root, Object.assign({ width: root.width, height: root.height,
                 view: "wholeEarth", lat: place.lat, lon: place.lon, cloudMode: "off", motion: "fixed", timeScale: 0,
-                nightSky: true }, props));
+                nightSky: true, dayMap: fixture("grey.png"), nightMap: fixture("night-black.png"),
+                normalSpecularMap: fixture("flat.png") }, props));
             verify(view, "EarthView could not be instantiated");
             const scheduler = findChild(view, "redrawScheduler");
             verify(scheduler, "RedrawScheduler 'redrawScheduler' not found");
@@ -88,7 +89,8 @@ Item {
         }
 
         // Waits until the view shows the globe (and, with the night sky on, the stars and settled
-        // Milky Way and Moon maps) and has rendered a frame.
+        // Milky Way and Moon maps) and has swapped every frame requested so far (drainFrames): the
+        // first one compiles the globe's shader, which can take many seconds on a loaded host.
         function waitShown(r) {
             frameSpy.target = r.view.Window.window;
             verify(frameSpy.valid, "the window does not expose frameSwapped");
@@ -102,9 +104,7 @@ Item {
             }
             const effect = findChild(r.view, "earthEffect");
             verify(effect.status !== ShaderEffect.Error, "shader error: " + effect.log);
-            frameSpy.clear();
-            effect.update();
-            frameSpy.wait(10000);
+            drainFrames(r.view.Window.window);
         }
 
         function sky(r) {

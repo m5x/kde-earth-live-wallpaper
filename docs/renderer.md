@@ -709,7 +709,7 @@ eclipseCloud = 1 − 0.985 · hidden                             // at the cloud
 4. Outside an eclipse each term costs one uniform comparison and branch. During an eclipse, outside
 the penumbra the pre-test stops each term after 10 operations and 3 calls; inside the penumbra a
 globe pixel with the cloud shell does 68 operations and 25 calls for both terms. No texture is
-sampled. The compiled `earth.frag.qsb` is 28803 bytes.
+sampled. The compiled `earth.frag.qsb` is 28532 bytes.
 
 ## Auroras
 
@@ -822,7 +822,7 @@ agree. Fetches per item pixel = (one-fetch pixels + 3 × pattern pixels) / item 
 The worst case is Horizon looking at the lit oval: 2.2 fetches per item pixel and the pattern on up
 to 2.8 million pixels; from Tromsø, inside the strong oval's polar cap, the view looks into the cap,
 where the grid is below the floor, so every night-side pixel takes its one fetch and none the
-pattern. The compiled `earth.frag.qsb` is 28803 bytes, 23365 bytes compiled the same way without
+pattern. The compiled `earth.frag.qsb` is 28532 bytes, 23181 bytes compiled the same way without
 the term's functions and calls.
 
 ## Lunar eclipse
@@ -1443,10 +1443,10 @@ update of the layer takes 0.2 ms in Whole Earth and in Earth & Moon, with the ma
 (Qt's JavaScript engine, mean of 200 in one run of `tests/pacing/tst_issmarker.qml`, on the 16-CPU development
 host at a load average of 4).
 
-The first frame that draws the path also compiles its shader. On llvmpipe, at 960×540, showing the path costs 0.18
+The first frame that draws the path also compiles its shader. On llvmpipe, at 960×540, showing the path costs 0.16
 to 0.19 s of CPU time, that compilation and the redrawn globe included; the start of the view with the globe and the
-marker costs 0.76 to 0.86 s (`tests/pacing/tst_isspathcost.qml`, four runs on the 16-CPU development host at load
-averages of 8 to 18, one of them beside 14 other renderers on the same two CPUs). With the choice by `?:` the path
+marker costs 0.90 to 0.96 s (`tests/pacing/tst_isspathcost.qml`, ten runs on the 16-CPU development host, six of them at
+the same time on two CPUs beside 6 busy loops). With the choice by `?:` the path
 costs 3.1 s: the frame is held that long, and on a loaded host many times longer.
 
 ## The space station's model
@@ -1789,6 +1789,25 @@ output, returns 0 and reads only the aurora sampler.
 `detailWindow.w`, not by compiled variants, so no pipeline is compiled when an eclipse starts or ends, a forecast is shown or
 removed or a window appears. It has 13 samplers: five maps and eight tiles. OpenGL 3.0 and later, OpenGL ES 3.0 and Vulkan
 guarantee at least 16 per fragment stage; OpenGL ES 2.0 guarantees only 8, so a context of that version may not run it.
+
+**The first frame.** The first frame that draws the globe compiles `earth.frag` and is held until that is done. On
+llvmpipe this is most of its work: at 960×540 the frame costs 0.61 to 0.70 s of CPU time with the tests' small maps and 0.69
+to 0.77 s with the shipped ones, of which 0.11 to 0.13 s and 0.17 to 0.21 s remain with a shader that writes one colour
+(4 to 5 runs each on the 16-CPU development host). Reading the shipped maps before that frame costs 0.1 s more than reading
+the small ones.
+Mesa inlines every function at every call and writes a loop with a constant bound out pass by pass (llvmpipe up to 32
+passes), so a function costs as much compile time as it has call sites, times the taps of the loop it is called in.
+Therefore `main()` calls `composite()` and `auroraFlat()` once, for pixels on and beside the globe alike, and
+`tileTexel()` gets the constant `first`, which leaves four of the eight tile fetches in each of its calls. A loop bound
+too large to be written out would shorten the compilation further but makes every later frame dearer on llvmpipe: by 20 to
+28 % at 3840×2160 when all tap loops have it, and by 4 % in Close-up with a detail window when only the loop for
+ordinary pictures has it, although that loop does not run there. `tests/pacing/tst_globecost.qml` keeps the compile cost from growing.
+
+On a real GPU the driver compiles the shader once and keeps the result on disk, as does Qt (the OpenGL program binaries or
+the Vulkan pipeline cache), until the shader, the driver or Qt changes; the upload of the maps (25 MB each) comes with every
+start. Decoding BC1 on the CPU while sampling is llvmpipe's alone. This follows from the sources of Mesa and Qt; how long
+the first frame takes there is measured by hand
+([hardware-checklist.md section 38](hardware-checklist.md#38-8k-maps-stalls-while-a-map-uploads)).
 
 `shaders/body.frag`, next to it, is the body shader: it draws [the Moon of the night
 sky](#the-moon-and-the-planets), [the Earth & Moon view's Moon](#the-earth--moon-views-moon) and

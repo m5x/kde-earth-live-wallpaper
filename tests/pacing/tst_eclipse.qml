@@ -61,7 +61,14 @@ Item {
             signalName: "frameSwapped"
         }
 
+        // The Earth's maps of every view here: the small fixtures.
+        readonly property var maps: ({ dayMap: fixture("grey.png"), nightMap: fixture("night-black.png"), normalSpecularMap: fixture("flat.png") })
+
         // --- Helpers ------------------------------------------------------------------
+
+        function fixture(name) {
+            return Qt.resolvedUrl("../../build/pacing/fixtures/" + name).toString();
+        }
 
         function wrap180(a) {
             return ((a % 360) + 540) % 360 - 180;
@@ -73,7 +80,7 @@ Item {
             compare(component.status, Component.Ready, "EarthView.qml failed to load: " + component.errorString());
             const view = createTemporaryObject(component, root, Object.assign({
                 width: root.width, height: root.height, lat: geLat, lon: geLon, cloudMode: "off", nightSky: false
-            }, props));
+            }, maps, props));
             verify(view, "EarthView could not be instantiated");
             const scheduler = findChild(view, "redrawScheduler");
             frameSpy.target = view.Window.window;
@@ -232,6 +239,9 @@ Item {
             verify(wallpaper, "WallpaperView could not be instantiated");
             const view = findChild(wallpaper, "earthView");
             verify(view, "EarthView 'earthView' not found");
+            // In the same turn as the creation, so the view never draws the shipped maps, for which
+            // the globe's shader would be compiled again.
+            Object.assign(view, maps);
             frameSpy.target = view.Window.window;
             tryVerify(() => view.ready, 30000, "the view did not become ready");
             return { wallpaper: wallpaper, view: view, scheduler: findChild(view, "redrawScheduler") };

@@ -132,7 +132,10 @@ Item {
                 timeScale: 0,
                 clockStart: t0,
                 auroras: true,
-                auroraUrl: closedUrl
+                auroraUrl: closedUrl,
+                dayMap: fixture("../grey.png"),
+                nightMap: fixture("../night-black.png"),
+                normalSpecularMap: fixture("../flat.png")
             }, props));
             verify(view, "EarthView could not be instantiated");
             const r = {

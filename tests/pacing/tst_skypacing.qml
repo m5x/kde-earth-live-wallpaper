@@ -54,6 +54,10 @@ Item {
 
         // --- Helpers ------------------------------------------------------------------
 
+        function fixture(name) {
+            return Qt.resolvedUrl("../../build/pacing/fixtures/" + name).toString();
+        }
+
         // Creates an EarthView at the place with clouds off and the given properties; returns
         // { view, scheduler }.
         function create(props) {
@@ -61,7 +65,8 @@ Item {
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/EarthView.qml"));
             compare(component.status, Component.Ready, "EarthView.qml failed to load: " + component.errorString());
             const view = createTemporaryObject(component, root, Object.assign({ width: root.width, height: root.height,
-                cloudMode: "off", lat: place.lat, lon: place.lon, sunOffset: sunOffset }, props));
+                cloudMode: "off", lat: place.lat, lon: place.lon, sunOffset: sunOffset,
+                dayMap: fixture("grey.png"), nightMap: fixture("night-black.png"), normalSpecularMap: fixture("flat.png") }, props));
             verify(view, "EarthView could not be instantiated");
             const scheduler = findChild(view, "redrawScheduler");
             verify(scheduler, "RedrawScheduler 'redrawScheduler' not found");
@@ -69,9 +74,9 @@ Item {
         }
 
         // Waits until the view shows the globe (and, with the night sky on, the stars and a settled
-        // Milky Way map: not loading and, once loaded, shown by an update), has rendered a frame and
-        // has swapped every frame requested so far (drainFrames); returns the drain, the frames
-        // swapped while draining and its real duration, for the log.
+        // Milky Way map: not loading and, once loaded, shown by an update) and has swapped every frame
+        // requested so far (drainFrames), the first of which compiles the globe's shader; returns the
+        // drain, the frames swapped while draining and its real duration, for the log.
         function waitShown(r) {
             frameSpy.target = r.view.Window.window;
             verify(frameSpy.valid, "the window does not expose frameSwapped");
@@ -86,9 +91,6 @@ Item {
             const effect = findChild(r.view, "earthEffect");
             verify(effect.status !== ShaderEffect.Error, "shader error: " + effect.log);
             frameSpy.clear();
-            effect.update();
-            frameSpy.wait(10000);
-            frameSpy.clear();
             const drainStart = Date.now();
             drainFrames(r.view.Window.window);
             return frameSpy.count + " frames in " + (Date.now() - drainStart) + " ms";
@@ -96,7 +98,7 @@ Item {
 
         // Waits until the scene graph has drawn everything requested so far: requests one more
         // frame and waits for a swap that follows a synchronisation made after the request. The
-        // first swap after waitShown's request is not enough, because it can be that of an earlier
+        // first swap after the request is not enough, because it can be that of an earlier
         // frame while the first frame drawing the decoded maps (and the stars) is still in flight:
         // on a loaded host that frame can hold the render thread for seconds while the GUI thread's
         // next sync blocks behind it, so a window started then counts too few updates and frames.

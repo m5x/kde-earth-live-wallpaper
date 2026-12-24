@@ -52,6 +52,10 @@ Item {
 
         // --- Helpers ------------------------------------------------------------------
 
+        function fixture(name) {
+            return Qt.resolvedUrl("../../build/pacing/fixtures/" + name).toString();
+        }
+
         function create(props) {
             compare(GraphicsInfo.api, GraphicsInfo.OpenGL, "scene graph is not using the OpenGL RHI");
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/EarthView.qml"));
@@ -63,7 +67,10 @@ Item {
                 nightSky: false,
                 motion: "fixed",
                 timeScale: 0,
-                clockStart: Date.UTC(2024, 2, 20, 12, 0, 0)
+                clockStart: Date.UTC(2024, 2, 20, 12, 0, 0),
+                dayMap: fixture("grey.png"),
+                nightMap: fixture("night-black.png"),
+                normalSpecularMap: fixture("flat.png")
             }, props));
             verify(view, "EarthView could not be instantiated");
             const scheduler = findChild(view, "redrawScheduler");
@@ -71,13 +78,14 @@ Item {
             return { view: view, scheduler: scheduler };
         }
 
+        // Waits until the view shows the globe and has swapped every frame requested so far
+        // (drainFrames): the first one compiles the globe's shader, which can take many seconds on a
+        // loaded host.
         function waitShown(r) {
             frameSpy.target = r.view.Window.window;
             verify(frameSpy.valid, "the window does not expose frameSwapped");
             tryVerify(() => r.view.ready, 30000, "the view did not become ready");
-            frameSpy.clear();
-            findChild(r.view, "earthEffect").update();
-            frameSpy.wait(10000);
+            drainFrames(r.view.Window.window);
         }
 
         function settle(quietMs) {

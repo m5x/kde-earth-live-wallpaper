@@ -972,7 +972,9 @@ AMD GPU (the `… GPU memory MiB (AMD)` row) and on an Nvidia GPU (`… GPU memo
 
 ## 38. 8K maps: stalls while a map uploads
 
-Each map is a single upload of 25 MB. How long a real driver holds up the picture for it is not known.
+Each map is a single upload of 25 MB. The first frame with the globe also compiles its shader, unless the driver or Qt has the
+compiled one on disk ([renderer.md](renderer.md#shader-variants)). How long a real driver holds up the picture for either is
+not known.
 
 1. Restart plasmashell with a view of the Earth: record whether the desktop, the panel or the pointer stands still when the
    globe appears, and for how long.
@@ -980,6 +982,13 @@ Each map is a single upload of 25 MB. How long a real driver holds up the pictur
    a few times: the return to the Earth uploads both maps. Expected: one dark frame at each switch and no visible stop of the
    animation.
 3. The same with both 4K screens showing the wallpaper, where both views upload.
+4. **The first start after an update of the wallpaper**, on AMD and on Nvidia: record how long the desktop, the panel and the
+   pointer stand still when the globe appears for the first time. This start compiles the shader if the update changed it. To
+   repeat it without an update, restart plasmashell with `MESA_SHADER_CACHE_DISABLE=true` (AMD) or `__GL_SHADER_DISK_CACHE=0`
+   (Nvidia) and `QSG_RHI_DISABLE_DISK_CACHE=1` in the user environment, as [section 9](#9-the-milky-way-map) sets
+   `QSG_RHI_BACKEND`, and unset them afterwards.
+5. **The second start:** without these variables restart plasmashell twice and record the same for the second restart. The
+   difference from step 4 is the compilation; what remains is the upload.
 
 ## 39. 8K maps: BC1 and sRGB BC1 on AMD and Nvidia
 

@@ -52,11 +52,6 @@ Item {
         when: windowShown
 
         SignalSpy {
-            id: frameSpy
-            signalName: "frameSwapped"
-        }
-
-        SignalSpy {
             id: flyingSpy
             signalName: "flyingChanged"
         }
@@ -83,12 +78,27 @@ Item {
             return { wallpaper: wallpaper, view: view, scheduler: scheduler, defaultLoader: findChild(wallpaper, "defaultPlaceLoader") };
         }
 
+        // Waits until the scene graph has drawn everything requested so far: requests one more
+        // frame and waits for a swap that follows a synchronisation made after the request. The first
+        // frame that draws the globe or another body compiles its shader, which can hold the render
+        // thread for many seconds on a loaded host, so it is waited for as a frame in flight.
+        function drainFrames(window) {
+            let synced = false;
+            let swapped = false;
+            const onSync = () => { synced = true; };
+            const onSwap = () => { if (synced) swapped = true; };
+            window.afterSynchronizing.connect(onSync);
+            window.frameSwapped.connect(onSwap);
+            window.update();
+            tryVerify(() => swapped, 30000, "the requested frame was not swapped");
+            window.afterSynchronizing.disconnect(onSync);
+            window.frameSwapped.disconnect(onSwap);
+        }
+
+        // Waits until the view shows the globe and has swapped every frame requested so far.
         function waitShown(r) {
-            frameSpy.target = r.view.Window.window;
             tryVerify(() => r.view.ready, 30000, "the view did not become ready");
-            frameSpy.clear();
-            findChild(r.view, "earthEffect").update();
-            frameSpy.wait(10000);
+            drainFrames(r.view.Window.window);
         }
 
         function allFinite(value, path) {
@@ -215,15 +225,12 @@ Item {
             compare(r.view.motion, "fixed");
             compare(r.view.orbitSpeed, 0.4);
             // The clamped framing puts the globe beside the frame (globeRect empty), so the
-            // view renders its background only: wait for the textures and one rendered frame.
-            // The invisible globe item schedules no frame of its own, so the window is asked
-            // to render one.
-            frameSpy.target = r.view.Window.window;
+            // view renders its background only: wait for the textures and until every frame
+            // requested so far is swapped. The invisible globe item schedules no frame of its own;
+            // the drain asks the window for one.
             tryVerify(() => r.view.texturesReady, 30000, "the textures did not load");
-            frameSpy.clear();
             r.view.boost(0);
-            r.view.Window.window.update();
-            frameSpy.wait(10000);
+            drainFrames(r.view.Window.window);
             verify(r.scheduler.timerRunning, "the scheduler keeps going");
             const updates = r.scheduler.updateCount;
             r.view.boost(0);
@@ -381,11 +388,8 @@ Item {
 
         // Another body is shown once its maps are loaded (the shipped maps).
         function waitBodyShown(r) {
-            frameSpy.target = r.view.Window.window;
             tryVerify(() => r.view.ready, 30000, "the body did not become ready");
-            frameSpy.clear();
-            findChild(r.view, "bodyEffect").update();
-            frameSpy.wait(10000);
+            drainFrames(r.view.Window.window);
         }
 
         // Body mars: the view draws Mars over its first place (bodylook.mjs: Valles Marineris), not
@@ -518,11 +522,8 @@ Item {
         // --- The Sun -----------------------------------------------------------------------------
 
         function waitSunShown(r) {
-            frameSpy.target = r.view.Window.window;
             tryVerify(() => r.view.ready && r.view.shownBody === "sun", 30000, "the Sun did not become ready");
-            frameSpy.clear();
-            findChild(r.view, "sunEffect").update();
-            frameSpy.wait(10000);
+            drainFrames(r.view.Window.window);
         }
 
         // Body sun: the view draws the Sun over its single place (0, 0) in Whole Earth, without a

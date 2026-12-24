@@ -552,7 +552,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tests/pacing/tst_*.qml` file at the same time, each in its own `qmltestrunner` in the render
   test's environment (xcb on its own `xvfb-run --auto-display` display, the OpenGL RHI, Mesa
   llvmpipe, checked with `glxinfo`), with the scene graph setup logged (`QSG_INFO=1`), with
-  `QML_XHR_ALLOW_FILE_READ=1` (`tst_isspathcost.qml` reads `/proc/self/stat` with `XMLHttpRequest`) and its own
+  `QML_XHR_ALLOW_FILE_READ=1` (`tst_isspathcost.qml` and `tst_globecost.qml` read `/proc/self/stat` with
+  `XMLHttpRequest`), for `tst_globecost.qml` alone with `MESA_SHADER_CACHE_DISABLE=true`, and its own
   scratch `HOME` and XDG directories (`build/scratch/pacing-<file>`). Xvfb reports its display only
   once it accepts connections, so the script sets xvfb-run's fixed start delay to zero
   (`--wait=0`). Once every file has finished, the script prints each file's log
@@ -571,13 +572,18 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   frame requested so far swapped (it requests a frame and waits for a swap that follows a
   synchronisation made after the request), so no window starts while a frame requested before it is
   in flight; a fixed wait does not show that on a loaded host. In `tests/pacing/tst_pacing.qml` this
-  holds for the requested pause, the hidden item and the resume window, and every view it waits for is shown only
-  once drained. A frame the test requests is no evidence that the product drew one: where a frame of the
-  product is asserted, as for the update of a map that has loaded (`test_textureLoadRedraws`), the test requests none and
-  waits for a synchronisation and a swap delivered after the update. The caps are checked over a number of scheduler
-  updates, not over real time ([pacing.md](pacing.md#tests)). Other cases count frames over real
+  holds for the requested pause, the hidden item and the resume window. In every file a view counts as shown only
+  once drained: its first frame compiles the globe's shader, which takes many seconds on a loaded host. A frame the test
+  requests is no evidence that the product drew one: where a frame of the product is asserted, as for the update of a map
+  that has loaded (`test_textureLoadRedraws`), the test requests none and waits for a synchronisation and a
+  swap delivered after the update. The caps are checked over a number of scheduler updates, not over real time ([pacing.md](pacing.md#tests)). Other cases count frames over real
   time or wait for camera flights to settle, so the run lasts as long as its longest file,
-  `tst_aurora.qml`.
+  `tst_aurora.qml`. A test's `EarthView` gets the fixtures `grey.png`, `night-black.png` and `flat.png` as its maps, so its
+  process does not load the shipped 8K maps; a `WallpaperView` has no input for them, so `tst_earthmoon.qml` and
+  `tst_eclipse.qml` set them on its `EarthView` in the same JavaScript turn as the creation. A process that draws both
+  kinds of maps compiles the globe's shader twice, which costs more than loading the shipped maps. The shipped maps are
+  drawn by `tst_pacing.qml`, whose cases of a map's load are about them, and by `tst_infoline.qml`,
+  `tst_maxquality.qml` and `tst_wallpaperview.qml`, which show the wallpaper as configured.
 - `tests/pacing/tst_flight.qml` flies an `EarthView` with a frozen clock and counts the flight's
   scheduler updates and frames ([camera.md](camera.md#tests)), counting the zero frames after a
   resume from a drain; `tests/pacing/tst_wallpaperview.qml`
@@ -604,7 +610,7 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   interval and frame counts per motion mode and view in deep night, no extra updates by day or with
   the night sky off, switching it on and pausing ([pacing.md](pacing.md#tests)). Each view is shown
   only once every frame requested so far has been swapped (`drainFrames`), so its counted windows
-  never start while the first frame drawing the decoded maps is in flight, and the paused window
+  never start while the first frame drawing the globe is in flight, and the paused window
   starts after another drain, once the frame of the last update before the pause has been swapped.
 - `tests/pacing/tst_milkyway.qml` tests when the Milky Way map loads and what its load costs in
   scheduler updates and frames: the day side, the first dark update, the map kept through day and
@@ -651,6 +657,12 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   start with the globe and the marker ([pacing.md](pacing.md#tests)). It compares CPU time, `utime` and `stime` of
   `/proc/self/stat`, so the host's load does not decide it. It has one test function, because the
   path's shader is compiled once per process. Its inputs are those of `tst_issmarker.qml`.
+- `tests/pacing/tst_globecost.qml` tests that the first frame with the globe costs less CPU time than a fixed multiple of
+  the first frame with Mars ([pacing.md](pacing.md#tests)). Each round has a window of its own, whose graphics context
+  starts without compiled shaders, and the script switches Mesa's shader cache off for this file
+  (`MESA_SHADER_CACHE_DISABLE`), without which only the first round would compile them. Qt's own cache of program
+  binaries needs no switch: with it the windows compile again all the same. A change of `shaders/earth.frag` that fails
+  the test has made the first picture of the Earth slower ([renderer.md](renderer.md#shader-variants)).
 - `tests/pacing/tst_iss.qml` tests the two ISS views ([pacing.md](pacing.md#tests)): their rates in real time, when
   the ground's speed is evaluated, the cuts, the ignored entries, the pause, what is drawn, 60 changes of view, the
   cloud map, the live and the fallback orbit, other bodies. Its elements come through `issElementsOverride` or, under a
@@ -2659,11 +2671,11 @@ each copy its own tree with `build/package`, for example 14 trees made with
 A frame that needs 3 s of CPU time on one thread then takes about 30 s.
 
 The hosted runner's load on single pacing files is reproduced with 6 such trees, each running
-`tools/pacing-test.sh tests/pacing/tst_skylabels.qml tests/pacing/tst_pacing.qml`, beside 24 busy loops
+`tools/pacing-test.sh tests/pacing/tst_skylabels.qml tests/pacing/tst_pacing.qml`, beside busy loops
 (`while :; do :; done`), all on the same two CPUs. The measure is the first drain in the log of `tst_skylabels.qml`
-(`drained <n> frames in <ms> ms`), which holds the frame that compiles the shaders: 18 s on a slow hosted runner, 21 to
-26 s with 24 busy loops; change their number until it matches. In some runs that frame has been swapped before the drain
-begins, which then takes well under a second; take the figure from the others.
+(`drained <n> frames in <ms> ms`), which holds the frame that compiles the shaders. With four pacing files in each tree it
+takes 14 to 18 s beside 6 busy loops, a load like that of a slow hosted runner, and 28 to 30 s beside 24; change their
+number until it matches the runner's log.
 
 Merges happen on the development host and are pushed to GitHub afterwards, so CI reports on `main`
 after the push; it does not gate merges. The badge in `README.md` shows the latest result on

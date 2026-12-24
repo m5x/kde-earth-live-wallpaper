@@ -1362,6 +1362,13 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   path is less than that of the view's start with the globe and the marker, each measured up to the end of
   `drainFrames`. It is CPU time, not the frame's duration, so the host's load does not decide it. No orbit was
   requested.
+- `tests/pacing/tst_globecost.qml`: the cost of the first frame with the globe
+  ([renderer.md](renderer.md#shader-variants)), most of it llvmpipe's compilation of `shaders/earth.frag`. In each
+  of nine rounds a new window shows a view of Mars and then one of the Earth, each measured from its creation to the end
+  of `drainFrames`. Summed over the rounds, the Earth's CPU time is less than 2.35 times that of Mars, whose shader is
+  compiled on the same host in the same seconds, so neither the host's speed nor its load decides the result. Measured 1.8
+  to 2.2 times, on an idle host and on an overloaded one; 2.4 to 2.9 times with `composite()` and `auroraFlat()` called at
+  two places each and all eight detail tiles looked at in every tap. No orbit and no cloud map was requested.
 - `tests/pacing/tst_issmodel.qml`: the station's model ([renderer.md](renderer.md#the-space-stations-model)) over an
   `EarthView` that updates about 10 times a second. Over 10 s of the clock and more than 50 updates, however long
   they take, in each view and through the edge of the Earth's shadow, the poses are those of the pose rule replayed
@@ -1421,7 +1428,10 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   input off, so that the cases at the real clock count the globe alone also during an eclipse) counts frames the
   window actually swapped. A view counts as shown once its maps are loaded and every frame requested so far has
   been swapped (`drainFrames`: request a frame, wait for a swap after a synchronisation made after the request),
-  because the first frame compiles the globe's shader, which takes more than 10 s on a loaded host:
+  because the first frame compiles the globe's shader, which takes more than 10 s on a loaded host. The other files wait
+  for a view's first frame in the same way, and their views of the Earth have the small
+  [fixture maps](development.md#pacing-tests) instead of the shipped ones, unless the maps or the wallpaper as configured
+  are the subject:
   - **Per motion mode and size:** the four sizes are simulated with `pixelWidth`/`pixelHeight`, and
     `timeScale` is chosen so that the computed interval is 100 ms (neither clamp binds); 2000 ms are
     counted. The count must lie within `[expected · 0.8 − 1, expected · 1.1 + 1]` of the expected
@@ -1612,7 +1622,7 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     log line gives both drains, when shown and after the pause.
   - **Window start:** each view counts only once every frame requested so far has been swapped
     (`drainFrames`): the first swap after the view is shown can be that of an earlier frame while
-    the first frame drawing the decoded maps and the stars is still in flight, and on a loaded host
+    the first frame drawing the globe and the stars is still in flight, and on a loaded host
     that frame holds the render thread for seconds while the GUI thread's next sync blocks behind it,
     so a window started then counts too few updates and frames. The `skypacing` log lines of the
     first two cases end with the drain, `drained <n> frames in <ms> ms`: the frames swapped while

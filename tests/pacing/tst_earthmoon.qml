@@ -91,6 +91,9 @@ Item {
             }
         }
 
+        // The Earth's maps of every view here: the small fixtures.
+        readonly property var maps: ({ dayMap: fixture("grey.png"), nightMap: fixture("night-black.png"), normalSpecularMap: fixture("flat.png") })
+
         // --- Helpers ------------------------------------------------------------------
 
         function fixture(name) {
@@ -113,7 +116,7 @@ Item {
             const view = createTemporaryObject(component, root, Object.assign({ width: root.width, height: root.height,
                 view: "wholeEarth", lat: place.lat, lon: place.lon, cloudMode: "off", motion: "fixed", timeScale: 0,
                 clockStart: gibbous, nightSky: false, solarEclipse: false, pixelWidth: landscape4k.w,
-                pixelHeight: landscape4k.h }, props));
+                pixelHeight: landscape4k.h }, maps, props));
             verify(view, "EarthView could not be instantiated");
             const scheduler = findChild(view, "redrawScheduler");
             verify(scheduler, "RedrawScheduler 'redrawScheduler' not found");
@@ -132,9 +135,9 @@ Item {
                 tryVerify(() => moon(r).visible, 30000, "the view's Moon is not drawn");
             const effect = findChild(view, "earthEffect");
             verify(effect.status !== ShaderEffect.Error, "shader error: " + effect.log);
-            frameSpy.clear();
-            effect.update();
-            frameSpy.wait(10000);
+            // The first frame that draws the globe compiles its shader, for many seconds on a loaded
+            // host, so it is waited for as a frame in flight.
+            drainFrames(view.Window.window);
             if (view.timeScale === 0)
                 settle(200);
             return r;
@@ -589,6 +592,9 @@ Item {
             verify(wallpaper, "WallpaperView could not be instantiated");
             const view = findChild(wallpaper, "earthView");
             verify(view, "EarthView 'earthView' not found");
+            // In the same turn as the creation, so the view never draws the shipped maps, for which
+            // the globe's shader would be compiled again.
+            Object.assign(view, maps);
             frameSpy.target = view.Window.window;
             tryVerify(() => view.ready, 30000, "the view did not become ready");
             return { wallpaper: wallpaper, view: view, scheduler: findChild(view, "redrawScheduler") };

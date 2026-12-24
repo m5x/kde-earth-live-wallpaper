@@ -71,8 +71,10 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
   them.
 - The day map, the night lights and the Milky Way map are BC1-compressed textures (KTX 1.1 files, uploaded without
   mipmaps); the other textures are uncompressed.
-- In the listed regions, Antarctica, Hawaii and four other island groups, the day map decides where the ocean mask has land,
-  so the Sun's glint does not shine on the ice shelves and the islands ([renderer.md](renderer.md#textures)).
+- At the listed places the day map decides where the ocean mask has land, so the Sun's glint does not shine there: Antarctica
+  with its ice shelves, the ice off North Greenland and on the Lena delta, the dry land of the Aral Sea, of Lake Chad's
+  northern pool and of the Rann of Kutch, Hawaii and four other island groups, and 84 small islands
+  ([renderer.md](renderer.md#textures)).
 - The aurora texture counts toward both budgets.
 
 ## Live clouds
@@ -388,8 +390,9 @@ The decisions of the 8K/Ultra detail milestone. Upstream is Earth Now.
   uncompressed with mipmaps would take 179 MB of GPU memory instead of 25.2 MB, and without smaller levels the
   city lights would alias in Whole Earth and Far Out.
 - **GPU memory:** the budgets of [Textures in v1](#textures-in-v1) stay 125 and 155 MB per screen, for what a view
-  holds steadily. Replacing tiles releases the old ones first, so it adds no peak; the swap of two 4096×2048 live cloud
-  maps is the one peak that may lie above the budget.
+  holds steadily. Replacing tiles releases the old ones first, so it adds no peak; two swaps of live cloud maps
+  may lie above the budget, from the frame that uploads the new map to the next one: the swap of two 4096×2048 maps, and
+  with a detail window shown the swap from the 2048×1024 to the 4096×2048 map on entering a close view.
 - **Sources:** NASA's originals, pinned by SHA-256: for the day *Blue Marble: Next Generation*, October 2004, of
   21600×10800 pixels, for the night *Black Marble 2016* of 13500×6750 pixels, both resized in linear light.
 - **Night lights:** the threshold stays 0.12 to 0.45. The 8K map keeps small lights that a 4K map averages below it, so
@@ -406,7 +409,7 @@ The decisions of the 8K/Ultra detail milestone. Upstream is Earth Now.
   ocean mask only where the tile is almost black; half of the mask is enough there, and a full mask adds half to the blue, for
   dark green lakes. A colour with much red is ice or land. Upstream's rule asks for an amount of blue, which NASA's deep
   ocean is too dark to have. Brown river mouths do not glint: only the mask could tell them from bare soil, and it calls
-  some dry land sea.
+  some marsh and some islands sea.
 - **Replacing a window:** the redraw that notices the move releases the old tiles and shows the 8K maps there; one
   further redraw shows the new tiles once they are loaded. Nothing is drawn while paused.
 - **Tiles while orbiting:** only while the orbit speed is at most 1° a second. The other motions have no limit.

@@ -790,6 +790,11 @@ allocate for the layer and its 4 samples.
    memory in [measurement.md](measurement.md#sun-scenarios) show it only by luck; expected is that the memory after the
    swap is that before it.
 4. Back in Whole Earth, a minute later: the model's share is freed.
+5. **Optional, entering from a close view with two screens:** both screens in Close-up with live clouds, so that the 4096×2048
+   map is held, and with the detail pack where it is installed; then switch one screen to ISS Chase. The update that enters
+   releases the 4096×2048 map, and the model is created only when none is held; with the bundled map already held for the other
+   screen, both can fall into one frame. Expected: no stall and no error, and the memory a few seconds later is that of
+   step 1. Record any spike that the once-a-second loop shows.
 
 ## 31. ISS: the lock screen
 
@@ -946,9 +951,11 @@ whose `package/contents/textures/` holds `day.jpg`) and take screenshots of the 
    right?
 5. **No flicker:** in Whole Earth and Far Out with Motion **Orbit** at night the small lights glide without flashing on and
    off.
-6. **The Sun's glint on ice and islands,** without the detail pack: in December in Horizon near the Ross Ice Shelf (latitude
+6. **The Sun's glint on ice, islands and dry lake beds,** without the detail pack: in December in Horizon near the Ross Ice Shelf (latitude
    −88°, longitude −178°, about midnight UTC) and in July in Whole Earth at zoom 4 over Hawaii (latitude 20°, longitude −157°,
    about 22:30 UTC) the glint lies on the sea and ends at the ice front and at the islands' coasts, which show as land.
+   In June in Whole Earth at zoom 4 near the Aral Sea (latitude 48°, longitude 65°, about 9:00 UTC) it lies on the green eastern
+   basin and the dark western one, and not on the pale dry bed around them.
 
 ## 37. 8K maps: GPU memory
 

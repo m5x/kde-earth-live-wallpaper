@@ -605,9 +605,9 @@ water = smoothstep(0.4, 0.7, hue) · (1 − smoothstep(0.06, 0.1, c.r))
 - **The mask decides only where the tile is almost black,** where `blue + c.r` is not much above 0.006, for example on
   Lake Victoria. Half of the mask is enough there, because its texels of 0.18° blur it along the coasts, where the tile draws
   steep shores black. Elsewhere the tile's colour decides, so a coast is as sharp as the tile draws it, and an island that the
-  mask lacks, such as Niue, does not glint.
+  mask lacks does not glint.
 - **The mask adds to the blue,** up to half as much again where it is full, for lakes whose picture is dark green, with as
-  much blue as red. With more than that the green shores of Niue glint too.
+  much blue as red. With more than that the green shores of islands that the mask lacks glint too.
 - **The limit on red** keeps ice out, white and blue. Blue ice has the hue of shallow sea, but a red of 0.1 and more, where
   shallow sea has about 0.01.
 
@@ -634,8 +634,8 @@ mask:
 
 What the rule gets wrong:
 
-- **Brown water does not glint.** Its colour is that of bare soil, so only the mask could tell, and the mask also calls Niue, the dry
-  bed of the Aral Sea, Lake Chad's marsh and the Rann of Kutch water.
+- **Brown water does not glint.** Its colour is that of bare soil, so only the mask could tell, and the mask also calls some
+  land water ([the ocean mask](#textures)), for example the marsh in Lake Chad's southern pool.
 - **Dark green lakes glint in part:** a lighter green, or one with less blue than red, is that of forest.
 - **Dark blue shade in the mountains of the far north** has the colour of shallow sea and little red. It covers at most 3 % of a
   cell of 1° × 1°, and only the mask could tell it from the lakes that the mask lacks.
@@ -1901,7 +1901,7 @@ the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](c
 |---|---|---|---|---|
 | `day.ktx` | 25165892 | 8192×6144: the packed pyramid of an 8192×4096 map | RGB, BC1 (sRGB) | NASA's *Blue Marble: Next Generation*, October 2004, 21600×10800, resized in linear light (Lanczos) |
 | `night-linear.ktx` | 25165892 | 8192×6144: the packed pyramid of an 8192×4096 map | RGB, BC1 (linear light) | NASA's *Black Marble 2016*, 13500×6750, converted to linear light and resized in it (Lanczos) |
-| `normal-specular.png` | 1718300 | 2048×1024 | R = normal x, G = normal y, B = ocean mask | Earth Now's `normal.jpg` (red, green) and `specular.jpg` (red), the ocean mask corrected from `day.ktx`, lossless PNG |
+| `normal-specular.png` | 1717922 | 2048×1024 | R = normal x, G = normal y, B = ocean mask | Earth Now's `normal.jpg` (red, green) and `specular.jpg` (red), the ocean mask corrected from `day.ktx`, lossless PNG |
 | `clouds.jpg` | 671893 | 2048×1024 | grey = cloud coverage | the alpha channel of Earth Now's `clouds.png`, greyscale JPEG quality 90 |
 | `moon-sky.jpg` | 160629 | 2048×256 | RGB (sRGB) | Solar System Scope's `8k_moon.jpg` (CC BY 4.0, not Earth Now's), 8192×4096, resized to 1024×512 in linear light (Lanczos), the northern and the southern half side by side, JPEG quality 86 |
 
@@ -1923,10 +1923,11 @@ Milky Way map, which takes a block's bounding box, reaches 36.7 and 42.3 dB at l
 | `day.ktx` | 38.5 | 38.5 | 37.9 | 36.8 | 35.0 | 32.9 | 30.9 | 28.6 | 27.3 | 24.1 |
 | `night-linear.ktx` | 43.8 | 44.2 | 44.6 | 45.1 | 45.7 | 46.0 | 46.4 | 46.3 | 45.9 | 44.4 |
 
-**The ocean mask.** The mask of Earth Now's `specular.jpg` calls the Antarctic ice shelves and some islands sea.
-`tools/ocean-mask.mjs` corrects it from the shipped day map, so that the glint ends where the picture shows ice or land. In
-the regions below a mask texel becomes the share of water among its 4×4 texels of `day.ktx`, unless it is smaller already:
-sea can become land, never the reverse. A day texel of the colour `c` in linear light is water where
+**The ocean mask.** The mask of Earth Now's `specular.jpg` calls the Antarctic ice shelves, some other ice, dry lake beds
+and many islands sea. `tools/ocean-mask.mjs` corrects it from the shipped day map, so that the glint ends where the picture
+shows ice or land. In the regions and at the islands below a mask texel becomes the share of its 4×4 texels of `day.ktx` that
+are not land, unless it is smaller already: sea can become land, never the reverse. A day texel of the colour `c` in linear
+light is water where
 
 ```
 smoothstep(0.4, 0.7, (c.b − c.r + 0.006) / (c.b + c.r + 0.006)) · (1 − smoothstep(0.3, 0.5, dot(c, (0.3, 0.5, 0.2))))
@@ -1934,25 +1935,77 @@ smoothstep(0.4, 0.7, (c.b − c.r + 0.006) / (c.b + c.r + 0.006)) · (1 − smoo
 
 is above one half. The rule is the tool's own, without the limit on red of `waterOfColour()`
 ([the detail window](#the-detail-window)), because that limit would change little here: 397 of the 133445 mask texels with sea
-south of 60° S would be lower, by 36 of 255 on average and by 143 at most, and none in the other regions. In those texels,
-along the Antarctic coast, blue ice can glint weakly on the 8K maps and not under the tiles. South of 79° S every texel is land: the day map has no open sea there, but some ice in shade that is blue enough
-to pass for water.
+south of 60° S would be lower, by 36 of 255 on average and by 143 at most, 66 off North Greenland, by 43 on average and by
+111 at most, and 6 at all other places, by 32 at most. In those texels, along the Antarctic coast and off North Greenland, blue
+ice can glint weakly on the 8K maps and not under the tiles. South of 79° S every texel is land: the day map has no open sea
+there, but some ice in shade that is blue enough to pass for water.
 
-| Region | Latitude | Longitude | Texels changed |
-|---|---|---|---|
-| Antarctica | 90° S to 60° S | all | 32837 |
-| Hawaii | 18.5° N to 22.6° N | 160.6° W to 154.5° W | 71 |
-| Kerguelen | 50.2° S to 48.3° S | 68.2° E to 71° E | 50 |
-| Samoa | 14.6° S to 13.2° S | 173.1° W to 169.2° W | 16 |
-| Society Islands (Tahiti) | 18.2° S to 16.2° S | 152.2° W to 148.8° W | 10 |
-| Chatham Islands | 44.6° S to 43.4° S | 177.3° W to 175.8° W | 7 |
+What is not water by this rule is land. The rule does not know green, brown and olive water, though, so a region that holds
+such water beside its land names a stricter test:
 
-The correction is limited to these regions because the day map cannot tell land from muddy or shallow water: in it the
-mouths of the Amazon and the Yangtze, the Gulf of Ob and Lakes Winnipegosis and Manitoba look like land and would lose
-their glint. Elsewhere the mask is that of `specular.jpg`: it lacks islands of a single texel, such as Niue and Heard
-Island, and calls the dry bed of the Aral Sea, Lake Chad's marsh and the Rann of Kutch water. Around Antarctica fast ice
-and icebergs that the day map shows count as land. A mask texel is 0.18° wide, so the glint fades over about one texel
-along the corrected coasts, as along every other one.
+| Land | A day texel is land where | Water that keeps its glint by it |
+|---|---|---|
+| any | it is not water | – |
+| dry | it is not water, and its red is at least its green | the green and dark green basins of the Aral Sea, the flooded part of the Rann of Kutch and the creeks west of it |
+| ice | `dot(c, (0.3, 0.5, 0.2))` is above 0.4, the middle of the step above | the olive river water off the Lena delta, dark water between the ice off North Greenland |
+
+| Region | Latitude | Longitude | Land | Texels changed |
+|---|---|---|---|---|
+| Antarctica | 90° S to 60° S | all | any | 32837 |
+| Hawaii | 18.5° N to 22.6° N | 160.6° W to 154.5° W | any | 71 |
+| Kerguelen | 50.2° S to 48.3° S | 68.2° E to 71° E | any | 50 |
+| Samoa | 14.6° S to 13.2° S | 173.1° W to 169.2° W | any | 16 |
+| Society Islands (Tahiti) | 18.2° S to 16.2° S | 152.2° W to 148.8° W | any | 10 |
+| Chatham Islands | 44.6° S to 43.4° S | 177.3° W to 175.8° W | any | 7 |
+| Heard Island | 53.2° S to 52.95° S | 73.2° E to 73.8° E | any | 6 |
+| Heiberg Islands | 77.55° N to 77.65° N | 101.1° E to 101.7° E | any | 4 |
+| Abeløya | 78.95° N to 79.05° N | 30.1° E to 30.4° E | any | 2 |
+| Aral Sea | 43.3° N to 46.9° N | 58° E to 62° E | dry | 322 |
+| Lake Chad, northern pool | 13.55° N to 14.4° N | 13° E to 14.2° E | any | 31 |
+| Lake Chad, between the pools | 13.2° N to 13.5° N | 13° E to 13.88° E | any | 9 |
+| Rann of Kutch | 23.85° N to 24.8° N | 68.2° E to 71.5° E | dry | 97 |
+| Little Rann of Kutch | 23.15° N to 23.72° N | 70° E to 71.7° E | dry | 31 |
+| North Greenland | 81.6° N to 83.8° N | 54° W to 36° W | ice | 542 |
+| Lena delta | 71.7° N to 74° N | 122.5° E to 130.5° E | ice | 363 |
+| 81 small islands | the 3×3 texels around each | | any | 130 |
+
+**The small islands** are rows of a name and a place in `tools/ocean-mask.mjs`. They come from a search: groups of at most 9
+mask texels, connected along edges or corners, that are not wholly water in the day map, north of 60° S, where the mask
+is at least 0.9 in the group and in every texel touching it. On the mask of `specular.jpg` with the first six regions
+corrected it finds 234 groups, 88 south of 60° N and 146 north of it. Each was compared with the full-resolution day tiles: 87 are
+islands that the tiles show and that are known at the place: the 81 rows, the regions Heard Island, Heiberg Islands and
+Abeløya, which are wider than three texels or lie beside muddy water, and Con Son, Hachijojima and Kyra Panagia, whose share
+of their texel the mask has already. The rule itself is not in the tool, because
+the other 147 groups are mostly muddy patches of the Arctic shelf seas and floes. The rows by sea:
+
+| Sea | Islands |
+|---|---|
+| Arctic Ocean | Hopen, Victoria Island, Uyedineniya, Severny (Kirov Islands), Kirov, Voronina, Peschany, Henrietta, Jeannette, the Fay Islands and the island south of them, Carey Islands |
+| Atlantic, Baltic and Mediterranean | Ascension, Saint Helena, Porto Santo, Kökar, Gavdos, Anafi |
+| Caribbean | Grand Cayman, Utila, Anegada, La Orchila, La Blanquilla |
+| Southern Ocean | Bouvet, Zavodovski, Visokoi, Southern Thule, Marion, Pig, Possession and East Island (Crozet) |
+| Indian Ocean and its gulfs, Caspian Sea | Amsterdam, Rodrigues, Samhah, Teressa, Weh, Bernier and Dorre, Flinders (South Australia), Dahlak, Dalma, Sirri, Abu Musa, Ogurja Ada |
+| Seas of South-East and East Asia | Masalembu, Kalaotoa, Una-Una, Molu, Tayando, Kur, Tambelan, Mapun, Cuyo, Itbayat, Penghu, Kikaijima, Koshikijima, Matua, Makanrushi |
+| Pacific | Yap, Great Palm, Aneityum, Naviti, Moala, Lakeba, Tongatapu, Vava'u, Niuafo'ou, Wallis, Niue, Beru, Aranuka, Kiritimati, Nuku Hiva, Ua Huka, Hiva Oa, Fatu Hiva, Easter Island, Española, Guadalupe, Ushagat, Amatignak and Ulak |
+
+**What stays wrong.** The correction is limited to these places because the day map cannot tell land from muddy or shallow
+water: in it the mouths of the Amazon and the Yangtze, the Gulf of Ob and Lakes Winnipegosis and Manitoba look like land and
+would lose their glint. Elsewhere the mask is that of `specular.jpg`:
+
+- **Lake Chad's southern pool** glints with its marsh. The day map draws its open water and its marsh in nearly the
+  same green: "dry" would take the glint from 30 of its 36 mask texels, and the picture does not tell which are marsh.
+- **Reefs, lagoons and banks:** the day map shows the rims of Aldabra, Saint-François (Seychelles), Cargados Carajos,
+  Tabiteuea, Nonouti and Anaa, the reef south of Palau, and the banks at Cayo Largo and Cayo Cantiles (Cuba) and at Great
+  Harbour Cay (Bahamas) in one pale turquoise, land and shallow water alike. They keep their glint.
+- **Islands in doubt:** Mangaia, the Jardines de la Reina (Cuba) and the islets off Helgeland (Norway) are hardly more
+  than shade in the picture; in the Arctic bright spots near the Mona Islands (75.7° N 88° E, 75.9° N 88.3° E, 76° N 89.2°
+  E) and off North Greenland (82.1° N 20.2° W) are either islets or floes.
+- **Islands that the day map does not show,** for example Rarotonga, Tristan da Cunha, Nauru, Pitcairn, Norfolk and Lord
+  Howe Island.
+
+Around Antarctica fast ice and icebergs that the day map shows count as land, and so does the ice off North Greenland. A mask
+texel is 0.18° wide, so the glint fades over about one texel along the corrected coasts, as along every other one, and an
+island that fills only a part of its texel keeps the rest of the glint there: a quarter at Niue.
 
 The maps of [the bodies shown instead of the Earth](#other-bodies) are in
 `package/contents/textures/planets/`, with upstream's file names; each is loaded only while its body
@@ -2225,14 +2278,14 @@ scene-graph synchronisation. The peaks per screen, and how far they are from the
 | 4096×2048 to 4096×2048 (a new live map in a close view) | 150994948 (151.0 MB) | 159475528 (159.5 MB) | 160558876 (160.6 MB), above 155 MB by 5.6 MB |
 | 2048×1024 to 2048×1024 in the Earth & Moon view | 86747840 (86.7 MB) | 92366664 (92.4 MB) | 93515548 (93.5 MB), within 125 MB by 31.5 MB |
 
-"Everything" is the night sky with the Milky Way map, the Moon and the constellations, an aurora grid and the
-Earth's, the bodies' and the Sun's dummy textures (in the Earth & Moon view both Moons' too). The swap between two
-4096×2048 maps is the one peak that can lie above a budget: 156.6 MB (156613772 bytes) with the Milky Way map loaded and
-155.3 MB (155281224 bytes) before the first dark update with the Moon map loaded. With the night sky off it stays within
-the 155 MB by 4.0 MB, and before the first dark update without the Moon map by 2.6 MB. The swap to a
-2048×1024 live map stays within the 125 MB budget in every case. Traced on llvmpipe in both orientations: the frame of
-the swap uploads the new map, and the next frame deletes the old one. When the GPU memory is actually released is to be
-confirmed on real hardware.
+"Everything" is the night sky with the Milky Way map, the Moon and the constellations, an aurora grid and the Earth's,
+the bodies' and the Sun's dummy textures (in the Earth & Moon view both Moons' too). Without a detail window the swap
+between two 4096×2048 maps is the one peak that can lie above a budget: 156.6 MB (156613772 bytes) with the Milky Way
+map loaded and 155.3 MB (155281224 bytes) before the first dark update with the Moon map loaded. With the night sky
+off it stays within the 155 MB by 4.0 MB, and before the first dark update without the Moon map by 2.6 MB. The swap to
+a 2048×1024 live map stays within the 125 MB budget in every case. Traced on llvmpipe in both orientations: the frame
+of the swap uploads the new map, and the next frame deletes the old one. When the GPU memory is actually released is
+to be confirmed on real hardware.
 
 The [auroras](#auroras) add, while a grid is committed, its picture; without a grid the aurora
 sampler holds the Earth's dummy texture (above), shared with the cloud sampler in the cloud mode
@@ -2316,8 +2369,8 @@ With a [detail window](#the-detail-window) shown, which only close views have, 3
 | Cloud swap, 4096×2048 to 4096×2048 (the same) | 160558876 | 196773276 (196.8 MB) | above by 41.8 MB |
 
 A window replaced adds nothing to these, because the old tiles go before the new ones come. The two swaps last from the frame that
-uploads the new cloud map to the next one. The larger one is the peak that [decisions.md](decisions.md#8kultra-detail) names as
-the one that may lie above the budget.
+uploads the new cloud map to the next one. Both are the peaks that [decisions.md](decisions.md#8kultra-detail) names as the
+ones that may lie above the budget.
 
 Traced on llvmpipe in one view at 3840×2160 and at 2160×3840 that went through Whole Earth, Earth & Moon, Close-up
 and both ISS views with everything switched on: the textures it held in each are the ones of these tables, and their
@@ -2546,12 +2599,24 @@ them. Assertions on rendered pixels, in both orientations:
   map is brighter by at least 40 in the maximum channel than the same map with its ocean mask
   cleared (`no-ocean.png`) over the Pacific (2024-03-20 22:00), and differs by at most 2 per channel
   over the Sahara (2024-06-20 12:00).
-- **No glint on ice shelves and islands** (`test_noGlintOnLand`): with the glint over the Ross Ice Shelf (Horizon from 88° S
+- **No glint on ice, dry lake beds and islands** (`test_noGlintOnLand`): with the glint over the Ross Ice Shelf (Horizon from 88° S
   178° W, 2024-12-22 00:00), the Ronne Ice Shelf (Horizon from 88° S 60° W, 2024-12-21 16:00) and Hawaii (Whole Earth at zoom
   4 without tilt over 20° N 157° W, 2024-07-10 22:30), the pixels at 80° S 178° W, 79° S 60° W and 19.6° N 155.5° W equal
   those of `no-ocean.png` within 2 per channel. Those of the sea beside them, at 76° S 178° W and 18° N 158° W, equal within
   2 the ones of the same map with the mask at full (`all-ocean.png`). At every place these two maps differ by at least 40,
-  so the glint is there.
+  so the glint is there. The same holds in these views, Whole Earth again at zoom 4 without tilt:
+
+  | View | Time (UTC) | Land | Water |
+  |---|---|---|---|
+  | Whole Earth over 47.9° N 64.8° E | 2024-06-21 09:00 | 44.9° N 60.8° E, the Aral Sea's dry bed | 44.9° N 59.7° E, its eastern basin |
+  | Whole Earth over 10.8° N 13.6° E | 2024-06-21 11:00 | 13.8° N 13.6° E, Lake Chad's northern pool | 13.1° N 14.4° E, its southern pool |
+  | Whole Earth over 24.1° N 66.8° E | 2024-07-10 07:00 | 24.1° N 70.8° E, the Rann of Kutch | 22.9° N 68.2° E |
+  | Horizon from 73.4° N 46.2° W | 2024-06-21 03:00 | 82.5° N 47.65° W, ice off North Greenland | 83.4° N 48° W |
+  | Horizon from 80.9° N 123.7° E, heading 180° | 2024-05-10 03:00 | 72.33° N 126.74° E, ice on the Lena delta | 72.9° N 130.8° E, river water |
+  | Whole Earth over 22.07° S 169.89° W | 2024-09-22 23:00 | 19.07° S 169.89° W, Niue | 19.6° S 169.3° W |
+
+  Niue fills only a part of its texel of the mask, so its pixel may keep up to 0.7 of the difference between the
+  two maps.
 - **Atmosphere glow:** in Whole Earth with zoom 0.9 over the equator 90° west of the sub-solar
   point (the lit limb at `sunN` above 0.5, the dark limb below −0.5), one pixel outside the lit limb
   is non-black and blue-dominant, two pixels outside the dark limb and two pixels outside the

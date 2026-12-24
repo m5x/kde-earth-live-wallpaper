@@ -1395,12 +1395,13 @@ This script needs network access too (git comes from the host). It downloads int
 must give byte-identical files. Commit the outputs, never the downloads. A new file in the texture
 directory needs its row in `CREDITS.md`, or gate step (b) fails.
 
-Between combining the channels and writing `normal-specular.png` the script runs `tools/ocean-mask.mjs`, which corrects the
-ocean mask in listed regions from the shipped `day.ktx` and prints the number of texels changed in each
-([renderer.md](renderer.md#textures) gives the rule and the regions). So the order matters: after `tools/build-earth-maps.sh`
-has rebuilt `day.ktx`, run `tools/build-textures.sh` again. `tests/node/oceanmask.test.mjs` checks the shipped mask at ice
-shelves, islands, seas and lakes and the correction on small synthetic maps, and fails when `normal-specular.png` is not
-corrected from the shipped `day.ktx`.
+Between combining the channels and writing `normal-specular.png` the script runs `tools/ocean-mask.mjs`, which corrects
+the ocean mask in listed regions (ice, dry lake beds, island groups) and at listed small islands from the shipped
+`day.ktx` and prints the number of texels changed at each ([renderer.md](renderer.md#textures) gives the rule and the
+places). So the order matters: after `tools/build-earth-maps.sh` has rebuilt `day.ktx`, run `tools/build-textures.sh`
+again. `tests/node/oceanmask.test.mjs` checks the shipped mask at ice shelves, other ice, dry lake beds and islands and in
+the water beside them, in seas and lakes, and the correction on small synthetic maps, and fails when `normal-specular.png`
+is not corrected from the shipped `day.ktx`.
 
 The maps of the Moon and the planets come from Solar System Scope's textures (CC BY 4.0) by:
 

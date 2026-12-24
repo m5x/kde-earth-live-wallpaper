@@ -7,7 +7,8 @@
 #     nix develop --command tools/build-textures.sh
 #
 # The ocean mask is corrected from the shipped day map day.ktx (tools/ocean-mask.mjs): the Antarctic
-# ice shelves and some islands are sea in the source. Run this script again whenever
+# ice shelves, ice off North Greenland and on the Lena delta, dry land at the Aral Sea, at Lake Chad and
+# in the Rann of Kutch, and many small islands are sea in the source. Run this script again whenever
 # tools/build-earth-maps.sh has rebuilt day.ktx.
 #
 # The sources are fetched into the git-ignored scratch directory .scratch/textures/
@@ -74,7 +75,7 @@ rm -rf "$tmp"
 mkdir -p "$tmp"
 
 # Normal + specular: R = normal R (tangent x), G = normal G (tangent y),
-# B = specular R (ocean mask), corrected in the regions of tools/ocean-mask.mjs. Lossless PNG keeps
+# B = specular R (ocean mask), corrected at the places of tools/ocean-mask.mjs. Lossless PNG keeps
 # the channels independent.
 magick "$src/normal.jpg" -colorspace sRGB -separate +channel "$tmp/normal-%d.png"
 magick "$src/specular.jpg" -colorspace sRGB -channel R -separate +channel "$tmp/specular-r.png"

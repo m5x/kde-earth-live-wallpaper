@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The ocean mask, the blue channel of the shipped package/contents/textures/normal-specular.png
-// (tools/build-textures.sh): land on the Antarctic ice shelves and on Hawaii's islands, water on the
-// open ocean, in seas and in large lakes; and the correction that makes it so (tools/ocean-mask.mjs)
+// (tools/build-textures.sh): land on the Antarctic ice shelves, on other ice, on dry lake beds and on
+// islands, water on the open ocean, in seas, in lakes and beside that land; and the correction that makes it so (tools/ocean-mask.mjs)
 // on the shipped maps and on small synthetic ones.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -57,10 +57,40 @@ for (const box of [
     });
 }
 
-for (const [name, lat, lon] of [["Oahu", 21.5, -158.0], ["Kauai", 22.05, -159.53]]) {
+for (const [name, lat, lon, most] of [
+    ["Oahu", 21.5, -158.0, 0.1],
+    ["Kauai", 22.05, -159.53, 0.1],
+    ["the dry bed of the eastern Aral Sea", 44.9, 60.8, 0.05],
+    ["the marsh of Lake Chad's northern pool", 13.8, 13.6, 0.05],
+    ["the Rann of Kutch", 24.1, 70.8, 0.05],
+    ["the western Rann of Kutch", 23.99, 68.82, 0.05],
+    ["the Little Rann of Kutch", 23.4, 71.2, 0.05],
+    ["the ice off North Greenland", 82.35, -47.55, 0.05],
+    ["the ice on the Lena delta", 72.33, 126.74, 0.05],
+    // Islands that fill only a part of their texel.
+    ["Niue", -19.07, -169.89, 0.3],
+    ["Heard Island", -53.1, 73.5, 0.35],
+    ["Marion Island", -46.83, 37.8, 0.7],
+]) {
     test(`${name} is land in the shipped mask`, () => {
         const mask = png.px[texelAt(lat, lon) + 2] / 255;
-        assert.ok(mask <= 0.1, `mask ${mask.toFixed(3)}`);
+        assert.ok(mask <= most, `mask ${mask.toFixed(3)}, at most ${most}`);
+    });
+}
+
+for (const [name, lat, lon] of [
+    ["the green eastern basin of the Aral Sea", 44.9, 59.7],
+    ["the western basin of the Aral Sea", 45, 58.6],
+    ["Lake Chad's southern pool", 13.1, 14.4],
+    ["the flooded part of the Rann of Kutch", 24.05, 70.2],
+    ["the sea off Kutch", 22.9, 68.2],
+    ["the sea off North Greenland", 83.4, -48],
+    ["the river water off the Lena delta", 72.9, 130],
+    ["the sea beside Niue", -19.6, -169.3],
+]) {
+    test(`${name} is water in the shipped mask`, () => {
+        const mask = png.px[texelAt(lat, lon) + 2] / 255;
+        assert.ok(mask >= 0.9, `mask ${mask.toFixed(3)}`);
     });
 }
 
@@ -93,6 +123,7 @@ test("the shipped map is corrected from the shipped day map", () => {
 // --- The correction on synthetic maps -------------------------------------------------------------
 
 const OCEAN = [6, 13, 39], SHALLOW = [30, 70, 130], ICE = [250, 254, 255], LAVA = [30, 25, 18], BROWN_WATER = [90, 85, 60];
+const SAND = [200, 180, 140], SALT = [245, 240, 230], GREEN_WATER = [60, 140, 60], OLIVE_WATER = [50, 52, 30], DARK_LAND = [70, 60, 50];
 
 /** The BC1 block whose first texels, row by row, have one colour and the others another. */
 function block(first, count = 16, other = first) {
@@ -121,13 +152,26 @@ for (const c of [
     { name: "brown water outside the regions keeps its value", lat: 1, lon: -49.6, block: block(BROWN_WATER), mask: 255, expected: 255 },
     { name: "a water-coloured texel south of 79° S becomes land", lat: -85, lon: -154, block: block(OCEAN), mask: 255, expected: 0 },
     { name: "ice at the ±180° meridian becomes land", lat: -78.5, lon: 179.95, block: block(ICE), mask: 255, expected: 0 },
+    { name: "sand on the Aral Sea's bed becomes land", lat: 45, lon: 60.8, block: block(SAND), mask: 255, expected: 0 },
+    { name: "salt in the Rann of Kutch becomes land", lat: 24.1, lon: 70.8, block: block(SALT), mask: 255, expected: 0 },
+    { name: "green water in the Aral Sea keeps its value", lat: 45, lon: 59.7, block: block(GREEN_WATER), mask: 251, expected: 251 },
+    { name: "a shore half sand, half green water takes half", lat: 45, lon: 59.3, block: block(SAND, 8, GREEN_WATER), mask: 255, expected: 128 },
+    { name: "marsh in Lake Chad's northern pool becomes land", lat: 13.8, lon: 13.6, block: block([78, 81, 48]), mask: 255, expected: 0 },
+    { name: "green water in Lake Chad's southern pool keeps its value", lat: 13.1, lon: 14.4, block: block([75, 81, 43]), mask: 255, expected: 255 },
+    { name: "ice off North Greenland becomes land", lat: 82.4, lon: -46.2, block: block(ICE), mask: 255, expected: 0 },
+    { name: "olive water off the Lena delta keeps its value", lat: 72.9, lon: 130, block: block(OLIVE_WATER), mask: 255, expected: 255 },
+    { name: "dark land on the Lena delta keeps its value", lat: 72.5, lon: 126, block: block(DARK_LAND), mask: 180, expected: 180 },
+    { name: "an island takes its share of a texel", lat: -19.07, lon: -169.89, block: block(LAVA, 12, OCEAN), mask: 255, expected: 64 },
+    { name: "land in a texel beside an island's becomes land", lat: -19.25, lon: -170.07, block: block(LAVA), mask: 255, expected: 0 },
+    { name: "land two texels from an island's keeps its value", lat: -19.42, lon: -169.89, block: block(LAVA), mask: 255, expected: 255 },
 ]) {
     test(`correction: ${c.name}`, () => {
         const rgb = Buffer.alloc(WIDTH * HEIGHT * 3, 255), o = texelAt(c.lat, c.lon);
         rgb.set([130, 121, c.mask], o);
-        const corrected = correctOceanMask(rgb, dayMap([c]));
+        const day = dayMap([c]), corrected = correctOceanMask(rgb, day);
         assert.deepEqual([...corrected.subarray(o, o + 3)], [130, 121, c.expected]);
         assert.deepEqual([...rgb.subarray(o, o + 3)], [130, 121, c.mask], "the input is unchanged");
+        assert.ok(correctOceanMask(corrected, day).equals(corrected), "a second pass changes nothing");
     });
 }
 

@@ -993,19 +993,38 @@ Item {
             }
         }
 
-        // With the shipped maps the Sun's reflection does not shine on the Antarctic ice shelves and on
-        // Hawaii, and it does on the sea beside them. Hawaii is shown at zoom 4, where the frame is small
-        // but the ocean mask still at its full size, so that the island's pixel holds no sea.
+        // With the shipped maps the Sun's reflection does not shine on the Antarctic ice shelves, on other
+        // ice, on dry lake beds and on islands, and it does on the water beside them. Hawaii is shown at zoom
+        // 4, where the frame is small but the ocean mask still at its full size, so that the island's pixel
+        // holds no sea.
         function test_noGlintOnLand_data() {
             const ross = { time: "2024-12-22T00:00:00Z", props: { view: "horizon", lat: -88, lon: -178 } };
             const ronne = { time: "2024-12-21T16:00:00Z", props: { view: "horizon", lat: -88, lon: -60 } };
             const hawaii = { time: "2024-07-10T22:30:00Z", props: { view: "wholeEarth", zoom: 4, tilt: 0, lat: 20, lon: -157 } };
+            const aral = { time: "2024-06-21T09:00:00Z", props: { view: "wholeEarth", zoom: 4, tilt: 0, lat: 47.9, lon: 64.8 } };
+            const chad = { time: "2024-06-21T11:00:00Z", props: { view: "wholeEarth", zoom: 4, tilt: 0, lat: 10.8, lon: 13.6 } };
+            const kutch = { time: "2024-07-10T07:00:00Z", props: { view: "wholeEarth", zoom: 4, tilt: 0, lat: 24.1, lon: 66.8 } };
+            const greenland = { time: "2024-06-21T03:00:00Z", props: { view: "horizon", lat: 73.4, lon: -46.2 } };
+            const lena = { time: "2024-05-10T03:00:00Z", props: { view: "horizon", heading: 180, lat: 80.9, lon: 123.7 } };
+            const niue = { time: "2024-09-22T23:00:00Z", props: { view: "wholeEarth", zoom: 4, tilt: 0, lat: -22.07, lon: -169.89 } };
             return [
                 Object.assign({ tag: "ross", place: { lat: -80, lon: -178 }, ocean: false }, ross),
                 Object.assign({ tag: "ronne", place: { lat: -79, lon: -60 }, ocean: false }, ronne),
                 Object.assign({ tag: "hawaii", place: { lat: 19.6, lon: -155.5 }, ocean: false }, hawaii),
                 Object.assign({ tag: "sea off ross", place: { lat: -76, lon: -178 }, ocean: true }, ross),
-                Object.assign({ tag: "sea by hawaii", place: { lat: 18, lon: -158 }, ocean: true }, hawaii)
+                Object.assign({ tag: "sea by hawaii", place: { lat: 18, lon: -158 }, ocean: true }, hawaii),
+                Object.assign({ tag: "dry bed of the aral sea", place: { lat: 44.9, lon: 60.8 }, ocean: false }, aral),
+                Object.assign({ tag: "marsh of lake chad", place: { lat: 13.8, lon: 13.6 }, ocean: false }, chad),
+                Object.assign({ tag: "rann of kutch", place: { lat: 24.1, lon: 70.8 }, ocean: false }, kutch),
+                Object.assign({ tag: "ice off north greenland", place: { lat: 82.5, lon: -47.65 }, ocean: false }, greenland),
+                Object.assign({ tag: "ice on the lena delta", place: { lat: 72.33, lon: 126.74 }, ocean: false }, lena),
+                Object.assign({ tag: "niue", place: { lat: -19.07, lon: -169.89 }, ocean: false, remains: 0.7 }, niue),
+                Object.assign({ tag: "aral sea", place: { lat: 44.9, lon: 59.7 }, ocean: true }, aral),
+                Object.assign({ tag: "south of lake chad", place: { lat: 13.1, lon: 14.4 }, ocean: true }, chad),
+                Object.assign({ tag: "sea off kutch", place: { lat: 22.9, lon: 68.2 }, ocean: true }, kutch),
+                Object.assign({ tag: "sea off north greenland", place: { lat: 83.4, lon: -48 }, ocean: true }, greenland),
+                Object.assign({ tag: "river water off the lena delta", place: { lat: 72.9, lon: 130.8 }, ocean: true }, lena),
+                Object.assign({ tag: "sea by niue", place: { lat: -19.6, lon: -169.3 }, ocean: true }, niue)
             ];
         }
 
@@ -1020,7 +1039,10 @@ Item {
                     + ", all ocean " + JSON.stringify(all));
                 verify(channelDifference(all, none) >= 40, label + ": the glint does not reach the place");
                 const expected = data.ocean ? all : none;
-                verify(channelDifference(shipped, expected) <= 2, label + (data.ocean ? ": no glint on the sea: " : ": glint on land: ")
+                // An island that fills only a part of its texel of the mask keeps some of the glint: `remains`
+                // is the share of its pixel's brightening that may stay.
+                const allowed = 2 + (data.remains || 0) * channelDifference(all, none);
+                verify(channelDifference(shipped, expected) <= allowed, label + (data.ocean ? ": no glint on the sea: " : ": glint on land: ")
                     + JSON.stringify(shipped) + " vs " + JSON.stringify(expected));
             }
         }

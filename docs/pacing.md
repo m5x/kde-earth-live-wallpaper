@@ -131,10 +131,14 @@ orbit it flies (`null` while there is none). Its `sunGranulation` input, set by
 
 `now() = simStart + (Date.now() − realStart) · timeScale`, in ms since the Unix epoch. The clock
 starts at `clockStart` (or the real time) when the scheduler starts and whenever `clockStart`
-changes. A `timeScale` change re-bases it (`simStart = now()`, `realStart = Date.now()`), so the
-shown time continues without a jump. After either re-basing the scheduler emits `clockRebased()`;
-the cloud layer re-evaluates its live-cloud schedule on it. `RedrawScheduler.qml` is the only file in
-the package that reads the clock; the cloud layer takes its time from `now()`.
+changes. A `timeScale` change re-bases it (`simStart` becomes the instant the clock shows, `realStart`
+the real one), so the shown time continues without a jump. A start and a re-basing take both instants
+from one read of the system clock, so none of them loses time: with `clockStart` NaN and a `timeScale`
+that has been 1 since the start, `now()` is exactly `Date.now()`. After a time at another scale the
+clock keeps the offset it gained; setting `timeScale` back to 1 does not return it to the system
+clock. After either re-basing the scheduler emits `clockRebased()`; the cloud layer re-evaluates its
+live-cloud schedule on it. `RedrawScheduler.qml` is the only file in the package that reads the clock;
+the cloud layer takes its time from `now()`.
 
 ## Motion modes
 
@@ -947,6 +951,9 @@ In `aboutToUpdate`, before anything is read for the picture, `EarthView` sets wh
 it latches the body, commits the ISS's elements and chooses the orbit an [ISS view](camera.md#the-iss-views)
 flies. The update therefore shows the orbit it has committed.
 
+The real instant of an update, at which a flight starts and from which its progress and the next update of a
+[boost](#boost) are counted, is the read of the system clock that gives `t`.
+
 **Waiting.** An update that finds `issView` set and `issViewOrbit` still `null` ends after `aboutToUpdate`: it
 cancels a flight and a boost, stops the single-shot timer and keeps a pending cut, but writes no output, requests no
 frame and is not counted. The picture before it stays, and before the first update the view is black. The next
@@ -1425,6 +1432,11 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   time; the clamps, the time scale (also negative) and a frozen clock; in `orbit` and `sun` the
   camera's motion enters the speed, which is never below the axis point's computed in the test with
   the same two cameras; invalid inputs throw; no clock read.
+- `tests/qml/tst_clock.qml` (gate step (g)): the scheduler's [clock](#clock) against reads of the system
+  clock around it, without a tolerance. After 100 000 changes of `timeScale` at an effective scale of 1 the
+  clock is the system clock, and a clock set by `clockStart` has advanced by exactly the real time;
+  `clockRebased()` came once per change. After each of 100 000 returns of `clockStart` to NaN the clock is
+  the system clock. Each of 40 000 updates that start a flight shows the instant at which the flight starts.
 - `tests/pacing/tst_pacing.qml` (run by `tools/pacing-test.sh` on Xvfb with Mesa llvmpipe in a
   192×108 window, every view with the cloud mode `off`, the night sky off and the `solarEclipse`
   input off, so that the cases at the real clock count the globe alone also during an eclipse) counts frames the

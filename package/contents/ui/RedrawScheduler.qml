@@ -239,10 +239,19 @@ Item {
 
     // --- Clock ----------------------------------------------------------------------------
 
-    // The current instant of the scheduler's clock, ms since the Unix epoch. The only clock
-    // read of the package (Date.now()).
+    // The clock is a pair of instants, simStart and realStart, and the time scale. This file is the
+    // only one of the package that reads the system clock (Date.now()). Wherever an instant of the
+    // clock goes with a real one, both come from one read: two reads can lie a millisecond apart,
+    // and the clock would keep that difference.
+
+    // The current instant of the scheduler's clock, ms since the Unix epoch.
     function now() {
-        return priv.simStart + (Date.now() - priv.realStart) * priv.timeScale;
+        return root.clockAt(Date.now());
+    }
+
+    // The instant the clock shows at the real instant realMs (a value of Date.now()).
+    function clockAt(realMs) {
+        return priv.simStart + (realMs - priv.realStart) * priv.timeScale;
     }
 
     // The inputs made safe for the camera and pacing maths (config.mjs): non-finite values
@@ -266,8 +275,9 @@ Item {
     }
 
     function resetClock() {
-        priv.simStart = isFinite(root.clockStart) ? root.clockStart : Date.now();
-        priv.realStart = Date.now();
+        const realNow = Date.now();
+        priv.simStart = isFinite(root.clockStart) ? root.clockStart : realNow;
+        priv.realStart = realNow;
     }
 
     // --- Updates --------------------------------------------------------------------------
@@ -515,8 +525,8 @@ Item {
     function update(lateMs) {
         if (!priv.started || root.paused)
             return;
-        const t = root.now();
         const realNow = Date.now();
+        const t = root.clockAt(realNow);
         root.aboutToUpdate(t);
         if (root.issView !== "" && root.issViewOrbit === null) {
             root.cancelFlight();
@@ -596,9 +606,10 @@ Item {
     // yet (Qt arms a coarse system timer from 2000 ms, which may fire early), it re-arms for the
     // remainder without an update; otherwise it updates.
     function timerFired() {
-        const lateMs = Date.now() - priv.dueReal;
+        const realNow = Date.now();
+        const lateMs = realNow - priv.dueReal;
         if (isFinite(priv.minuteDueMs) && root.minuteTicks && priv.timeScale > 0) {
-            const remainingMs = priv.minuteDueMs - root.now();
+            const remainingMs = priv.minuteDueMs - root.clockAt(realNow);
             if (remainingMs > 0) {
                 root.armTimer(Math.ceil(remainingMs / priv.timeScale) + 1);
                 return;
@@ -691,8 +702,9 @@ Item {
         if (!priv.started)
             return;
         // Re-base so that the clock continues from the current instant.
-        priv.simStart = root.now();
-        priv.realStart = Date.now();
+        const realNow = Date.now();
+        priv.simStart = root.clockAt(realNow);
+        priv.realStart = realNow;
         priv.timeScale = isFinite(root.timeScale) ? root.timeScale : 1;
         root.clockRebased();
         root.boost(0);

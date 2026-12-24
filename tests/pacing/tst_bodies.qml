@@ -11,15 +11,16 @@
 //   source; never an old and a new map source at once;
 // - nothing while paused: a body change draws and loads nothing until the resume;
 // - the rate of a rotating body in "sun" (Jupiter, in both 4K orientations) and of Mars in "fixed"
-//   follows the one-pixel rule with the body's rotation and sub-solar rate; the Earth's is as before;
+//   follows the one-pixel rule with the body's rotation and sub-solar rate; the Earth's is as before.
+//   The rates here and below are checked on the updates the rule makes in 2 s (20 at 100 ms), however
+//   long they take (followUpdates, checkRate);
 // - the Earth-only parts off: no night-sky Moon and planets, no eclipse term;
 // - the band term (bandAnimation): for Jupiter and Saturn in Whole Earth and Close-up, both 4K
 //   orientations, the interval is the shorter of the band term and the body rule (pacing.mjs
 //   bandIntervalMs, no floor); off for Jupiter without the switch and for Mars, the Moon and Uranus
 //   with it; nothing while paused; a toggle while running changes the interval at the next update
 //   and off leaves every flow uniform at rest;
-// - the rate of "As seen from the Earth" (fromEarth) for Jupiter and the Moon follows its rule, checked
-//   on 20 updates however long they take (followUpdates).
+// - the rate of "As seen from the Earth" (fromEarth) for Jupiter and the Moon follows its rule.
 // The clock stands still unless a case runs it; the night sky, the clouds and the eclipse are off
 // unless a case turns them on.
 import QtQuick
@@ -42,11 +43,11 @@ Item {
         when: windowShown
 
         readonly property real t0: Date.UTC(2026, 0, 15, 12, 0, 0)
-        // Real observation period and target interval of the rate cases, milliseconds; the band of
-        // their frame counts as in tests/pacing/tst_pacing.qml.
+        // The rate cases: the time warp makes the interval targetInterval real ms, and they follow the
+        // updates the rule makes in period real ms. bandHigh: how far the updates may exceed the rule's
+        // rate over the time that passed (checkRate).
         readonly property int period: 2000
         readonly property real targetInterval: 100
-        readonly property real bandLow: 0.2
         readonly property real bandHigh: 0.1
 
         // Frames swapped, counted by a Connections connected before any view's.
@@ -176,15 +177,35 @@ Item {
                 elapsedMs: Date.now() - start };
         }
 
+        // Checks a run of followUpdates against the rule: ruleAt(t) is the interval, real ms, of an update
+        // that shows the instant t. Every update armed the timer with the rule's interval at its own
+        // instant, whole ms rounded up and shortened by its lateness (by at most half), requested one
+        // frame and has it, within 2: one may be in flight at each end of the run. No more updates came
+        // than the rule allows in the time that passed. A late machine makes them fewer, never more.
+        function checkRate(run, label, ruleAt) {
+            run.records.forEach((u, i) => {
+                const at = label + ": update " + (i + 1) + ": ", rule = ruleAt(u.armedAt);
+                verify(Math.abs(u.intervalMs - rule) < 1e-6 * rule, at + "interval " + u.intervalMs + ", rule " + rule);
+                verify(u.waitMs <= Math.ceil(u.intervalMs) && u.waitMs >= Math.floor(u.intervalMs / 2),
+                    at + "timer armed with " + u.waitMs + ", interval " + u.intervalMs);
+            });
+            compare(run.updates, run.records.length, label + ": every update requests one frame");
+            const most = run.elapsedMs / Math.min(...run.records.map(u => u.intervalMs)) * (1 + bandHigh) + 1;
+            verify(run.updates <= most, label + ": " + run.updates + " updates in " + run.elapsedMs + " ms, at most " + most.toFixed(1));
+            verify(Math.abs(run.frames - run.updates) <= 2, label + ": " + run.frames + " frames, " + run.updates + " updates");
+        }
+
+        function runText(run) {
+            const waits = run.records.map(u => u.waitMs);
+            return run.updates + " updates and " + run.frames + " frames in " + run.elapsedMs + " ms, armed waits " + Math.min(...waits)
+                + " to " + Math.max(...waits) + " ms";
+        }
+
         readonly property var earthImages: ["dayMapImage", "nightMapImage", "normalSpecularImage", "cloudMapImageA", "cloudMapImageB"]
         readonly property var bodyImages: ["bodyMapImage", "ringMapImage"]
 
         function held(r, names) {
             return names.filter(name => findChild(r.view, name).source.toString() !== "");
-        }
-
-        function inBand(count, expected) {
-            return count >= expected * (1 - bandLow) - 1 && count <= expected * (1 + bandHigh) + 1;
         }
 
         // --- The switch -------------------------------------------------------------------
@@ -364,8 +385,7 @@ Item {
             ];
         }
 
-        // The time warp makes the computed interval about 100 ms; the frame count over 2 s lies in the
-        // band of tests/pacing/tst_pacing.qml.
+        // The time warp makes the computed interval about 100 ms; 20 updates follow the rule (checkRate).
         function test_rate(data) {
             const zoom = Camera.VIEWS.wholeEarth.zoom * BodyLook.fit(data.body);
             const rule = (timeScale, extra) => Pacing.redrawIntervalMs(Object.assign({
@@ -386,14 +406,9 @@ Item {
             if (data.body === "earth")
                 compare(rule(timeScale, {}), Pacing.redrawIntervalMs({ motion: "sun", speed: Pacing.DEFAULT_ORBIT_SPEED, zoom: zoom, pitch: 0,
                     pixelWidth: data.w, pixelHeight: data.h, maxFps: 30, maxIntervalMs: 60000, timeScale: timeScale }));
-            frameSpy.target = r.window;
-            frameSpy.clear();
-            wait(period);
-            const count = frameSpy.count;
-            const expectedCount = period / targetInterval;
-            console.log("bodies: rate " + data.tag + ": " + count + " frames in " + period + " ms, expected " + expectedCount
-                + " (time scale " + timeScale.toFixed(1) + ")");
-            verify(inBand(count, expectedCount), data.tag + ": " + count + " frames, expected " + expectedCount);
+            const run = followUpdates(r, period / targetInterval);
+            console.log("bodies: rate " + data.tag + ": " + runText(run) + " (time scale " + timeScale.toFixed(1) + ")");
+            checkRate(run, data.tag, t => rule(timeScale, data.body === "earth" ? {} : { body: data.body, timeMs: t }));
         }
 
         // --- The band term -------------------------------------------------------------------
@@ -432,7 +447,9 @@ Item {
         }
 
         // The time warp makes the band term about 100 ms (scaleBody's, in that view); the interval is
-        // the shorter of the band term and the body rule, and the frame count over 2 s follows it.
+        // the shorter of the band term and the body rule, and the updates the rule makes in 2 s follow it
+        // (checkRate). Where it makes none, the timer is armed with it and no more frames are drawn in 2 s than
+        // it allows; a late machine cannot make them more.
         function test_bandTerm(data) {
             const timeScale = bandRule(data.scaleBody, data.view, data.w, data.h, 1, true) / targetInterval;
             const r = create(Object.assign({ body: data.body, motion: "fixed", view: data.view, bandAnimation: data.bands,
@@ -449,19 +466,32 @@ Item {
                 verify(Math.abs(band - targetInterval) < 1e-6 * targetInterval, "the band term is 100 ms: " + band);
             verify(Math.abs(r.scheduler.intervalMs - expected) < 1e-6 * expected, "interval " + r.scheduler.intervalMs + ", rule " + expected);
             compare(findChild(r.view, "bodyEffect").flowAmt, termOn ? BodyLook.BODY_LOOK[data.body].flow.amount : 0);
-            frameSpy.target = r.window;
-            frameSpy.clear();
-            wait(period);
-            const count = frameSpy.count;
-            const expectedCount = period / expected;
-            console.log("bodies: band term " + data.tag + ": " + count + " frames in " + period + " ms, expected "
-                + expectedCount.toFixed(1) + " (interval " + expected.toFixed(1) + " ms, band " + band.toFixed(1) + " ms, body "
-                + body.toFixed(1) + " ms, time scale " + timeScale.toFixed(2) + ")");
-            verify(inBand(count, expectedCount), data.tag + ": " + count + " frames, expected " + expectedCount);
+            const terms = " (interval " + expected.toFixed(1) + " ms, band " + band.toFixed(1) + " ms, body " + body.toFixed(1)
+                + " ms, time scale " + timeScale.toFixed(2) + ")";
+            // The band term's 100 ms are not exact in floating point: 20 updates, not 19.
+            const count = Math.floor(period / expected + 1e-6);
+            if (count > 0) {
+                const run = followUpdates(r, count);
+                console.log("bodies: band term " + data.tag + ": " + runText(run) + terms);
+                checkRate(run, data.tag, at => Math.min(band, bodyRule(data.body, "fixed", data.view, data.w, data.h, timeScale, at)));
+                // Of one or two updates (Uranus, the term off) the last one's frame may still be in flight.
+                tryVerify(() => frameSpy.count >= 1, 30000, data.tag + ": the updates are drawn");
+            } else {
+                const waitMs = r.scheduler.timerIntervalMs;
+                verify(r.scheduler.timerRunning && waitMs <= Math.ceil(expected) && waitMs >= Math.floor(expected / 2),
+                    "timer armed with " + waitMs + ", rule " + expected);
+                frameSpy.target = r.window;
+                frameSpy.clear();
+                wait(period);
+                const most = period / expected * (1 + bandHigh) + 1;
+                console.log("bodies: band term " + data.tag + ": " + frameSpy.count + " frames in " + period + " ms, at most "
+                    + most.toFixed(1) + ", armed wait " + waitMs + " ms" + terms);
+                verify(frameSpy.count <= most, data.tag + ": " + frameSpy.count + " frames, at most " + most);
+            }
         }
 
-        // Jupiter with the band term at 100 ms: paused, no update and no frame; resumed, frames at the
-        // band rate again.
+        // Jupiter with the band term at 100 ms: paused, no update and no frame; resumed, updates at
+        // the band rate again (checkRate).
         function test_bandPaused() {
             const timeScale = bandRule("jupiter", "closeUp", 3840, 2160, 1, true) / targetInterval;
             const r = create(Object.assign({ body: "jupiter", view: "closeUp", bandAnimation: true, timeScale: timeScale,
@@ -482,11 +512,10 @@ Item {
             r.view.pauseRequested = false;
             tryVerify(() => r.scheduler.updateCount > updates, 2000, "the resume updates");
             drainFrames(r.window);
-            framesSeen = 0;
-            wait(period);
-            const expectedCount = period / targetInterval;
-            console.log("bodies: bands after the resume: " + framesSeen + " frames in " + period + " ms, expected " + expectedCount);
-            verify(inBand(framesSeen, expectedCount), framesSeen + " frames, expected " + expectedCount);
+            const run = followUpdates(r, period / targetInterval);
+            console.log("bodies: bands after the resume: " + runText(run));
+            checkRate(run, "after the resume", at => Math.min(bandRule("jupiter", "closeUp", 3840, 2160, timeScale, true),
+                bodyRule("jupiter", "fixed", "closeUp", 3840, 2160, timeScale, at)));
             frameWatch.target = null;
         }
 

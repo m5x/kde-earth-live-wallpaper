@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Headless pacing tests of the night sky's term in the redraw interval (the assembled EarthView,
 // build/package, see tools/build.sh) under Mesa llvmpipe on Xvfb (tools/pacing-test.sh). Frames
-// are counted with a SignalSpy on the window's frameSwapped, as in tests/pacing/tst_pacing.qml:
-// pixelWidth and pixelHeight simulate the screen and the time warp makes each computed interval
-// 100 ms, counted over 2000 ms. At Prague Castle:
+// are counted with a SignalSpy on the window's frameSwapped. In the rate cases pixelWidth and
+// pixelHeight simulate the screen, the time warp makes the computed interval 100 ms, and the view is
+// followed for 20 scheduler updates, however long they take (followUpdates), each checked against the
+// rule (checkRate). At Prague Castle:
 // - the interval per motion mode and view with the night sky on in deep night, against
 //   pacing.mjs redrawIntervalWithSkyMs, and which term binds;
 // - no extra updates while the view is not dark, nor with the night sky off;
@@ -31,13 +32,12 @@ Item {
         name: "SkyPacing"
         when: windowShown
 
-        // Real observation period of the frame-count cases, milliseconds.
+        // Real observation period of the zero-frame windows, milliseconds; the rate cases follow the
+        // updates the rule makes in it.
         readonly property int period: 2000
-        // Target real interval of the frame-count cases, milliseconds.
+        // Target real interval of the rate cases, milliseconds.
         readonly property real targetInterval: 100
-        // Band of the frame counts: measured within [expected · (1 − low) − 1,
-        // expected · (1 + high) + 1].
-        readonly property real bandLow: 0.2
+        // How far the updates may exceed the rule's rate over the time that passed (checkRate).
         readonly property real bandHigh: 0.1
         // Prague Castle, a deep-night instant and a day instant there.
         readonly property var place: ({ lat: 50.09, lon: 14.40 })
@@ -115,6 +115,24 @@ Item {
             window.frameSwapped.disconnect(onSwap);
         }
 
+        // Pauses the view and waits until no frame of the time before the pause is in flight; returns the
+        // drains, for the log. The frame of the last update before the pause is still to be drawn, and on a
+        // loaded host it can take longer than any fixed wait, so the frames requested so far are drained. The
+        // pause also has a frame of its own with nothing changed in it: the redraw timer's stop makes Qt start
+        // and stop its animation driver, and the render loop draws the window for that. When the last
+        // update's frame is still to be drawn at the pause, the first drain ends with that one and the
+        // pause's own comes after it. The second drain, requested at least 50 ms (tryVerify's step) after the
+        // pause, waits for it.
+        function pauseAndDrain(r) {
+            r.view.pauseRequested = true;
+            verify(r.view.paused);
+            frameSpy.clear();
+            const drainStart = Date.now();
+            drainFrames(r.view.Window.window);
+            drainFrames(r.view.Window.window);
+            return frameSpy.count + " frames in " + (Date.now() - drainStart) + " ms after the pause";
+        }
+
         // Waits until no frame has been swapped for quietMs.
         function settle(quietMs) {
             for (let i = 0; i < 50; ++i) {
@@ -132,8 +150,56 @@ Item {
             return frameSpy.count;
         }
 
-        function inBand(count, expected) {
-            return count >= expected * (1 - bandLow) - 1 && count <= expected * (1 + bandHigh) + 1;
+        // Follows a running view, drained before, for count scheduler updates, however long they take: a
+        // machine too busy to run the GUI thread in time makes them late, and a count over a fixed real
+        // time would measure the machine. Returns the updates recorded (in each one's frameRequested: the
+        // instant of the update before it and the interval and wait that one armed) and, over the whole
+        // window, the updates and frames counted and the real time that passed.
+        function followUpdates(r, count) {
+            const records = [];
+            const updates = r.scheduler.updateCount;
+            let armedAt = r.scheduler.timeMs;
+            const onUpdate = () => {
+                records.push({ armedAt: armedAt, intervalMs: r.scheduler.intervalMs, waitMs: r.scheduler.timerIntervalMs });
+                armedAt = r.scheduler.timeMs;
+            };
+            r.scheduler.frameRequested.connect(onUpdate);
+            frameSpy.clear();
+            const start = Date.now();
+            tryVerify(() => records.length >= count, 30000, "the view did not make " + count + " updates");
+            r.scheduler.frameRequested.disconnect(onUpdate);
+            return { records: records, updates: r.scheduler.updateCount - updates, frames: frameSpy.count,
+                elapsedMs: Date.now() - start };
+        }
+
+        // Checks a run of followUpdates against the rule: ruleAt(t) is the interval, real ms, of an update
+        // that shows the instant t, within 1e-6 ms. Every update armed the timer with the rule's
+        // interval at its own instant, whole ms rounded up and shortened by its lateness (by at most half),
+        // requested one frame and has it, within 2: one may be in flight at each end of the run. No more
+        // updates came than the rule allows in the time that passed. A late machine makes them fewer, never
+        // more.
+        function checkRate(run, label, ruleAt) {
+            run.records.forEach((u, i) => {
+                const at = label + ": update " + (i + 1) + ": ", rule = ruleAt(u.armedAt);
+                verify(Math.abs(u.intervalMs - rule) < 1e-6, at + "interval " + u.intervalMs + ", rule " + rule);
+                verify(u.waitMs <= Math.ceil(u.intervalMs) && u.waitMs >= Math.floor(u.intervalMs / 2),
+                    at + "timer armed with " + u.waitMs + ", interval " + u.intervalMs);
+            });
+            compare(run.updates, run.records.length, label + ": every update requests one frame");
+            const most = run.elapsedMs / Math.min(...run.records.map(u => u.intervalMs)) * (1 + bandHigh) + 1;
+            verify(run.updates <= most, label + ": " + run.updates + " updates in " + run.elapsedMs + " ms, at most " + most.toFixed(1));
+            verify(Math.abs(run.frames - run.updates) <= 2, label + ": " + run.frames + " frames, " + run.updates + " updates");
+        }
+
+        function runText(run) {
+            const waits = run.records.map(u => u.waitMs);
+            return run.updates + " updates and " + run.frames + " frames in " + run.elapsedMs + " ms, armed waits " + Math.min(...waits)
+                + " to " + Math.max(...waits) + " ms";
+        }
+
+        // The updates of a run per simulated minute, for the log.
+        function runFpm(run, timeScale) {
+            return (run.updates / (run.elapsedMs * timeScale / 60000)).toFixed(3);
         }
 
         function wrap180(a) {
@@ -147,6 +213,9 @@ Item {
             return Object.assign({ lat: place.lat, lon: lon }, Camera.VIEWS[viewId]);
         }
 
+        // The rule's intervals at the instant t. In "orbit" the dark test and the camera are the first
+        // update's: the place stays in deep night, or in day, and the interval does not depend on the
+        // longitude.
         function intervals(viewId, motion, res, t, timeScale, limits) {
             const camera = targetCamera(viewId, motion, t);
             const dark = Sky.exposureAt(camera.lat, camera.lon, t).dark;
@@ -206,15 +275,12 @@ Item {
                 pixelWidth: data.res.w, pixelHeight: data.res.h, nightSky: true });
             const drained = waitShown(r);
             verify(Math.abs(r.scheduler.intervalMs - targetInterval) < 1e-6, "scheduler interval " + r.scheduler.intervalMs);
-            const count = countFrames(period);
-            const expected = period / targetInterval;
-            const measuredFpm = count / (period * timeScale / 60000);
+            const run = followUpdates(r, period / targetInterval);
             console.log("skypacing " + data.tag + ": " + (raw.globe > raw.withSky ? "sky" : "globe") + " term binds; computed "
                 + Pacing.framesPerMinute(raw.withSky).toFixed(3) + " fpm (globe alone "
-                + Pacing.framesPerMinute(raw.globe).toFixed(3) + "), measured " + measuredFpm.toFixed(3) + " fpm ("
-                + count + " frames in " + period + " ms at time warp " + timeScale.toFixed(3) + ", expected " + expected.toFixed(1)
-                + "); drained " + drained);
-            verify(inBand(count, expected), count + " frames, expected " + expected.toFixed(1));
+                + Pacing.framesPerMinute(raw.globe).toFixed(3) + "), measured " + runFpm(run, timeScale) + " fpm ("
+                + runText(run) + " at time warp " + timeScale.toFixed(3) + "); drained " + drained);
+            checkRate(run, data.tag, t => intervals(data.viewId, data.motion, data.res, t, timeScale, false).withSky);
         }
 
         // --- No extra updates while not dark, nor with the night sky off -----------------
@@ -241,11 +307,10 @@ Item {
                 verify(findChild(r.view, "nightSky").ready, "the stars are drawn");
             else
                 compare(findChild(r.view, "nightSky"), null, "no night-sky item with the night sky off");
-            const count = countFrames(period);
-            const expected = period / globe;
+            const run = followUpdates(r, period / targetInterval);
             console.log("skypacing " + data.tag + ": dark " + raw.dark.toFixed(3) + "; interval " + r.scheduler.intervalMs.toFixed(3)
-                + " ms, " + count + " frames in " + period + " ms (expected " + expected.toFixed(1) + "); drained " + drained);
-            verify(inBand(count, expected), count + " frames, expected " + expected.toFixed(1));
+                + " ms, " + runText(run) + "; drained " + drained);
+            checkRate(run, data.tag, t => intervals("wholeEarth", data.motion, landscape4k, t, timeScale, false).globe);
         }
 
         // --- Switching the night sky on --------------------------------------------------
@@ -277,18 +342,11 @@ Item {
             const r = create({ view: "wholeEarth", motion: "orbit", timeScale: timeScale, clockStart: darkTime,
                 pixelWidth: landscape4k.w, pixelHeight: landscape4k.h, nightSky: true });
             const drained = waitShown(r);
-            verify(countFrames(900) >= 2, "the orbit draws before the pause");
+            verify(Math.abs(r.scheduler.intervalMs - 300) < 1e-6, "the night sky's interval: " + r.scheduler.intervalMs);
+            followUpdates(r, 2);
+            tryVerify(() => frameSpy.count >= 2, 30000, "the orbit draws before the pause");
 
-            r.view.pauseRequested = true;
-            verify(r.view.paused);
-            // The frame of the last update before the pause is still to be drawn, and on a loaded
-            // host it can take longer than any fixed wait: the zero-frame window starts once every
-            // frame requested so far has been swapped.
-            frameSpy.clear();
-            const drainStart = Date.now();
-            drainFrames(r.view.Window.window);
-            console.log("skypacing: paused with the night sky: drained " + drained + " when shown, "
-                + frameSpy.count + " frames in " + (Date.now() - drainStart) + " ms after the pause");
+            console.log("skypacing: paused with the night sky: drained " + drained + " when shown, " + pauseAndDrain(r));
             const updates = r.scheduler.updateCount;
             compare(countFrames(period), 0, "frames while paused");
             compare(r.scheduler.updateCount, updates, "updates while paused");

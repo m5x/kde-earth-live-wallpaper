@@ -34,8 +34,10 @@ Item {
         readonly property real bandLow: 0.8
         readonly property real bandHigh: 1.15
 
-        // Cameras written by the scheduler, one per update (while sampling).
+        // Cameras written by the scheduler, one per update (while sampling), and for each the real time of
+        // the sample and the start of the flight in progress (real ms).
         property var samples: []
+        property var sampleTimes: []
 
         SignalSpy {
             id: frameSpy
@@ -47,6 +49,7 @@ Item {
             target: null
             function onFrameRequested() {
                 testCase.samples.push(sampler.target.camera);
+                testCase.sampleTimes.push({ at: Date.now(), flightStart: sampler.target.flightStartReal });
             }
         }
 
@@ -209,34 +212,47 @@ Item {
             compare(samples[samples.length - 1].lon, -170);
         }
 
+        // The second flight starts from the camera the last update of the first one showed, and every later
+        // update shows a camera of that flight's path (flight.mjs), for an instant between the sample before it
+        // and its own: the update reads the clock between the two. A late update makes a longer step, as far
+        // as the flight goes in that time and no further.
         function test_retargetMidFlight() {
             const r = create({ lat: 0, lon: 0 });
             waitShown(r);
             settle(200);
             samples = [];
+            sampleTimes = [];
             sampler.target = r.scheduler;
             r.view.lon = 180;
             tryVerify(() => r.view.flying, 1000);
             wait(1000);
-            const firstCount = samples.length;
+            const first = r.scheduler.flightStartReal;
             r.view.lat = 30;
             r.view.lon = -90;
-            wait(50);
-            verify(r.view.flying);
+            tryVerify(() => r.scheduler.flightStartReal !== first, 30000, "the second flight starts");
             tryVerify(() => !r.view.flying, 10000, "the second flight settles");
             sampler.target = null;
-            let firstMax = 0, secondMax = 0;
-            for (let i = 1; i < samples.length; ++i) {
-                const step = Math.abs(wrap180(samples[i].lon - samples[i - 1].lon));
-                if (i < firstCount)
-                    firstMax = Math.max(firstMax, step);
-                else
-                    secondMax = Math.max(secondMax, step);
+
+            const from = sampleTimes.findIndex(t => t.flightStart !== first), start = sampleTimes[from].flightStart;
+            verify(from > 1, "the first flight moved the camera");
+            verify(Math.abs(wrap180(samples[from - 1].lon - 180)) > 1, "retargeted before its end");
+            const target = r.scheduler.targetCamera, offsets = Flight.flightOffsets(samples[from - 1], target);
+            const settleSec = Flight.settleSeconds(offsets);
+            // How far the camera is from the target: latitude and longitude, degrees.
+            const left = camera => [Math.abs(camera.lat - target.lat), Math.abs(wrap180(camera.lon - target.lon))];
+            const leftAt = real => left(Flight.flightCamera(target, offsets, (real - start) / 1000, settleSec));
+            let longest = 0;
+            for (let i = from; i < samples.length; ++i) {
+                const now = left(samples[i]), most = leftAt(i === from ? start : sampleTimes[i - 1].at), least = leftAt(sampleTimes[i].at);
+                longest = Math.max(longest, Math.abs(wrap180(samples[i].lon - samples[i - 1].lon)));
+                for (const k of [0, 1])
+                    verify(now[k] <= most[k] + 1e-9 && now[k] >= least[k] - 1e-9, "update " + (i - from + 1) + " after the retarget: "
+                        + now[k] + "° of " + (k === 0 ? "latitude" : "longitude") + " to the target, not within " + least[k] + "° to " + most[k] + "°");
             }
-            console.log("flight retarget: largest longitude step per update " + firstMax.toFixed(2) + "° before, "
-                + secondMax.toFixed(2) + "° after the retarget");
-            verify(firstMax > 0);
-            verify(secondMax < firstMax, "the retarget jumped: " + secondMax + "° ≥ " + firstMax + "°");
+            const jump = Math.abs(wrap180(samples[from].lon - samples[from - 1].lon));
+            console.log("flight retarget: " + (samples.length - from) + " updates after the retarget, longitude step " + jump.toFixed(6)
+                + "° at it and at most " + longest.toFixed(2) + "° after it");
+            verify(jump < 1e-9, "the retarget jumped by " + jump + "°");
             const last = samples[samples.length - 1];
             compare(last.lat, 30);
             compare(last.lon, -90);

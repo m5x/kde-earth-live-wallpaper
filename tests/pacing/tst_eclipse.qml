@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Headless pacing tests of the solar eclipse's term in the assembled EarthView (build/package)
-// under Mesa llvmpipe on Xvfb (tools/pacing-test.sh), measured as tests/pacing/tst_pacing.qml
-// measures: a 192×108 window, pixelWidth and pixelHeight simulating 3840×2160 and 2160×3840, a
-// time warp that makes the computed interval 100 ms, frames counted over 2000 ms after the pending
-// frames are drained, the band [0.8 · e − 1, 1.1 · e + 1]. The clock starts at NASA's instant of
+// under Mesa llvmpipe on Xvfb (tools/pacing-test.sh): a 192×108 window, pixelWidth and
+// pixelHeight simulating 3840×2160 and 2160×3840, and a time warp that makes the computed interval
+// 100 ms. After the pending frames are drained the view is followed for 20 scheduler updates, however
+// long they take (followUpdates), and each is checked against the rule (checkRate). The clock starts at NASA's instant of
 // greatest eclipse of 2024-04-08 (18:17:18.3 UT, tests/node/fixtures/solar-eclipses.json) with the
 // camera over the greatest-eclipse point (25°17.2′ N, 104°08.3′ W):
 // - every built-in view in "fixed" at both sizes, and Whole Earth in "orbit" and "sun" at
 //   3840×2160: the scheduler's interval is the shorter of the globe's (pacing.mjs
-//   redrawIntervalMs) and the eclipse's (pacing.mjs eclipseIntervalMs), both computed here for the
-//   update's instant, and the frame count lies in the band;
+//   redrawIntervalMs) and the eclipse's (pacing.mjs eclipseIntervalMs), both computed here for each
+//   update's instant;
 // - today's rate: before the eclipse on the same day, and at the eclipse with the solarEclipse
 //   input off, the interval is the globe's;
 // - the shadow out of frame (the camera over its antipode): the globe's interval;
@@ -42,11 +42,11 @@ Item {
         name: "EclipsePacing"
         when: windowShown
 
-        // Real observation period of the frame counts, milliseconds.
+        // The rate cases: the time warp makes the interval targetInterval real ms, and they follow the
+        // updates the rule makes in period real ms (also the length of the paused window). bandHigh: how
+        // far the updates may exceed the rule's rate over the time that passed (checkRate).
         readonly property int period: 2000
-        // Target real interval of the frame counts, milliseconds.
         readonly property real targetInterval: 100
-        readonly property real bandLow: 0.2
         readonly property real bandHigh: 0.1
 
         // NASA's greatest eclipse of 2024-04-08.
@@ -108,8 +108,51 @@ Item {
             return frameSpy.count;
         }
 
-        function inBand(count, expected) {
-            return count >= expected * (1 - bandLow) - 1 && count <= expected * (1 + bandHigh) + 1;
+        // Follows a running view, drained before, for count scheduler updates, however long they take: a
+        // machine too busy to run the GUI thread in time makes them late, and a count over a fixed real
+        // time would measure the machine. Returns the updates recorded (in each one's frameRequested: the
+        // instant of the update before it and the interval and wait that one armed) and, over the whole
+        // window, the updates and frames counted and the real time that passed.
+        function followUpdates(r, count) {
+            const records = [];
+            const updates = r.scheduler.updateCount;
+            let armedAt = r.scheduler.timeMs;
+            const onUpdate = () => {
+                records.push({ armedAt: armedAt, intervalMs: r.scheduler.intervalMs, waitMs: r.scheduler.timerIntervalMs });
+                armedAt = r.scheduler.timeMs;
+            };
+            r.scheduler.frameRequested.connect(onUpdate);
+            frameSpy.clear();
+            const start = Date.now();
+            tryVerify(() => records.length >= count, 30000, "the view did not make " + count + " updates");
+            r.scheduler.frameRequested.disconnect(onUpdate);
+            return { records: records, updates: r.scheduler.updateCount - updates, frames: frameSpy.count,
+                elapsedMs: Date.now() - start };
+        }
+
+        // Checks a run of followUpdates against the rule: ruleAt(t) is the interval, real ms, of an update
+        // that shows the instant t, within a relative 1e-6. Every update armed the timer with the rule's
+        // interval at its own instant, whole ms rounded up and shortened by its lateness (by at most half),
+        // requested one frame and has it, within 2: one may be in flight at each end of the run. No more
+        // updates came than the rule allows in the time that passed. A late machine makes them fewer, never
+        // more.
+        function checkRate(run, label, ruleAt) {
+            run.records.forEach((u, i) => {
+                const at = label + ": update " + (i + 1) + ": ", rule = ruleAt(u.armedAt);
+                verify(Math.abs(u.intervalMs - rule) <= 1e-6 * rule, at + "interval " + u.intervalMs + ", rule " + rule);
+                verify(u.waitMs <= Math.ceil(u.intervalMs) && u.waitMs >= Math.floor(u.intervalMs / 2),
+                    at + "timer armed with " + u.waitMs + ", interval " + u.intervalMs);
+            });
+            compare(run.updates, run.records.length, label + ": every update requests one frame");
+            const most = run.elapsedMs / Math.min(...run.records.map(u => u.intervalMs)) * (1 + bandHigh) + 1;
+            verify(run.updates <= most, label + ": " + run.updates + " updates in " + run.elapsedMs + " ms, at most " + most.toFixed(1));
+            verify(Math.abs(run.frames - run.updates) <= 2, label + ": " + run.frames + " frames, " + run.updates + " updates");
+        }
+
+        function runText(run) {
+            const waits = run.records.map(u => u.waitMs);
+            return run.updates + " updates and " + run.frames + " frames in " + run.elapsedMs + " ms, armed waits " + Math.min(...waits)
+                + " to " + Math.max(...waits) + " ms";
         }
 
         // The camera of the motion at the instant t, for a view's parameters and the place; the orbit
@@ -141,8 +184,8 @@ Item {
             return { globe: globe, eclipse: eclipse, combined: Math.min(globe, eclipse) };
         }
 
-        // Warps the clock so that the interval at t is targetInterval, counts the frames and checks
-        // the scheduler's interval against the one computed for the instant of its last update.
+        // Warps the clock so that the interval at t is targetInterval, follows the updates and checks each
+        // one's interval against the one computed for its instant.
         function measure(tag, motion, view, place, size, t, eclipseOn) {
             const raw = intervals(motion, view, place, size, t, 1, false);
             const expectedRaw = eclipseOn ? raw.combined : raw.globe;
@@ -150,20 +193,16 @@ Item {
             const r = create({ view: view, lat: place.lat, lon: place.lon, motion: motion, timeScale: timeScale, clockStart: t,
                 pixelWidth: size.w, pixelHeight: size.h, solarEclipse: eclipseOn });
             drainFrames(r.view.Window.window);
-            // The update's instant and its interval, read in one turn of the event loop.
-            const timeMs = r.scheduler.timeMs, intervalMs = r.scheduler.intervalMs;
-            const now = intervals(motion, view, place, size, timeMs, timeScale, true, r.scheduler);
-            const expected = eclipseOn ? now.combined : now.globe;
-            verify(Math.abs(intervalMs - expected) <= 1e-6 * expected,
-                tag + ": scheduler interval " + intervalMs + ", computed " + expected);
-            const count = countFrames(period);
-            const expectedCount = period / targetInterval;
+            const run = followUpdates(r, period / targetInterval);
             console.log("eclipse pacing " + tag + ": globe " + raw.globe.toFixed(0) + " ms, eclipse "
                 + (isFinite(raw.eclipse) ? raw.eclipse.toFixed(0) + " ms" : "none") + " at real time ("
                 + Pacing.framesPerMinute(raw.globe).toFixed(2) + " → " + Pacing.framesPerMinute(expectedRaw).toFixed(2)
-                + " fpm); " + count + " frames in " + period + " ms at time warp " + timeScale.toFixed(2) + ", expected "
-                + expectedCount.toFixed(1));
-            verify(inBand(count, expectedCount), tag + ": " + count + " frames, expected " + expectedCount.toFixed(1));
+                + " fpm); " + runText(run) + " at time warp " + timeScale.toFixed(2));
+            // The rule for each update's instant: a late machine's warped clock moves on.
+            checkRate(run, tag, at => {
+                const now = intervals(motion, view, place, size, at, timeScale, true, r.scheduler);
+                return eclipseOn ? now.combined : now.globe;
+            });
             return { r: r, raw: raw };
         }
 

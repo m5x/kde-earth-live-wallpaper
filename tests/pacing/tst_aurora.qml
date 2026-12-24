@@ -5,10 +5,10 @@
 // paused (docs/decisions.md "Auroras", docs/pacing.md "Auroras"). Cases:
 // - the rate: every view of Camera.VIEWS in every motion mode of Pacing.MOTIONS and the Earth & Moon
 //   view, at a simulated 3840×2160 and 2160×3840, Prague at 2026-12-22 01:30 UTC (night there): with
-//   the strong grid committed and the aurora term on, the scheduler's interval is the rule's (which
-//   has no aurora input) and the frames counted over 2 s lie in the band of tests/pacing/tst_pacing.qml;
-//   with the auroras then switched off on the same view, the same. The time warp makes the rule's
-//   interval 100 ms; each warped window starts from a frozen clock;
+//   the strong grid committed and the aurora term on, 20 scheduler updates, however long they take
+//   (followUpdates), each have the rule's interval (which has no aurora input) and a frame, and come no
+//   faster than it allows (checkRate); with the auroras then switched off on the same view, the same. The
+//   time warp makes the rule's interval 100 ms; each warped window starts from a frozen clock;
 // - zero updates and frames while paused with a grid committed, no aurora timer running;
 // - a picture arriving during the pause: ready while paused, nothing drawn or committed until the
 //   resume, whose single update commits it;
@@ -58,11 +58,11 @@ Item {
         readonly property var place: ({ lat: 50.09, lon: 14.40 })
         readonly property var landscape4k: ({ name: "3840x2160", w: 3840, h: 2160, iw: 192, ih: 108 })
         readonly property var portrait4k: ({ name: "2160x3840", w: 2160, h: 3840, iw: 108, ih: 192 })
-        // Real observation period and target interval of the rate cases, milliseconds, and the band
-        // of their frame counts as in tests/pacing/tst_pacing.qml.
+        // The rate cases: the time warp makes the interval targetInterval real ms, and they follow the
+        // updates the rule makes in period real ms (also the length of the paused window). bandHigh: how
+        // far the updates may exceed the rule's rate over the time that passed (checkRate).
         readonly property int period: 2000
         readonly property real targetInterval: 100
-        readonly property real bandLow: 0.2
         readonly property real bandHigh: 0.1
         readonly property string noaaPath: "/json/ovation_aurora_latest.json"
         // A loopback port where nothing listens; with a local picture set no request is made.
@@ -165,8 +165,51 @@ Item {
             window.frameSwapped.disconnect(onSwap);
         }
 
-        function inBand(count, expected) {
-            return count >= expected * (1 - bandLow) - 1 && count <= expected * (1 + bandHigh) + 1;
+        // Follows a running view, drained before, for count scheduler updates, however long they take: a
+        // machine too busy to run the GUI thread in time makes them late, and a count over a fixed real
+        // time would measure the machine. Returns the updates recorded (in each one's frameRequested: the
+        // instant of the update before it and the interval and wait that one armed) and, over the whole
+        // window, the updates and frames counted and the real time that passed.
+        function followUpdates(r, count) {
+            const records = [];
+            const updates = r.scheduler.updateCount;
+            let armedAt = r.scheduler.timeMs;
+            const onUpdate = () => {
+                records.push({ armedAt: armedAt, intervalMs: r.scheduler.intervalMs, waitMs: r.scheduler.timerIntervalMs });
+                armedAt = r.scheduler.timeMs;
+            };
+            r.scheduler.frameRequested.connect(onUpdate);
+            framesSeen = 0;
+            const start = Date.now();
+            tryVerify(() => records.length >= count, 30000, "the view did not make " + count + " updates");
+            r.scheduler.frameRequested.disconnect(onUpdate);
+            return { records: records, updates: r.scheduler.updateCount - updates, frames: framesSeen,
+                elapsedMs: Date.now() - start };
+        }
+
+        // Checks a run of followUpdates against the rule: ruleAt(t) is the interval, real ms, of an update
+        // that shows the instant t, within a relative 1e-6. Every update armed the timer with the rule's
+        // interval at its own instant, whole ms rounded up and shortened by its lateness (by at most half),
+        // requested one frame and has it, within 2: one may be in flight at each end of the run. No more
+        // updates came than the rule allows in the time that passed. A late machine makes them fewer, never
+        // more.
+        function checkRate(run, label, ruleAt) {
+            run.records.forEach((u, i) => {
+                const at = label + ": update " + (i + 1) + ": ", rule = ruleAt(u.armedAt);
+                verify(Math.abs(u.intervalMs - rule) <= 1e-6 * rule, at + "interval " + u.intervalMs + ", rule " + rule);
+                verify(u.waitMs <= Math.ceil(u.intervalMs) && u.waitMs >= Math.floor(u.intervalMs / 2),
+                    at + "timer armed with " + u.waitMs + ", interval " + u.intervalMs);
+            });
+            compare(run.updates, run.records.length, label + ": every update requests one frame");
+            const most = run.elapsedMs / Math.min(...run.records.map(u => u.intervalMs)) * (1 + bandHigh) + 1;
+            verify(run.updates <= most, label + ": " + run.updates + " updates in " + run.elapsedMs + " ms, at most " + most.toFixed(1));
+            verify(Math.abs(run.frames - run.updates) <= 2, label + ": " + run.frames + " frames, " + run.updates + " updates");
+        }
+
+        function runText(run) {
+            const waits = run.records.map(u => u.waitMs);
+            return run.updates + " updates and " + run.frames + " frames in " + run.elapsedMs + " ms, armed waits " + Math.min(...waits)
+                + " to " + Math.max(...waits) + " ms";
         }
 
         // The cap bounds come from Node (V8) and from the QML readback (V4); their trigonometry may
@@ -242,14 +285,6 @@ Item {
             return timeScale;
         }
 
-        // Counts the frames swapped over period, starting now: { frames, updates }.
-        function count(r) {
-            framesSeen = 0;
-            const updates = r.scheduler.updateCount;
-            wait(period);
-            return { frames: framesSeen, updates: r.scheduler.updateCount - updates };
-        }
-
         // --- The rate -------------------------------------------------------------------------
 
         function test_rate_data() {
@@ -265,8 +300,8 @@ Item {
             return rows;
         }
 
-        // With the strong grid committed and the aurora term on, the interval is the rule's and the
-        // frames over 2 s lie in the band; switched off on the same view, the same.
+        // With the strong grid committed and the aurora term on, the updates follow the rule
+        // (checkRate); switched off on the same view, the same.
         function test_rate(data) {
             const earthMoon = data.view === Camera.EARTH_MOON_VIEW;
             // The unclamped real-time interval and the warp that makes the rule's interval 100 ms.
@@ -276,14 +311,7 @@ Item {
                 const interval = earthRule(data.view, data.motion, data.res, timeScale);
                 verify(Math.abs(interval - targetInterval) < 1e-6, "neither clamp binds: " + interval);
             }
-            const ruleNow = () => earthMoon ? rule(data.res, r.scheduler.timeMs, timeScale)
-                : earthRule(data.view, data.motion, data.res, timeScale);
-            const checkInterval = label => {
-                const expected = ruleNow();
-                const ok = earthMoon ? Math.abs(r.scheduler.intervalMs / expected - 1) < 0.02
-                    : Math.abs(r.scheduler.intervalMs - expected) < 1e-6 * expected;
-                verify(ok, label + ": scheduler interval " + r.scheduler.intervalMs + ", rule " + expected);
-            };
+            const ruleAt = t => earthMoon ? rule(data.res, t, timeScale) : earthRule(data.view, data.motion, data.res, timeScale);
 
             // Created with the clock standing still; the warped window starts from it.
             const r = create({ view: data.view, motion: data.motion, width: data.res.iw, height: data.res.ih, pixelWidth: data.res.w,
@@ -295,22 +323,18 @@ Item {
             drainFrames(r.window);
             r.view.timeScale = timeScale;
             drainFrames(r.window);
-            checkInterval("auroras on");
-            const on = count(r);
+            const on = followUpdates(r, period / targetInterval);
 
             r.view.auroras = false;
             tryVerify(() => !r.view.auroraGridShown && r.effect.auroraOn === 0, 5000, "the grid is released, the term off");
             drainFrames(r.window);
-            checkInterval("auroras off");
-            const off = count(r);
+            const off = followUpdates(r, period / targetInterval);
 
-            const expected = period / targetInterval;
-            const fpm = n => (n / (period * timeScale / 60000)).toFixed(3);
+            const fpm = run => (run.updates / (run.elapsedMs * timeScale / 60000)).toFixed(3) + " fpm: " + runText(run);
             console.log("aurora: rate " + data.tag + ": computed " + Pacing.framesPerMinute(raw).toFixed(3) + " fpm ("
-                + raw.toFixed(1) + " ms), on " + on.frames + " frames (" + fpm(on.frames) + " fpm), off " + off.frames + " frames ("
-                + fpm(off.frames) + " fpm), warp " + timeScale.toFixed(4));
-            verify(inBand(on.frames, expected), "auroras on: " + on.frames + " frames, expected " + expected);
-            verify(inBand(off.frames, expected), "auroras off: " + off.frames + " frames, expected " + expected);
+                + raw.toFixed(1) + " ms), on " + fpm(on) + "; off " + fpm(off) + "; warp " + timeScale.toFixed(4));
+            checkRate(on, "auroras on", ruleAt);
+            checkRate(off, "auroras off", ruleAt);
         }
 
         // --- Pause -----------------------------------------------------------------------------

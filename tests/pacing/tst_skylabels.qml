@@ -2,9 +2,9 @@
 // Headless pacing tests of the night sky's constellations (SkyLabels.qml in the assembled
 // EarthView, build/package, see tools/build.sh) under Mesa llvmpipe on Xvfb
 // (tools/pacing-test.sh). Frames are counted with a SignalSpy on the window's frameSwapped, as in
-// tests/pacing/tst_skypacing.qml: the time warp makes each computed interval 100 ms. The running orbit
-// with the constellations is followed for 20 scheduler updates, however long they take
-// (followUpdates), and the one without them is counted over 2000 ms. At Prague Castle in deep night:
+// tests/pacing/tst_skypacing.qml: the time warp makes each computed interval 100 ms. The running orbit,
+// with and without the constellations, is followed for 20 scheduler updates, however long they take
+// (followUpdates). At Prague Castle in deep night:
 // - the layout runs once per scheduler update and never otherwise, every update arms the next one
 //   with the night sky's interval, to which the constellations add no update, and draws one frame;
 // - a settled view with a frozen clock draws and lays out nothing;
@@ -33,13 +33,12 @@ Item {
         name: "SkyLabelsPacing"
         when: windowShown
 
-        // Real observation period of the frame-count cases, milliseconds.
+        // Real observation period of the zero-frame windows, milliseconds; the rate cases follow the
+        // updates the rule makes in it.
         readonly property int period: 2000
-        // Target real interval of the frame-count cases, milliseconds.
+        // Target real interval of the rate cases, milliseconds.
         readonly property real targetInterval: 100
-        // Band of the frame counts: measured within [expected · (1 − low) − 1,
-        // expected · (1 + high) + 1]; the high side also bounds the updates of followUpdates.
-        readonly property real bandLow: 0.2
+        // How far the updates may exceed the rule's rate over the time that passed (checkOrbit).
         readonly property real bandHigh: 0.1
         // Prague Castle and a deep-night instant there.
         readonly property var place: ({ lat: 50.09, lon: 14.40 })
@@ -151,29 +150,41 @@ Item {
             return frameSpy.count + " frames in " + (Date.now() - drainStart) + " ms after the pause";
         }
 
-        // Follows a running orbit with the constellations, drained before, for count scheduler updates,
-        // however long they take. Returns the updates recorded (in each one's frameRequested, after its
-        // layout: the real time at, the interval in effect and the wait armed before it, the layouts so
-        // far) and, over the whole window, the updates, layouts and frames counted and the real time
+        // Follows a running orbit, drained before, for count scheduler updates, however long they take, with
+        // the constellations (labels) or without them (null). Returns the updates recorded (in each one's
+        // frameRequested, after its layout: the interval in effect and the wait armed before it, the
+        // layouts so far) and, over the whole window, the updates, layouts and frames counted and the real time
         // that passed. The last update's frame may still be in flight at the end.
         function followUpdates(r, labels, count) {
             const records = [];
-            const layouts = labels.layoutCount, updates = r.scheduler.updateCount;
+            const layoutCount = () => labels ? labels.layoutCount : 0;
+            const layouts = layoutCount(), updates = r.scheduler.updateCount;
             const onUpdate = () => {
-                records.push({ at: Date.now(), intervalMs: r.scheduler.intervalMs, waitMs: r.scheduler.timerIntervalMs,
-                    layouts: labels.layoutCount - layouts });
+                records.push({ intervalMs: r.scheduler.intervalMs, waitMs: r.scheduler.timerIntervalMs,
+                    layouts: layoutCount() - layouts });
             };
             r.scheduler.frameRequested.connect(onUpdate);
             frameSpy.clear();
             const start = Date.now();
             tryVerify(() => records.length >= count, 30000, "the orbit did not make " + count + " updates");
             r.scheduler.frameRequested.disconnect(onUpdate);
-            return { records: records, updates: r.scheduler.updateCount - updates, layouts: labels.layoutCount - layouts,
+            return { records: records, updates: r.scheduler.updateCount - updates, layouts: layoutCount() - layouts,
                 frames: frameSpy.count, elapsedMs: Date.now() - start };
         }
 
-        function inBand(count, expected) {
-            return count >= expected * (1 - bandLow) - 1 && count <= expected * (1 + bandHigh) + 1;
+        // Checks a run of followUpdates of an orbit whose interval stays intervalMs: every update armed the
+        // timer with it, shortened by its own lateness (by at most half), requested one frame and has it,
+        // within 2; no more updates came than the interval allows in the time that passed.
+        function checkOrbit(run, intervalMs) {
+            run.records.forEach((u, i) => {
+                const label = "update " + (i + 1) + ": ";
+                verify(Math.abs(u.intervalMs - intervalMs) < 1e-6, label + "the night sky's interval: " + u.intervalMs + " against " + intervalMs);
+                verify(u.waitMs <= Math.ceil(u.intervalMs) && u.waitMs >= Math.floor(u.intervalMs / 2), label + "timer armed with " + u.waitMs);
+            });
+            compare(run.updates, run.records.length, "every update requests one frame");
+            verify(run.updates <= run.elapsedMs / intervalMs * (1 + bandHigh) + 1,
+                run.updates + " updates in " + run.elapsedMs + " ms are faster than the interval");
+            verify(Math.abs(run.frames - run.updates) <= 2, run.frames + " frames, " + run.updates + " updates");
         }
 
         // The night Whole Earth orbit's intervals at the dark instant (pacing.mjs): with the night sky
@@ -231,18 +242,9 @@ Item {
                 + " layouts, " + run.frames + " frames in " + run.elapsedMs + " ms; interval " + r.scheduler.intervalMs.toFixed(3)
                 + " ms, armed waits " + Math.min(...run.records.map(u => u.waitMs)) + " to "
                 + Math.max(...run.records.map(u => u.waitMs)) + " ms; drained " + o.drained);
-            run.records.forEach((u, i) => {
-                const label = "update " + (i + 1) + ": ";
-                verify(Math.abs(u.intervalMs - interval) < 1e-6, label + "the night sky's interval: " + u.intervalMs + " against " + interval);
-                // Armed with the interval, shortened by the previous firing's lateness.
-                verify(u.waitMs <= Math.ceil(interval) && u.waitMs >= Math.floor(interval / 2), label + "timer armed with " + u.waitMs);
-                compare(u.layouts, i + 1, label + "one layout per update and none between two");
-            });
-            compare(run.updates, run.records.length, "every update requests one frame");
+            checkOrbit(run, interval);
+            run.records.forEach((u, i) => compare(u.layouts, i + 1, "update " + (i + 1) + ": one layout per update and none between two"));
             compare(run.layouts, run.updates, "no layout after the last update");
-            verify(run.updates - 1 <= run.elapsedMs / interval * (1 + bandHigh) + 1,
-                run.updates + " updates in " + run.elapsedMs + " ms are faster than the interval");
-            verify(Math.abs(run.frames - run.updates) <= 2, run.frames + " frames, " + run.updates + " updates");
         }
 
         // --- A settled view draws and lays out nothing ---------------------------------
@@ -335,11 +337,11 @@ Item {
             noItems(r.view, "before");
             verify(Math.abs(r.scheduler.intervalMs - o.intervals.withSky) < 1e-6,
                 "the night sky's interval: " + r.scheduler.intervalMs + " against " + o.intervals.withSky);
-            const count = countFrames(period);
-            const expected = period / targetInterval;
-            console.log("skylabels pacing: night orbit without the constellations: " + count + " frames in " + period
-                + " ms (expected " + expected.toFixed(1) + "); drained " + o.drained);
-            verify(inBand(count, expected), count + " frames, expected " + expected.toFixed(1));
+            const run = followUpdates(r, null, period / targetInterval);
+            console.log("skylabels pacing: night orbit without the constellations: " + run.updates + " updates, " + run.frames
+                + " frames in " + run.elapsedMs + " ms; armed waits " + Math.min(...run.records.map(u => u.waitMs)) + " to "
+                + Math.max(...run.records.map(u => u.waitMs)) + " ms; drained " + o.drained);
+            checkOrbit(run, o.intervals.withSky);
             noItems(r.view, "after");
         }
 

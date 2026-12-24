@@ -9,8 +9,9 @@
 // (shaders/body.frag) is compiled on the same machine in the same seconds, so neither the host's speed nor its
 // load decides the result. Each round opens a new window, whose graphics context starts without compiled
 // shaders; the script switches Mesa's shader cache off for this file (MESA_SHADER_CACHE_DISABLE), or only the
-// first round would compile them. Compared are the sums over the rounds, because one round is only a few dozen
-// clock ticks. The window is small, so drawing costs next to nothing.
+// first round would compile them. Compared is the median of the rounds' ratios: one round is only a few dozen
+// clock ticks, and other work on the host that shares the CPU's caches lengthens single measurements by up to
+// half, which decides a sum but not the median of many rounds. The window is small, so drawing costs next to nothing.
 //
 // The maps are the small fixtures. The night sky, the clouds, the eclipse, the auroras, the space station and
 // the live Sun image are off: the shader holds their terms all the same, and nothing else is compiled or
@@ -44,10 +45,12 @@ Item {
         name: "GlobeCost"
         when: windowShown
 
-        readonly property int rounds: 9
-        // The largest allowed ratio of the Earth's CPU time to that of Mars (docs/pacing.md "Tests" gives the
+        readonly property int rounds: 21
+        // The largest allowed median ratio of the Earth's CPU time to that of Mars (docs/pacing.md "Tests" gives the
         // measured ones).
         readonly property real limit: 2.35
+        // The CPU time of the rounds so far, clock ticks.
+        readonly property var ticks: ({ mars: [], earth: [] })
 
         function init() {
             failOnWarning(/./);
@@ -107,29 +110,34 @@ Item {
             return ticks;
         }
 
+        // Each round is a row, because QtTest ends a function after five minutes, which the rounds together can take on
+        // an overloaded host. The last row compares.
+        function test_firstFrameOfTheGlobe_data() {
+            const rows = [];
+            for (let round = 1; round <= rounds; ++round)
+                rows.push({ tag: "round " + round });
+            return rows;
+        }
+
         function test_firstFrameOfTheGlobe() {
             compare(GraphicsInfo.api, GraphicsInfo.OpenGL, "scene graph is not using the OpenGL RHI");
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/EarthView.qml"));
             compare(component.status, Component.Ready, "EarthView.qml failed to load: " + component.errorString());
+            const window = createTemporaryObject(windowComponent, root);
+            verify(window, "the window could not be created");
+            tryVerify(() => window.visible, 30000, "the window is not visible");
+            drainFrames(window);
+            for (const body of ["mars", "earth"])
+                ticks[body].push(firstFrameTicks(component, window, body));
+            if (ticks.earth.length < rounds)
+                return;
 
-            const ticks = { mars: [], earth: [] };
-            for (let round = 0; round < rounds; ++round) {
-                const window = createTemporaryObject(windowComponent, root);
-                verify(window, "the window could not be created");
-                tryVerify(() => window.visible, 30000, "the window is not visible");
-                drainFrames(window);
-                for (const body of ["mars", "earth"])
-                    ticks[body].push(firstFrameTicks(component, window, body));
-                window.destroy();
-                wait(0);
-            }
-            const sum = values => values.reduce((a, b) => a + b, 0);
-            const mars = sum(ticks.mars), earth = sum(ticks.earth);
+            verify(ticks.mars.every(t => t > 0), "Mars cost no CPU time");
+            const ratios = ticks.earth.map((t, i) => t / ticks.mars[i]).sort((a, b) => a - b), median = ratios[(rounds - 1) / 2];
             console.log("CPU time in clock ticks, per round: Mars " + ticks.mars.join(", ") + ", the Earth "
-                + ticks.earth.join(", ") + "; ratio of the sums " + (earth / mars).toFixed(2));
-            verify(mars > 0, "Mars cost no CPU time");
-            verify(earth < limit * mars, "the first frames of the globe cost " + earth + " clock ticks, not less than "
-                + limit + " times the " + mars + " of Mars");
+                + ticks.earth.join(", ") + "; ratios " + ratios[0].toFixed(2) + " to " + ratios[rounds - 1].toFixed(2) + ", median "
+                + median.toFixed(2));
+            verify(median < limit, "the first frames of the globe cost " + median.toFixed(3) + " times the CPU time of Mars, not less than " + limit);
         }
     }
 }

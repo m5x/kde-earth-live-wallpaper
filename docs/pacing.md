@@ -338,11 +338,11 @@ calls `boost(0)`, so the new interval applies at once.
 Measured as the pacing tests measure (`tests/pacing/tst_skypacing.qml`, at the fallback place in
 deep night on 2024-12-21 23:00 UTC, the time warp making each interval 100 ms): every view in
 `fixed` at 3840×2160 and 2160×3840, Whole Earth and Horizon in `orbit` and Whole Earth in `sun`
-with offset 180 counted 20 or 21 frames in 2000 ms against the expected 20, so the measured rates
-equal the computed ones (for example 18.603 frames per minute in Whole Earth `fixed` at
-3840×2160). The sky term binds in Whole Earth, Close-up, Side View and Far Out in `fixed` and in
+with offset 180 each made 20 updates with 19 or 20 frames in 1964 to 1970 ms on the development host, against the rule's
+2000 ms, so the measured rates equal the computed ones (for example 18.603 frames per minute in Whole Earth
+`fixed` at 3840×2160). The sky term binds in Whole Earth, Close-up, Side View and Far Out in `fixed` and in
 Whole Earth in `orbit`; the globe binds in Horizon and in `sun`. By day (2024-06-20 11:00 UTC) and
-with the night sky off the interval equals the globe's and the counts are its 20 frames.
+with the night sky off the interval equals the globe's, and the 20 updates came at it.
 
 ### The Moon's day term
 
@@ -392,8 +392,8 @@ instant. Averaged over the month in Whole Earth at 3840×2160 the term adds 0.30
 frame by day that month.
 
 Measured as the pacing tests measure (`tests/pacing/tst_skybodies.qml`, Whole Earth over 0° N 0° E
-at 2026-01-06 15:00 UTC, the time warp making the interval 100 ms): 20 frames in 2000 ms against the
-expected 20 at both orientations, the Moon at 0.2565 px/s, 2.922 → 15.392 frames per minute.
+at 2026-01-06 15:00 UTC, the time warp making the interval 100 ms): 20 updates in 2020 to 2069 ms on the development host
+at both orientations, against the rule's 2000 ms, the Moon at 0.2565 px/s, 2.922 → 15.392 frames per minute.
 
 ## Solar eclipse
 
@@ -470,8 +470,8 @@ mean frames per minute while it is (today's rate in brackets):
 
 The peaks are brief: they come where a contour point runs along the limb. Measured as the pacing
 tests measure (`tests/pacing/tst_eclipse.qml`, the time warp making each interval 100 ms), every
-view in `fixed` at both sizes and Whole Earth in `orbit` and `sun` counted 19 or 20 frames in
-2000 ms against the expected 20.
+view in `fixed` at both sizes and Whole Earth in `orbit` and `sun` made 20 updates with 19 or 20 frames in
+1969 to 1975 ms on the development host, against the rule's 2000 ms.
 
 ## The Earth & Moon view
 
@@ -529,7 +529,8 @@ Earth's shadow moves across the view's Moon at 0.031 (2025-03-14) to 0.037 px/s 
 
 Measured as the pacing tests measure (`tests/pacing/tst_earthmoon.qml`, the time warp making each
 interval 100 ms): at the gibbous Moon and the 2025-03-14 eclipse at both sizes and at the crescent
-with the stars, 19 or 20 frames in 2000 ms against the expected 20.
+with the stars, 20 updates with 19 or 20 frames in 2020 to 2024 ms on the development host, against the rule's
+2000 ms.
 
 ## Other bodies
 
@@ -622,7 +623,7 @@ the Moon with 19 frames in 2030 ms, the last one still in flight.
 
 Measured as the pacing tests measure (`tests/pacing/tst_bodies.qml`, the time warp making the
 interval 100 ms): Jupiter in `sun` at 3840×2160 and 2160×3840 and Mars in `fixed` at 3840×2160,
-20 frames in 2000 ms against the expected 20.
+20 updates with 19 or 20 frames in 1967 to 2016 ms on the development host, against the rule's 2000 ms.
 
 **The switch** costs one update for the switch itself (its frame is the one without a globe) and one
 per loaded map, at most: measured 2 updates for every switch of the sequence Earth → Moon → Saturn →
@@ -667,8 +668,9 @@ Frames per minute at real time, the defaults (`maxFps` 30), motion `fixed`, at 2
 
 Measured as the pacing tests measure (`tests/pacing/tst_bodies.qml` `test_bandTerm`, the time warp
 making the band term 100 ms): Jupiter and Saturn in Whole Earth and Close-up at 3840×2160 and
-2160×3840 counted 19 to 20 frames in 2000 ms against the expected 20; with the term off (Jupiter
-without the switch, Mars, the Moon and Uranus with it) the count follows the body rule.
+2160×3840 made 20 updates with 19 or 20 frames in 1965 to 2022 ms on the development host, against the rule's
+2000 ms; with the term off (Jupiter without the switch, Mars, the Moon and Uranus with it) the updates follow
+the body rule.
 
 ## The Sun
 
@@ -740,33 +742,36 @@ on top of the view's own rate.
 Rates with the strong synthetic grid committed (upstream's `synthOvation` for k = 7, the render tests'
 `aurora-k7.bmp`) and the term on, next to the same view with `auroras` switched off, measured by
 `tests/pacing/tst_aurora.qml` `test_rate` (Prague, 2026-12-22 01:30 UTC, night there; the night sky
-off; the defaults; the time warp making the rule's interval 100 ms, frames counted over 2000 ms, 20
-expected; four runs). The computed rate is the rule's at real time without the clamps; 20 frames
-measure exactly that rate, 19 frames 95 % of it. The computed rates are the same at 3840×2160 and
-2160×3840 except in the Earth & Moon view.
+off; the defaults; the time warp making the rule's interval 100 ms, 20 updates followed; the
+development host). The computed rate is the rule's at real time without the clamps. The measured one is the 20 updates over the time
+they took; the first of them can come before a whole interval has passed, so it lies up to 2 % above or below. The computed rates are the same at 3840×2160 and 2160×3840 except in the Earth & Moon view.
+Every update has its frame; at the end of a run the last one can still be in flight.
 
-| View | Motion | Computed fpm | Frames with auroras, 3840×2160 / 2160×3840 | Frames without auroras, 3840×2160 / 2160×3840 |
+| View | Motion | Computed fpm | Measured with auroras, 3840×2160 / 2160×3840 | Measured without auroras, 3840×2160 / 2160×3840 |
 |---|---|---|---|---|
-| Whole Earth | `orbit` | 280.481 | 20 / 20 | 20 / 20 |
-| Whole Earth | `fixed` | 2.922 | 20 / 20 | 20 / 20 |
-| Whole Earth | `sun` | 2.930 | 20 / 20 | 20 / 20 |
-| Close-up | `orbit` | 1676.052 | 19–20 / 19 | 19–20 / 19–20 |
-| Close-up | `fixed` | 17.459 | 19–20 / 19 | 19–20 / 19–20 |
-| Close-up | `sun` | 17.507 | 20 / 20 | 20 / 20 |
-| Horizon | `orbit` | 5371.572 | 20 / 20 | 20 / 20 |
-| Horizon | `fixed` | 55.954 | 20 / 20 | 20 / 20 |
-| Horizon | `sun` | 56.107 | 20 / 20 | 20 / 20 |
-| Side View, Side View mirrored | `orbit` | 565.487 | 20 / 20 | 20 / 20 |
-| Side View, Side View mirrored | `fixed` | 5.890 | 19–20 / 20 | 20 / 20 |
-| Side View, Side View mirrored | `sun` | 5.907 | 20 / 20 | 20 / 20 |
-| Far Out | `orbit` | 135.717 | 20 / 20 | 20 / 20 |
-| Far Out | `fixed` | 1.414 | 20 / 20 | 20 / 20 |
-| Far Out | `sun` | 1.418 | 20 / 20 | 20 / 20 |
-| Earth & Moon | its own camera | 1.279 / 0.719 | 19 / 19 | 19 / 19 |
+| Whole Earth | `orbit` | 280.481 | 277.704 / 283.744 | 284.320 / 284.608 |
+| Whole Earth | `fixed` | 2.922 | 2.960 / 2.965 | 2.954 / 2.956 |
+| Whole Earth | `sun` | 2.930 | 2.971 / 2.899 | 2.967 / 2.967 |
+| Close-up | `orbit` | 1676.052 | 1657.816 / 1655.360 | 1653.727 / 1659.458 |
+| Close-up | `fixed` | 17.459 | 17.252 / 17.252 | 17.269 / 17.243 |
+| Close-up | `sun` | 17.507 | 17.728 / 17.773 | 17.737 / 17.737 |
+| Horizon | `orbit` | 5371.572 | 5450.606 / 5321.023 | 5436.814 / 5445.081 |
+| Horizon | `fixed` | 55.954 | 56.691 / 56.806 | 56.720 / 56.806 |
+| Horizon | `sun` | 56.107 | 56.846 / 56.817 | 56.904 / 56.817 |
+| Side View | `orbit` | 565.487 | 572.645 / 574.098 | 560.165 / 572.645 |
+| Side View | `fixed` | 5.890 | 5.968 / 5.968 | 5.829 / 5.832 |
+| Side View | `sun` | 5.907 | 5.987 / 5.990 | 5.990 / 5.854 |
+| Side View mirrored | `orbit` | 565.487 | 573.225 / 573.807 | 572.355 / 560.443 |
+| Side View mirrored | `fixed` | 5.890 | 5.968 / 5.829 | 5.835 / 5.974 |
+| Side View mirrored | `sun` | 5.907 | 5.984 / 5.860 | 5.845 / 5.987 |
+| Far Out | `orbit` | 135.717 | 134.506 / 137.504 | 137.574 / 137.644 |
+| Far Out | `fixed` | 1.414 | 1.431 / 1.430 | 1.433 / 1.403 |
+| Far Out | `sun` | 1.418 | 1.404 / 1.406 | 1.404 / 1.436 |
+| Earth & Moon | its own camera | 1.279 / 0.719 | 1.264 / 0.711 | 1.264 / 0.711 |
 
 The Earth & Moon view's computed rate is 1.279 fpm at 3840×2160 and 0.719 fpm at 2160×3840; at real
-time `maxIntervalMs` (60 s) raises the latter to 1.00 fpm. Every count lies in the band of the rate
-tests ([Tests](#tests)) with auroras and without them alike.
+time `maxIntervalMs` (60 s) raises the latter to 1.00 fpm. Every update has the rule's interval and its own
+frame ([Tests](#tests)) with auroras and without them alike.
 
 ## The detail window
 
@@ -861,15 +866,15 @@ By night the stars redraw a still view more often than the marker needs, so ther
 place decides how much of the day is dark, and with it the mean.
 
 Measured by `tests/pacing/tst_issmarker.qml` (`fixed`, the night sky off, the clock sped up, from 30
-simulated seconds before the station enters; five runs, one of them on four cores and one together with all other
-pacing files), updates counted / the rule's / without the station, and as redraws in a real minute:
+simulated seconds before the station enters; the development host), updates made / the rule's / without the station, and as
+redraws in a real minute:
 
 | View | Window | 3840×2160 | 2160×3840 |
 |---|---|---|---|
-| Whole Earth, from 2026-12-23 10:50:57 UTC | 320 s at 40× | 32 / 32 / 15; 5.9 | 31–32 / 31–32 / 15; 5.8–5.9 |
-| The same with the station off | 320 s at 40× | 15 / 15 / 15; 2.8 | 15 / 15 / 15; 2.8 |
-| Close-up, from 2026-12-22 14:54:34 UTC | 120 s at 20× | 58 / 58 / 35; 28.9 | 58 / 58 / 35; 28.9 |
-| Horizon, from 2026-12-23 04:54:02 UTC | 64 s at 8× | 59–60 / 59–60 / 59–60; 55.3 | 151 / 156 / 60; 139 |
+| Whole Earth, from 2026-12-23 10:50:57 UTC | 320 s at 40× | 32 / 32 / 15; 5.9 | 32 / 32 / 15; 5.9 |
+| The same with the station off | 320 s at 40× | 16 / 15 / 15; 2.9 | 16 / 15 / 15; 2.9 |
+| Close-up, from 2026-12-22 14:54:34 UTC | 120 s at 20× | 58 / 58 / 35; 28.8 | 59 / 59 / 35; 29.0 |
+| Horizon, from 2026-12-23 04:54:02 UTC | 64 s at 8× | 60 / 60 / 60; 55.2 | 151 / 155 / 60; 140 |
 
 Every update made one frame (at most one swap fell outside a window). Horizon in portrait runs at the
 frame-rate limit at this speed-up, where whole timer milliseconds cost 3 %.
@@ -904,12 +909,12 @@ with a frozen clock.
   small or a sped-up view either.
 
 **Rates** over the day from 2026-12-22 12:00 UTC (`tests/node/pacing.iss.test.mjs`, its report lines `iss view …`),
-and updates measured over 10 s of real time from 2026-12-23 05:08 UTC (`tests/pacing/tst_iss.qml`):
+and the updates of 10 s followed at real time from 2026-12-23 05:08 UTC (`tests/pacing/tst_iss.qml`):
 
 | View | Screen | Ground, px/s | Stars, px/s, at most | Updates a second, mean | Updates a minute | Rule at 05:08 | Measured |
 |---|---|---|---|---|---|---|---|
 | ISS Chase | 3840×2160 | 10.16 to 10.93 | 3.70 | 10.63 | 638 | 10.93 | 10.8 |
-| ISS Chase | 2160×3840 | 17.66 to 18.37 | 4.70 | 18.08 | 1085 | 18.34 | 18.0 |
+| ISS Chase | 2160×3840 | 17.66 to 18.37 | 4.70 | 18.08 | 1085 | 18.34 | 17.9 |
 | ISS Chase | 1920×1080 | 5.08 to 5.47 | 1.85 | 5.32 | 319 | – | – |
 | Above the ISS | 3840×2160 | 7.03 to 7.18 | 4.01 | 7.11 | 427 | 7.16 | 7.1 |
 | Above the ISS | 2160×3840 | 7.04 to 7.19 | 4.92 | 7.12 | 427 | – | – |
@@ -921,8 +926,8 @@ comparison, Whole Earth in `orbit` redraws 280 times a minute by day and 1800 ti
 **The model's own frames.** The [station's model](renderer.md#the-space-stations-model) lies in a layer, and a
 change inside a layer costs the window a second frame. Its arrays and light are therefore drawn anew only every
 2700 ms (ISS Chase) or 4700 ms (Above the ISS) of clock time, or when the Sun's share has changed by more than
-0.02, always inside an update: 113 updates made 116 frames in ISS Chase in landscape, 189 made 192 in portrait
-and 74 made 76 in Above the ISS. Both counts on real hardware are checked in
+0.02, always inside an update: 111 updates made 113 frames in ISS Chase in landscape, 185 made 187 in portrait
+and 73 made 75 in Above the ISS. Both counts on real hardware are checked in
 [hardware-checklist.md section 27](hardware-checklist.md#27-iss-the-views-frame-counters).
 
 **Entering, leaving, ignored entries, pause:** as in Earth & Moon. A cut is one update, and entering from another
@@ -1271,6 +1276,35 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
 
 ## Tests
 
+### Following updates
+
+A rate in the pacing tests is checked on a number of scheduler updates, however long they take, not on a count over a
+fixed real time. A machine too busy to run the GUI thread in time makes the updates late, and a count would measure the
+machine. The files that check rates each have `followUpdates` and `checkRate` (`checkOrbit` in `tst_skylabels.qml`):
+after a drain they record the updates the rule makes in 2 s, 20 at the usual 100 ms, in the scheduler's `frameRequested`,
+where `intervalMs` and `timerIntervalMs` are still those of the update before. Then
+
+- every update's interval is the rule's, computed in the test from the package's modules for the instant of that update
+  (a late machine's sped-up clock moves on, and with it a rule that depends on the instant);
+- every timer was armed with at most that interval, rounded up, and at least half of it, rounded down: an update's
+  lateness shortens the next wait by at most half ([Scheduling](#scheduling));
+- every update is recorded once, and there are at most `1.1 · elapsed / shortest interval + 1` of them;
+- the frames are within 2 of the updates, because one can be in flight at each end.
+
+So too slow a timer, too fast a one and frames drawn without an update each fail, and only a hang limit of 30 s depends
+on the real time. An update that changes nothing in the picture does not show in the number of frames: arming the timer
+again makes Qt draw a frame all the same. `tst_pacing.qml` (per motion mode and size, and the maximum interval) and
+`tst_sun.qml` count frames over 2000 ms.
+
+**The frame a pause draws of its own.** Stopping the redraw timer makes Qt start its animation driver and stop it again,
+and the threaded render loop requests a frame of every window when the driver starts. That frame has nothing changed in
+it. It usually coincides with one requested anyway; when the frame of the last update is still to be drawn at the
+pause, the driver is found running while that frame is prepared, and the pause's own follows as a second one. A
+paused window therefore starts after two drains where the pause can come that close after an update: the first can end
+with the update's frame, and the second, requested at least 50 ms after the pause, ends after the pause's own.
+
+### The tests
+
 - `tests/node/fromearth.test.mjs`: the `fromEarth` camera against the Horizons fixtures, its rates
   against independent ±1 min differences and the rotation (no aliasing), the max rule, the sky's
   term in `fromEarth`, and the Earth's functions unchanged. `tests/node/bands.test.mjs`: `bandPhase`
@@ -1278,7 +1312,9 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   body, view and orientation, `Infinity` without the term, the clamps, no clock read, and the
   exposure with the light-time.
 - `tests/pacing/tst_bodies.qml`: the band term for Jupiter and Saturn and its absence otherwise
-  (`test_bandTerm`), zero updates and frames while paused (`test_bandPaused`), a toggle while running
+  (`test_bandTerm`, on the updates the rule makes in 2 s, checked as [described above](#following-updates); where it
+  makes none, as for Mars and the Moon, the armed timer and at most the rule's frames in 2 s), zero updates and frames
+  while paused and the band's rate after the resume (`test_bandPaused`), a toggle while running
   (`test_bandToggle`) and the `fromEarth` rate (`test_fromEarthRate`: 20 updates, however long they take, each with the
   rule's interval at its instant and a timer armed with at most that, no more of them than the rule allows in the time
   that passed, and a frame for each, within 2), besides the switch, the release
@@ -1314,9 +1350,9 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
 - `tests/pacing/tst_aurora.qml`: the rates of [Auroras](#auroras): every view of `Camera.VIEWS` in
   every motion mode and the Earth & Moon view at 3840×2160 and 2160×3840, each created with the clock
   standing still and the strong grid committed (`auroraGridImage`, the term on), drained, then warped
-  so that the rule's interval is 100 ms and drained again; the scheduler's interval is the rule's
-  (within 1e-6, in the Earth & Moon view 2 %) and the count over 2000 ms lies in the band of
-  `tst_pacing.qml`, with the auroras on and then switched off on the same view. Zero updates and frames
+  so that the rule's interval is 100 ms and drained again; 20 updates are checked against the rule, which has no
+  aurora input ([Following updates](#following-updates)), with the auroras on and then 20 with them switched off on the
+  same view. Zero updates and frames
   while paused with a grid committed, no aurora timer running; a picture arriving during the pause,
   ready while paused, committed only by the resume's single update and frame; exactly one update, one
   frame and one commit per new picture (also the grid without a cell of at least 4 %, which switches
@@ -1356,9 +1392,13 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   clamps and time scale, an orbit that has ended, and the same checks.
 - `tests/pacing/tst_issmarker.qml`: the same term in the scheduler, with the setup of
   `tst_pacing.qml`, a real element set through `issElementsOverride` and the closed port of
-  `http://127.0.0.1:9` as `issUrl`. The counted windows of [Rates with the marker](#rates-with-the-marker):
-  every sampled interval is the rule's, the updates are within 8 % (at least 3) of the rule stepped through
-  the window, the frames within 2 of the updates, one evaluation per update. Earth & Moon with the marker
+  `http://127.0.0.1:9` as `issUrl`. The windows of [Rates with the marker](#rates-with-the-marker):
+  every update has the rule's interval at its instant and arms the timer with at most that and at least half of it, the
+  updates are at most 8 % (at least 3) more than the rule stepped through the window, the frames within 2 of the updates,
+  one evaluation per update. That the marker makes the redraws clearly more frequent is checked on the intervals: the
+  globe's, summed over the updates' instants, is 1.4 to 1.6 times the updates' own. When no update is late that is the
+  ratio of the updates with and without the station (2.0 in Whole Earth, 1.7 in Close-up, 2.6 in Horizon in portrait),
+  and a late machine changes the count but not the intervals. Earth & Moon with the marker
   shown and hidden; `issPixelScale` 2 doubles the step; `iss` off, `issWanted` alone and unusable elements
   give the globe's interval exactly, without an evaluation; new elements, `issPath` and `iss` cost one
   update and one frame each; paused with the marker in view nothing happens for 2 s nor for changed inputs,
@@ -1373,11 +1413,15 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   requested.
 - `tests/pacing/tst_globecost.qml`: the cost of the first frame with the globe
   ([renderer.md](renderer.md#shader-variants)), most of it llvmpipe's compilation of `shaders/earth.frag`. In each
-  of nine rounds a new window shows a view of Mars and then one of the Earth, each measured from its creation to the end
-  of `drainFrames`. Summed over the rounds, the Earth's CPU time is less than 2.35 times that of Mars, whose shader is
-  compiled on the same host in the same seconds, so neither the host's speed nor its load decides the result. Measured 1.8
-  to 2.2 times, on an idle host and on an overloaded one; 2.4 to 2.9 times with `composite()` and `auroraFlat()` called at
-  two places each and all eight detail tiles looked at in every tap. No orbit and no cloud map was requested.
+  of 21 rounds, a row each, a new window shows a view of Mars and then one of the Earth, each measured from its creation to
+  the end of `drainFrames`. The median of the rounds' ratios of the Earth's CPU time to that of Mars is less than 2.35.
+  Mars's shader is compiled on the same host in the same seconds, so the host's speed does not decide the result, and other
+  work on the host, whose use of the CPU's caches lengthens single measurements by up to half, disturbs single rounds and not
+  the median. Measured 1.93 to 2.32, on average 2.15 with a standard deviation of 0.06, in 60 runs on a host without
+  extra load, in whole gates on two CPUs and on an [overloaded machine](development.md#continuous-integration); 2.48
+  to 2.97 with `composite()` and `auroraFlat()` called at two places each and all eight detail tiles looked at in
+  every tap. One of these two faults alone lies too close to the limit to be told apart reliably. No orbit and no
+  cloud map was requested.
 - `tests/pacing/tst_issmodel.qml`: the station's model ([renderer.md](renderer.md#the-space-stations-model)) over an
   `EarthView` that updates about 10 times a second. Over 10 s of the clock and more than 50 updates, however long
   they take, in each view and through the edge of the Earth's shadow, the poses are those of the pose rule replayed
@@ -1387,9 +1431,10 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   clock draw none. It logs what an update costs.
 - `tests/pacing/tst_iss.qml`: the [ISS views](#the-iss-views), on elements of `issElementsOverride`, on ones served by
   the loopback server or without any:
-  - **Rate:** the clock at real time for 10.5 s, ISS Chase at 3840×2160 and 2160×3840 and Above the ISS at 3840×2160:
-    the scheduler's interval is `issViewIntervalMs`, the updates are within 5 % of the rule, the frames at most
-    updates + poses + 2.
+  - **Rate:** the clock at real time for the updates the rule makes in 10 s, however long they take, ISS Chase at
+    3840×2160 and 2160×3840 and Above the ISS at 3840×2160: every update has the interval `issViewIntervalMs` of the
+    instant at which the speed was evaluated and arms the timer with at most that and at least half of it, the updates
+    are at most 5 % faster than the rule, the frames at least updates − 2 and at most updates + poses + 2.
   - **Evaluation:** `issViewTermCount` rises on entering, for a new size and a new orbit and by the first update a
     minute of the clock after the last, at 40 times real time, and never between; `maxFps` 60, the night sky by night, the
     Moon by day and the solar eclipse of 2026-08-12 leave the interval as it is, and no other term is evaluated.
@@ -1505,7 +1550,8 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   duration, scheduler updates within `[0.8 · expected − 1, 1.15 · expected + 2]` of
   `duration · maxFps`, the exact target at the end, the timer re-armed with `maxIntervalMs` and zero
   frames in the 2000 ms after settling; the shortest way across the antimeridian; retargeting without
-  a jump; no flight at start-up or on resume; an `orbitSpeed` change makes no flight and a size change
+  a jump (the second flight's first update shows the camera the first flight showed last, and every later one a camera
+  of its path for an instant between the update before it and its own, so a late update is no jump); no flight at start-up or on resume; an `orbitSpeed` change makes no flight and a size change
   one frame. The zero frames in 1000 ms after the resume are counted only once every frame requested
   so far, the resume's own frame among them, has been swapped (`drainFrames`), logged as
   `flight: resume drained <n> frames in <ms> ms`.
@@ -1550,7 +1596,7 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     once.
   - **Paused:** a body change while paused (after 300 ms) makes no update, no frame and no source
     change in 1000 ms; the resume makes the switch.
-  - **Rates:** above.
+  - **Rates:** above, for each body the 20 updates of the rule in 2 s ([Following updates](#following-updates)).
   - **Earth-only parts:** with the night sky on the night sky's `SkyBodies` item exists for the Earth
     and is unloaded for Mars while the stars stay; at the greatest solar eclipse of 2024-04-08 in
     Close-up at 3840×2160, Mars's interval equals the body rule's (3532.3 ms) while the Earth's view
@@ -1632,20 +1678,21 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   frames in <ms> ms`.
 - `tests/pacing/tst_skypacing.qml`: the [scheduler's sky term](#the-schedulers-sky-term), with the
   setup of `tst_pacing.qml`, at the fallback place:
-  - **Per motion mode and view:** with the night sky on in deep night, the interval equals
-    `redrawIntervalWithSkyMs` and the frame count over 2000 ms lies in the band, in both 4K
+  - **Per motion mode and view:** with the night sky on in deep night, 20 updates have the interval
+    `redrawIntervalWithSkyMs` of their instants ([Following updates](#following-updates)), in both 4K
     orientations; the sky term binds where the globe's interval at the same time warp exceeds
     105 ms.
-  - **No extra updates:** by day with the night sky on, and in deep night with it off, the interval
-    equals the globe's and the count its 20 frames; with it off no `NightSky` item exists.
+  - **No extra updates:** by day with the night sky on, and in deep night with it off, 20 updates have
+    the globe's interval; with it off no `NightSky` item exists.
   - **Switching on:** with a frozen clock on the day side, switching the night sky on makes exactly
     two scheduler updates (the switch, the star table ready) and no frame afterwards.
   - **Pause:** with the night sky on, zero frames, no update, no timer and no boost while paused;
     switching it off while paused draws nothing and keeps the item; on resume exactly one update and
     one frame, after which the item is gone and the interval is the globe's. The paused window starts
-    after another drain, once the frame of the last update before the pause has been swapped, which
-    on a loaded host can take longer than any fixed wait; its `skypacing: paused with the night sky`
-    log line gives both drains, when shown and after the pause.
+    after two more drains: the first waits for the frame of the last update before the pause, which
+    on a loaded host can take longer than any fixed wait, the second for [the frame a pause draws of its
+    own](#following-updates). Its `skypacing: paused with the night sky` log line gives the drain when shown and the two
+    after the pause together.
   - **Window start:** each view counts only once every frame requested so far has been swapped
     (`drainFrames`): the first swap after the view is shown can be that of an earlier frame while
     the first frame drawing the globe and the stars is still in flight, and on a loaded host
@@ -1678,9 +1725,9 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     milkyway-pause.ktx`, so it is not in Qt's pixmap cache), the view is paused right after the dark
     update has requested the map, while it loads; after the map is ready, no frame and no update in
     1000 ms and the effect not drawn; on resume exactly one update, after which the effect is drawn.
-    The paused checks start once every frame requested so far, that of the clock change's update
-    among them, has been swapped (`drainFrames`), logged as `milkyway: paused during the load:
-    drained <n> frames in <ms> ms`.
+    The paused window starts after two drains that follow the map's arrival, because until then the frame of the clock
+    change's update, [the one a pause draws of its own](#following-updates) and [the one Qt Quick draws for the loaded
+    `Image`](#pause) may still come; logged as `milkyway: paused during the load: drained <n> frames in <ms> ms`.
   - **Error:** a missing map and a truncated one (the shipped map's first 100 bytes) end in
     `Image.Error` with exactly one `MilkyWay: the Milky Way map failed to load` warning and one update
     for the clock change; day and night again cost one update each, without a further warning or a
@@ -1703,13 +1750,13 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     update, after which the item is gone. A settled view paused, switched off and resumed makes
     exactly one update and one frame.
   - **Off:** with the constellations off, no `SkyLabels`, `SkyNames` or line table object exists and
-    the night orbit keeps the night sky's interval and frame count; with the night sky off and the
+    the 20 updates followed in the night orbit have the night sky's interval, each with its frame; with the night sky off and the
     constellations on, none exists either and the interval is the globe's.
   - **Window start:** as in `tst_skypacing.qml`, each view counts only once every frame requested
     so far has been swapped (`drainFrames`); the first frame also draws the constellations' names,
     whose text pipelines add to it. A paused window, the settled view's among them, starts after two more
     drains: the first waits for the frame of the last update before the pause, which on a loaded host can
-    take longer than any fixed wait, and the second for the one frame a pause draws of its own, swapped 20
+    take longer than any fixed wait, and the second for [the frame a pause draws of its own](#following-updates), swapped 20
     to 40 ms after it on an idle host, which the first can leave in flight. The `skylabels pacing` log
     lines end with the drains (`drained <n> frames in <ms> ms`, for the pause also the two after it
     together, and `settled resume: drained … after the pause`).
@@ -1726,11 +1773,10 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
     warning, no extra update, no Moon and no retry; with the night sky off there is no `SkyBodies`,
     `skyMoon`, `skyMoonImage` or `skyPlanet:*` object and `moonTermCount` stays 0; switching it off
     releases them at the next update.
-  - **Day term** (time warp making the interval 100 ms, 2000 ms counted after draining in-flight
-    frames, the band of `tst_pacing.qml`): with the Moon in frame by day at 3840×2160 and 2160×3840
-    `moonPxPerSec` is positive, the interval is the Moon's (shorter than the globe's) and the count
-    lies in the band; without the Moon the interval is the globe's while `moonTermCount` rises with
-    each update; in a dark view with the Moon in frame (2026-01-23 02:45 UTC) the interval is the
+  - **Day term** (time warp making the interval 100 ms, 20 updates followed after draining in-flight
+    frames, [Following updates](#following-updates)): with the Moon in frame by day at 3840×2160 and 2160×3840
+    `moonPxPerSec` is positive, the interval is the Moon's (shorter than the globe's); without the Moon it is the
+    globe's; in both `moonTermCount` rises by exactly one with each update; in a dark view with the Moon in frame (2026-01-23 02:45 UTC) the interval is the
     sky's and the term is never evaluated; zero frames, updates and evaluations in 2000 ms while
     paused, and exactly one update on resume; with the night sky off the interval is the globe's and
     the term is never evaluated.
@@ -1738,12 +1784,11 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   the setup of `tst_pacing.qml`, the clock starting at the greatest eclipse of 2024-04-08 and the
   camera over its point:
   - **Per view, size and motion:** every view in `fixed` at 3840×2160 and 2160×3840 and Whole Earth in
-    `orbit` and `sun` at 3840×2160: the scheduler's interval equals the shorter of `redrawIntervalMs`
-    and `eclipseIntervalMs` computed in the test for the instant of its last update, and the frame
-    count over 2000 ms lies in the band (19 or 20 of 20 measured); in Whole Earth the eclipse sets the
-    interval.
+    `orbit` and `sun` at 3840×2160: 20 updates have the shorter of `redrawIntervalMs`
+    and `eclipseIntervalMs` computed in the test for their instants ([Following updates](#following-updates)); in Whole
+    Earth the eclipse sets the interval.
   - **Today's rate:** before P1 on the same day and at the greatest eclipse with `solarEclipse` off,
-    the interval equals `redrawIntervalMs` and the count is 20.
+    20 updates have the interval `redrawIntervalMs`.
   - **Out of frame:** with the camera over the shadow's antipode the interval is the globe's.
   - **Pause:** zero frames and no update in 2000 ms, the timer stopped, no boost.
   - **Notice:** through `WallpaperView` with the info line on, above Prague in `fixed` at 3840×2160,
@@ -1764,8 +1809,8 @@ receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
   (`build/pacing/fixtures/moon-view-<n>.jpg`, each loaded by one case, so the map loads
   asynchronously where a case counts its update):
   - **Rate:** the gibbous Moon and the 2025-03-14 eclipse at 3840×2160 and 2160×3840, and the
-    crescent in deep night with the night sky on: the scheduler's interval is `earthMoonIntervalMs`
-    computed in the test within 2 %, the count over 2000 ms lies in the band (19 or 20 of 20).
+    crescent in deep night with the night sky on: 20 updates have the interval `earthMoonIntervalMs`
+    computed in the test for their instants ([Following updates](#following-updates)).
   - **Cut:** entering from Whole Earth at a frozen clock makes one update showing the view's camera,
     no flight, one more update when the Moon map is ready, then zero frames in 2000 ms; leaving to
     Whole Earth and to Close-up makes one update showing the target, no flight, the Moon item hidden

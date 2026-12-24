@@ -5,10 +5,11 @@
 // while it is hidden only its appearance shortens the wait (docs/decisions.md "ISS", docs/pacing.md "The
 // ISS marker's term"). Cases:
 // - rates at a simulated 3840×2160 and 2160×3840 with a sped-up clock, from 30 simulated seconds before
-//   the station enters: the scheduler's interval is the rule's, the updates are those of the rule
-//   stepped through the window, a frame for each; clearly more than without the station where it is in
-//   view, and the globe's rate in Horizon landscape, where it never is. Without the station the same
-//   window gives the globe's updates;
+//   the station enters: every update arms the timer with the rule's interval at its instant, they are
+//   no more than those of the rule stepped through the window, a frame for each; clearly shorter intervals
+//   than without the station where it is in view, and the globe's in Horizon landscape, where it never is.
+//   Without the station the same window has the globe's intervals. A machine too busy to run the GUI thread
+//   in time makes the updates late and fewer, so no lowest count is compared;
 // - Earth & Moon: the interval is the marker's over the view's own;
 // - two device pixels per logical pixel: twice the step;
 // - the station off: the globe's rule and no evaluation;
@@ -64,6 +65,21 @@ Item {
             target: null
             function onFrameSwapped() {
                 testCase.framesSeen += 1;
+            }
+        }
+
+        // The updates of the scheduler under test, recorded in each one's frameRequested: the instant of the
+        // update before it and the interval and wait that one armed.
+        property var records: []
+        property real armedAt: NaN
+
+        Connections {
+            id: recorder
+            target: null
+            function onFrameRequested() {
+                const scheduler = recorder.target;
+                testCase.records.push({ armedAt: testCase.armedAt, intervalMs: scheduler.intervalMs, waitMs: scheduler.timerIntervalMs });
+                testCase.armedAt = scheduler.timeMs;
             }
         }
 
@@ -171,7 +187,8 @@ Item {
         // --- Rates ------------------------------------------------------------------------------
 
         // after: where the search for the station's entry starts; warp: simulated seconds a second;
-        // seconds: the simulated length of the window from 30 s before the entry.
+        // seconds: the simulated length of the window from 30 s before the entry; more: how many times the
+        // globe's interval the marker's is shortened by at least, on average over the updates.
         function test_rate_data() {
             const rows = [];
             for (const res of [landscape4k, portrait4k]) {
@@ -196,7 +213,7 @@ Item {
             else
                 entry = data.entry;
             const start = entry - 30000, realMs = data.seconds * 1000 / data.warp;
-            const counts = {};
+            const shorter = {};
             for (const on of data.view === "wholeEarth" ? [true, false] : [true]) {
                 const intervalAt = t => on ? rule(data.view, data.res, t, data.warp) : baseRule(data.view, data.res, t, data.warp);
                 const r = create(data.res, { view: data.view, iss: on, clockStart: start });
@@ -204,27 +221,43 @@ Item {
                 drainFrames(r.window);
                 const updates = r.scheduler.updateCount, terms = r.scheduler.issTermCount, from = Date.now(), t0 = r.scheduler.timeMs;
                 framesSeen = 0;
-                while (Date.now() - from < realMs) {
-                    wait(150);
-                    checkInterval(r, intervalAt(r.scheduler.timeMs), "at " + new Date(r.scheduler.timeMs).toISOString());
-                }
+                records = [];
+                armedAt = t0;
+                recorder.target = r.scheduler;
+                wait(realMs);
+                const made = records.length;
+                tryVerify(() => records.length > made, 30000, "the updates go on");
+                recorder.target = null;
                 const elapsed = Date.now() - from, counted = r.scheduler.updateCount - updates, frames = framesSeen;
-                const expected = steps(intervalAt, t0, data.warp, elapsed), globe = steps(t => baseRule(data.view, data.res, t, data.warp), t0, data.warp, elapsed);
+                const evaluated = r.scheduler.issTermCount - terms, waits = records.map(u => u.waitMs);
+                const allowed = steps(intervalAt, t0, data.warp, elapsed);
+                const globeAt = t => baseRule(data.view, data.res, t, data.warp);
+                // How many times the globe's interval is as long as the updates' own, on average over them. When
+                // no update is late it is the ratio of the updates to those without the station in the same time.
+                const sum = values => values.reduce((a, b) => a + b, 0);
+                shorter[on] = sum(records.map(u => globeAt(u.armedAt))) / sum(records.map(u => u.intervalMs));
                 console.log("iss rate " + data.tag + (on ? " on" : " off") + ", from " + new Date(t0).toISOString() + " for " + (elapsed * data.warp / 1000).toFixed(0)
-                    + " s at " + data.warp + "×: updates " + counted + ", rule " + expected + ", without the station " + globe + ", frames " + frames
-                    + "; a real minute: " + (counted * 60000 / elapsed / data.warp).toFixed(1));
-                verify(Math.abs(counted - expected) <= Math.max(3, 0.08 * expected), "updates " + counted + ", rule " + expected);
+                    + " s at " + data.warp + "×: updates " + counted + ", rule " + allowed + ", without the station " + steps(globeAt, t0, data.warp, elapsed)
+                    + ", frames " + frames + "; intervals " + shorter[on].toFixed(2) + " times shorter than without the station, armed waits "
+                    + Math.min(...waits) + " to " + Math.max(...waits) + " ms; a real minute: " + (counted * 60000 / elapsed / data.warp).toFixed(1));
+                records.forEach((u, i) => {
+                    const label = "update " + (i + 1) + " at " + new Date(u.armedAt).toISOString() + ": ", expected = intervalAt(u.armedAt);
+                    verify(Math.abs(u.intervalMs / expected - 1) < 1e-9, label + "interval " + u.intervalMs + ", rule " + expected);
+                    verify(u.waitMs <= Math.ceil(u.intervalMs) && u.waitMs >= Math.floor(u.intervalMs / 2),
+                        label + "timer armed with " + u.waitMs + ", interval " + u.intervalMs);
+                    if (on && data.more === 0)
+                        compare(expected, globeAt(u.armedAt), label + "the globe's interval");
+                });
+                compare(counted, records.length, "every update requests one frame");
+                verify(counted - allowed <= Math.max(3, 0.08 * allowed), "updates " + counted + ", rule " + allowed);
                 verify(Math.abs(frames - counted) <= 2, "frames " + frames + ", updates " + counted);
-                compare(r.scheduler.issTermCount - terms, on ? counted : 0, "one evaluation an update");
+                compare(evaluated, on ? counted : 0, "one evaluation an update");
                 if (on && data.more > 0)
-                    verify(counted > data.more * globe, "clearly more updates than without the station: " + counted + ", " + globe);
-                if (on && data.more === 0)
-                    compare(expected, globe, "the globe's rate");
-                counts[on] = counted;
+                    verify(shorter[on] > data.more, "clearly shorter intervals than without the station: " + shorter[on] + " times");
                 r.view.destroy();
             }
-            if (counts[false] !== undefined)
-                verify(counts[true] > data.more * counts[false], "with the station " + counts[true] + ", without " + counts[false]);
+            if (shorter[false] !== undefined)
+                verify(shorter[true] > data.more * shorter[false], "with the station " + shorter[true] + ", without " + shorter[false]);
         }
 
         function test_earthMoon_data() {

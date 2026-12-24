@@ -89,8 +89,9 @@ Every change must pass the gate. Its steps:
   ([The detail pack](#the-detail-pack)).
 
 Step (a) runs first; when it fails, the gate stops, because most other steps read `build/package`.
-Step (g) then runs alone: `tests/qml/tst_places.qml` times city searches against a per-keystroke
-budget, so the load of the other steps must not enter its measurement. Steps (b) to (f) and (h) to
+Step (g) then runs alone: `tests/qml/tst_places.qml` measures the CPU time of city searches against a per-keystroke
+budget ([place.md](place.md#search)), and the caches of a CPU shared with the other steps would still enter it. The test
+reads that time from `/proc/self/stat` with `XMLHttpRequest`, for which the step sets `QML_XHR_ALLOW_FILE_READ=1`. Steps (b) to (f) and (h) to
 (l) then run concurrently: none of them writes anything another one reads, each headless step starts
 its own X server and uses its own scratch `HOME` and XDG directories under `build/scratch/`. The
 waits for frames, simulated minutes and settling flights that make up most of the headless steps'
@@ -112,7 +113,7 @@ list above); every step but (c), (f) and (g) needs `build/package` from `tools/b
 ```sh
 nix develop --command bash -c 'tools/build.sh && tools/render-test.sh'      # (e)
 nix develop --command node --test 'tests/node/**/*.test.mjs'                # (f)
-nix develop --command bash -c 'LD_PRELOAD="$EARTHLIVE_KI18N_QML_LIBRARY" QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml'   # (g)
+nix develop --command bash -c 'LD_PRELOAD="$EARTHLIVE_KI18N_QML_LIBRARY" QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1 qmltestrunner -input tests/qml'   # (g)
 nix develop --command bash -c 'tools/build.sh && tools/pacing-test.sh'      # (h), every pacing file
 nix develop --command bash -c 'tools/build.sh && tools/pacing-test.sh tests/pacing/tst_flight.qml'
 nix develop --command bash -c 'tools/build.sh && tools/clouds-test.sh'      # (i)
@@ -576,17 +577,19 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   once drained: its first frame compiles the globe's shader, which takes many seconds on a loaded host. A frame the test
   requests is no evidence that the product drew one: where a frame of the product is asserted, as for the update of a map
   that has loaded (`test_textureLoadRedraws`), the test requests none and waits for a synchronisation and a
-  swap delivered after the update. The caps are checked over a number of scheduler updates, not over real time, also through `WallpaperView` in
-  `tests/pacing/tst_maxquality.qml` ([pacing.md](pacing.md#tests)). Other cases count frames over real
-  time or wait for camera flights to settle, so the run lasts as long as its longest file,
-  `tst_aurora.qml`. A test's `EarthView` gets the fixtures `grey.png`, `night-black.png` and `flat.png` as its maps, so its
+  swap delivered after the update. Rates and caps are checked over a number of scheduler updates, however long they take, not over real
+  time ([pacing.md](pacing.md#following-updates)), also through `WallpaperView` in `tests/pacing/tst_maxquality.qml`. Frames
+  over real time are still counted by the rates of `tst_pacing.qml` and `tst_sun.qml`, updates over simulated minutes by
+  `tst_infoline.qml` and the eclipses' notices, and updates over a flight's duration by `tst_flight.qml`; every window in
+  which nothing may happen lasts a real time too. The run lasts as long as its longest file, `tst_aurora.qml`. A test's `EarthView` gets the fixtures `grey.png`, `night-black.png` and `flat.png` as its maps, so its
   process does not load the shipped 8K maps; a `WallpaperView` has no input for them, so `tst_earthmoon.qml` and
   `tst_eclipse.qml` set them on its `EarthView` in the same JavaScript turn as the creation. A process that draws both
   kinds of maps compiles the globe's shader twice, which costs more than loading the shipped maps. The shipped maps are
   drawn by `tst_pacing.qml`, whose cases of a map's load are about them, and by `tst_infoline.qml`,
   `tst_maxquality.qml` and `tst_wallpaperview.qml`, which show the wallpaper as configured.
 - `tests/pacing/tst_flight.qml` flies an `EarthView` with a frozen clock and counts the flight's
-  scheduler updates and frames ([camera.md](camera.md#tests)), counting the zero frames after a
+  scheduler updates and frames ([camera.md](camera.md#tests)), replays a second flight's cameras over the times of its
+  updates, and counts the zero frames after a
   resume from a drain; `tests/pacing/tst_wallpaperview.qml`
   loads `WallpaperView.qml` with plain JavaScript objects as configuration (chosen and default place,
   hostile values, fine-tuning). Both run in the same `tools/pacing-test.sh` run, each on its own display.
@@ -610,20 +613,22 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   only after `drainFrames`; it expects of the flight the updates that were due at the animation ticks the machine
   delivered ([pacing.md](pacing.md#tests)).
 - `tests/pacing/tst_skypacing.qml` tests the scheduler's sky term with the night sky on: the
-  interval and frame counts per motion mode and view in deep night, no extra updates by day or with
+  interval of each of 20 updates per motion mode and view in deep night, no extra updates by day or with
   the night sky off, switching it on and pausing ([pacing.md](pacing.md#tests)). Each view is shown
-  only once every frame requested so far has been swapped (`drainFrames`), so its counted windows
-  never start while the first frame drawing the globe is in flight, and the paused window
-  starts after another drain, once the frame of the last update before the pause has been swapped.
+  only once every frame requested so far has been swapped (`drainFrames`), so no window
+  starts while the first frame drawing the globe is in flight, and the paused window
+  starts after two more drains, once the frame of the last update before the pause and the frame a pause draws of its own
+  have been swapped.
 - `tests/pacing/tst_milkyway.qml` tests when the Milky Way map loads and what its load costs in
   scheduler updates and frames: the day side, the first dark update, the map kept through day and
   night, the night sky off and switched off and on, a load finishing while paused, and a missing and a
   truncated map ([pacing.md](pacing.md#tests)). Qt ends the truncated map's load in `Image.Error`
   (`Invalid values in header of KTX file`). The first dark update's test waits for the swap of the
   frame that serves the map's update, observed without requesting a frame itself, instead of a fixed
-  wait; the paused-during-load test starts its paused checks after `drainFrames`.
+  wait; the paused-during-load test starts its paused window after two drains that follow the map's arrival, for which
+  Qt Quick draws a frame itself.
 - `tests/pacing/tst_eclipse.qml` tests the scheduler's eclipse term at the greatest eclipse of
-  2024-04-08: the interval and frame counts per view, size and motion, today's rate before P1 and
+  2024-04-08: the interval of each of 20 updates per view, size and motion, today's rate before P1 and
   with the eclipse input off, the shadow out of frame, a pause, and the info line's notice switching
   on the minute across P1 and P4 ([pacing.md](pacing.md#tests)).
 - `tests/pacing/tst_skybodies.qml` tests when the Moon map loads and what it costs (the Moon out of
@@ -638,7 +643,7 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
 - `tests/pacing/tst_aurora.qml` tests the auroras' cost ([pacing.md](pacing.md#auroras)): the rate of
   every built-in view in every motion mode and of the Earth & Moon view at both 4K orientations with the
   strong grid committed and then with `auroras` switched off on the same view, each warped window
-  started from a frozen clock; zero updates and frames while paused; a picture ready while paused
+  started from a frozen clock and followed for 20 updates; zero updates and frames while paused; a picture ready while paused
   committed by the resume's single update; one update per committed file; and the stale-forecast
   removal as one update through the loopback server the script starts for this file. Its inputs are
   `auroraGridImage` (the fixtures `build/pacing/fixtures/aurora/aurora-strong.bmp` and
@@ -648,8 +653,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `cleanupTestCase` checks that every request of the aurora agent was a `GET` to the loopback
   server.
 - `tests/pacing/tst_issmarker.qml` tests the marker of the space station in the redraw interval
-  ([pacing.md](pacing.md#the-iss-markers-term)): counted updates and frames as the station enters Whole
-  Earth, Close-up and Horizon at both 4K orientations against the rule stepped through the same window,
+  ([pacing.md](pacing.md#the-iss-markers-term)): the interval of every update as the station enters Whole
+  Earth, Close-up and Horizon at both 4K orientations against the rule at its instant, no more of them than the rule
+  stepped through the same window makes,
   Earth & Moon, two device pixels per logical pixel, no station, one update per change, the pause, Mars
   and the Sun. Its elements come through `issElementsOverride`, its `issUrl` is the refused port
   `http://127.0.0.1:9/…`, and every counted or zero-frame window starts after `drainFrames`. A case that
@@ -661,12 +667,12 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `/proc/self/stat`, so the host's load does not decide it. It has one test function, because the
   path's shader is compiled once per process. Its inputs are those of `tst_issmarker.qml`.
 - `tests/pacing/tst_globecost.qml` tests that the first frame with the globe costs less CPU time than a fixed multiple of
-  the first frame with Mars ([pacing.md](pacing.md#tests)). Each round has a window of its own, whose graphics context
+  the first frame with Mars, in the median of 21 rounds ([pacing.md](pacing.md#tests)). Each round has a window of its own, whose graphics context
   starts without compiled shaders, and the script switches Mesa's shader cache off for this file
   (`MESA_SHADER_CACHE_DISABLE`), without which only the first round would compile them. Qt's own cache of program
   binaries needs no switch: with it the windows compile again all the same. A change of `shaders/earth.frag` that fails
   the test has made the first picture of the Earth slower ([renderer.md](renderer.md#shader-variants)).
-- `tests/pacing/tst_iss.qml` tests the two ISS views ([pacing.md](pacing.md#tests)): their rates in real time, when
+- `tests/pacing/tst_iss.qml` tests the two ISS views ([pacing.md](pacing.md#tests)): their rates at real time over the updates of 10 s, when
   the ground's speed is evaluated, the cuts, the ignored entries, the pause, what is drawn, 60 changes of view, the
   cloud map, the live and the fallback orbit, other bodies. Its elements come through `issElementsOverride` or, under a
   prefix of the case's own, from the loopback server (`build/pacing/server.mjs`), which can leave a request unanswered
@@ -927,6 +933,10 @@ server as the live-cloud and Sun image tests:
   every case fails on any warning except one: Qt 6.12 logs
   `QObject::connect(QJSEngine, QtObject): invalid nullptr parameter` once for every `WorkerScript` it
   creates (also for an empty worker script), so each case expects it once per worker its views create.
+- An answer reaches the layer through the worker's thread, which has the lowest priority and on a loaded machine runs
+  seconds late. A case that then expects a commit within a set time first waits until the layer has the answer
+  (`lastCheckMs` at the check's instant), as `test_samePictureWhilePausedCommitsOnResume` does; from there the picture's
+  load and the commit follow within 0.1 s also on an [overloaded machine](#continuous-integration).
 - `tests/clouds/tst_aurorawallpaper.qml` runs the assembled `WallpaperView` against the same server,
   with `WallpaperView.auroraUrl` on its case's prefix and the inner view's clock stopped at
   2026-12-22T02:00Z (inside `ovation1.json`'s freshness) before it is shown: with `Auroras` at its
@@ -972,7 +982,9 @@ draw the station from the elements they receive ([renderer.md](renderer.md#the-s
   then switched on exactly one GET, the marker, its label and the path; with `Iss` on from the start nothing while
   paused, then the same; with `IssPath` off the marker without the path; with `Iss` off, with Mars, the Sun or the
   Moon (a stored ISS view included), and while paused no request; switched on or back to the Earth exactly one GET;
-  with `Iss` off or without its entry in each ISS view one GET, the live orbit and no marker or label.
+  with `Iss` off or without its entry in each ISS view one GET, the live orbit, the station's model, the path in Above the
+  ISS alone and no marker or label. These last checks are made once the globe is shown (`ready`): the model exists before
+  the globe's maps are loaded, while the marker, the label and the path are decided by the first update that finds them.
 
 ## Aurora data tests
 
@@ -1800,7 +1812,7 @@ The gate runs all astronomy tests (steps (f) and (g)). To run them on their own 
 
 ```sh
 node --test 'tests/node/**/*.test.mjs'
-QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml
+QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1 qmltestrunner -input tests/qml
 ```
 
 - `tests/node/astronomy.upstream.test.mjs` compares the module with upstream's `planets.js` at 334
@@ -2667,7 +2679,7 @@ the window starts with nothing in flight, and long frames, long sync blocks or g
 scheduler's updates spread over the window. The gaps come first: a GUI thread that gets the CPU late fires the
 redraw timer late and takes longer for each update, so a 100 ms interval becomes 140 ms while the frames still take less
 than 100 ms each. A count over real time falls short then although every update is made and drawn, so a test follows a
-number of updates instead ([pacing.md](pacing.md#tests)).
+number of updates instead ([pacing.md](pacing.md#following-updates)).
 
 A long frame in flight can also be the first one that uses a shader: llvmpipe compiles it on the CPU while the frame
 waits, and the time shows in the frame's `swap=` part. The first test case that uses the shader in a process has such
@@ -2693,7 +2705,10 @@ To see how often a test fails in the gate, run whole gates at a chosen load. Giv
 far as memory allows. Busy loops on the same pair raise the load. They make the render step, the longest, slower than
 the steps (h) and (i), so loops that end once `build/gate/h.status` and `i.status` exist load those two
 steps more at the same duration of the gate. The measures are the duration of the gate and the updates per second in the
-pacing logs. Start each run with `setsid`, limit every loop with `timeout`, and stop the run by its own session
+pacing logs: with six gates at once on six pairs of the 16-CPU development host, a gate without loops took 806 to 911 s and
+`tst_maxquality.qml` logged 120 updates of the orbit with the switch on in 2.2 to 2.3 s; with 16 loops on each pair a gate took 1276 to 1319 s and
+those updates 2.4 to 3.1 s. Gates of one load may run together, gates of two loads may not: the loops of the one slow the
+other beyond its own range. Start each run with `setsid`, limit every loop with `timeout`, and stop the run by its own session
 (`pkill -s <id>`), never by a name pattern: gates of other worktrees have the same names. On such a machine the
 GUI thread also gets fewer animation ticks, and Qt runs its worker script thread, which has the lowest priority, seconds
 late.

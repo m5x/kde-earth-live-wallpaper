@@ -10,7 +10,7 @@
 #
 # Step (a) assembles build/package first; every other step reads only build/package and
 # the working tree and writes only its own output and scratch directories. Step (g), which
-# times city searches against a per-keystroke budget, then runs alone; the other steps run
+# measures city searches against a per-keystroke budget, then runs alone; the other steps run
 # concurrently with each other. The output of each of (b) to (l) goes to build/gate/<step>.log;
 # the gate prints the steps in order (a) to (l), each with its header, its full output and
 # its status and duration. Every step runs to completion; the gate then fails naming every
@@ -111,6 +111,8 @@ step_g() {
     # failing test and on a test file that does not load (for example a broken import).
     # KI18n's QML library is preloaded so that it starts on the main thread, as in
     # tools/settings-test.sh (tests/qml/tst_skydata.qml creates a KI18nContext).
+    # tests/qml/tst_places.qml reads its process's CPU time from /proc/self/stat with XMLHttpRequest.
+    export QML_XHR_ALLOW_FILE_READ=1
     LD_PRELOAD="$EARTHLIVE_KI18N_QML_LIBRARY" QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml
 }
 

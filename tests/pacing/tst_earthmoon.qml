@@ -4,11 +4,11 @@
 // copies of the Moon map in build/pacing/fixtures/moon-view-<n>.jpg: each case that counts the
 // update of the map's readiness loads its own copy, so it is never in Qt's pixmap cache). Motion
 // "fixed", clouds off, the solar eclipse off and the night sky off unless a case needs it.
-// - The rate (frames counted with a SignalSpy on the window's frameSwapped over 2000 ms, the time
-//   warp making the computed interval 100 ms, as in tests/pacing/tst_pacing.qml), with pixelWidth
-//   and pixelHeight simulating 3840×2160 and 2160×3840: a gibbous Moon and the greatest lunar
-//   eclipse of 2025-03-14; the night sky on at a crescent in deep night (the stars' term). The
-//   scheduler's interval is pacing.mjs earthMoonIntervalMs for the view's camera.
+// - The rate (the time warp making the computed interval 100 ms, 20 scheduler updates followed however
+//   long they take: followUpdates, checkRate; frames counted with a SignalSpy on the window's
+//   frameSwapped), with pixelWidth and pixelHeight simulating 3840×2160 and 2160×3840: a gibbous Moon and the greatest lunar
+//   eclipse of 2025-03-14; the night sky on at a crescent in deep night (the stars' term). Each
+//   update's interval is pacing.mjs earthMoonIntervalMs for the view's camera at its instant.
 // - The cut (frozen clock): entering the view from Whole Earth and leaving it to Whole Earth and to
 //   Close-up make one update each (and, entering, one more when the Moon map is ready), no flight
 //   and the target shown; a camera entry and the view changed in one event-loop turn, in both
@@ -58,11 +58,11 @@ Item {
         readonly property var portrait4k: ({ name: "2160x3840", w: 2160, h: 3840 })
         readonly property var warning: /^EarthView: the Moon map failed to load/
         readonly property var cameraKeys: ["lat", "lon", "zoom", "pitch", "heading", "tilt", "fov", "shiftX", "shiftY"]
-        // Real observation period and target real interval of the frame-count cases, ms, and the
-        // band of the counts: within [expected · (1 − low) − 1, expected · (1 + high) + 1].
+        // The rate cases: the time warp makes the interval targetInterval real ms, and they follow the
+        // updates the rule makes in period real ms (also the length of the zero-frame windows). bandHigh:
+        // how far the updates may exceed the rule's rate over the time that passed (checkRate).
         readonly property int period: 2000
         readonly property real targetInterval: 100
-        readonly property real bandLow: 0.2
         readonly property real bandHigh: 0.1
         // The next unused fixture copy of the Moon map.
         property int nextMap: 0
@@ -182,8 +182,56 @@ Item {
             return frameSpy.count;
         }
 
-        function inBand(count, expected) {
-            return count >= expected * (1 - bandLow) - 1 && count <= expected * (1 + bandHigh) + 1;
+        // Follows a running view, drained before, for count scheduler updates, however long they take: a
+        // machine too busy to run the GUI thread in time makes them late, and a count over a fixed real
+        // time would measure the machine. Returns the updates recorded (in each one's frameRequested: the
+        // instant of the update before it and the interval and wait that one armed) and, over the whole
+        // window, the updates and frames counted and the real time that passed.
+        function followUpdates(r, count) {
+            const records = [];
+            const updates = r.scheduler.updateCount;
+            let armedAt = r.scheduler.timeMs;
+            const onUpdate = () => {
+                records.push({ armedAt: armedAt, intervalMs: r.scheduler.intervalMs, waitMs: r.scheduler.timerIntervalMs });
+                armedAt = r.scheduler.timeMs;
+            };
+            r.scheduler.frameRequested.connect(onUpdate);
+            frameSpy.clear();
+            const start = Date.now();
+            tryVerify(() => records.length >= count, 30000, "the view did not make " + count + " updates");
+            r.scheduler.frameRequested.disconnect(onUpdate);
+            return { records: records, updates: r.scheduler.updateCount - updates, frames: frameSpy.count,
+                elapsedMs: Date.now() - start };
+        }
+
+        // Checks a run of followUpdates against the rule: ruleAt(t) is the interval, real ms, of an update
+        // that shows the instant t, within a relative 1e-6. Every update armed the timer with the rule's
+        // interval at its own instant, whole ms rounded up and shortened by its lateness (by at most half),
+        // requested one frame and has it, within 2: one may be in flight at each end of the run. No more
+        // updates came than the rule allows in the time that passed. A late machine makes them fewer, never
+        // more.
+        function checkRate(run, label, ruleAt) {
+            run.records.forEach((u, i) => {
+                const at = label + ": update " + (i + 1) + ": ", rule = ruleAt(u.armedAt);
+                verify(Math.abs(u.intervalMs - rule) <= 1e-6 * rule, at + "interval " + u.intervalMs + ", rule " + rule);
+                verify(u.waitMs <= Math.ceil(u.intervalMs) && u.waitMs >= Math.floor(u.intervalMs / 2),
+                    at + "timer armed with " + u.waitMs + ", interval " + u.intervalMs);
+            });
+            compare(run.updates, run.records.length, label + ": every update requests one frame");
+            const most = run.elapsedMs / Math.min(...run.records.map(u => u.intervalMs)) * (1 + bandHigh) + 1;
+            verify(run.updates <= most, label + ": " + run.updates + " updates in " + run.elapsedMs + " ms, at most " + most.toFixed(1));
+            verify(Math.abs(run.frames - run.updates) <= 2, label + ": " + run.frames + " frames, " + run.updates + " updates");
+        }
+
+        function runText(run) {
+            const waits = run.records.map(u => u.waitMs);
+            return run.updates + " updates and " + run.frames + " frames in " + run.elapsedMs + " ms, armed waits " + Math.min(...waits)
+                + " to " + Math.max(...waits) + " ms";
+        }
+
+        // The updates of a run per simulated minute, for the log.
+        function runFpm(run, timeScale) {
+            return (run.updates / (run.elapsedMs * timeScale / 60000)).toFixed(3);
         }
 
         function sameCamera(a, b) {
@@ -278,8 +326,8 @@ Item {
             return rows;
         }
 
-        // The view's own image speed sets the interval: the scheduler's interval is the rule's and
-        // the frames counted lie in the band.
+        // The view's own image speed sets the interval: the updates follow the rule for the
+        // view's camera at their instants (checkRate).
         function test_rate(data) {
             const raw = rule(data.res, data.t, 1, false);
             const pxPerSec = speed(data.res, data.t, false);
@@ -289,12 +337,11 @@ Item {
             verify(Math.abs(r.scheduler.intervalMs / targetInterval - 1) < 0.02, "scheduler interval " + r.scheduler.intervalMs);
             verify(!r.scheduler.flying);
             drainFrames(r.view.Window.window);
-            const count = countFrames(period);
-            const expected = period / targetInterval;
+            const run = followUpdates(r, period / targetInterval);
             console.log("earthmoon rate " + data.tag + ": " + pxPerSec.toFixed(5) + " px/s, computed "
-                + Pacing.framesPerMinute(raw).toFixed(3) + " fpm (unclamped " + (60 * pxPerSec).toFixed(3) + "), measured " + (count / (period * timeScale / 60000)).toFixed(3) + " fpm (" + count
-                + " frames in " + period + " ms at time warp " + timeScale.toFixed(1) + ", expected " + expected.toFixed(1) + ")");
-            verify(inBand(count, expected), count + " frames, expected " + expected.toFixed(1));
+                + Pacing.framesPerMinute(raw).toFixed(3) + " fpm (unclamped " + (60 * pxPerSec).toFixed(3) + "), measured " + runFpm(run, timeScale) + " fpm (" + runText(run)
+                + " at time warp " + timeScale.toFixed(1) + ")");
+            checkRate(run, data.tag, t => rule(data.res, t, timeScale, false));
         }
 
         function test_rateStars_data() {
@@ -311,12 +358,10 @@ Item {
                 pixelWidth: data.res.w, pixelHeight: data.res.h, skyMoonMap: fixture("moon-view-rate.jpg") });
             verify(Math.abs(r.scheduler.intervalMs / targetInterval - 1) < 0.02, "scheduler interval " + r.scheduler.intervalMs);
             drainFrames(r.view.Window.window);
-            const count = countFrames(period);
-            const expected = period / targetInterval;
+            const run = followUpdates(r, period / targetInterval);
             console.log("earthmoon rate with the stars " + data.tag + ": computed " + Pacing.framesPerMinute(raw).toFixed(3)
-                + " fpm (without the stars " + Pacing.framesPerMinute(withoutStars).toFixed(3) + "), " + count + " frames in "
-                + period + " ms (expected " + expected.toFixed(1) + ")");
-            verify(inBand(count, expected), count + " frames, expected " + expected.toFixed(1));
+                + " fpm (without the stars " + Pacing.framesPerMinute(withoutStars).toFixed(3) + "), " + runText(run));
+            checkRate(run, data.tag, t => rule(data.res, t, timeScale, true));
         }
 
         // --- The cut ------------------------------------------------------------------------

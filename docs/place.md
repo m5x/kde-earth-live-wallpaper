@@ -193,8 +193,11 @@ wallpaper imports `cities.mjs`.
 Measured on the shipped list in the runs made for this document: Node builds the index (with
 `parseCities`) in 64 to 138 ms and answers each query of the fixed set (`a`, `s`, `e`, `é`, `pra`,
 `new y`, `zzzzq`, mean of 20 runs) in at most 0.28 ms; Qt's JavaScript engine (V4, `qmltestrunner`)
-parses the list in 81 to 84 ms, builds the index in 166 to 182 ms and answers each query in at
-most 1.5 ms. The tests' budget is one 60 Hz frame (16 ms) per query in both engines.
+parses the list in 81 to 84 ms, builds the index in 166 to 182 ms and answers each query with at most 1 ms of CPU
+time (20 runs, measured in clock ticks of 10 ms). The tests' budget is one 60 Hz frame (16 ms) per query in both engines,
+in Node of real time, in Qt's engine of the process's CPU time, because other work on the machine lengthens the real time
+of a search. The test finishes a garbage collection before each query: Qt's engine collects in time slices, and a
+collection under way in a process that holds the data of many test files adds 7 to 11 ms to every search that allocates.
 
 ## Quick places
 
@@ -287,7 +290,7 @@ together with `CREDITS.md` (the three files and their SHA-256), never the downlo
   files' size, sources and rows, alternate names only at or above the names threshold, distinct after
   folding, and the counts in `SOURCE.alternates`.
 - `tests/qml/tst_places.qml`: Qt Quick loads the modules and both data files, gets Node's answers
-  (local names included) and meets the per-query budget in V4.
+  (local names included) and meets the per-query budget of CPU time in V4.
 - `tests/pacing/tst_wallpaperview.qml`: chosen place without the default-place `Loader`; the default
   place as the first camera, without a flight; the last place per body across body switches, and the
   default place resolved only while the Earth is shown without a chosen place.

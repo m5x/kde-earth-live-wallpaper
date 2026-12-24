@@ -11,9 +11,9 @@
 // - a map that becomes ready while the view is paused draws nothing until the update on resume;
 // - a missing map: one warning, no update, no Moon, no retry;
 // - the night sky off: no object of the Moon and the planets, and switching it off releases them.
-// The day term (frames counted with a SignalSpy on the window's frameSwapped over 2000 ms, the
-// time warp making the computed interval 100 ms, as in tests/pacing/tst_skypacing.qml), with
-// pixelWidth and pixelHeight simulating 3840×2160 and 2160×3840:
+// The day term, with pixelWidth and pixelHeight simulating 3840×2160 and 2160×3840 and the time warp
+// making the computed interval 100 ms; a rate is checked on 20 scheduler updates, however long they
+// take (followUpdates, checkRate), and frames are counted with a SignalSpy on the window's frameSwapped:
 // - the Moon in frame by day binds; without the Moon, today's (the globe's) rate;
 // - dark views with the Moon in frame keep the sky's rate and do not evaluate the Moon's term;
 // - zero frames and updates while paused with the Moon in frame by day, one update on resume;
@@ -47,11 +47,11 @@ Item {
         readonly property var landscape4k: ({ name: "3840x2160", w: 3840, h: 2160 })
         readonly property var portrait4k: ({ name: "2160x3840", w: 2160, h: 3840 })
         readonly property var warning: /^SkyBodies: the Moon map failed to load/
-        // Real observation period and target real interval of the frame-count cases, ms, and the
-        // band of the counts: within [expected · (1 − low) − 1, expected · (1 + high) + 1].
+        // The rate cases: the time warp makes the interval targetInterval real ms, and they follow the
+        // updates the rule makes in period real ms (also the length of the paused window). bandHigh: how
+        // far the updates may exceed the rule's rate over the time that passed (checkRate).
         readonly property int period: 2000
         readonly property real targetInterval: 100
-        readonly property real bandLow: 0.2
         readonly property real bandHigh: 0.1
 
         SignalSpy {
@@ -168,8 +168,56 @@ Item {
             return frameSpy.count;
         }
 
-        function inBand(count, expected) {
-            return count >= expected * (1 - bandLow) - 1 && count <= expected * (1 + bandHigh) + 1;
+        // Follows a running view, drained before, for count scheduler updates, however long they take: a
+        // machine too busy to run the GUI thread in time makes them late, and a count over a fixed real
+        // time would measure the machine. Returns the updates recorded (in each one's frameRequested: the
+        // instant of the update before it and the interval and wait that one armed) and, over the whole
+        // window, the updates and frames counted and the real time that passed.
+        function followUpdates(r, count) {
+            const records = [];
+            const updates = r.scheduler.updateCount;
+            let armedAt = r.scheduler.timeMs;
+            const onUpdate = () => {
+                records.push({ armedAt: armedAt, intervalMs: r.scheduler.intervalMs, waitMs: r.scheduler.timerIntervalMs });
+                armedAt = r.scheduler.timeMs;
+            };
+            r.scheduler.frameRequested.connect(onUpdate);
+            frameSpy.clear();
+            const start = Date.now();
+            tryVerify(() => records.length >= count, 30000, "the view did not make " + count + " updates");
+            r.scheduler.frameRequested.disconnect(onUpdate);
+            return { records: records, updates: r.scheduler.updateCount - updates, frames: frameSpy.count,
+                elapsedMs: Date.now() - start };
+        }
+
+        // Checks a run of followUpdates against the rule: ruleAt(t) is the interval, real ms, of an update
+        // that shows the instant t, within 1e-6 ms. Every update armed the timer with the rule's
+        // interval at its own instant, whole ms rounded up and shortened by its lateness (by at most half),
+        // requested one frame and has it, within 2: one may be in flight at each end of the run. No more
+        // updates came than the rule allows in the time that passed. A late machine makes them fewer, never
+        // more.
+        function checkRate(run, label, ruleAt) {
+            run.records.forEach((u, i) => {
+                const at = label + ": update " + (i + 1) + ": ", rule = ruleAt(u.armedAt);
+                verify(Math.abs(u.intervalMs - rule) < 1e-6, at + "interval " + u.intervalMs + ", rule " + rule);
+                verify(u.waitMs <= Math.ceil(u.intervalMs) && u.waitMs >= Math.floor(u.intervalMs / 2),
+                    at + "timer armed with " + u.waitMs + ", interval " + u.intervalMs);
+            });
+            compare(run.updates, run.records.length, label + ": every update requests one frame");
+            const most = run.elapsedMs / Math.min(...run.records.map(u => u.intervalMs)) * (1 + bandHigh) + 1;
+            verify(run.updates <= most, label + ": " + run.updates + " updates in " + run.elapsedMs + " ms, at most " + most.toFixed(1));
+            verify(Math.abs(run.frames - run.updates) <= 2, label + ": " + run.frames + " frames, " + run.updates + " updates");
+        }
+
+        function runText(run) {
+            const waits = run.records.map(u => u.waitMs);
+            return run.updates + " updates and " + run.frames + " frames in " + run.elapsedMs + " ms, armed waits " + Math.min(...waits)
+                + " to " + Math.max(...waits) + " ms";
+        }
+
+        // The updates of a run per simulated minute, for the log.
+        function runFpm(run, timeScale) {
+            return (run.updates / (run.elapsedMs * timeScale / 60000)).toFixed(3);
         }
 
         // The scheduler's rule at the instant t for a fixed camera over the place in Whole Earth:
@@ -336,13 +384,14 @@ Item {
             verify(r.scheduler.moonPxPerSec > 0, "the scheduler's Moon speed: " + r.scheduler.moonPxPerSec);
             verify(Math.abs(r.scheduler.intervalMs / targetInterval - 1) < 0.02, "scheduler interval " + r.scheduler.intervalMs);
             drainFrames(r.view.Window.window);
-            const count = countFrames(period);
-            const expected = period / targetInterval;
+            const evaluations = r.scheduler.moonTermCount;
+            const run = followUpdates(r, period / targetInterval);
             console.log("skybodies day term " + data.tag + ": the Moon at " + raw.moon.pxPerSec.toFixed(4) + " px/s; computed "
                 + Pacing.framesPerMinute(raw.interval).toFixed(3) + " fpm (globe alone " + Pacing.framesPerMinute(raw.globe).toFixed(3)
-                + "), measured " + (count / (period * timeScale / 60000)).toFixed(3) + " fpm (" + count + " frames in " + period
-                + " ms at time warp " + timeScale.toFixed(3) + ", expected " + expected.toFixed(1) + ")");
-            verify(inBand(count, expected), count + " frames, expected " + expected.toFixed(1));
+                + "), measured " + runFpm(run, timeScale) + " fpm (" + runText(run) + " at time warp "
+                + timeScale.toFixed(3) + ")");
+            checkRate(run, data.tag, t => rule(data.res, t, timeScale, true).interval);
+            compare(r.scheduler.moonTermCount - evaluations, run.updates, "the term is evaluated once by each update");
         }
 
         // Without the Moon in frame by day: the globe's interval, while the term is evaluated.
@@ -352,17 +401,17 @@ Item {
             compare(raw.interval, raw.globe);
             const timeScale = raw.globe / targetInterval;
             const r = create({ clockStart: noMoonTime, timeScale: timeScale, pixelWidth: landscape4k.w, pixelHeight: landscape4k.h });
-            const evaluations = r.scheduler.moonTermCount;
-            verify(evaluations > 0, "the term is evaluated by day");
+            verify(r.scheduler.moonTermCount > 0, "the term is evaluated by day");
             compare(r.scheduler.moonPxPerSec, 0);
             verify(Math.abs(r.scheduler.intervalMs - targetInterval) < 1e-6, "the globe's interval: " + r.scheduler.intervalMs);
             drainFrames(r.view.Window.window);
-            const count = countFrames(period);
-            const expected = period / targetInterval;
-            console.log("skybodies by day without the Moon: " + count + " frames in " + period + " ms (expected " + expected.toFixed(1)
-                + "), the term evaluated " + (r.scheduler.moonTermCount - evaluations) + " times");
-            verify(inBand(count, expected), count + " frames, expected " + expected.toFixed(1));
-            verify(r.scheduler.moonTermCount > evaluations, "the term is evaluated on each update");
+            const evaluations = r.scheduler.moonTermCount;
+            const run = followUpdates(r, period / targetInterval);
+            console.log("skybodies by day without the Moon: " + runText(run) + ", the term evaluated "
+                + (r.scheduler.moonTermCount - evaluations) + " times");
+            checkRate(run, "without the Moon", t => rule(landscape4k, t, timeScale, true).globe);
+            compare(r.scheduler.moonTermCount - evaluations, run.updates, "the term is evaluated once by each update");
+            compare(r.scheduler.moonPxPerSec, 0, "the Moon stays out of frame");
         }
 
         // A dark view with the Moon in frame: the sky's interval, the Moon's term never evaluated.
@@ -381,11 +430,10 @@ Item {
             const r = create({ clockStart: darkMoonTime, timeScale: timeScale, pixelWidth: data.res.w, pixelHeight: data.res.h });
             verify(Math.abs(r.scheduler.intervalMs - targetInterval) < 1e-6, "the sky's interval: " + r.scheduler.intervalMs);
             drainFrames(r.view.Window.window);
-            const count = countFrames(period);
-            const expected = period / targetInterval;
-            console.log("skybodies dark with the Moon " + data.tag + ": " + count + " frames in " + period + " ms (expected "
-                + expected.toFixed(1) + "), the Moon's term evaluated " + r.scheduler.moonTermCount + " times");
-            verify(inBand(count, expected), count + " frames, expected " + expected.toFixed(1));
+            const run = followUpdates(r, period / targetInterval);
+            console.log("skybodies dark with the Moon " + data.tag + ": " + runText(run) + ", the Moon's term evaluated "
+                + r.scheduler.moonTermCount + " times");
+            checkRate(run, data.tag, t => rule(data.res, t, timeScale, true).interval);
             compare(r.scheduler.moonTermCount, 0, "the Moon's term is not evaluated in a dark view");
         }
 
@@ -417,8 +465,9 @@ Item {
                 nightSky: false });
             verify(Math.abs(r.scheduler.intervalMs - targetInterval) < 1e-6, "the globe's interval: " + r.scheduler.intervalMs);
             drainFrames(r.view.Window.window);
-            const count = countFrames(period);
-            verify(inBand(count, period / targetInterval), count + " frames");
+            const run = followUpdates(r, period / targetInterval);
+            console.log("skybodies with the night sky off: " + runText(run));
+            checkRate(run, "the night sky off", t => rule(landscape4k, t, timeScale, false).globe);
             compare(r.scheduler.moonTermCount, 0, "the Moon's term is not evaluated");
             compare(r.scheduler.moonPxPerSec, 0);
         }

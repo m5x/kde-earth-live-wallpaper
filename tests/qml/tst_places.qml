@@ -2,7 +2,9 @@
 // Proof that Qt Quick imports the package's configuration, flight, place and city-search
 // modules and the two data files (the same files the Node tests import) and evaluates them to
 // the same answers. Expected values are what the modules return under Node for the shipped
-// data. Also measures the city search in Qt's JavaScript engine (V4).
+// data. Also measures the city search in Qt's JavaScript engine (V4): the CPU time of this process
+// from /proc/self/stat (QML_XHR_ALLOW_FILE_READ=1, set by step (g) of tools/verify.sh), because other
+// processes on a loaded host lengthen the real time of a search, not the work in it.
 import QtQuick
 import QtTest
 import "../../package/contents/ui/config.mjs" as Config
@@ -15,8 +17,10 @@ import "../../package/contents/data/default-places.mjs" as DefaultPlaces
 TestCase {
     name: "Places"
 
-    // Per-keystroke bound of one query in V4: one 60 Hz frame, milliseconds.
+    // Per-keystroke bound of one query in V4: one 60 Hz frame, milliseconds of CPU time.
     readonly property real queryBudgetMs: 16
+    // A clock tick of /proc/self/stat: 1 / USER_HZ (getconf CLK_TCK), which is 100 on Linux.
+    readonly property real tickMs: 10
 
     property var index: null
 
@@ -105,19 +109,37 @@ TestCase {
         compare(JSON.stringify(results), JSON.stringify(data.expected));
     }
 
+    // The CPU time of all threads of this process so far, in clock ticks
+    // (tests/pacing/tst_isspathcost.qml).
+    function cpuTicks() {
+        const request = new XMLHttpRequest();
+        request.open("GET", "file:///proc/self/stat", false);
+        request.send();
+        const text = request.responseText;
+        const fields = text.slice(text.lastIndexOf(")") + 2).split(" ");
+        const ticks = Number(fields[11]) + Number(fields[12]);
+        verify(ticks > 0, "no CPU time in /proc/self/stat: \"" + text + "\"");
+        return ticks;
+    }
+
+    // The mean CPU time of 20 runs of each query lies within the budget: 320 ms, which are 32 ticks. The
+    // mean real time is only logged. Each query starts with a finished garbage collection: the engine collects in
+    // time slices, on a loaded host over many of them, and one under way when a query starts would add the heap of
+    // every test file run before this one to its cost. Garbage the searches make themselves still counts.
     function test_searchTiming() {
         const queries = ["a", "s", "e", "é", "pra", "new y", "zzzzq"];
         const runs = 20;
         const lines = [];
         for (const q of queries) {
             CitySearch.searchCities(index, q);
-            const start = Date.now();
+            gc();
+            const before = cpuTicks(), start = Date.now();
             for (let i = 0; i < runs; ++i)
                 CitySearch.searchCities(index, q);
-            const ms = (Date.now() - start) / runs;
-            lines.push(JSON.stringify(q) + " " + ms.toFixed(2) + " ms");
-            verify(ms <= queryBudgetMs, JSON.stringify(q) + " took " + ms + " ms in V4");
+            const realMs = (Date.now() - start) / runs, cpuMs = (cpuTicks() - before) * tickMs / runs;
+            lines.push(JSON.stringify(q) + " " + cpuMs.toFixed(1) + " ms (real " + realMs.toFixed(2) + " ms)");
+            verify(cpuMs <= queryBudgetMs, JSON.stringify(q) + " took " + cpuMs + " ms of CPU time in V4");
         }
-        console.log("places: V4 per query (mean of " + runs + "): " + lines.join(", "));
+        console.log("places: V4 CPU time per query (mean of " + runs + "): " + lines.join(", "));
     }
 }

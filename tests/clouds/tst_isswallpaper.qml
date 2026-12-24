@@ -241,6 +241,11 @@ Item {
             expectRequests(p, 1, "the view's orbit");
             tryVerify(() => r.view.shownIssView === data.view && r.view.issLive, 30000, "the view flies the live orbit");
             tryVerify(() => findChild(r.view, "issModel") !== null, 30000, "the station itself is drawn");
+            // The model exists before the globe's maps are loaded; the marker, the label and the path are
+            // decided by the update that finds the maps, which also shows the globe.
+            tryVerify(() => r.view.ready, 30000, "the globe is shown");
+            if (data.path)
+                tryVerify(() => drawn(r, "issPath"), 30000, "the path is drawn");
             verify(!drawn(r, "issMarker"), "no marker");
             verify(!drawn(r, "issLabel"), "no label");
             compare(drawn(r, "issPath"), data.path, "the path only in Above the ISS");

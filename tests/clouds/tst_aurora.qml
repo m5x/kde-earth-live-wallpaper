@@ -531,6 +531,9 @@ Item {
 
             frameSpy.target = r.window;
             r.view.pauseRequested = true;
+            // The first drain waits for the frame of the update that committed grid-a, the second for the one a pause
+            // draws of its own (docs/pacing.md "Following updates").
+            drainFrames(r.window);
             drainFrames(r.window);
             const updates = r.scheduler.updateCount;
             frameSpy.clear();
@@ -575,6 +578,9 @@ Item {
             setTime(b, t0 + 30 * minute + offset);
             setTime(a, t0 + 30 * minute + offset);
             expectRequests(p, 2, "the next window's check");
+            // The answer passes through the worker's thread, which Qt runs at the lowest priority; the
+            // commit's time starts when the layer has it.
+            tryVerify(() => a.layer.lastCheckMs === t0 + 30 * minute + offset, 30000, "the answer has reached the layer");
             tryVerify(() => a.layer.commits === commits + 1, 5000, "the active view commits the new file");
             compare(b.layer.commits, 0, "nothing is committed while paused");
 

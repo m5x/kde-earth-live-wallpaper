@@ -298,16 +298,19 @@ Item {
             tryVerify(() => r.view.paused, 5000, "the view did not pause");
             image(r).sourceChanged.disconnect(pauseOnRequest);
             compare(statusAtPause, Image.Loading, "paused while the map loads");
-            // The frame of the clock change's update can take longer than any fixed wait on a
-            // loaded host; the paused window starts once every frame requested so far has been swapped.
+            const updates = r.scheduler.updateCount;
+            // Three frames may still come, each longer than any fixed wait on a loaded host: that of the clock
+            // change's update, the one a pause draws of its own, and the one Qt Quick draws when the hidden Image
+            // has its map (docs/pacing.md "Pause"). The paused window starts after two drains that follow the
+            // map's arrival; the second is requested at least 50 ms (tryVerify's step) after the pause.
             frameSpy.clear();
             const drainStart = Date.now();
+            tryVerify(() => image(r).status === Image.Ready, 30000, "the map did not load");
+            drainFrames(r.view.Window.window);
             drainFrames(r.view.Window.window);
             console.log("milkyway: paused during the load: drained " + frameSpy.count + " frames in "
                 + (Date.now() - drainStart) + " ms");
-            const updates = r.scheduler.updateCount;
             frameSpy.clear();
-            tryVerify(() => image(r).status === Image.Ready, 30000, "the map did not load");
             wait(1000);
             compare(frameSpy.count, 0, "frames while paused");
             compare(r.scheduler.updateCount, updates, "updates while paused");

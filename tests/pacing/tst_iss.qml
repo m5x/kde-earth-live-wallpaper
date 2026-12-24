@@ -3,8 +3,9 @@
 // IssLayer.qml, IssOrbit.qml, CloudLayer.qml), under Mesa llvmpipe on Xvfb (tools/pacing-test.sh). The
 // camera flies with the space station: the ground moves all the time, and its fastest point in the frame
 // sets the redraw interval by the one-pixel rule (docs/pacing.md "The ISS views"). Cases:
-// - the rates in real time at a simulated 3840×2160 and 2160×3840: the scheduler's interval is the rule's,
-//   the updates lie within 5 % of it and the frames are at most updates + new poses + 2;
+// - the rates in real time at a simulated 3840×2160 and 2160×3840, over the updates the rule makes in 10 s,
+//   however long they take: every update arms the timer with the rule's interval, they come at most 5 %
+//   faster than it, and the frames are at least updates − 2 and at most updates + new poses + 2;
 // - when the ground's speed is evaluated: on entering, for a new size, a new orbit and after a minute of
 //   clock time, and not between; "Maximum quality", the night sky, the Moon and a solar eclipse change
 //   nothing;
@@ -99,6 +100,9 @@ Item {
                     issView: r.view.shownIssView,
                     live: r.view.issLive,
                     terms: r.scheduler.issViewTermCount,
+                    // Of the update before this one.
+                    intervalMs: r.scheduler.intervalMs,
+                    waitMs: r.scheduler.timerIntervalMs,
                     model: model !== null,
                     maps: ["cloudMapImageA", "cloudMapImageB"].map(name => testCase.findChild(r.view, name).source.toString()).filter(s => s !== "")
                 });
@@ -291,25 +295,42 @@ Item {
             ];
         }
 
-        // Real time from t0, at least 10 s: the updates follow the rule within 5 %.
+        // Real time from t0, for the updates the rule makes in 10 s. They are followed however long they take: a
+        // machine too busy to run the GUI thread in time makes them late, and a count over a fixed real time
+        // would measure the machine. A sample is taken before its update computes the interval, so it holds the
+        // interval and the wait of the update before it, and issViewTermCount rises in the sample after the
+        // update that evaluated the ground's speed.
         function test_rate(data) {
             const r = created({ view: data.view, width: data.res.iw, height: data.res.ih, pixelWidth: data.res.w, pixelHeight: data.res.h });
-            r.view.timeScale = 1;
-            tryVerify(() => r.scheduler.timerRunning, 5000, "the clock runs");
-            const rule = ruleMs(data.view, orbit, t0, data.res, 1);
+            const count = Math.ceil(10000 / ruleMs(data.view, orbit, t0, data.res, 1));
             record(r);
             const updates = r.scheduler.updateCount, poses = model(r).poseCount;
-            wait(10500);
-            const seen = r.scheduler.updateCount - updates, drawn = model(r).poseCount - poses, frames = framesSeen;
-            const spanMs = samples[samples.length - 1].real - samples[0].real;
-            verify(spanMs >= 10000, "a window of at least 10 s: " + spanMs);
-            const measured = 1000 * (samples.length - 1) / spanMs;
-            console.log("iss view rate " + data.tag + ": rule " + (1000 / rule).toFixed(2) + " updates a second, measured " + measured.toFixed(2) + " ("
-                + seen + " updates, " + frames + " frames, " + drawn + " new poses)");
-            verify(Math.abs(r.scheduler.intervalMs / rule - 1) < 1e-3, "interval " + r.scheduler.intervalMs + ", rule " + rule);
-            verify(Math.abs(measured * rule / 1000 - 1) <= 0.05, measured + " updates a second");
+            // The first update is that of the clock's start, which evaluates the interval.
+            r.view.timeScale = 1;
+            while (samples.length <= count) {
+                const next = Math.min(samples.length + 20, count + 1);
+                tryVerify(() => samples.length >= next, 30000, "the view did not make 20 updates");
+            }
+            sampler.target = null;
+            const seen = r.scheduler.updateCount - updates, drawn = model(r).poseCount - poses, frames = framesSeen, run = samples.slice(1);
+            const spanMs = run[run.length - 1].real - samples[0].real, waits = run.map(u => u.waitMs);
+            const measured = 1000 * run.length / spanMs, start = ruleMs(data.view, orbit, samples[0].t, data.res, 1);
+            console.log("iss view rate " + data.tag + ": rule " + (1000 / start).toFixed(2) + " updates a second, measured " + measured.toFixed(2) + " ("
+                + seen + " updates in " + spanMs + " ms, " + frames + " frames, " + drawn + " new poses, armed waits " + Math.min(...waits) + " to "
+                + Math.max(...waits) + " ms)");
+            let rule = NaN;
+            run.forEach((u, i) => {
+                const at = "update " + (i + 1) + ": ";
+                if (u.terms !== samples[i].terms)
+                    rule = ruleMs(data.view, orbit, samples[i].t, data.res, 1);
+                verify(Math.abs(u.intervalMs / rule - 1) < 1e-3, at + "interval " + u.intervalMs + ", rule " + rule);
+                verify(u.waitMs <= Math.ceil(u.intervalMs) && u.waitMs >= Math.floor(u.intervalMs / 2),
+                    at + "timer armed with " + u.waitMs + ", interval " + u.intervalMs);
+            });
+            compare(seen, samples.length, "every update requests one frame");
+            verify(measured * start / 1000 - 1 <= 0.05, measured + " updates a second");
             verify(drawn >= 1, "the model's poses are renewed");
-            verify(frames <= seen + drawn + 2, frames + " frames for " + seen + " updates and " + drawn + " new poses");
+            verify(frames <= seen + drawn + 2 && frames >= seen - 2, frames + " frames for " + seen + " updates and " + drawn + " new poses");
         }
 
         // The ground's speed is evaluated on entering, for a new size and a new orbit, and not between.

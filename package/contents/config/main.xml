@@ -116,7 +116,7 @@
     </entry>
     <entry name="Iss" type="Bool">
       <label>With the Earth shown, mark where the International Space Station is, from its orbit at CelesTrak (celestrak.org), loaded only while the Earth is shown (docs/iss-data.md).</label>
-      <default>false</default>
+      <default>true</default>
     </entry>
     <entry name="IssPath" type="Bool">
       <label>Show the path of the International Space Station, with its marker and in the view issAbove (docs/settings.md).</label>

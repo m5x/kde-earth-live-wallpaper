@@ -49,7 +49,7 @@ Files:
 | `SunLiveImage` | Bool | true | only `false` switches NASA's live image of the Sun off; any other value keeps it on; acts only while the Sun is shown ([sun-image.md](sun-image.md#the-setting)) |
 | `SunCheckInterval` | Int | 30 | `30`, `60` or `180` minutes between checks for a new image of the Sun; anything else acts as 30; acts only while the Sun is shown with `SunLiveImage` on ([sun-image.md](sun-image.md#the-setting)) |
 | `Auroras` | Bool | true | only `false` switches the auroras off; any other value keeps them on; read whatever the body, acts only while the Earth is shown ([aurora-data.md](aurora-data.md#the-setting)) |
-| `Iss` | Bool | false | `true` shows the space station's marker, label and path; any other value keeps them off; read whatever the body, acts only while the Earth is shown ([iss-data.md](iss-data.md#the-setting)) |
+| `Iss` | Bool | true | only `false` switches the space station's marker, label and path off; any other value keeps them on; read whatever the body, acts only while the Earth is shown ([iss-data.md](iss-data.md#the-setting)) |
 | `IssPath` | Bool | true | only `false` switches the station's path off, drawn with the marker and in `issAbove`; any other value keeps it on; acts only while the Earth is shown ([settings.md](settings.md#space-station)) |
 | `DetailTiles` | Bool | true | only `false` switches the full-resolution maps of the detail pack off; any other value keeps them on; read whatever the body, acts only in close views of the Earth and with the pack installed ([settings.md](settings.md#map-detail)) |
 | `DebugFrameCounter` | Bool | false | [pacing.md](pacing.md#frame-counter) |
@@ -96,7 +96,7 @@ number in it is finite.
   (Jupiter, Saturn: `bodylook.mjs` `flow`), false otherwise.
 - **Frame-rate cap and info line:** `maxFps` is 60 with `MaximumQuality === true` and 30 otherwise;
   `infoLine` is `InfoLine === true`.
-- **The space station:** `iss` is `Iss === true`, and `issPath` is false only for `IssPath === false`,
+- **The space station:** `iss` and `issPath` are false only for `Iss === false` and `IssPath === false`,
   each for itself and whatever the body and the view. An ISS view requests the orbit whatever `iss` says.
 - **The detail tiles:** `detailTiles` is false only for `DetailTiles === false`, whatever the body and the view.
 
@@ -417,9 +417,9 @@ The redraw interval is in [pacing.md](pacing.md#the-iss-views), the cloud map in
   giving finite shader uniforms and redraw intervals for NaN, ±Infinity, 0, negative and huge inputs;
   `Body`: the default, the ten values, rejected values (wrong case such as `Sun` and `SUN`, numbers,
   `null`), `earthMoon` and the ISS views acting as Whole Earth with another body and the Sun, and every other field
-  unchanged by it; the ISS views never fine-tuned; `Iss` on only for `true` and `IssPath` off only for `false`, for
-  every body and view; `DetailTiles` off only for `false`, for every body; `fromEarth` per body and with the Earth, `sun` and `fromEarth` acting as `fixed` with
-  the Sun, the Sun's place (0, 0), `BandAnimation` per body, every `BodyPlaces` state and
+  unchanged by it; the ISS views never fine-tuned; `Iss` and `IssPath` off only for `false`, for every body and view;
+  `DetailTiles` off only for `false`, for every body; `fromEarth` per body and with the Earth, `sun` and `fromEarth`
+  acting as `fixed` with the Sun, the Sun's place (0, 0), `BandAnimation` per body, every `BodyPlaces` state and
   `bodyPlacesWith`.
 - `tests/node/bodylook.test.mjs`: each body's look against upstream's `planets.js` `BODIES`, the
   places against `main.swift` `Planet.places`, the band flow against `STORMS`, the vortex at the Great

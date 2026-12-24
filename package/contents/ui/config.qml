@@ -57,7 +57,7 @@ ColumnLayout {
     property bool cfg_SunLiveImage: true
     property int cfg_SunCheckInterval: 30
     property bool cfg_Auroras: true
-    property bool cfg_Iss: false
+    property bool cfg_Iss: true
     property bool cfg_IssPath: true
     property bool cfg_DetailTiles: true
     property bool cfg_DebugFrameCounter: false

@@ -18,6 +18,13 @@ tools/dev-install.sh
 systemctl --user restart plasma-plasmashell
 ```
 
+The space station is on by default. While it is on and the Earth is shown, or an ISS view is chosen, every start of
+plasmashell sends CelesTrak one request, and so does the first **Apply** of Earth Live in a plasmashell that holds no
+orbit; CelesTrak asks for at most one every 2 hours. So the station stays off between the sections below:
+[section 1](#1-the-page-in-desktop-and-wallpaper) checks it on, sees that one request, and leaves it off, the desktop
+script of [measurement.md](measurement.md#configure-the-desktop) switches it off too, and it is on only where a section
+says so. After such a section switch it off again and leave the two ISS views before anything restarts plasmashell.
+
 ## 1. The page in "Desktop and Wallpaper"
 
 1. Right-click the desktop → **Desktop and Wallpaper** → Wallpaper type **Earth Live**.
@@ -43,15 +50,16 @@ systemctl --user restart plasma-plasmashell
    out at once and keeps its tick; apply: the stars, the Milky Way and the constellations disappear.
    Switch the night sky on again and apply: the stars and the constellations come back, and the
    constellations switch is available and still ticked.
-9. With the Earth selected, Display also shows **Auroras: Show auroras (live from NOAA)**, on, and **Space station:
-   Show the ISS (live position)**, off, with **Show its orbit** below it, greyed out with its tick. Switch the
-   station on: **Show its orbit** can be used, still ticked; apply: with this one click the path appears within
-   seconds, and marker and label with it where the station is in view. Switch the station off and apply: they
-   disappear, and **Show its orbit** greys out and keeps its tick. With the station still off, select **ISS Chase**
+9. With the Earth selected, Display also shows **Auroras: Show auroras (live from NOAA)** and **Space station: Show the
+   ISS (live position)** with **Show its orbit** below it. On a desktop where Earth Live was not set up before, all
+   three are on. Select Whole Earth and apply: the path is there without a click on these switches, and marker and
+   label with it where the station is in view. Switch the station off: **Show its orbit** greys out and keeps its tick;
+   apply: marker, label and path disappear. Switch it on again and apply: they are back at once, without a new request,
+   because plasmashell holds the orbit. Switch it off once more and apply. With the station off, select **ISS Chase**
    or **Above the ISS** in the View section: the fine-tuning sliders and the Motion section's controls grey out, and
    **Show its orbit** can be used ([settings.md](settings.md#space-station)); select Whole Earth again before you
-   apply. Switching the station on sends CelesTrak one request if none was sent since plasmashell started, so
-   [section 32](#32-iss-the-one-real-request-to-celestrak) has to be at least 2 hours away from this step. Leave the
+   apply. Earth Live has sent CelesTrak one request since plasmashell started, so
+   [section 32](#32-iss-the-one-real-request-to-celestrak) has to be at least 2 hours away from this section. Leave the
    station off, so that a restart of plasmashell in another section sends none.
 10. Below the station, with the Earth selected, Display shows **Map detail: Show full-resolution maps in close views**, on.
     Without the detail pack its help says that the pack is not installed, with the button **Open the Releases Page** below
@@ -69,12 +77,12 @@ systemctl --user restart plasma-plasmashell
    goes off.
 4. Press **Defaults**, then **Apply**: the page shows Whole Earth, the default place line, Stay above
    your place, Live clouds, info line off, night sky on, constellations off (and available), **Auroras** on,
-   **Show the ISS (live position)** off, **Show its orbit** on and greyed out, **Show full-resolution maps in close
-   views** on, maximum quality off and frame counter off, and
+   **Show the ISS (live position)** on, **Show its orbit** on and not greyed out, **Show full-resolution maps in
+   close views** on, maximum quality off and frame counter off, and
    `kreadconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive --group General --key View`
    prints `wholeEarth` (or nothing, which means the default); the same command with `--key NightSky`,
-   `--key Auroras`, `--key IssPath` and `--key DetailTiles` prints `true` and with `--key Iss` and `--key SkyLabels` prints `false` (or
-   nothing for any of them).
+   `--key Auroras`, `--key Iss`, `--key IssPath` and `--key DetailTiles` prints `true` and with
+   `--key SkyLabels` prints `false` (or nothing for any of them).
 5. Expected: the page loads without errors (`journalctl --user -b | grep -i earthlive` shows no QML
    warning from `config.qml` or `contents/ui/settings/`).
 
@@ -82,11 +90,11 @@ systemctl --user restart plasma-plasmashell
 
 1. Switch **Show the info line** on and apply.
 2. Expected: bottom left, 32 px from the left and 28 px from the bottom edge (logical pixels), the
-   line `<place>  ·  <date and time>  ·  Sun overhead at …` in the formats of **System Settings →
-   Region & Language**, followed by "Live clouds" while a live map is shown and, only with **Show the ISS** switched
-   on (it is off by default), by the next visible pass ([section 33](#33-iss-a-visible-pass)); the time changes
-   exactly when the clock's minute changes; on the portrait screen the line stays inside the screen and wraps
-   upwards if it is wider than the screen.
+   line `<place>  ·  <date and time>  ·  Sun overhead at …` in the formats of **System Settings → Region & Language**,
+   followed by "Live clouds" while a live map is shown and, only with **Show the ISS** on ([section
+   1](#1-the-page-in-desktop-and-wallpaper) leaves it off), by the next visible pass ([section
+   33](#33-iss-a-visible-pass)); the time changes exactly when the clock's minute changes; on the portrait screen the
+   line stays inside the screen and wraps upwards if it is wider than the screen.
 3. The redraws a minute: switch the frame counter on ([measurement.md](measurement.md#check-the-frame-counter)), choose
    Whole Earth and Stay above your place, and set the switches of each row. Expected `updates_pm` on a 3840×2160 and a
    2160×3840 screen at 100 %:
@@ -118,9 +126,10 @@ systemctl --user restart plasma-plasmashell
    ```
 
 2. Lock with `loginctl lock-session`.
-3. Expected: the line appears as on the desktop, without "Live clouds" and without a visible pass of the space station:
-   the greeter blocks network access, so the built-in clouds are shown with `Clouds` set to `live`, and the station's
-   orbit is not known ([section 31](#31-iss-the-lock-screen)). It changes on the minute.
+3. Expected: the line appears as on the desktop, without "Live clouds" and without a visible pass of the space
+   station: the greeter blocks network access, so the built-in clouds are shown with `Clouds` set to `live`; the
+   script switches the station off, and with it on its orbit is not known there ([section
+   31](#31-iss-the-lock-screen)). It changes on the minute.
 
 ## 5. Translations in each host
 
@@ -170,9 +179,8 @@ systemctl --user restart plasma-plasmashell
 1. Switch **60 frames per second during motion** on, select Horizon and Orbit, frame counter on.
 2. Expected: `updates_pm` near 3600 (60 per second) while orbiting on a 3840×2160 screen, near 1800
    with the setting off ([settings.md](settings.md#maximum-quality)); a camera flight after a view
-   change runs at the display's smoothness up to 60 updates per second also on a display faster than
-   60 Hz; with Stay above your place and the space station off (the default; switch it off if it was
-   switched on), `updates_pm` is the same with the setting on and off.
+   change runs at the display's smoothness up to 60 updates per second also on a display faster than 60 Hz; with Stay
+   above your place and **Show the ISS** switched off, `updates_pm` is the same with the setting on and off.
 
 ## 9. The Milky Way map
 
@@ -274,9 +282,9 @@ is in a view at night with the commands of [measurement.md](measurement.md#night
    minutes they glide with the sky without flicker, twinkling or stepping; a planet setting behind the
    Earth's limb fades like a star.
 3. **The day rate:** with the frame counter on and the Moon in frame by day (scenario 8h of
-   [measurement.md](measurement.md#night-sky-scenarios)), the logged frames per minute match the
-   expected figure while the Moon is in frame and fall back to 2.92 once it has left; while paused the
-   log shows no frames. Record whether the Moon moves smoothly between redraws.
+   [measurement.md](measurement.md#night-sky-scenarios)), the logged frames per minute match the expected figure while
+   the Moon is in frame and fall back to 2.92 once it has left (the scenario's script switches the space station off);
+   while paused the log shows no frames. Record whether the Moon moves smoothly between redraws.
 4. **The names,** with **Show constellations & deep-sky objects** on: "Moon" and the planets' names in
    the object texts' warm colour, mixed case, right of the body (the Moon's clear of its disc), no
    name for a body hidden by the Earth, and no other text over them.
@@ -290,11 +298,10 @@ and `…-portrait-4k.png` (`gibbous`, `lunar-eclipse`, `crescent`) and
 `build/screenshots/sky-moon-lunar-eclipse-landscape-4k.png` (the night sky's Moon during the totality
 of 2025-03-14) show what to expect.
 
-1. **The cut,** on both 4K screens with the frame counter on: select **Earth & Moon** in the settings
-   page and apply, then Whole Earth again. Expected: the picture changes at once, with no camera
-   flight in either direction; the Moon appears a moment after the Earth, once its map has loaded;
-   the frame counter, with the space station off (the default; switch it off if it was switched on), shows no burst of
-   frames (scenario 10d of [measurement.md](measurement.md#earth--moon-scenarios)).
+1. **The cut,** on both 4K screens with the frame counter on and **Show the ISS** switched off: select **Earth &
+   Moon** in the settings page and apply, then Whole Earth again. Expected: the picture changes at once, with no
+   camera flight in either direction; the Moon appears a moment after the Earth, once its map has loaded; the frame
+   counter shows no burst of frames (scenario 10d of [measurement.md](measurement.md#earth--moon-scenarios)).
 2. **Landscape and portrait:** on the landscape screen the Earth and the Moon side by side, on the
    portrait screen fitted to the width; both bodies wholly in frame with a margin, north up on both
    (the Earth's north pole towards the top of the screen, no rolled picture).
@@ -498,7 +505,7 @@ of Earth Live's. Compare Earth Live with upstream side by side:
 
 2. Pick a place in deep night over a lit region (India or the eastern United States, depending on
    the hour) and set Earth Live to View **Far Out**, Motion **Stay above your place**, Clouds **Off**,
-   the space station off (the default; switch it off if it was switched on; upstream's page runs without it too),
+   **Show the ISS** switched off (upstream's page runs without it too),
    with `PlaceChosen` true and `PlaceLatitude`, `PlaceLongitude` set to that place
    ([camera.md](camera.md#configuration-entries)).
 3. Open
@@ -790,11 +797,12 @@ allocate for the layer and its 4 samples.
    memory in [measurement.md](measurement.md#sun-scenarios) show it only by luck; expected is that the memory after the
    swap is that before it.
 4. Back in Whole Earth, a minute later: the model's share is freed.
-5. **Optional, entering from a close view with two screens:** both screens in Close-up with live clouds, so that the 4096×2048
-   map is held, and with the detail pack where it is installed; then switch one screen to ISS Chase. The update that enters
-   releases the 4096×2048 map, and the model is created only when none is held; with the bundled map already held for the other
-   screen, both can fall into one frame. Expected: no stall and no error, and the memory a few seconds later is that of
-   step 1. Record any spike that the once-a-second loop shows.
+5. **Optional, entering from a close view with two screens,** in the plasmashell of step 1, which holds the orbit:
+   both screens in Close-up with live clouds, so that the 4096×2048 map is held, and with the detail pack where it is
+   installed; then switch one screen to ISS Chase. The update that enters releases the 4096×2048 map, and the model is
+   created only when none is held; with the bundled map already held for the other screen, both can fall into one
+   frame. Expected: no stall and no error, and the memory a few seconds later is that of step 1. Record any spike that
+   the once-a-second loop shows.
 
 ## 31. ISS: the lock screen
 
@@ -930,13 +938,16 @@ the change wanted:
    ([pacing.md](pacing.md#rates-with-the-marker)).
 7. **The path in Above the ISS** runs straight up the picture through the station, behind the model.
 
+Afterwards switch **Show the ISS** off, choose Whole Earth and apply: the restarts of the sections below send no
+request then.
+
 ## 36. 8K maps: the look on the 4K screens
 
 The day and the night map are BC1 pyramids of 8192×4096 texels ([renderer.md](renderer.md#textures)). The headless tests
 check their levels and seams under llvmpipe; the look on the real screens decides. View Close-up, Side View and Horizon
 over a place with coasts and mountains (Italy, for example), then Whole Earth and Far Out, on the 3840×2160 and the
-2160×3840 screen, with the clouds off and, if the detail pack is installed, **Show full-resolution maps in close
-views** off. To compare with 4K maps, install the last build that has them (any commit
+2160×3840 screen, with the clouds and **Show the ISS** off and, if the detail pack is installed, **Show
+full-resolution maps in close views** off. To compare with 4K maps, install the last build that has them (any commit
 whose `package/contents/textures/` holds `day.jpg`) and take screenshots of the same views.
 
 1. **Sharpness by day:** in Close-up, Side View and Horizon coastlines, lakes and mountain ridges show clearly more detail
@@ -983,6 +994,8 @@ Each map is a single upload of 25 MB. The first frame with the globe also compil
 compiled one on disk ([renderer.md](renderer.md#shader-variants)). How long a real driver holds up the picture for either is
 not known.
 
+The restarts below are with **Show the ISS** off, so that they send CelesTrak no request.
+
 1. Restart plasmashell with a view of the Earth: record whether the desktop, the panel or the pointer stands still when the
    globe appears, and for how long.
 2. With an animated widget on the desktop, or a video playing in a window beside it, change `Body` from the Earth to Mars and back
@@ -1001,7 +1014,8 @@ not known.
 
 The day map is the wallpaper's only texture in sRGB BC1 (`GL_COMPRESSED_SRGB_S3TC_DXT1_EXT`, in Vulkan
 `VK_FORMAT_BC1_RGB_SRGB_BLOCK`); the night map is in linear BC1 as the Milky Way map is. On an AMD and on an Nvidia GPU,
-under the OpenGL and the Vulkan RHI (the environment switch of [section 9](#9-the-milky-way-map)):
+under the OpenGL and the Vulkan RHI (the environment switch of [section 9](#9-the-milky-way-map), whose restarts are with
+**Show the ISS** off):
 
 1. The globe shows by day and by night, not black. A black Earth with stars and the atmosphere's glow around it means
    that the driver refused a texture: record the journal of plasmashell from its start and the GPU's largest texture
@@ -1016,10 +1030,10 @@ under the OpenGL and the Vulkan RHI (the environment switch of [section 9](#9-th
 
 With the detail pack installed ([README](../README.md#the-detail-pack-optional)) close views draw the ground from NASA's
 full-resolution maps, in a window of 2×2 tiles of 60° ([renderer.md](renderer.md#the-detail-window)). The headless tests
-check the window's place, edges and colours on generated tiles; the look of the real ones decides here. On the 3840×2160
-and the 2160×3840 screen, with the clouds off, compare each view with **Show full-resolution maps in close views** on and
-off (**Apply** after each change). The 8K maps on their own are checked in
-[section 36](#36-8k-maps-the-look-on-the-4k-screens).
+check the window's place, edges and colours on generated tiles; the look of the real ones decides here. On the
+3840×2160 and the 2160×3840 screen, with the clouds and **Show the ISS** off, compare each view with **Show
+full-resolution maps in close views** on and off (**Apply** after each change). The 8K maps on their own are checked
+in [section 36](#36-8k-maps-the-look-on-the-4k-screens).
 
 1. **By day,** in Close-up and Horizon over coasts and mountains (Italy, Norway, the Andes): clearly more detail with the
    tiles than without them, the same colours and the same brightness, and no line, grid or step on the ground.
@@ -1097,7 +1111,8 @@ The flake output `detail-pack` puts the pack at `share/kpackage/generic/io.githu
 ([README](../README.md#install-on-nixos)). Headless, the wallpaper finds a pack in a directory of `XDG_DATA_DIRS`. Left to a
 real NixOS desktop: that the profiles hold the folder and that plasmashell, the lock screen and System Settings find it.
 
-1. Add the output to `environment.systemPackages`, rebuild, and log out and in. Expected:
+1. Switch **Show the ISS** off: on a new install it is on, and then each login and restart of this section would send
+   CelesTrak a request. Add the output to `environment.systemPackages`, rebuild, and log out and in. Expected:
    `ls /run/current-system/sw/share/kpackage/generic/io.github.m5x.earthlive.detail/contents/tiles-1/ | wc -l` prints 36.
 2. Expected: Close-up shows the tiles on the desktop and on the lock screen, and the settings page says in both dialogs that
    the pack is installed.

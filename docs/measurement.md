@@ -37,6 +37,10 @@ memory and loading, the lock screen, NixOS and the button on the settings page a
 
 ## Install the build under test
 
+Where Earth Live is the wallpaper already, run the [desktop script](#configure-the-desktop) first: it switches the space
+station off. With the station on, its default, and the Earth shown, every start of plasmashell sends CelesTrak one
+request, and CelesTrak asks for at most one every 2 hours ([ISS scenarios](#iss-scenarios), "Few requests").
+
 From the repository on the desktop to be measured:
 
 ```sh
@@ -54,13 +58,12 @@ finds the user-installed package is to be confirmed on real hardware.
 
 ## Configure the desktop
 
-Plasma's desktop scripting sets the wallpaper of every desktop (one per screen). Earth Live with a
-motion mode (`fixed`, `orbit` or `sun`), the frame counter on and the auroras, the space station and the detail tiles off. The
-auroras are on by default; the station is off by default, but an earlier scenario or the settings page may have
-switched it on. The scenarios below price the Earth without NOAA's aurora forecast and without the station's
-marker, whose costs are in [settings.md](settings.md#costs-at-a-glance). The detail tiles are on by default, and the
-scenarios' figures for close views assume the 8K maps alone: without this entry a machine with the detail pack installed
-would hold and draw tiles in Close-up and Horizon.
+Plasma's desktop scripting sets the wallpaper of every desktop (one per screen). Earth Live with a motion mode
+(`fixed`, `orbit` or `sun`), the frame counter on and the auroras, the space station and the detail tiles off. All
+three are on by default. The scenarios below price the Earth without NOAA's aurora forecast and without the station's
+marker, whose costs are in [settings.md](settings.md#costs-at-a-glance), and the station off sends CelesTrak no
+request at a restart. The scenarios' figures for close views assume the 8K maps alone: without this entry a machine
+with the detail pack installed would hold and draw tiles in Close-up and Horizon.
 
 ```sh
 busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
@@ -115,7 +118,7 @@ The lock screen reads `~/.config/kscreenlockerrc` when the greeter starts, i.e. 
 plugin is `[Greeter]` `WallpaperPlugin` (kscreenlocker `settings/kscreenlockersettings.kcfg`), and
 the plugin's own entries are in the group `[Greeter][Wallpaper][<plugin>]` followed by the groups of
 its `contents/config/main.xml` (`UnlockApp::initialViewSetup` in `greeter/greeterapp.cpp`). Earth
-Live with the frame counter, and without the detail tiles, as on the desktop:
+Live with the frame counter, and without the space station and the detail tiles, as on the desktop:
 
 ```sh
 kwriteconfig6 --file kscreenlockerrc --group Greeter --key WallpaperPlugin io.github.m5x.earthlive
@@ -123,6 +126,8 @@ kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group i
     --group General --key Motion fixed
 kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive \
     --group General --key DebugFrameCounter true
+kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive \
+    --group General --key Iss false
 kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive \
     --group General --key DetailTiles false
 ```
@@ -156,13 +161,14 @@ journalctl --user -f -o cat | grep earthlive-pacing
 earthlive-pacing app=plasmashell screen=DP-1 fpm=2.9 updates_pm=2.9 interval_ms=20536.1 paused=false reasons=-
 ```
 
-This example is the default view on a 3840×2160 screen by day or with the night sky off; while the
-view is dark the night sky's stars shorten the interval ([below](#night-sky-scenarios)).
-[pacing.md](pacing.md#frame-counter) explains the fields. `app=plasmashell` lines come from the
-desktop, `app=kscreenlocker_greet` lines from the lock screen. The greeter's standard error is
-forwarded to its parent, KWin (kscreenlocker `ksldapp.cpp`: `QProcess::ForwardedErrorChannel`), so
-its lines should reach the user journal with KWin's output; that they do is to be confirmed on real
-hardware. If no line appears within two minutes, the table's frames-per-minute rows are `n/a`.
+This example is the default view on a 3840×2160 screen by day or with the night sky off, with the space station
+switched off, as the desktop script does; with it on, its marker raises the rate while it is in view
+([below](#iss-scenarios)). While the view is dark the night sky's stars shorten the interval
+([below](#night-sky-scenarios)). [pacing.md](pacing.md#frame-counter) explains the fields. `app=plasmashell` lines
+come from the desktop, `app=kscreenlocker_greet` lines from the lock screen. The greeter's standard error is forwarded
+to its parent, KWin (kscreenlocker `ksldapp.cpp`: `QProcess::ForwardedErrorChannel`), so its lines should reach the
+user journal with KWin's output; that they do is to be confirmed on real hardware. If no line appears within two
+minutes, the table's frames-per-minute rows are `n/a`.
 
 ## Check the default place
 
@@ -235,9 +241,9 @@ nix develop --command node --input-type=module -e 'import { moonImageSpeed } fro
 The Moon stays in a view for at most a few hours; plan scenario 8h for a moment when a place by day
 shows it, and the scenarios by day without the Moon for one when it does not. Set `PlaceLongitude` (and `PlaceLatitude` 50.09) to
 one of them, and re-run the command if the run lasts long enough for the place to cross into another
-state. The expected frames per minute are computed from the pacing model for Whole Earth with the
-default settings ([pacing.md](pacing.md#rates-with-the-sky)); "landscape" is the 3840×2160 screen,
-"portrait" the 2160×3840 one.
+state. The expected frames per minute are computed from the pacing model for Whole Earth with the default settings but
+the space station off, as the desktop script sets it ([pacing.md](pacing.md#rates-with-the-sky)); "landscape" is the
+3840×2160 screen, "portrait" the 2160×3840 one.
 
 | # | Scenario | Set-up | Command | Expected `fpm` (landscape / portrait) |
 |---|---|---|---|---|
@@ -519,13 +525,14 @@ for (var i = 0; i < all.length; i++) {
 The info line is off because its minute tick adds redraws ([pacing.md](pacing.md#info-line)).
 
 **Few requests.** CelesTrak updates its files every 2 hours and asks for one download per update
-([iss-data.md](iss-data.md#the-file)). Nothing is kept on disk, so every start of plasmashell with the station on or
-an ISS view chosen sends one request at once ([iss-data.md](iss-data.md#no-disk-cache)). Switching the station, the
-views or the body within one plasmashell sends none while the orbit is held. So restart plasmashell only where the
-table says so, before 14h, and with the station off: writing the set-up with the station on and then restarting would
-send two requests. Leave at least 2 hours between two requests, here between an earlier one (for example of the
-settings page's check, [hardware-checklist.md section 1](hardware-checklist.md#1-the-page-in-desktop-and-wallpaper))
-and 14b, and between the last one of 14b to 14g and the start of 14i.
+([iss-data.md](iss-data.md#the-file)). Nothing is kept on disk, so every start of plasmashell with the station on, its
+default, or an ISS view chosen sends one request at once ([iss-data.md](iss-data.md#no-disk-cache)). Switching the
+station, the views or the body within one plasmashell sends none while the orbit is held. So restart plasmashell only
+where the table says so, before 14h, and with the station off: writing the set-up with the station on and then
+restarting would send two requests. Leave at least 2 hours between two requests, here between an earlier one (for
+example of the first start of a new install or of the settings page's check, [hardware-checklist.md section
+1](hardware-checklist.md#1-the-page-in-desktop-and-wallpaper)) and 14b, and between the last one of 14b to 14g and the
+start of 14i.
 
 **Expected rates, Whole Earth.** This steps the pacing model through the 24 hours from now, by day or with the night
 sky off, for the place `LAT`, `LON` and the screen scale `SCALE` (2 for 200 %) (`pacing.mjs`, `iss.mjs`). It uses the
@@ -634,7 +641,8 @@ answer ([iss-data.md](iss-data.md#when-a-request-is-due)): usually 2 a day, at m
 ([iss-data.md](iss-data.md#requests-a-day)). Two bursts at once mean one QML engine per screen
 ([hardware-checklist.md section 32](hardware-checklist.md#32-iss-the-one-real-request-to-celestrak)).
 
-Before other scenarios, run the script above once more with `view = "wholeEarth"` and `iss = false`: the
+Before other scenarios, run the script above once more with `view = "wholeEarth"` and `iss = false`: their figures are for
+the station off, a restart with the station on or an ISS view chosen sends a request, and the
 [base script](#configure-the-desktop) does not write `View`. Like the other procedures in this document, these scripts
 and commands are untested on real hardware; the `node` commands were run on the development host.
 

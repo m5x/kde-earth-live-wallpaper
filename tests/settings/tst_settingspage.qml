@@ -279,10 +279,10 @@ Item {
                 { tag: "night sky on", initial: { NightSky: false }, click: "nightSkySwitch", expect: { NightSky: true } },
                 { tag: "auroras off", click: "aurorasSwitch", expect: { Auroras: false }, only: true },
                 { tag: "auroras on", initial: { Auroras: false }, click: "aurorasSwitch", expect: { Auroras: true }, only: true },
-                { tag: "iss off", initial: { Iss: true }, click: "issSwitch", expect: { Iss: false }, only: true },
-                { tag: "iss on", click: "issSwitch", expect: { Iss: true }, only: true },
-                { tag: "iss path off", initial: { Iss: true }, click: "issPathSwitch", expect: { IssPath: false }, only: true },
-                { tag: "iss path on", initial: { Iss: true, IssPath: false }, click: "issPathSwitch", expect: { IssPath: true }, only: true },
+                { tag: "iss off", click: "issSwitch", expect: { Iss: false }, only: true },
+                { tag: "iss on", initial: { Iss: false }, click: "issSwitch", expect: { Iss: true }, only: true },
+                { tag: "iss path off", click: "issPathSwitch", expect: { IssPath: false }, only: true },
+                { tag: "iss path on", initial: { IssPath: false }, click: "issPathSwitch", expect: { IssPath: true }, only: true },
                 { tag: "detail tiles off", click: "detailTilesSwitch", expect: { DetailTiles: false }, only: true },
                 { tag: "detail tiles on", initial: { DetailTiles: false }, click: "detailTilesSwitch", expect: { DetailTiles: true }, only: true },
                 { tag: "sky labels on", click: "skyLabelsSwitch", expect: { SkyLabels: true } },
@@ -467,7 +467,7 @@ Item {
             verify(view.skyLabels, "the constellations switch reaches the view");
             verify(view.auroras, "the page's default reaches the view");
             compare(view.auroraUrl, "http://127.0.0.1:9/no-noaa");
-            verify(!view.iss && view.issPath, "the page's defaults keep the station off and its path on");
+            verify(view.iss && view.issPath, "the page's defaults keep the station and its path on");
             compare(view.issUrl, "http://127.0.0.1:9/no-celestrak");
             verify(findChild(wallpaper, "infoLineLoader").active);
             wait(300);
@@ -762,7 +762,7 @@ Item {
             const host = createHost("kcm", { Body: "jupiter", BandAnimation: true,
                 BodyPlaces: '{"jupiter":{"id":"equator","lat":0,"lon":0}}', View: "horizon", Motion: "sun", Clouds: "off", InfoLine: true, PlaceChosen: true,
                 PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03, NightSky: false, SkyLabels: true, Auroras: false,
-                Iss: true, IssPath: false, DetailTiles: false });
+                Iss: false, IssPath: false, DetailTiles: false });
             slide(host, "pitchSlider", 0.3);
             click(host, "maximumQualitySwitch");
             click(host, "frameCounterSwitch");
@@ -779,7 +779,7 @@ Item {
             compare(cfg(host, "NightSky"), true);
             compare(cfg(host, "SkyLabels"), false);
             compare(cfg(host, "Auroras"), true);
-            compare(cfg(host, "Iss"), false);
+            compare(cfg(host, "Iss"), true);
             compare(cfg(host, "IssPath"), true);
             compare(cfg(host, "DetailTiles"), true);
             verify(find(host, "viewWholeEarth").checked);
@@ -800,8 +800,8 @@ Item {
             verify(!find(host, "skyLabelsSwitch").checked);
             verify(find(host, "skyLabelsSwitch").enabled);
             verify(find(host, "aurorasSwitch").visible && find(host, "aurorasSwitch").checked, "the auroras on, with the Earth");
-            verify(find(host, "issSwitch").visible && !find(host, "issSwitch").checked, "the station off, with the Earth");
-            verify(!find(host, "issPathSwitch").enabled && find(host, "issPathSwitch").checked, "its path on, disabled");
+            verify(find(host, "issSwitch").visible && find(host, "issSwitch").checked, "the station on, with the Earth");
+            verify(find(host, "issPathSwitch").enabled && find(host, "issPathSwitch").checked, "its path on and usable");
             verify(find(host, "detailTilesSwitch").visible && find(host, "detailTilesSwitch").checked, "the detail tiles on, with the Earth");
             verify(!find(host, "resetToView").enabled);
             verify(!find(host, "useDefaultPlace").visible);
@@ -1225,7 +1225,7 @@ Item {
 
         // The keyboard reaches the switch from the station's switches and the button after it; Space toggles the switch.
         function test_keyboardDetailTiles() {
-            const host = createHost("kcm", { Iss: true });
+            const host = createHost("kcm");
             const start = find(host, "issPathSwitch"), toggle = find(host, "detailTilesSwitch");
             start.forceActiveFocus();
             verify(start.activeFocus);
@@ -1265,51 +1265,55 @@ Item {
             return [{ tag: "desktop" }, { tag: "kcm" }];
         }
 
-        // The switches and their help with the Earth: by default the station is off, its path on and disabled,
-        // and the help names CelesTrak's server and when it is contacted. One click on the station's switch
-        // writes only its entry and makes the path's switch usable, still on; a click on that writes its own
-        // entry. Another body hides both, the help and the form label and keeps the stored values without
-        // writing them; back with the Earth they show the stored choices.
+        // The switches and their help with the Earth: by default the station and its path are on and both
+        // switches usable, and the help names CelesTrak's server and when it is contacted. One click on the
+        // station's switch writes only its entry and disables the path's switch, still on; a click on the path's
+        // switch writes its own entry. Another body hides both, the help and the form label and keeps the stored
+        // values without writing them; back with the Earth they show the stored choices.
         function test_iss(data) {
             const host = createHost(data.tag);
             const station = find(host, "issSwitch"), path = find(host, "issPathSwitch"), help = find(host, "issHelp");
-            verify(station.visible && station.enabled && !station.checked, "the station off by default with the Earth");
-            verify(path.visible && !path.enabled && path.checked, "the path on by default, its switch disabled");
-            verify(help.visible && help.text.indexOf("Switched on, or with an ISS view chosen, it loads the orbit from CelesTrak (celestrak.org)") >= 0,
+            verify(station.visible && station.enabled && station.checked, "the station on by default with the Earth");
+            verify(path.visible && path.enabled && path.checked, "the path on by default, its switch usable");
+            verify(help.visible && help.text.indexOf(". Loads the orbit from CelesTrak (celestrak.org) about twice a day while the Earth is shown: one small request. ") >= 0,
                 "the help names the server and when it is contacted: " + help.text);
+            compare(help.text.indexOf("Switched on, or"), -1, help.text);
             verify(help.text.indexOf("With the info line on, it also tells when the station can next be seen from your place.") >= 0, help.text);
             click(host, "issSwitch");
-            compare(cfg(host, "Iss"), true);
+            compare(cfg(host, "Iss"), false);
             compare(cfg(host, "IssPath"), true, "the station's switch writes only its entry");
-            verify(station.checked && path.enabled && path.checked, "one click: the station and its path on");
+            verify(!station.checked && !path.enabled && path.checked, "one click: the station off, the path's choice kept");
             if (data.tag === "kcm")
                 compare(host.mapWrites.join(","), "Iss", "written at once");
+            click(host, "issSwitch");
+            verify(station.checked && path.enabled && path.checked, "one click: the station and its path on");
             click(host, "issPathSwitch");
             compare(cfg(host, "IssPath"), false);
             compare(cfg(host, "Iss"), true, "the path's switch writes only its entry");
             verify(station.checked && !path.checked);
+            click(host, "issSwitch");
             if (data.tag === "kcm") {
-                compare(host.mapWrites.join(","), "Iss,IssPath", "written at once");
+                compare(host.mapWrites.join(","), "Iss,Iss,IssPath,Iss", "written at once");
             } else {
                 verify(host.unsavedChanges);
                 host.saveConfig();
             }
-            compare(host.map.value("Iss"), true);
+            compare(host.map.value("Iss"), false);
             compare(host.map.value("IssPath"), false);
             const writes = host.mapWrites.length;
             click(host, "body_mars");
             verify(!station.visible && !path.visible && !help.visible, "hidden for another body");
             compare(visibleTexts(host.page).map(t => t.text).indexOf("Space station:"), -1, "no form label left");
-            compare(cfg(host, "Iss"), true, "kept while hidden");
+            compare(cfg(host, "Iss"), false, "kept while hidden");
             compare(cfg(host, "IssPath"), false, "kept while hidden");
             if (data.tag === "kcm")
                 verify(host.mapWrites.slice(writes).every(key => key === "Body"), "the body change writes only Body");
             else
                 host.saveConfig();
-            compare(host.map.value("Iss"), true, "kept in the configuration");
+            compare(host.map.value("Iss"), false, "kept in the configuration");
             compare(host.map.value("IssPath"), false, "kept in the configuration");
             click(host, "body_earth");
-            verify(station.visible && station.checked && path.visible && !path.checked, "back with the Earth, as stored");
+            verify(station.visible && !station.checked && path.visible && !path.checked && !path.enabled, "back with the Earth, as stored");
             verify(help.visible);
         }
 
@@ -1352,24 +1356,24 @@ Item {
             }
         }
 
-        // Defaults in the lock-screen host switch the station off and restore its path and Whole Earth.
+        // Defaults in the lock-screen host restore the station, its path and Whole Earth.
         function test_issDefaults() {
-            const host = createHost("kcm", { Iss: true, IssPath: false, View: "issChase" });
-            verify(find(host, "issSwitch").checked && !find(host, "issPathSwitch").checked);
+            const host = createHost("kcm", { Iss: false, IssPath: false, View: "issChase" });
+            verify(!find(host, "issSwitch").checked && !find(host, "issPathSwitch").checked);
             verify(!find(host, "motionOrbit").enabled);
             host.defaults(11);
-            compare(cfg(host, "Iss"), false);
+            compare(cfg(host, "Iss"), true);
             compare(cfg(host, "IssPath"), true);
             compare(cfg(host, "View"), "wholeEarth");
-            verify(!find(host, "issSwitch").checked && find(host, "issPathSwitch").checked);
-            verify(!find(host, "issPathSwitch").enabled, "disabled in Whole Earth with the station off");
+            verify(find(host, "issSwitch").checked && find(host, "issPathSwitch").checked);
+            verify(find(host, "issPathSwitch").enabled, "usable in Whole Earth with the station on");
             verify(find(host, "viewWholeEarth").checked && !find(host, "viewIssChase").checked);
             verify(find(host, "motionOrbit").enabled && find(host, "zoomSlider").enabled);
         }
 
-        // From the defaults the keyboard reaches the station's switch from the auroras switch; Space switches
-        // the station on, which makes the path's switch the next stop; Space toggles that, and back at the
-        // station's switch Space switches the station off.
+        // From the defaults the keyboard reaches the station's switch from the auroras switch, and the path's
+        // switch is the next stop; Space toggles that, and back at the station's switch Space switches the
+        // station off, which disables the path's switch, and on again.
         function test_keyboardIss() {
             const host = createHost("kcm");
             const start = find(host, "aurorasSwitch"), station = find(host, "issSwitch"), path = find(host, "issPathSwitch");
@@ -1377,8 +1381,6 @@ Item {
             verify(start.activeFocus);
             keyClick(Qt.Key_Tab);
             verify(station.activeFocus, "Tab reaches the station's switch");
-            keyClick(Qt.Key_Space);
-            compare(host.map.value("Iss"), true);
             keyClick(Qt.Key_Tab);
             verify(path.activeFocus, "Tab reaches the path's switch");
             keyClick(Qt.Key_Space);
@@ -1390,19 +1392,22 @@ Item {
             keyClick(Qt.Key_Space);
             compare(host.map.value("Iss"), false);
             verify(!path.enabled && path.checked);
+            keyClick(Qt.Key_Space);
+            compare(host.map.value("Iss"), true);
+            verify(path.enabled && path.checked);
         }
 
         function test_runtimeHonoursTheStation_data() {
-            return [{ tag: "defaults", initial: {}, click: "", iss: false, issView: "", requests: 0 },
-                { tag: "station on", initial: {}, click: "issSwitch", iss: true, issView: "", requests: 1 },
-                { tag: "station off", initial: { Iss: true }, click: "issSwitch", iss: false, issView: "", requests: 0 },
-                { tag: "ISS Chase", initial: {}, click: "viewIssChase", iss: false, issView: "issChase", requests: 1 },
-                { tag: "ISS Chase, station on", initial: { Iss: true }, click: "viewIssChase", iss: true, issView: "issChase", requests: 1 }];
+            return [{ tag: "defaults", initial: {}, click: "", iss: true, issView: "", requests: 1 },
+                { tag: "station on", initial: { Iss: false }, click: "issSwitch", iss: true, issView: "", requests: 1 },
+                { tag: "station off", initial: {}, click: "issSwitch", iss: false, issView: "", requests: 0 },
+                { tag: "ISS Chase", initial: {}, click: "viewIssChase", iss: true, issView: "issChase", requests: 1 },
+                { tag: "ISS Chase, station off", initial: { Iss: false }, click: "viewIssChase", iss: false, issView: "issChase", requests: 1 }];
         }
 
         // The page's switch and view reach the wallpaper's view: the untouched defaults and the station
-        // switched off make no request for its orbit, the station switched on makes one, and so does an ISS
-        // view whatever the switch says (to a closed loopback port, one URL per row).
+        // switched on make one request for its orbit, the station switched off makes none, and an ISS view
+        // makes one whatever the switch says (to a closed loopback port, one URL per row).
         function test_runtimeHonoursTheStation(data) {
             const host = createHost("desktop", Object.assign({ Clouds: "off", Auroras: false, NightSky: false }, data.initial));
             if (data.click !== "")

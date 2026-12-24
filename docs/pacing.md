@@ -62,7 +62,7 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `auroras` | false | NOAA's aurora forecast ([aurora-data.md](aurora-data.md)): with the Earth shown, the grid is fetched and its picture committed by the scheduler's updates, and the globe draws the auroras from it ([renderer.md](renderer.md#auroras)). A new grid and its removal for staleness cost one update each; the forecast adds no term to the redraw interval. The wallpaper passes its `Auroras` entry (on by default). |
 | `auroraUrl`, `auroraGridImage`, `auroraCheckOffsetMs`, `auroraRequestTimeoutMs` | NOAA's URL, `""`, NaN, NaN | Test inputs: the forecast's URL, a local grid picture in place of the forecast, the check offset within each window and the request time limit ([aurora-data.md](aurora-data.md#tests)); the wallpaper leaves them at their defaults. |
 | `auroraGridShown`, `auroraCapBound`, `auroraObservationMs`, `auroraGridSource` | — | Read-only, changed only by the scheduler's updates: whether a grid is committed, its cap bound, its Observation Time and the committed picture's URL. |
-| `iss`, `issWanted` | false, `issView !== ""` | The orbit of the ISS ([iss-data.md](iss-data.md)): with the Earth shown and either of them on, the station's elements are fetched from CelesTrak and committed by the scheduler's updates. `iss` is the station in the Earth's views: its marker with the label "ISS" ([renderer.md](renderer.md#the-space-stations-marker-label-and-path)), whose motion enters the redraw interval ([below](#the-iss-markers-term)). `issWanted` is a view that needs its orbit whatever `iss` says, by default an ISS view; alone it draws nothing and adds no term. A new set costs one update. The wallpaper passes its `Iss` entry (off by default) as `iss` and leaves `issWanted` at its default. |
+| `iss`, `issWanted` | false, `issView !== ""` | The orbit of the ISS ([iss-data.md](iss-data.md)): with the Earth shown and either of them on, the station's elements are fetched from CelesTrak and committed by the scheduler's updates. `iss` is the station in the Earth's views: its marker with the label "ISS" ([renderer.md](renderer.md#the-space-stations-marker-label-and-path)), whose motion enters the redraw interval ([below](#the-iss-markers-term)). `issWanted` is a view that needs its orbit whatever `iss` says, by default an ISS view; alone it draws nothing and adds no term. A new set costs one update. The wallpaper passes its `Iss` entry (on by default) as `iss` and leaves `issWanted` at its default. |
 | `issPath` | true | The station's path, drawn with the marker while `iss` is on, and in the view `issAbove` whatever `iss` says; never in `issChase`. It adds no term to the redraw interval. The wallpaper passes its `IssPath` entry (on by default). |
 | `issUrl` | CelesTrak's URL | The elements' URL; tests point it at 127.0.0.1 (`WallpaperView.issUrl` forwards one), the wallpaper leaves it at its default. |
 | `issElementsOverride`, `issCheckOffsetMs`, `issRequestTimeoutMs` | null, NaN, NaN | Test inputs: elements used instead of a request, the offset of the request within each 12-hour window and the request time limit ([iss-data.md](iss-data.md#tests)); the wallpaper leaves them at their defaults. |
@@ -190,7 +190,7 @@ pure functions throw a `RangeError` for them with the Sun.
 - The interval is the raw one clamped to `[1000 / maxFps, maxIntervalMs]`.
 
 Computed with `pacing.mjs` for the Whole Earth view (zoom 0.62, pitch 0), the defaults and a device
-pixel ratio of 1:
+pixel ratio of 1, by day and without [the space station](#the-iss-markers-term) in view:
 
 | Screen | Radius (px) | `orbit` | `fixed` | `sun` |
 |---|---|---|---|---|
@@ -287,9 +287,9 @@ same shape, for tests and the measurement.
 
 ### Rates with the sky
 
-Computed with `pacing.mjs` at the fallback place, the default orbit speed 0.4 and sun offset −55,
-`maxFps` 30, `maxIntervalMs` 60000 and real time. Frames per minute by day (`dark ≤ 0.01`, the
-globe's rate) and while dark, with the dark interval:
+Computed with `pacing.mjs` without the space station in view, at the fallback place, the default orbit speed 0.4 and
+sun offset −55, `maxFps` 30, `maxIntervalMs` 60000 and real time. Frames per minute by day (`dark ≤ 0.01`, the globe's
+rate) and while dark, with the dark interval:
 
 | View | Screen | `fixed` day | `fixed` dark | `orbit` day | `orbit` dark | `sun` (day and dark) |
 |---|---|---|---|---|---|---|
@@ -310,11 +310,11 @@ In Horizon the globe is faster than the sky (sky interval 3.371 s and 4.172 s in
 makes 2125.93 (3840×2160) and 2069.70 (2160×3840), Side View 2199.07 and 2050.89, Whole Earth and
 Far Out at 2160×3840 1810.06; Whole Earth and Far Out at 3840×2160 stay at 1799.62.
 
-Over whole days, with `dark` from `sky.mjs` `exposureAt` at the camera's place every 10 s, Whole
-Earth at 3840×2160 averages 9.83 frames per minute in `fixed` over the UTC days of 2026-03-20,
-2026-06-21, 2026-09-23 and 2026-12-21 (6.92 on the June solstice, 9.95 and 9.96 at the equinoxes,
-12.49 on the December solstice), against 2.92 without the sky; `dark > 0.01` holds for 44.1 % of
-those days (25.5 % to 61.0 %). In `orbit` the average is 949.98 against 280.48.
+Over whole days without the space station ([with it](#rates-with-the-marker)), with `dark` from `sky.mjs` `exposureAt`
+at the camera's place every 10 s, Whole Earth at 3840×2160 averages 9.83 frames per minute in `fixed` over the UTC
+days of 2026-03-20, 2026-06-21, 2026-09-23 and 2026-12-21 (6.92 on the June solstice, 9.95 and 9.96 at the equinoxes,
+12.49 on the December solstice), against 2.92 without the sky; `dark > 0.01` holds for 44.1 % of those days (25.5 % to
+61.0 %). In `orbit` the average is 949.98 against 280.48.
 
 ### The scheduler's sky term
 
@@ -510,7 +510,7 @@ or the sun offset posts no update (zero frames); a size change re-fits with one 
 nothing runs, and the update on resume makes a pending cut.
 
 **Rates**, frames per minute at 3840×2160 / 2160×3840 (`pacing.mjs` at real time, the default
-`maxIntervalMs` of 60 s binding in portrait):
+`maxIntervalMs` of 60 s binding in portrait), without the space station in view:
 
 | Instant | Image speed (px/s) | Night sky off, or by day | With the stars |
 |---|---|---|---|
@@ -1060,7 +1060,7 @@ without the feature; while the view is paused nothing runs (below).
 With the line shown, every minute boundary forces one update and the updates restart from it, so a
 camera whose regular interval is `I` ms (simulated time) makes `ceil(60000 / min(I, 60000))` updates
 per minute (`pacing.mjs` `framesPerMinuteWithMinuteTicks`) instead of `60000 / I`. Computed for the
-Whole Earth view and the defaults:
+Whole Earth view and the defaults, by day and without the space station in view:
 
 | Screen | `fixed` | `sun` | `orbit` |
 |---|---|---|---|
@@ -1565,11 +1565,10 @@ with the update's frame, and the second, requested at least 50 ms after the paus
   interval acting as 30 minutes, with the image URL on a closed loopback port, and the `Auroras`
   entry: only `false` is off, the default is on with NOAA's URL, the shown Earth with the auroras on
   makes exactly one request to a closed loopback port, the entry switched off and another body make
-  none; every other case pins `Auroras: false`), and the `Iss` and `IssPath` entries: `Iss` is on only for `true`
-  and `IssPath` off only for `false`, the default configuration has the station off and its path on and makes no
-  request, the default URL is CelesTrak's, the shown Earth with the station on makes exactly one request for its
-  orbit to a closed loopback port and none with the entry off or with Mars, and each ISS view makes one with `Iss`
-  off and is entered by a cut; every other case but the auroras' default pins `Iss: false`; and the `DetailTiles` entry
+  none; every other case pins `Auroras: false`), and the `Iss` and `IssPath` entries: only
+  `false` is off, the default configuration has the station and its path on, the default URL is CelesTrak's, the shown
+  Earth with the station on makes exactly one request for its orbit to a closed loopback port and none with the entry
+  off or with Mars, and each ISS view makes one with `Iss` off and is entered by a cut; every other case but the auroras' default pins `Iss: false`; and the `DetailTiles` entry
   without a detail pack: only `false` is off, and Close-up is given no folder, requests no tile and logs nothing.
 - `tests/pack/tst_packwallpaper.qml` (gate step (l), [development.md](development.md#the-detail-pack)): the wallpaper with a
   detail pack installed, incomplete, of another format, missing, and removed while it is shown.

@@ -3,8 +3,8 @@
 // stars, the Milky Way, the Moon and the planets), the auroras from NOAA's live forecast, the
 // International Space Station with its path, the constellations and deep-sky objects over the night sky with the names of the Moon and the planets,
 // and the "maximum quality" switch (60 frames per second during camera motion instead of 30), each
-// with what it costs. The night sky, the auroras and the station's path are on by default, the others,
-// the station among them, are off, so that switching the station on shows it with its path
+// with what it costs. The night sky, the auroras and the space station with its path are on by default,
+// the others are off
 // (docs/decisions.md "Defaults"). The auroras switch (Auroras) is shown only with the Earth (the Earth
 // & Moon view included); it is hidden for every other body and keeps its stored value while hidden. So are
 // the station's switch (Iss) and the switch of its path (IssPath), which can be used only while the
@@ -166,7 +166,7 @@ Kirigami.FormLayout {
         wrapMode: Text.WordWrap
         font: Kirigami.Theme.smallFont
         text: tr.i18nc("@info",
-            "Marks where the International Space Station is right now, with its path 45 minutes back and 95 minutes ahead. Switched on, or with an ISS view chosen, it loads the orbit from CelesTrak (celestrak.org) about twice a day while the Earth is shown: one small request. With the info line on, it also tells when the station can next be seen from your place. While the station is in view, a still camera redraws more often. Without a network and on the lock screen it is not shown.")
+            "Marks where the International Space Station is right now, with its path 45 minutes back and 95 minutes ahead. Loads the orbit from CelesTrak (celestrak.org) about twice a day while the Earth is shown: one small request. With the info line on, it also tells when the station can next be seen from your place. While the station is in view, a still camera redraws more often. Without a network and on the lock screen it is not shown.")
     }
 
     // The detail tiles, only for the Earth. The switch can be used whatever the pack's state, and the help

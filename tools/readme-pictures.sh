@@ -4,7 +4,8 @@
 # and the OpenGL RHI), with tests/readme/tst_readme_pictures.qml, encodes each grab as
 # JPEG in build/readme-pictures/ and compares every JPEG byte for byte with
 # docs/images/<name>.jpg. The X server picks its own free display. Nothing contacts a server:
-# the clouds are the bundled map and the space station flies a fixed element set.
+# the clouds are the bundled map, and the space station is switched off in the first three pictures
+# and flies a fixed element set in the other three.
 #
 # Usage: tools/readme-pictures.sh [--update]
 #   --update  copy the generated JPEGs into docs/images/ (look at them before committing).

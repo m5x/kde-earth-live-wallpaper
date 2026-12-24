@@ -198,11 +198,9 @@ function parseBodyPlaces(raw) {
  * - auroras (NOAA's aurora forecast, docs/aurora-data.md) is false only for Auroras === false; any
  *   other value (missing included) keeps them on, their default. It is read whatever the body and
  *   acts only while the Earth is shown (the view requests the forecast only then).
- * - iss (the space station in the Earth's views, docs/iss-data.md) is Iss === true; any other value
- *   (missing included) keeps the station off, its default.
- * - issPath (the station's path) is false only for IssPath === false; any other value (missing
- *   included) keeps it on, its default, so that switching the station on shows both.
- * - iss and issPath are read whatever the body and independently of each other, and act only while the
+ * - iss (the space station in the Earth's views, docs/iss-data.md) is false only for Iss === false, issPath
+ *   (its path) only for IssPath === false; any other value (missing included) keeps them on, their
+ *   defaults. They are read whatever the body and independently of each other, and act only while the
  *   Earth is shown. An ISS view requests the orbit whatever Iss says (EarthView.issWanted).
  * - detailTiles (the full-resolution maps of the detail pack in close views, docs/settings.md) is false
  *   only for DetailTiles === false; any other value (missing included) keeps them on, their default. It is
@@ -263,7 +261,7 @@ export function settingsFromValues(values) {
         sunLiveImage: entry(values, "SunLiveImage") !== false,
         sunCheckIntervalMin: effectiveCheckIntervalMin(toFiniteNumber(entry(values, "SunCheckInterval"))),
         auroras: entry(values, "Auroras") !== false,
-        iss: entry(values, "Iss") === true,
+        iss: entry(values, "Iss") !== false,
         issPath: entry(values, "IssPath") !== false,
         detailTiles: entry(values, "DetailTiles") !== false,
     };

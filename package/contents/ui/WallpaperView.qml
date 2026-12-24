@@ -13,7 +13,7 @@
 // and a change of the body is a cut; the Earth's place stays in its own entries for when the Earth is
 // shown again. With the Auroras entry on (its default) the view loads NOAA's aurora forecast while the
 // Earth is shown (docs/aurora-data.md), as it loads NASA's live picture of the Sun while the Sun is
-// shown (docs/sun-image.md). With the Iss entry on (off by default), and in the two ISS views whatever it
+// shown (docs/sun-image.md). With the Iss entry on (its default), and in the two ISS views whatever it
 // says, the view loads the orbit of the International Space Station from CelesTrak while the Earth is
 // shown (docs/iss-data.md); IssPath (on by default) is the station's path. With the Iss entry on, the info
 // line also tells the station's next visible pass over the place (EarthView issPass). With the DetailTiles

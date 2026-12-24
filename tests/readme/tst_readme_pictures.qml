@@ -6,9 +6,9 @@
 // docs/images/<name>.jpg. The README's captions state the same views, places and instants.
 // The clouds are the bundled map, so no case can reach the live-cloud server; the info line
 // is left off, because its text depends on the fonts. The night sky is on (the stars and the
-// Milky Way) and the constellations are off, as by default. The first three cases show no space
-// station; the earth-live-iss-* cases show it, on a fixed element set through
-// issElementsOverride, so no case asks CelesTrak for the orbit.
+// Milky Way) and the constellations are off, as by default. In the first three cases the space
+// station is switched off (iss: false); the earth-live-iss-* cases show it, on a fixed element set
+// through issElementsOverride, so no case asks CelesTrak for the orbit.
 import QtQuick
 import QtTest
 import "../../build/package/contents/ui/issorbit.mjs" as OrbitAgent
@@ -72,7 +72,8 @@ Item {
                 motion: "fixed",
                 timeScale: 0,
                 clockStart: new Date(data.time).getTime(),
-                cloudMode: "bundled"
+                cloudMode: "bundled",
+                iss: false
             };
             if (data.iss)
                 Object.assign(properties, { iss: true, issElementsOverride: elements, issUrl: "http://127.0.0.1:9/no-celestrak" });
@@ -104,7 +105,7 @@ Item {
             if (data.iss)
                 waitForStation(view, data);
             else
-                compare(findChild(view, "issLayer"), null, "the station is off");
+                compare(findChild(view, "issLayer"), null, "the station is switched off");
 
             // Two frames rendered with everything loaded.
             for (let i = 0; i < 2; ++i) {

@@ -26,10 +26,9 @@
 //   with the auroras on makes exactly one request (to a closed loopback port), the entry switched off
 //   and another body make none, the default is on with NOAA's URL; every aurora request of this test
 //   went to 127.0.0.1.
-// - the Iss and IssPath entries: Iss is on only for true, IssPath off only for false; the shown Earth with
-//   the station on makes exactly one request for its orbit (to a closed loopback port), the station off and
-//   another body make none; by default the station is off with no request, its path on, and the orbit's URL
-//   is CelesTrak's; the ISS views request the orbit with Iss off, are a
+// - the Iss and IssPath entries: only false is off; the shown Earth with the station on, its default,
+//   makes exactly one request for its orbit (to a closed loopback port), the station off and another body
+//   make none; the default URL is CelesTrak's; the ISS views request the orbit with Iss off, are a
 //   cut away, and act as Whole Earth with another body; every such request went to 127.0.0.1.
 import QtQuick
 import QtQuick.Window
@@ -677,13 +676,13 @@ Item {
             compare(pinned.view.auroraUrl, "https://services.swpc.noaa.gov/json/ovation_aurora_latest.json");
         }
 
-        // The Iss entry reaches the EarthView (only true is on), and so does the orbit's URL test input;
+        // The Iss entry reaches the EarthView (only false is off), and so does the orbit's URL test input;
         // here it points at a closed loopback port (one per row, so that each row's URL has no earlier
         // failure), so the request is refused and nothing is drawn. With the station on, the shown Earth
         // makes exactly one request; the entry switched off reaches the view.
         function test_issEntries_data() {
-            return [{ tag: "true", value: true, expected: true }, { tag: "missing", value: undefined, expected: false },
-                { tag: "string true", value: "true", expected: false }, { tag: "string false", value: "false", expected: false },
+            return [{ tag: "true", value: true, expected: true }, { tag: "missing", value: undefined, expected: true },
+                { tag: "string true", value: "true", expected: true }, { tag: "string false", value: "false", expected: true },
                 { tag: "false", value: false, expected: false }];
         }
 
@@ -729,18 +728,19 @@ Item {
             compare(r.view.issPath, !data.expected, "a change reaches the view");
         }
 
-        // The default configuration: the station off, its path on, no request for the orbit once shown and
-        // nothing of the station drawn. The default URL is CelesTrak's (read with the station pinned off, so
-        // that no request is made).
+        // The default configuration: the station and its path on, exactly one request for the orbit once
+        // shown and no marker without an orbit. The default URL is CelesTrak's (read with the station pinned
+        // off, so that no request is made).
         function test_issDefaults() {
             const url = "http://127.0.0.1:9/no-celestrak-defaults";
             const r = create({ Clouds: "off", SunLiveImage: false, NightSky: false, Auroras: false }, { issUrl: url });
-            verify(!r.view.iss, "the station off by default");
+            verify(r.view.iss, "the station on by default");
             verify(r.view.issPath, "the path on by default");
             waitShown(r);
+            tryVerify(() => issRequests(url) >= 1, 5000, "the orbit is requested");
             wait(500);
-            compare(issRequests(url), 0, "no request by default");
-            compare(findChild(r.view, "issLayer"), null, "nothing of the station");
+            compare(issRequests(url), 1, "exactly one request");
+            compare(findChild(r.view, "issLayer"), null, "no marker without an orbit");
             const pinned = create(config({}));
             verify(!pinned.view.iss);
             compare(pinned.view.issUrl, "https://celestrak.org/NORAD/elements/gp.php?CATNR=25544&FORMAT=CSV");

@@ -256,13 +256,29 @@ function decimal(field) {
     return /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(field) ? Number(field) : NaN;
 }
 
+/** The fields of an element set. */
+const ELEMENT_FIELDS = ["catalog", "epochMs", "bstar", "incl", "raan", "ecc", "argp", "ma", "n"];
+
+/**
+ * The object e itself when it is an element set of the station, else null: catalogue number 25544,
+ * every field a finite number, mean motion between 15 and 16.5 revolutions a day, inclination between
+ * 51° and 52.5° (the limits themselves excluded), eccentricity from 0 to below 0.02. Never throws.
+ */
+export function checkedElements(e) {
+    if (typeof e !== "object" || e === null || e.catalog !== CATALOG_NUMBER)
+        return null;
+    if (!ELEMENT_FIELDS.every((key) => Number.isFinite(e[key])))
+        return null;
+    const plausible = e.n > MIN_MEAN_MOTION && e.n < MAX_MEAN_MOTION
+        && e.incl > MIN_INCLINATION && e.incl < MAX_INCLINATION && e.ecc >= 0 && e.ecc < MAX_ECCENTRICITY;
+    return plausible ? e : null;
+}
+
 /**
  * The station's elements from CelesTrak's CSV answer (a header of OMM keywords and a row a
  * satellite), or null. The first row of catalogue number 25544 counts; it is refused when it has not
  * as many fields as the header, a value is missing or not a finite number, the epoch is unreadable,
- * or the orbit is not one of the station: mean motion between 15 and 16.5 revolutions a day,
- * inclination between 51° and 52.5° (the limits themselves excluded), eccentricity from 0 to below
- * 0.02. Never throws.
+ * or the orbit is not one of the station (checkedElements). Never throws.
  */
 export function parseCsv(text) {
     if (typeof text !== "string")
@@ -280,9 +296,5 @@ export function parseCsv(text) {
         incl: value("INCLINATION"), raan: value("RA_OF_ASC_NODE"), ecc: value("ECCENTRICITY"),
         argp: value("ARG_OF_PERICENTER"), ma: value("MEAN_ANOMALY"), n: value("MEAN_MOTION"),
     };
-    if (!Object.keys(e).every((key) => Number.isFinite(e[key])))
-        return null;
-    const plausible = e.n > MIN_MEAN_MOTION && e.n < MAX_MEAN_MOTION
-        && e.incl > MIN_INCLINATION && e.incl < MAX_INCLINATION && e.ecc >= 0 && e.ecc < MAX_ECCENTRICITY;
-    return plausible ? e : null;
+    return checkedElements(e);
 }

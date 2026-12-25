@@ -2322,7 +2322,7 @@ Qt Quick evaluates `earthMoonParams` to Node's values (relative 1e-9, gate step 
 `package/contents/ui/sgp4.mjs`, `iss.mjs` and `isspasses.mjs` compute where the International Space
 Station is, how the two ISS views see it and when it can be seen from the ground. What they compute, the
 frames, the accuracy and the age limits are in [iss.md](iss.md). Outside the three the request agent
-`issorbit.mjs` ([iss-data.md](iss-data.md)) imports `sgp4.mjs`, and `EarthView.qml`, `IssLayer.qml`
+`issorbit.mjs` ([iss-data.md](iss-data.md)) imports `sgp4.mjs` and `iss.mjs`, and `EarthView.qml`, `IssLayer.qml`
 ([renderer.md](renderer.md#the-space-stations-marker-label-and-path)), `IssModel.qml`
 ([renderer.md](renderer.md#the-space-stations-model)), `RedrawScheduler.qml` and `pacing.mjs`
 ([pacing.md](pacing.md#the-iss-markers-term)) import `iss.mjs`. They have the [module form](#module-form): `sgp4.mjs` imports nothing, `iss.mjs` imports
@@ -2341,6 +2341,8 @@ raan, ecc, argp, ma, n }`, angles in degrees, `n` in revolutions a day:
   cases are given so; through `propagate` the rounding of the Unix time moves the station by up to 1 mm.
 - `parseCsv(text)`: the station's elements, or `null` for anything that is not a plausible element set of
   catalogue number 25544 ([iss.md](iss.md#age-of-the-element-set)). It never throws.
+- `checkedElements(e)`: the object `e` itself when its nine fields are such a set, or `null`: the check `parseCsv` ends
+  with, for elements from elsewhere ([iss-data.md](iss-data.md#the-record)). It never throws.
 - `parseEpoch(text)`: the Unix time of `YYYY-MM-DDThh:mm:ss.ffffff` in milliseconds with their fraction,
   or `NaN`.
 

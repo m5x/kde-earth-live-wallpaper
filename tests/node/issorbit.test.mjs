@@ -2,9 +2,10 @@
 // Checks of package/contents/ui/issorbit.mjs, the request agent for the station's orbit, with fake views
 // on a simulated clock: when a request is due, what counts as a success, a failure and a refusal, the
 // stop after two refusals with its one warning, the views' sharing, pause and leaving, the time limit,
-// the clock moved back and forward, and simulations of 30 days that count the requests in any 24 hours
-// against the bounds of docs/decisions.md "ISS". The CSV answers are built here; no request leaves the
-// process.
+// the record of a URL's state and the processes that start from one, the clock moved back and forward,
+// and simulations of 30 days, in one process and with restarts on one record, that count the requests
+// in any 24 hours against the bounds of docs/decisions.md "ISS". The CSV answers and the stored text are
+// kept here; no request leaves the process and no file is written.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -44,8 +45,8 @@ function newAgent(options) {
     return { agent: agent, warnings: warnings };
 }
 
-// A fake view: records what the agent asks of it.
-function makeView(agent) {
+// A fake view: records what the agent asks of it. store, when given, is the view's { load, save } (makeStore).
+function makeView(agent, store) {
     const view = {
         id: 0,
         get: null,          // { seq, url } of the GET in progress
@@ -55,7 +56,7 @@ function makeView(agent) {
         shows: [],          // every argument of show()
         shown: null
     };
-    view.id = agent.register({
+    view.id = agent.register(Object.assign({
         startGet(seq, url, ...rest) {
             assert.equal(rest.length, 0, "no headers");
             assert.equal(view.get, null, "one request at a time");
@@ -67,7 +68,7 @@ function makeView(agent) {
         stopRequestTimer() { view.requestTimer = null; },
         armCheckTimer(deadline) { view.deadline = deadline; },
         changed() {}
-    });
+    }, store ? { load: store.load, save: store.save } : {}));
     return view;
 }
 
@@ -98,6 +99,8 @@ test("the constants", () => {
     assert.equal(orbit.MIN_GAP_MS, 2 * HOUR);
     assert.equal(orbit.REFUSAL_PAUSE_MS, DAY);
     assert.equal(orbit.MAX_REFUSALS, 2);
+    assert.equal(orbit.STOP_PAUSE_MS, 7 * DAY);
+    assert.equal(orbit.RECORD_VERSION, 1);
     assert.equal(orbit.REQUEST_TIMEOUT_MS, 30 * SEC);
 });
 
@@ -262,9 +265,9 @@ test("a refusal pauses for 24 hours; a failure between two refusals does not sep
 
 test("stopped: no deadline and no request ever, one warning for all views", () => {
     const reasons = [
-        [{ status: 403 }, "403"],
-        [{ status: 200, text: TEXT_MESSAGE }, "no usable orbit"],
-        [{ status: 200, text: csv(EPOCH), responseUrl: MOVED }, MOVED]
+        [{ status: 403 }, "HTTP status 403"],
+        [{ status: 200, text: TEXT_MESSAGE }, "the answer holds no usable orbit"],
+        [{ status: 200, text: csv(EPOCH), responseUrl: MOVED }, "the address changed to " + MOVED]
     ];
     for (const [refusal, reason] of reasons) {
         const { agent, warnings } = newAgent();
@@ -276,7 +279,8 @@ test("stopped: no deadline and no request ever, one warning for all views", () =
         agent.evaluate(T0 + DAY);
         answer(agent, a, refusal, T0 + DAY);
         assert.equal(warnings.length, 1);
-        assert.ok(warnings[0].includes(URL) && warnings[0].includes(reason) && warnings[0].includes("until the process restarts"), warnings[0]);
+        assert.equal(warnings[0], "IssOrbit: no further request to " + URL
+            + " from this process; one started later asks again 7 days from now at the earliest: " + reason);
         for (let day = 2; day < 60; day++) {
             agent.evaluate(T0 + day * DAY);
             assert.ok(isNaN(a.deadline) && isNaN(b.deadline));
@@ -315,6 +319,178 @@ test("only a later epoch replaces the elements held; refusals and failures keep 
     next(ok(EPOCH + 6 * HOUR));
     assert.equal(a.shows.length, 2);
     assert.equal(a.shown.epochMs, EPOCH + 6 * HOUR);
+});
+
+// --- The record ------------------------------------------------------------------------------------
+
+const NOW = T0 + 9 * HOUR;
+const NINE = ["argp", "bstar", "catalog", "ecc", "epochMs", "incl", "ma", "n", "raan"];
+
+// An element set of the epoch epochMs; changes replace fields.
+function elementsOf(epochMs, changes) {
+    return Object.assign({
+        catalog: 25544, epochMs: epochMs, bstar: 0.00014619, incl: 51.6325, raan: 43.6462, ecc: 0.0006748,
+        argp: 284.4745, ma: 75.5495, n: 15.48944864
+    }, changes || {});
+}
+
+// A record as text: a success an hour ago, with a set of 7 hours; changes replace fields, undefined leaves one out.
+function recordText(changes) {
+    return JSON.stringify(Object.assign(
+        { v: 1, url: URL, ok: NOW - HOUR, refusals: 0, refused: null, elements: elementsOf(NOW - 7 * HOUR) }, changes || {}));
+}
+
+const REFUSED = { ok: null, elements: null, refusals: 1, refused: NOW - HOUR };
+const NO_ELEMENTS = { ok: null, elements: null };
+
+// Texts that count as nothing stored, by name.
+function invalidTexts() {
+    const texts = {
+        "undefined": undefined, "null": null, "a number": 5, "an object": JSON.parse(recordText()), "an empty text": "",
+        "cut JSON": recordText().slice(0, -5), "the text null": "null", "an empty array": "[]", "an empty object": "{}",
+        "a number as text": "1", "4097 characters": recordText().padEnd(4097), "no JSON": "ok=5",
+        "a later version": recordText({ v: 2 }), "another address": recordText({ url: URL + "&x" })
+    };
+    const add = (name, changes) => { texts[name] = recordText(changes); };
+    // Each field missing or of another type. null is a value of ok, refused and elements, which their
+    // partners contradict here.
+    const others = { v: ["1", true, [1], {}, null, 0, 1.5, -1], url: [5, true, [URL], {}, null, ""],
+        ok: ["5", true, [5], {}, null, -1], refusals: ["0", true, [0], {}, null, -1, 0.5, 1],
+        refused: ["5", true, [5], {}, null, -1], elements: ["x", 5, true, [], {}, null] };
+    for (const field of Object.keys(others)) {
+        const base = field === "refused" ? REFUSED : {};
+        add("no " + field, Object.assign({}, base, { [field]: undefined }));
+        for (const value of others[field])
+            add(field + " " + JSON.stringify(value), Object.assign({}, base, { [field]: value }));
+    }
+    for (const field of NINE)
+        for (const value of [undefined, "15", true, [15], {}, null])
+            add("elements." + field + " " + JSON.stringify(value), { elements: elementsOf(EPOCH, { [field]: value }) });
+    for (const changes of [{ catalog: 49044 }, { n: 15 }, { n: 16.5 }, { incl: 51 }, { incl: 52.5 }, { ecc: 0.02 }, { ecc: -1e-4 }])
+        add("elements " + JSON.stringify(changes), { elements: elementsOf(EPOCH, changes) });
+    // Too large for a number: JSON.parse gives Infinity.
+    const huge = (text, field) => {
+        const changed = text.replace(new RegExp("\"" + field + "\":[^,}]+"), "\"" + field + "\":1e999");
+        assert.notEqual(changed, text);
+        return changed;
+    };
+    for (const field of ["v", "ok", "refusals"].concat(NINE))
+        texts[field + " 1e999"] = huge(recordText(), field);
+    texts["refused 1e999"] = huge(recordText(REFUSED), "refused");
+    // The pairs broken in both directions, and neither answer.
+    add("ok without elements", { elements: null });
+    add("elements without ok", { ok: null });
+    add("ok without elements, with a refusal", { elements: null, refusals: 1, refused: NOW });
+    add("elements without ok, with a refusal", { ok: null, refusals: 1, refused: NOW });
+    add("a count without its refusal", { refusals: 1 });
+    add("a refusal without its count", { refused: NOW });
+    add("neither a success nor a refusal", NO_ELEMENTS);
+    return texts;
+}
+
+test("the record gives back every number of the state it was made from", () => {
+    const success = orbit.answered(orbit.initialState(), NOW + 0.25, { status: 200, text: csv(EPOCH), moved: false });
+    const refusal = orbit.answered(orbit.initialState(), NOW, { status: 403, text: "", moved: false });
+    const both = orbit.answered(success, NOW + DAY, { status: 403, text: "", moved: false });
+    const negative = Object.assign({}, success, { elements: elementsOf(EPOCH + 957.28, { bstar: -1.2345e-5, raan: -43.6, argp: -0.1, ma: -359.9999, ecc: 0 }) });
+    const states = { "a success": success, "a refusal without a set": refusal, "a refusal with a set": both, "negative values": negative };
+    for (const [name, state] of Object.entries(states)) {
+        const text = orbit.recordOf(URL, state);
+        assert.ok(!/[\r\n]/.test(text), "one line");
+        const back = orbit.stateOfRecord(text, URL);
+        assert.deepEqual(back, state, name);
+        if (state.elements !== null) {
+            assert.ok(Object.isFrozen(back.elements));
+            assert.deepEqual(Object.keys(back.elements).sort(), NINE);
+        }
+    }
+    // A second refusal comes back as its pause of 7 days, and failures do not come back.
+    const second = orbit.answered(both, NOW + 2 * DAY, { status: 403, text: "", moved: false });
+    assert.equal(second.stopped, true);
+    assert.deepEqual(orbit.stateOfRecord(orbit.recordOf(URL, second), URL),
+        Object.assign({}, second, { stopped: false, retryAt: NOW + 9 * DAY }));
+    const failed = orbit.answered(success, NOW + HOUR, { status: 0, text: "", moved: false });
+    assert.equal(failed.failures, 1);
+    assert.deepEqual(orbit.stateOfRecord(orbit.recordOf(URL, failed), URL), success);
+});
+
+test("the record's format, and what it leaves out", () => {
+    const state = orbit.answered(orbit.initialState(), NOW, { status: 200, text: csv(EPOCH), moved: false });
+    assert.deepEqual(JSON.parse(orbit.recordOf(URL, state)),
+        { v: 1, url: URL, ok: NOW, refusals: 0, refused: null, elements: elementsOf(EPOCH) });
+    // Fields nobody asked for are dropped; a count above the stop is the stop.
+    const extra = orbit.stateOfRecord(recordText({ more: 1, elements: elementsOf(EPOCH, { name: "ISS" }) }), URL);
+    assert.deepEqual(Object.keys(extra).sort(), Object.keys(orbit.initialState()).sort());
+    assert.deepEqual(Object.keys(extra.elements).sort(), NINE);
+    const often = orbit.stateOfRecord(recordText({ refusals: 5, refused: NOW }), URL);
+    assert.deepEqual([often.refusals, often.retryAt, often.stopped], [2, NOW + 7 * DAY, false]);
+    // Instants from 0 on, ahead of any clock too.
+    for (const instant of [0, 0.5, 8.64e15]) {
+        assert.equal(orbit.stateOfRecord(recordText({ ok: instant }), URL).lastSuccessMs, instant);
+        assert.equal(orbit.stateOfRecord(recordText(Object.assign({}, REFUSED, { refused: instant })), URL).refusedMs, instant);
+    }
+    assert.notEqual(orbit.stateOfRecord(recordText().padEnd(4096), URL), null, "4096 characters");
+});
+
+test("a text that is not a whole valid record is nothing", () => {
+    assert.notEqual(orbit.stateOfRecord(recordText(), URL), null);
+    assert.notEqual(orbit.stateOfRecord(recordText(REFUSED), URL), null);
+    for (const [name, text] of Object.entries(invalidTexts()))
+        assert.equal(orbit.stateOfRecord(text, URL), null, name);
+});
+
+test("a set dropped for its age takes its success out of the record, not out of the state", () => {
+    const state = Object.assign(orbit.stateOfRecord(recordText({ ok: NOW - 3 * DAY }), URL), { elements: null });
+    const refused = orbit.answered(state, NOW, { status: 403, text: "", moved: false });
+    assert.equal(refused.lastSuccessMs, NOW - 3 * DAY);
+    const back = orbit.stateOfRecord(orbit.recordOf(URL, refused), URL);
+    assert.deepEqual([back.elements, back.lastSuccessMs, back.refusals, back.refusedMs, back.retryAt], [null, NaN, 1, NOW, NOW + DAY]);
+});
+
+test("a look at the record: only a later answer is news, and the later epoch stays", () => {
+    const own = orbit.stateOfRecord(recordText(), URL);
+    const recorded = changes => orbit.stateOfRecord(recordText(changes), URL);
+    assert.equal(orbit.newerState(own, null), own);
+    assert.equal(orbit.newerState(own, recorded()), own, "the same answer");
+    assert.equal(orbit.newerState(own, recorded({ ok: NOW - 2 * HOUR, elements: elementsOf(NOW) })), own, "an earlier one");
+    assert.equal(orbit.newerState(own, recorded(Object.assign({}, REFUSED, { refused: NOW - 2 * HOUR }))), own, "an earlier refusal");
+    const newer = recorded({ ok: NOW, elements: elementsOf(NOW - 2 * HOUR) });
+    assert.deepEqual(orbit.newerState(own, newer), newer);
+    assert.deepEqual(orbit.newerState(orbit.initialState(), newer), newer);
+    // The own set at an equal and at a later epoch: the same object, so that nothing is shown again.
+    for (const epoch of [own.elements.epochMs, own.elements.epochMs - HOUR]) {
+        const taken = orbit.newerState(own, recorded({ ok: NOW, elements: elementsOf(epoch) }));
+        assert.equal(taken.elements, own.elements);
+        assert.equal(taken.lastSuccessMs, NOW);
+    }
+    // Failures of this process are over when another one was answered.
+    const failing = orbit.answered(own, NOW - MIN, { status: 0, text: "", moved: false });
+    assert.deepEqual(orbit.newerState(failing, newer), newer);
+    // A refusal known only from the record, over a success of this process.
+    const refused = orbit.newerState(own, recorded(Object.assign({}, REFUSED, { refused: NOW })));
+    assert.equal(refused.elements, own.elements);
+    assert.deepEqual([refused.lastSuccessMs, refused.refusals, refused.refusedMs, refused.retryAt], [NOW - HOUR, 1, NOW, NOW + DAY]);
+    const again = orbit.answered(refused, NOW + DAY, { status: 403, text: "", moved: false });
+    const back = orbit.stateOfRecord(orbit.recordOf(URL, again), URL);
+    assert.deepEqual([back.lastSuccessMs, back.refusals, back.refusedMs], [NOW - HOUR, 2, NOW + DAY]);
+    assert.deepEqual(back.elements, own.elements);
+    // The later success of the two, whichever process had it.
+    const older = recorded({ ok: NOW - 5 * HOUR, refusals: 1, refused: NOW });
+    assert.equal(orbit.newerState(own, older).lastSuccessMs, NOW - HOUR);
+});
+
+test("the clock moved back: the last refusal and its pause, a stop's with 7 days", () => {
+    for (const [refusals, pause] of [[1, DAY], [2, 7 * DAY]]) {
+        const state = orbit.stateOfRecord(recordText({ refusals: refusals, refused: NOW - HOUR }), URL);
+        assert.equal(state.retryAt, NOW - HOUR + pause);
+        assert.equal(orbit.clockChecked(state, NOW - HOUR), state, "nothing ahead: the same object");
+        const back = orbit.clockChecked(state, NOW - 3 * HOUR);
+        assert.deepEqual([back.refusedMs, back.retryAt, back.lastSuccessMs], [NOW - 3 * HOUR, NOW - 3 * HOUR + pause, NOW - 3 * HOUR]);
+    }
+    // A success clears the last refusal, a failure keeps it.
+    const refused = orbit.stateOfRecord(recordText(REFUSED), URL);
+    assert.equal(orbit.answered(refused, NOW, { status: 0, text: "", moved: false }).refusedMs, NOW - HOUR);
+    assert.equal(orbit.answered(refused, NOW, { status: 200, text: csv(EPOCH), moved: false }).refusedMs, NaN);
 });
 
 // --- Views -----------------------------------------------------------------------------------------
@@ -439,6 +615,341 @@ test("the time limit is a failure; a stale one is ignored; a view may shorten it
     assert.deepEqual(warnings, []);
 });
 
+// --- The record in the agent -------------------------------------------------------------------------
+
+// One stored text as the views' load and save: loads counts the looks, saves lists the texts written.
+// Every text handed out must be a record that is read again.
+function makeStore(text) {
+    const store = {
+        text: text === undefined ? "" : text,
+        loads: 0,
+        saves: [],
+        load(url) {
+            assert.equal(url, URL);
+            store.loads++;
+            return store.text;
+        },
+        save(url, saved) {
+            assert.equal(url, URL);
+            assert.notEqual(orbit.stateOfRecord(saved, url), null, "a valid record: " + saved);
+            store.text = saved;
+            store.saves.push(JSON.parse(saved));
+        }
+    };
+    return store;
+}
+
+const AT_6H = { offsetMs: NaN };    // the process's own offset, with random 0.5
+
+// A process started at now on a store: { agent, warnings, view }.
+function startOn(store, now, extra) {
+    const { agent, warnings } = newAgent({ random: () => 0.5 });
+    const view = makeView(agent, store);
+    join(agent, view, now, extra || AT_6H);
+    return { agent: agent, warnings: warnings, view: view };
+}
+
+// The rows of docs/iss-data.md "The record", read at NOW, 9 hours into a window, with the offset 6 hours:
+// [name, stored text, requests, shown, hours to the next request, saved at the start].
+const own = changes => recordText(Object.assign({ elements: elementsOf(NOW - 7 * HOUR) }, changes));
+const oldSet = elementsOf(NOW - 15 * DAY);
+const STARTS = [
+    ["nothing stored", "", 1, false, NaN, null],
+    ["1 h after a success", own({}), 0, true, 9, null],
+    ["same window, 5 h after a success", own({ ok: NOW - 5 * HOUR }), 0, true, 9, null],
+    ["a success 10 h ago, in the window before", own({ ok: NOW - 10 * HOUR }), 1, true, NaN, null],
+    ["3 days after a success", own({ ok: NOW - 3 * DAY }), 1, true, NaN, null],
+    ["23 h after a first refusal, no set", own(Object.assign({}, REFUSED, { refused: NOW - 23 * HOUR })), 0, false, 1, null],
+    ["23 h after a first refusal, a set held", own({ ok: NOW - 2 * DAY, refusals: 1, refused: NOW - 23 * HOUR }), 0, true, 1, null],
+    ["25 h after a first refusal", own({ ok: NOW - 2 * DAY, refusals: 1, refused: NOW - 25 * HOUR }), 1, true, NaN, null],
+    ["6 days after the second refusal", own({ ok: NOW - 9 * DAY, refusals: 2, refused: NOW - 6 * DAY }), 0, true, 24, null],
+    ["7 days after the second refusal", own({ ok: NOW - 9 * DAY, refusals: 2, refused: NOW - 7 * DAY }), 1, true, NaN, null],
+    ["a set of 15 days, success 1 h ago", own({ elements: oldSet }), 0, true, 9, null],
+    ["a set of 15 days ahead, success 1 h ago", own({ elements: elementsOf(NOW + 15 * DAY) }), 0, true, 9, null],
+    ["a set of 14 days, a request due", own({ ok: NOW - 3 * DAY, elements: elementsOf(NOW - 14 * DAY) }), 1, true, NaN, null],
+    ["a set of 15 days, a request due", own({ ok: NOW - 3 * DAY, elements: oldSet }), 1, false, NaN, null],
+    ["a set of 15 days ahead, a request due", own({ ok: NOW - 3 * DAY, elements: elementsOf(NOW + 15 * DAY) }), 1, false, NaN, null],
+    ["another address", own({ url: URL + "&x" }), 1, false, NaN, null],
+    ["a later version", own({ v: 2 }), 1, false, NaN, null],
+    ["a success 10 years ahead", own({ ok: NOW + 3652 * DAY }), 0, true, 9, { ok: NOW }],
+    ["a refusal 10 years ahead", own(Object.assign({}, REFUSED, { refused: NOW + 3652 * DAY })), 0, false, 24, { refused: NOW }],
+    ["a second refusal 10 years ahead", own({ ok: NOW - DAY, refusals: 2, refused: NOW + 3652 * DAY }), 0, true, 168, { refused: NOW }]
+];
+
+test("a restart on a record: requests, the station, the next request, what is saved", () => {
+    for (const [name, text, requests, shown, hours, corrected] of STARTS) {
+        const store = makeStore(text);
+        const { agent, warnings, view } = startOn(store, NOW);
+        assert.equal(agent.requestLog.length, requests, name);
+        assert.equal(view.get !== null, requests === 1, name);
+        assert.equal(view.shown !== null, shown, name);
+        assert.equal(view.shows.length, shown ? 1 : 0, name + ": shown once, in the step of the start");
+        assert.equal((view.deadline - NOW) / HOUR, hours, name);
+        assert.equal(store.loads, 1, name + ": one look");
+        assert.deepEqual(store.saves, corrected ? [Object.assign(JSON.parse(text), corrected)] : [], name);
+        assert.deepEqual(warnings, []);
+        if (corrected) {
+            // Not again by this process; the next one reads an instant that no longer moves.
+            agent.evaluate(NOW + MIN);
+            assert.equal(store.saves.length, 1, name);
+            const next = startOn(store, NOW + 20 * MIN);
+            assert.equal(next.view.deadline, view.deadline, name);
+            assert.equal(store.saves.length, 1, name);
+        }
+        if (requests === 0)
+            continue;
+        // Answered with a set: the record is this success alone.
+        const now = NOW + SEC;
+        answer(agent, view, ok(NOW), now);
+        assert.deepEqual(store.saves, [{ v: 1, url: URL, ok: now, refusals: 0, refused: null, elements: elementsOf(NOW) }], name);
+        // Answered with 403: the refusal is added to what is held.
+        const refusing = makeStore(text);
+        const other = startOn(refusing, NOW);
+        answer(other.agent, other.view, { status: 403 }, now);
+        const before = orbit.stateOfRecord(text, URL) || orbit.initialState();
+        assert.deepEqual(refusing.saves, [{
+            v: 1, url: URL, ok: shown ? before.lastSuccessMs : null, refusals: before.refusals + 1, refused: now,
+            elements: shown ? Object.assign({}, before.elements) : null
+        }], name);
+    }
+});
+
+test("a damaged record, a later version or another address: one request, then the own format", () => {
+    for (const [name, text] of Object.entries(invalidTexts())) {
+        const store = makeStore(text);
+        const { agent, view } = startOn(store, NOW);
+        assert.equal(agent.requestLog.length, 1, name);
+        assert.deepEqual(view.shows, [], name);
+        assert.deepEqual(store.saves, [], name);
+        answer(agent, view, ok(EPOCH), NOW + SEC);
+        assert.equal(store.saves.length, 1, name);
+        assert.equal(store.saves[0].v, 1);
+        assert.equal(store.saves[0].url, URL);
+        assert.equal(startOn(store, NOW + MIN).view.get, null, name + ": the next start asks nothing");
+    }
+});
+
+test("an old set dropped for a due request: the refusal is kept, and failures go on backing off", () => {
+    const old = own({ ok: NOW - 3 * DAY, elements: oldSet });
+    const store = makeStore(old);
+    const first = startOn(store, NOW);
+    answer(first.agent, first.view, { status: 403 }, NOW);
+    const second = startOn(store, NOW + HOUR);
+    assert.equal(second.view.get, null, "within 24 hours of the refusal");
+    assert.equal(second.view.deadline, NOW + DAY);
+    // Without a connection the record stays, and reading it again brings neither the old set nor a new start.
+    const kept = makeStore(old);
+    const { agent, view } = startOn(kept, NOW);
+    let now = NOW;
+    for (const minutes of [1, 2, 4, 8]) {
+        answer(agent, view, NO_CONNECTION, now);
+        assert.equal(view.deadline, now + minutes * MIN);
+        now = view.deadline;
+        agent.evaluate(now);
+        assert.ok(view.get);
+    }
+    // A clock moved back corrects a success that is not in the record any more: nothing to save.
+    answer(agent, view, NO_CONNECTION, now);
+    agent.evaluate(NOW - 4 * DAY);
+    assert.deepEqual(view.shows, []);
+    assert.deepEqual(kept.saves, []);
+    assert.equal(kept.text, old);
+});
+
+test("failures and time-outs save nothing", () => {
+    const store = makeStore();
+    const { agent, view } = startOn(store, NOW);
+    answer(agent, view, NO_CONNECTION, NOW);
+    agent.evaluate(NOW + MIN);
+    agent.timedOut(view.get.seq, NOW + MIN + 30 * SEC);
+    // The clock moved back corrects the instant of the next attempt alone.
+    agent.evaluate(NOW - DAY);
+    assert.equal(view.deadline, NOW - DAY + 2 * MIN);
+    assert.deepEqual(store.saves, []);
+    // After an answer the record stays as it is through failures.
+    agent.evaluate(view.deadline);
+    answer(agent, view, ok(EPOCH), NOW);
+    agent.evaluate(view.deadline);
+    answer(agent, view, NO_CONNECTION, NOW + DAY);
+    assert.equal(store.saves.length, 1);
+    assert.equal(store.saves[0].ok, NOW);
+});
+
+test("a paused view saves nothing; a corrected instant is saved once, on the resume", () => {
+    // Paused while the request is in flight.
+    const store = makeStore();
+    const { agent, view } = startOn(store, NOW);
+    const seq = view.get.seq;
+    agent.update(view.id, { active: false }, NOW + SEC);
+    agent.getDone(seq, { status: 200, text: csv(EPOCH), responseUrl: URL }, NOW + 2 * SEC);
+    assert.deepEqual(store.saves, []);
+    // Paused right after an answer, and over 3 days.
+    agent.update(view.id, { active: true }, NOW + MIN);
+    answer(agent, view, ok(EPOCH), NOW + MIN);
+    assert.equal(store.saves.length, 1);
+    agent.update(view.id, { active: false }, NOW + MIN);
+    for (let t = NOW; t < NOW + 3 * DAY; t += HOUR)
+        agent.evaluate(t);
+    // The clock is moved back during the pause.
+    const back = NOW - 5 * HOUR;
+    agent.evaluate(back);
+    agent.evaluate(back + MIN);
+    assert.equal(store.saves.length, 1);
+    agent.update(view.id, { active: true }, back + 2 * MIN);
+    assert.deepEqual(store.saves.slice(1).map(r => r.ok), [back]);
+    agent.evaluate(back + 3 * MIN);
+    agent.update(view.id, { active: false }, back + 4 * MIN);
+    agent.update(view.id, { active: true }, back + 5 * MIN);
+    assert.equal(store.saves.length, 2);
+    // A process that starts paused reads its record, shows the set and keeps the correction for the resume.
+    const ahead = makeStore(own({ ok: NOW + DAY }));
+    const paused = startOn(ahead, NOW, { offsetMs: NaN, active: false });
+    assert.ok(paused.view.shown !== null);
+    assert.deepEqual(ahead.saves, []);
+    paused.agent.update(paused.view.id, { active: true }, NOW + HOUR);
+    assert.deepEqual(ahead.saves.map(r => r.ok), [NOW]);
+    assert.equal(paused.view.get, null);
+});
+
+test("two processes on one record: the later one takes over the answer without a request", () => {
+    const answers = [
+        [ok(EPOCH + DAY), 1, T0 + 3 * WINDOW + 3 * HOUR],
+        [{ status: 403 }, 0, T0 + 2 * WINDOW + HOUR + DAY]
+    ];
+    for (const [a, shows, next] of answers) {
+        const store = makeStore(own({ ok: T0 + WINDOW + 5 * HOUR }));
+        const start = T0 + WINDOW + 6 * HOUR;
+        const first = startOn(store, start, { offsetMs: HOUR }), second = startOn(store, start, { offsetMs: 3 * HOUR });
+        assert.equal(first.view.deadline, T0 + 2 * WINDOW + HOUR);
+        assert.equal(second.view.deadline, T0 + 2 * WINDOW + 3 * HOUR);
+        const held = second.view.shown;
+        first.agent.evaluate(first.view.deadline);
+        answer(first.agent, first.view, a, T0 + 2 * WINDOW + HOUR);
+        assert.equal(store.saves.length, 1);
+        assert.equal(second.view.shown, held);
+        second.agent.evaluate(second.view.deadline);
+        assert.equal(second.agent.requestLog.length, 0);
+        assert.equal(second.view.shows.length, 1 + shows);
+        assert.deepEqual(second.view.shown, first.view.shown);
+        assert.equal(second.view.deadline, next);
+        assert.equal(store.saves.length, 1, "nothing new to save");
+    }
+});
+
+test("a second refusal, then new processes: nothing for 7 days, then one request each time", () => {
+    const store = makeStore(own({ ok: NOW - 2 * DAY, refusals: 1, refused: NOW - DAY }));
+    const first = startOn(store, NOW);
+    answer(first.agent, first.view, { status: 403 }, NOW);
+    assert.equal(first.warnings.length, 1);
+    // The process that was refused never asks again.
+    for (let day = 1; day <= 20; day++)
+        first.agent.evaluate(NOW + day * DAY);
+    assert.equal(first.agent.requestLog.length, 1);
+    for (let t = NOW + HOUR; t < NOW + 7 * DAY; t += 5 * HOUR) {
+        const p = startOn(store, t);
+        assert.equal(p.view.get, null);
+        assert.equal(p.view.deadline, NOW + 7 * DAY);
+        assert.ok(p.view.shown !== null);
+        assert.deepEqual(p.warnings, []);
+    }
+    assert.equal(store.saves.length, 1);
+    const at = NOW + 7 * DAY, saved = store.text;
+    // Refused again: stopped, with its warning, for another 7 days.
+    const refused = startOn(store, at - HOUR);
+    refused.agent.evaluate(at);
+    answer(refused.agent, refused.view, { status: 404 }, at);
+    assert.equal(refused.agent.state(URL).stopped, true);
+    assert.ok(isNaN(refused.view.deadline));
+    assert.deepEqual(refused.warnings, ["IssOrbit: no further request to " + URL
+        + " from this process; one started later asks again 7 days from now at the earliest: HTTP status 404"]);
+    assert.equal(startOn(store, at + 6 * DAY).view.deadline, at + 7 * DAY);
+    // Answered with a set: the usual rhythm.
+    store.text = saved;
+    const answered = startOn(store, at);
+    answer(answered.agent, answered.view, ok(at), at);
+    assert.equal(answered.view.deadline, at + 9 * HOUR);
+    assert.deepEqual([store.saves[store.saves.length - 1].refusals, store.saves[store.saves.length - 1].refused], [0, null]);
+    assert.deepEqual(answered.warnings, []);
+});
+
+test("the look before a request ignores a record ahead of the clock", () => {
+    for (const changes of [{ ok: NOW + DAY }, { ok: NOW - HOUR, refusals: 1, refused: NOW + DAY }]) {
+        const store = makeStore(own({}));
+        const { agent, view } = startOn(store, NOW);
+        store.text = own(changes);
+        agent.evaluate(view.deadline - 1);
+        assert.equal(store.loads, 1, "no look before a request is due");
+        agent.evaluate(NOW + 9 * HOUR);
+        assert.equal(store.loads, 2);
+        assert.ok(view.get);
+        answer(agent, view, ok(EPOCH), NOW + 9 * HOUR);
+        assert.equal(store.saves[0].ok, NOW + 9 * HOUR);
+    }
+});
+
+test("two views of one process: one look and one save an answer, through a view that is active", () => {
+    const store = makeStore();
+    const { agent } = newAgent();
+    const paused = makeView(agent, store), plain = makeView(agent), a = makeView(agent, store), b = makeView(agent, store);
+    join(agent, paused, NOW, { active: false });
+    assert.equal(store.loads, 1);
+    for (const v of [plain, a, b])
+        join(agent, v, NOW);
+    assert.equal(store.loads, 1, "the plain view's request went out without a look");
+    answer(agent, plain, ok(EPOCH), NOW);
+    assert.equal(store.saves.length, 1, "saved through the others");
+    agent.evaluate(a.deadline);
+    assert.equal(store.loads, 2);
+    answer(agent, plain, { status: 403 }, NOW + DAY);
+    assert.equal(store.saves.length, 2);
+    // Views without the callbacks: as without a record.
+    const none = newAgent();
+    const v = makeView(none.agent);
+    join(none.agent, v, NOW);
+    answer(none.agent, v, ok(EPOCH), NOW);
+    none.agent.evaluate(NOW - DAY);
+    none.agent.evaluate(v.deadline);
+    assert.ok(v.get);
+});
+
+test("a request handed over to another view: a look first, and no request when another process was answered", () => {
+    for (const taken of [false, true]) {
+        const store = makeStore();
+        const { agent } = newAgent();
+        const a = makeView(agent, store), b = makeView(agent, store);
+        join(agent, a, NOW);
+        join(agent, b, NOW);
+        if (taken)
+            store.text = own({ ok: NOW + SEC });
+        agent.update(a.id, { active: false }, NOW + 2 * SEC);
+        assert.equal(store.loads, 2);
+        assert.equal(b.get === null, taken);
+        assert.equal(b.shown !== null, taken);
+        assert.equal(b.deadline, taken ? T0 + WINDOW + OFFSET : NaN);
+    }
+});
+
+test("of two URLs the more overdue one, asked for by another process, is passed over in the same step", () => {
+    const other = URL + "&other";
+    const texts = { [URL]: own({}), [other]: own({ url: other }) };
+    const looks = [];
+    const store = { load: url => { looks.push(url); return texts[url]; }, save: (url, text) => { texts[url] = text; } };
+    const { agent } = newAgent();
+    const a = makeView(agent, store), b = makeView(agent, store);
+    join(agent, a, NOW, { offsetMs: HOUR });
+    join(agent, b, NOW, { offsetMs: 3 * HOUR, url: other });
+    looks.length = 0;
+    const now = T0 + WINDOW + 4 * HOUR;
+    texts[URL] = own({ ok: now - HOUR, elements: elementsOf(now - 2 * HOUR) });
+    agent.evaluate(now);
+    assert.deepEqual(looks, [URL, other], "each is looked at once");
+    assert.deepEqual(agent.requestLog, [{ method: "GET", url: other }]);
+    assert.equal(a.get, null);
+    assert.equal(a.shown.epochMs, now - 2 * HOUR);
+    assert.equal(a.deadline, T0 + 2 * WINDOW + HOUR);
+    assert.ok(b.get);
+});
+
 // --- The clock ------------------------------------------------------------------------------------
 
 // Drives the view's requests with one kind of answer until count more have been sent; returns the
@@ -507,7 +1018,7 @@ test("the clock moved forward by a year: one request", () => {
 });
 
 test("no clock is read: Date.now and argument-less Date throw while the agent runs", () => {
-    const text = csv(EPOCH);
+    const text = csv(EPOCH), ahead = own({ ok: NOW + DAY });
     const RealDate = globalThis.Date;
     const realNow = RealDate.now;
     class ClocklessDate extends RealDate {
@@ -534,6 +1045,15 @@ test("no clock is read: Date.now and argument-less Date throw while the agent ru
         answer(agent, a, { status: 403 }, T0 + 2 * DAY);
         leave(agent, a, T0 + 3 * DAY);
         agent.unregister(a.id, T0 + 3 * DAY);
+        // A record ahead of the clock is read and corrected, one is looked at again, answers are saved.
+        const store = makeStore(ahead);
+        const b = startOn(store, NOW);
+        b.agent.evaluate(b.view.deadline);
+        answer(b.agent, b.view, { status: 200, text: text }, NOW + DAY);
+        b.agent.evaluate(NOW - DAY);
+        b.agent.evaluate(NOW + DAY);
+        answer(b.agent, b.view, { status: 403 }, NOW + DAY);
+        assert.equal(store.saves.length, 4);
     } finally {
         globalThis.Date = RealDate;
         RealDate.now = realNow;
@@ -731,3 +1251,140 @@ test("paused: no request for 30 days; paused by night: at most one request on ea
         checkGaps(r.requests, "paused by night, offset " + offset);
     }
 });
+
+// --- Requests in 24 hours with restarts --------------------------------------------------------------
+
+// Draws in [0, 1), the same ones for the same seed.
+function drawsOf(seed) {
+    let x = seed;
+    return () => {
+        x = (x * 1664525 + 1013904223) >>> 0;
+        return x / 4294967296;
+    };
+}
+
+// What the server answers to a request at the real instant t; made anew for each run.
+const always = a => () => () => a;
+const fresh = t => ok(t - 6 * HOUR);
+const nthOf = n => () => {
+    let k = 0;
+    return t => ++k % n === 0 ? fresh(t) : NO_CONNECTION;
+};
+const SERVERS = {
+    "always a new set": () => fresh,
+    "never a new set": always(ok(EPOCH)),
+    "always 403": always({ status: 403 }),
+    "always 404": always({ status: 404 }),
+    "always 503": always({ status: 503 }),
+    "always a text message": always({ status: 200, text: TEXT_MESSAGE }),
+    "always a changed address": always({ status: 200, text: csv(EPOCH), responseUrl: MOVED }),
+    "403 for 3 days, then sets": () => t => t < T0 + 3 * DAY ? { status: 403 } : fresh(t),
+    "no connection": always(NO_CONNECTION),
+    "three failures before each success": nthOf(4),
+    "connection lost and back": nthOf(11)
+};
+// How long the next process runs, ms.
+const LIVES = {
+    "every 5 minutes": () => 5 * MIN,
+    "hourly": () => HOUR,
+    "every 3 hours": () => 3 * HOUR,
+    "daily": () => DAY,
+    "at random": draw => -4 * HOUR * Math.log(1 - draw())
+};
+// What the clock shows more than the real time, at the real instant t.
+const CLOCKS = {
+    "right": () => 0,
+    "10 years ahead for an hour": t => t < T0 + HOUR ? 3652 * DAY : 0,
+    "moved back 6 hours on day 10": t => t < T0 + 10 * DAY ? 0 : -6 * HOUR
+};
+const LATENCY = 120;
+
+// 30 days of processes that follow one another on one stored text. Real time runs in t; the agents see
+// the clock. With told, a running agent evaluates when the clock is set, as IssOrbit.qml has it do;
+// without, its check timer runs on in real time and nothing else happens. Returns { requests, saves },
+// the requests as simulate does, in real time.
+function simulateRestarts(server, life, clock, seed, told) {
+    const draw = drawsOf(seed), store = makeStore(), requests = [];
+    const end = T0 + 30 * DAY, clockSet = told ? [T0 + HOUR, T0 + 10 * DAY].filter(at => clock(at) !== clock(at - 1)) : [];
+    let t = T0;
+    const now = () => t + clock(t);
+    while (t < end) {
+        const stop = Math.min(end, t + life(draw));
+        const { agent } = newAgent({ random: draw });
+        const view = makeView(agent, store);
+        let sent = NaN, timer = Infinity;     // real instants of the request in flight and of the check timer
+        const sync = () => {
+            sent = view.get === null ? NaN : isNaN(sent) ? t : sent;
+            timer = isNaN(view.deadline) ? Infinity : t + Math.max(1, view.deadline - now());
+        };
+        join(agent, view, now(), { offsetMs: NaN });
+        sync();
+        for (;;) {
+            const done = isNaN(sent) ? Infinity : sent + LATENCY;
+            const next = Math.min(done, timer, ...clockSet.filter(at => at > t));
+            if (!(next < stop))
+                break;
+            t = next;
+            if (t === done) {
+                const before = agent.state(URL);
+                answer(agent, view, server(t), now());
+                const after = agent.state(URL);
+                requests.push({
+                    sent: sent, done: t,
+                    kind: after.failures > before.failures ? "failure" : after.refusals > before.refusals ? "refusal" : "success"
+                });
+                sent = NaN;
+            } else {
+                agent.evaluate(now());
+            }
+            sync();
+        }
+        t = stop;
+    }
+    return { requests: requests, saves: store.saves.length };
+}
+
+for (const [clockName, clock] of Object.entries(CLOCKS))
+    test("30 days with restarts on one record, the clock " + clockName + ": the same limits as without", t => {
+        const most = { answered: 0, attempts: 0, refusals: 0, saves: 0, withoutSet: 0 };
+        let gap = Infinity, pause = Infinity;
+        for (const [serverName, makeServer] of Object.entries(SERVERS)) {
+            let attempts = 0;
+            for (const [lifeName, life] of Object.entries(LIVES))
+                for (const seed of [1, 2, 3, 4]) {
+                    const label = [serverName, lifeName, "seed " + seed].join(", ");
+                    const r = simulateRestarts(makeServer(), life, clock, seed * 7919, seed % 2 === 0);
+                    const answers = reached(r.requests), day = mostInADay(answers);
+                    assert.ok(day <= 3, label + ": " + day + " answered requests in 24 hours");
+                    let success = NaN, refusal = NaN, longest = 0;
+                    for (const q of r.requests) {
+                        assert.ok(!(q.sent - refusal < DAY), label + ": a request within 24 hours after a refusal");
+                        if (q.kind === "refusal") {
+                            pause = Math.min(pause, isNaN(refusal) ? Infinity : q.sent - refusal);
+                            refusal = q.done;
+                        } else if (q.kind === "success") {
+                            assert.ok(!(q.sent - success < 2 * HOUR), label + ": successes " + (q.sent - success) / MIN + " minutes apart");
+                            gap = Math.min(gap, isNaN(success) ? Infinity : q.sent - success);
+                            longest = Math.max(longest, q.done - (isNaN(success) ? T0 : success));
+                            success = q.done;
+                        }
+                    }
+                    if (serverName === "always a new set") {
+                        longest = Math.max(longest, T0 + 30 * DAY - success);
+                        assert.ok(longest <= 48 * HOUR, label + ": " + longest / HOUR + " hours without a new set");
+                        most.withoutSet = Math.max(most.withoutSet, longest);
+                    }
+                    if (clockName === "right")
+                        assert.equal(r.saves, answers.length, label);
+                    assert.ok(r.saves <= answers.length + 1, label + ": " + r.saves + " saves for " + answers.length + " answers");
+                    most.answered = Math.max(most.answered, day);
+                    attempts = Math.max(attempts, mostInADay(r.requests));
+                    most.refusals = Math.max(most.refusals, r.requests.filter(q => q.kind === "refusal").length);
+                    most.saves = Math.max(most.saves, r.saves);
+                }
+            t.diagnostic(serverName + ": most attempts in any 24 hours " + attempts);
+        }
+        t.diagnostic("most answered in any 24 hours " + most.answered + ", successes at least " + (gap / HOUR).toFixed(3)
+            + " h apart, refusals at least " + (pause / HOUR).toFixed(3) + " h, at most " + most.refusals
+            + " in 30 days; without a new set at most " + (most.withoutSet / HOUR).toFixed(1) + " h; at most " + most.saves + " saves");
+    });

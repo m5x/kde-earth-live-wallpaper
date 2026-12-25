@@ -10,7 +10,8 @@ Two files implement it:
 
 - `package/contents/ui/issorbit.mjs`: the file's URL, the fetch policy and the agent, a state machine
   that decides every request for all views of one QML engine (`sharedAgent`). It reads no clock and does
-  no I/O. The answer is parsed by `sgp4.mjs` `parseCsv`.
+  no I/O. The answer is parsed by `sgp4.mjs` `parseCsv`. The agent can start from a [record](#the-record) of
+  what it knew and hand one out; the wallpaper gives it no place to keep one yet.
 - `package/contents/ui/IssOrbit.qml`: the view's side, a child of `EarthView`: it reports what the view
   wants to the agent, performs the request with one `XMLHttpRequest`, runs the agent's timers, and holds
   the elements that the scheduler's updates commit ([Commit and redraw](#commit-and-redraw)). The
@@ -75,7 +76,7 @@ one fraction f uniform in [0, 1) (`Math.random()`) when the orbit is first wante
 
 For the file's URL, while at least one active view wants it (`dueTime`):
 
-1. after two refusals in a row: never again in this process;
+1. after two refusals in a row: never again in this process ([The stop](#the-stop));
 2. after a failure or a refusal: when its pause has passed ([An answer](#an-answer));
 3. while no elements are held: at once;
 4. otherwise: at the offset into the window after the one of the last success, but not sooner than
@@ -106,9 +107,15 @@ The elements held stay through failures and refusals; how long a set can be used
 
 ### The stop
 
-After the second refusal in a row (`MAX_REFUSALS`) nothing is requested until the process restarts, and
-one `console.warn` names the address, the reason (the status, the changed address, or no usable orbit)
-and the stop. A first refusal, a failure and a time-out log nothing.
+After the second refusal in a row (`MAX_REFUSALS`) the process requests nothing more, and one
+`console.warn` names the address, says that a process started later asks again 7 days from then at the
+earliest, and gives the reason (the status, the changed address, or no usable orbit). A first refusal, a
+failure and a time-out log nothing.
+
+A [record](#the-record) carries the stop over to a process started later as a pause of 7 days after the second
+refusal (`STOP_PAUSE_MS`). That process then sends one request: a set brings the usual rhythm back, another
+refusal stops it in the same way, with its own warning. Without a record a process started later knows of no
+refusal and asks at once, and that is what the wallpaper does as long as it stores none.
 
 ### Requests in flight, pause and abort
 
@@ -160,14 +167,71 @@ hardware in [hardware-checklist.md section 31](hardware-checklist.md#31-iss-the-
 
 Nothing is written to disk. A start of plasmashell makes one request while the orbit is wanted (`Iss` on or an ISS
 view chosen, with the Earth), and none otherwise: in a default install every start with the Earth shown makes one.
+The agent is ready to go on from what an earlier process knew ([The record](#the-record)).
+
+### The record
+
+What is worth keeping of the agent's state for an address is one line of JSON. `IssOrbit.qml` passes the agent
+neither of the two callbacks that read and write it, so the wallpaper does not store a record yet and each start
+begins without one. For CelesTrak's address and the set the tests' loopback server sends, it is 295 bytes long, 304
+with a refusal.
+
+| Field | Meaning | Valid |
+|---|---|---|
+| `v` | version of the format | 1 (`RECORD_VERSION`) |
+| `url` | the address asked | the address the view wants |
+| `ok` | instant of the last success, Unix ms | `null` or a finite number from 0 on; a number exactly when `elements` is a set |
+| `refusals` | refusals in a row | an integer from 0 on; above 0 exactly when `refused` is a number; more than 2 count as 2 |
+| `refused` | instant of the last refusal, Unix ms | `null` or a finite number from 0 on |
+| `elements` | the set held, `parseCsv`'s nine fields | `null` or a set `sgp4.mjs` `checkedElements` accepts, the check `parseCsv` ends with |
+
+`ok` or `refused` is a number. The record is read as a whole or not at all (`stateOfRecord`): a text longer than 4096
+characters, damaged JSON, a missing or invalid field, another version and another address count as nothing stored. The
+agent then sends its request as without a record, and the next answer replaces the text by a record of its own format.
+
+Failures are not recorded, because nobody answered: a process started without a connection begins again at one minute.
+Nor is the offset, which every process draws anew.
+
+A view may give the agent two callbacks, `load(url)`, which returns the text or `""`, and `save(url, text)`. Both are
+optional and synchronous.
+
+- **Read** when a joined view first names an address, also while it is paused, and again before each request, through an
+  active view. This later look takes over a later answer that another process got meanwhile (`newerState`): its set is
+  shown, and no request is sent unless one is still due.
+- **Saved** once after a success, after a refusal, and after the instant of one of them was
+  [corrected](#clock-rules), through one active view. While there is none the save waits for the resume. A failure, a
+  time-out and an aborted request save nothing.
+
+A set out of its age (14 days) is dropped at the first look when a request is due: an ISS view then waits for the answer
+as it does without a record. The next record leaves the success of a dropped set out.
+
+What a process does at its start, 9 hours into a window and with an offset of 6 hours:
+
+| Record at the start | Requests | Station | Next request |
+|---|---|---|---|
+| none, or one that does not count | 1 | waits | – |
+| 1 h or 5 h after a success, in the same window | 0 | shown at once | in 9 h |
+| 10 h after a success, in the window before; 3 days after one | 1 | shown at once | – |
+| 23 h after a first refusal | 0 | shown at once if a set is held | in 1 h |
+| 25 h after a first refusal, a set held | 1 | shown at once | – |
+| 6 days after the second refusal, a set held | 0 | shown at once | in 24 h |
+| 7 days after the second refusal, a set held | 1 | shown at once | – |
+| a set of 15 days, 1 h after its success | 0 | handed out; the view draws no set out of its age | in 9 h |
+| a set of 15 days, 3 days after its success | 1 | dropped, waits | – |
+| a success 10 years ahead of the clock | 0 | shown at once | in 9 h |
+| a first refusal 10 years ahead of the clock | 0 | shown at once if a set is held | in 24 h |
 
 ### Clock rules
 
-The clock can be moved back. At each evaluation, before anything is due (`clockChecked`), a last success
-that lies ahead of the clock is stored as now, and the end of a pause that lies further ahead than the
-pause is long is stored as now plus the pause. So the 2 hours after a success and the pauses are kept, and
+The clock can be moved back. At each evaluation, before anything is due (`clockChecked`), a last success or
+a last refusal that lies ahead of the clock is stored as now, and the end of a pause that lies further ahead
+than the pause is long is stored as now plus the pause. So the 2 hours after a success and the pauses are kept, and
 the next request follows at the latest 24 hours later. A clock moved forward makes one request due, however
 far it moved. Every firing of the check timer re-evaluates against the scheduler's clock.
+
+With a [record](#the-record) the corrected success or refusal is saved again as soon as a view is active. Otherwise each
+start would correct the recorded instant to a later now, and frequent restarts would never let a request fall due. The
+look before a request ignores a record that lies ahead of the clock, for the same reason.
 
 ## Requests a day
 
@@ -186,12 +250,34 @@ and two views (two make the requests of one). The largest numbers in any 24 hour
 The usual number is 2 a day. In the last row a success starts the pauses again at one minute, so the quick
 first retries come more than once a day; they reach nobody.
 
+**With a record and restarts.** The same file simulates the policy as it is with a stored [record](#the-record), which
+the wallpaper does not have yet: 30 days of processes that follow one another on one text, restarted every 5 minutes,
+hourly, every 3 hours, daily and at random (every 4 hours on average), with a clock that is right, 10 years ahead for the
+first hour, or moved back by 6 hours on day 10. The largest numbers over all of these, in real time:
+
+| Server | Answered in 24 hours | Attempts in 24 hours |
+|---|---|---|
+| Always a new set, or never one | 3 | 3 |
+| Always 403, 404, 503, a text message or a changed address | 1, and 6 in the 30 days | 1 |
+| 403 for 3 days, then sets | 3 | 3 |
+| No connection | 0 | 865 with a restart every 5 minutes, 145 hourly, 65 every 3 hours, 30 daily |
+| Three failures before each success | 3 | 12 |
+| Connection lost and back around successes | 3 | 33 |
+
+Successes are at least 2 hours apart and no request follows a refusal within 24 hours. While the server always has a new
+set, the longest time without a success is 22.5 hours with the clock right, 30.7 hours after the clock 10 years ahead and
+24.9 hours after the clock moved back. The record is saved once an answer, and once more for a corrected clock. The
+2 hours have one exception, with and without a record: a clock moved forward makes a request due at once.
+
 ## Tests
 
 - `tests/node/issorbit.test.mjs` (gate step (f)): the constants, when a request is due, the classes of an
   answer and their order, the backoff, the pause and the stop with its one warning, which set is held, the
   agent with fake views on a simulated clock (sharing, handing over, pause, leaving and returning, the time
-  limit), the clock moved back and forward, that no clock is read, and the simulations above.
+  limit), the record (what it gives back, each field missing, of another type or out of its range, a later answer of
+  another process), a start on each kind of record with the requests, the set shown, the next request and the saved text,
+  when nothing is saved, two processes on one record, the clock moved back and forward, that no clock is read, and the
+  simulations above.
 - `tests/clouds/tst_iss.qml` (gate step (i), run by `tools/clouds-test.sh` against a loopback stand-in for
   CelesTrak, [development.md](development.md#live-iss-orbit-tests)): one GET on joining without conditional
   headers, the next one at the next window's offset, one update and one frame per new set and none for the

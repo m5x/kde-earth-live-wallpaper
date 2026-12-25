@@ -4,7 +4,9 @@
 // station, and the agent that decides every request for all views of one QML engine. It reads no
 // clock, does no I/O and uses no QML globals: IssOrbit.qml passes the scheduler's instant into every
 // call and performs the requests the agent asks for through the callbacks it registered. The answer is
-// parsed by sgp4.mjs parseCsv. See docs/iss-data.md.
+// parsed by sgp4.mjs parseCsv. The agent can start from a record of a URL's state and hands one out
+// after every change worth keeping, through callbacks a view may leave out; it stores nothing itself.
+// See docs/iss-data.md.
 //
 // The elements are published by CelesTrak (https://celestrak.org). Its usage policy
 // (https://celestrak.org/usage-policy.php) asks for one download per update, says that software shall
@@ -12,11 +14,12 @@
 //
 //   - one plain GET per 12-hour window aligned to UTC, at an offset drawn once per process, and never
 //     sooner than 2 hours after a success; no HEAD and no conditional headers, because the server
-//     offers no validators; no disk cache;
+//     offers no validators;
 //   - an attempt nobody answered (no connection, or the time limit) is a failure: the next one follows
 //     after 1, 2, 4 … 60 minutes;
 //   - every other answer without usable elements is a refusal: nothing for 24 hours, and after a
-//     second refusal in a row nothing more until the process restarts, with one warning.
+//     second refusal in a row nothing more from this process, with one warning. A process started
+//     from the record of that refusal asks again 7 days after it, once.
 //
 // An answer is tested in this order (answered): a changed address first, whatever the status, because
 // XMLHttpRequest follows a redirect silently and reports status 0 with the changed address when the
@@ -26,13 +29,15 @@
 // The clock may be moved back: at each evaluation (clockChecked), before anything is due, a last
 // success that lies ahead of the clock is stored as now, and a retry instant further ahead than its own
 // pause as now plus that pause. The instants are stored, not limited on the fly, because a limit that
-// is recomputed from now moves along with it and never falls due.
+// is recomputed from now moves along with it and never falls due. For the same reason a corrected
+// success or refusal is recorded again.
 //
 // The file is an ECMAScript module that Node imports natively and QML imports with
 // `import "issorbit.mjs" as IssOrbitAgent`. No top-level await, no `import.meta`. QML evaluates a
 // module once per engine, so `sharedAgent` is shared by every view of the engine.
 
-import { parseCsv } from "./sgp4.mjs";
+import { checkedElements, parseCsv } from "./sgp4.mjs";
+import { MAX_ELEMENTS_AGE_MS } from "./iss.mjs";
 import { checkOffsetMs, windowIndex, windowStart } from "./sunimage.mjs";
 import { backoffMs } from "./clouds.mjs";
 
@@ -48,6 +53,12 @@ export const MIN_GAP_MS = 7200000;
 export const REFUSAL_PAUSE_MS = 86400000;
 /** This many refusals in a row end the requests of the process. */
 export const MAX_REFUSALS = 2;
+/** After MAX_REFUSALS refusals in a row a process started later sends no request for this long, ms. */
+export const STOP_PAUSE_MS = 7 * 86400000;
+/** The format version of the record. */
+export const RECORD_VERSION = 1;
+/** A longer text is no record, characters. */
+const MAX_RECORD_LENGTH = 4096;
 /** Real-time limit of a request, ms. */
 export const REQUEST_TIMEOUT_MS = 30000;
 
@@ -55,25 +66,34 @@ export const REQUEST_TIMEOUT_MS = 30000;
 
 /**
  * The state of a URL never requested: { elements (null: none held), lastSuccessMs (NaN: none),
- * failures and refusals (each in a row), retryAt (the earliest next request after a failure or a
- * refusal; NaN otherwise), stopped }.
+ * failures and refusals (each in a row), refusedMs (the last refusal since the last success; NaN:
+ * none), retryAt (the earliest next request after a failure or a refusal; NaN otherwise), stopped }.
  */
 export function initialState() {
-    return { elements: null, lastSuccessMs: NaN, failures: 0, refusals: 0, retryAt: NaN, stopped: false };
+    return {
+        elements: null, lastSuccessMs: NaN, failures: 0, refusals: 0, refusedMs: NaN, retryAt: NaN, stopped: false
+    };
+}
+
+/** The pause after a refusal, the refusals-th in a row. */
+function refusalPause(refusals) {
+    return refusals >= MAX_REFUSALS ? STOP_PAUSE_MS : REFUSAL_PAUSE_MS;
 }
 
 /**
  * The state with its instants pulled back after the clock was moved back to now (the same object when
- * there is nothing to pull): the last success at most now, the retry instant at most now plus its own
- * pause (the backoff after a failure, REFUSAL_PAUSE_MS after a refusal).
+ * there is nothing to pull): the last success and the last refusal at most now, the retry instant at
+ * most now plus its own pause (the backoff after a failure, else the pause of the last refusal).
  */
 export function clockChecked(state, now) {
     const lastSuccessMs = state.lastSuccessMs > now ? now : state.lastSuccessMs;
-    const latestRetry = now + (state.failures > 0 ? backoffMs(state.failures) : REFUSAL_PAUSE_MS);
+    const refusedMs = state.refusedMs > now ? now : state.refusedMs;
+    const latestRetry = now + (state.failures > 0 ? backoffMs(state.failures) : refusalPause(state.refusals));
     const retryAt = state.retryAt > latestRetry ? latestRetry : state.retryAt;
-    if (Object.is(lastSuccessMs, state.lastSuccessMs) && Object.is(retryAt, state.retryAt))
+    if (Object.is(lastSuccessMs, state.lastSuccessMs) && Object.is(refusedMs, state.refusedMs)
+        && Object.is(retryAt, state.retryAt))
         return state;
-    return Object.assign({}, state, { lastSuccessMs: lastSuccessMs, retryAt: retryAt });
+    return Object.assign({}, state, { lastSuccessMs: lastSuccessMs, refusedMs: refusedMs, retryAt: retryAt });
 }
 
 /**
@@ -117,6 +137,7 @@ export function answered(state, now, answer) {
             lastSuccessMs: now,
             failures: 0,
             refusals: 0,
+            refusedMs: NaN,
             retryAt: NaN,
             stopped: false
         };
@@ -125,8 +146,98 @@ export function answered(state, now, answer) {
     return Object.assign({}, state, {
         failures: 0,
         refusals: refusals,
-        retryAt: now + REFUSAL_PAUSE_MS,
+        refusedMs: now,
+        retryAt: now + refusalPause(refusals),
         stopped: refusals >= MAX_REFUSALS
+    });
+}
+
+// --- The record ------------------------------------------------------------------------------
+
+/**
+ * What is kept of the state of url beyond the process, one line of JSON: { v: RECORD_VERSION, url, ok
+ * (the last success, Unix ms), refusals, refused (the last refusal, Unix ms), elements }, null for what
+ * there is none of. ok goes with the elements: without them it is null, whatever lastSuccessMs says.
+ * Failures are left out, because nobody answered, and so are stopped and retryAt, which follow from the
+ * refusals.
+ */
+export function recordOf(url, state) {
+    const instant = ms => isFinite(ms) ? ms : null;
+    return JSON.stringify({
+        v: RECORD_VERSION,
+        url: url,
+        ok: state.elements !== null ? instant(state.lastSuccessMs) : null,
+        refusals: state.refusals,
+        refused: instant(state.refusedMs),
+        elements: state.elements
+    });
+}
+
+/**
+ * The state that recordOf wrote for url as text, or null unless every field is valid (docs/iss-data.md
+ * "The record"): nothing of a text is used when a part of it is damaged, of another version or of
+ * another address. Never throws. Instants ahead of the clock are left to the caller, which knows the
+ * clock. The state is not stopped: a recorded stop is a pause of STOP_PAUSE_MS after the refusal.
+ */
+export function stateOfRecord(text, url) {
+    if (typeof text !== "string" || text.length > MAX_RECORD_LENGTH)
+        return null;
+    let r;
+    try {
+        r = JSON.parse(text);
+    } catch (e) {
+        return null;
+    }
+    if (typeof r !== "object" || r === null || r.v !== RECORD_VERSION || r.url !== url)
+        return null;
+    const instant = ms => ms === null || (Number.isFinite(ms) && ms >= 0);
+    if (!instant(r.ok) || !instant(r.refused) || !Number.isInteger(r.refusals) || r.refusals < 0)
+        return null;
+    if ((r.ok !== null) !== (r.elements !== null) || (r.refused !== null) !== (r.refusals > 0))
+        return null;
+    if (r.ok === null && r.refused === null)
+        return null;
+    const e = r.elements;
+    if (e !== null && checkedElements(e) === null)
+        return null;
+    const refusals = Math.min(r.refusals, MAX_REFUSALS);
+    return {
+        elements: e === null ? null : freeze({
+            catalog: e.catalog, epochMs: e.epochMs, bstar: e.bstar, incl: e.incl, raan: e.raan, ecc: e.ecc,
+            argp: e.argp, ma: e.ma, n: e.n
+        }),
+        lastSuccessMs: r.ok === null ? NaN : r.ok,
+        failures: 0,
+        refusals: refusals,
+        refusedMs: r.refused === null ? NaN : r.refused,
+        retryAt: r.refused === null ? NaN : r.refused + refusalPause(refusals),
+        stopped: false
+    };
+}
+
+/** The later of two instants, NaN standing for none. */
+function later(a, b) {
+    return isNaN(a) || b > a ? b : a;
+}
+
+/** The instant of the last answer, a success or a refusal; NaN for none. */
+function lastAnswerMs(state) {
+    return later(state.lastSuccessMs, state.refusedMs);
+}
+
+/**
+ * The state after a look at the record, recorded being stateOfRecord's: state itself when there is no
+ * record or it knows no later answer, else the recorded state, which another process wrote, with the
+ * elements of the later epoch (the object held at an equal one) and the later success of the two.
+ */
+export function newerState(state, recorded) {
+    if (recorded === null || lastAnswerMs(recorded) <= lastAnswerMs(state))
+        return state;
+    const keep = state.elements !== null
+        && (recorded.elements === null || state.elements.epochMs >= recorded.elements.epochMs);
+    return Object.assign({}, recorded, {
+        elements: keep ? state.elements : recorded.elements,
+        lastSuccessMs: later(state.lastSuccessMs, recorded.lastSuccessMs)
     });
 }
 
@@ -144,6 +255,15 @@ export function answered(state, now, answer) {
  *   stopRequestTimer()
  *   armCheckTimer(deadline)      evaluate(…) again at the scheduler instant deadline; NaN stops
  *   changed()                    the agent's state for the view may have changed (lastSuccessMs)
+ *   load(url)                    optional: returns the text save was last given for url, by whatever
+ *                                process, or ""
+ *   save(url, text)              optional: keeps text (recordOf) for url in place of the last one
+ *
+ * load and save are synchronous and do not throw. The record is read when a joined view first names a
+ * URL, paused or not, and again before each request, through an active view, because another process may
+ * have asked meanwhile. It is saved at the end of the step after a success, a refusal, or a correction of
+ * the instant of one of them, once and through one active view; while there is none, the save waits for
+ * the step that has one. An agent whose views have neither starts from nothing and keeps nothing.
  *
  * A view reports { url, joined, active, offsetMs, timeoutMs }: joined while it wants the orbit, active
  * while joined and not paused (only then is a request sent for it). At most one request is in flight;
@@ -160,7 +280,7 @@ export function answered(state, now, answer) {
 export function createAgent(options) {
     const random = options && options.random ? options.random : Math.random;
     const warn = options && options.warn ? options.warn : message => console.warn(message);
-    const urls = new Map();       // URL → { url, offsetMs, policy }
+    const urls = new Map();       // URL → URL state (join)
     const views = new Map();      // view id → view record (insertion order = id order)
     const requestLog = [];        // { method, url } of every request dispatched
     const queue = [];
@@ -190,13 +310,75 @@ export function createAgent(options) {
         return fraction;
     }
 
-    function stateOf(url, offsetMs) {
-        let s = urls.get(url);
-        if (!s) {
-            s = { url: url, offsetMs: isFinite(offsetMs) ? offsetMs : NaN, policy: initialState() };
-            urls.set(url, s);
+    // Joins a URL: creates its state, from its record as far as the view v can read one.
+    function join(v, now) {
+        if (urls.has(v.url))
+            return;
+        const s = {
+            url: v.url,
+            offsetMs: isFinite(v.offsetMs) ? v.offsetMs : NaN,
+            policy: initialState(),
+            looked: true,         // the record was looked at in this step
+            unsaved: false        // the record is to be written
+        };
+        urls.set(s.url, s);
+        const recorded = readRecord(s, v);
+        if (recorded === null)
+            return;
+        // Instants ahead of the clock count here, corrected to now: a clock that was wrong when they
+        // were written must not cost a request at every start.
+        s.policy = recorded;
+        checkClock(s, now);
+        // Elements out of age draw nothing; without them an ISS view waits for the request that is due
+        // instead of flying the fallback orbit. lastSuccessMs stays, so the same record read again is
+        // not taken for a later answer.
+        const e = s.policy.elements;
+        if (e !== null && Math.abs(now - e.epochMs) > MAX_ELEMENTS_AGE_MS && due(s, now) <= now)
+            s.policy = Object.assign({}, s.policy, { elements: null });
+    }
+
+    function readRecord(s, v) {
+        return v.cb.load ? stateOfRecord(v.cb.load(s.url), s.url) : null;
+    }
+
+    // Looks at the record again, once a step, and takes over an answer another process got: true when there
+    // was one. A record ahead of the clock is ignored: corrected to now at each look, it would never let a
+    // request fall due.
+    function lookAgain(s, now) {
+        if (s.looked)
+            return false;
+        s.looked = true;
+        const reader = activeWanters(s.url).find(v => v.cb.load);
+        const recorded = reader ? readRecord(s, reader) : null;
+        if (recorded === null || lastAnswerMs(recorded) > now)
+            return false;
+        const policy = newerState(s.policy, recorded);
+        if (policy === s.policy)
+            return false;
+        s.policy = policy;
+        s.unsaved = false;
+        dispatchShown();
+        return true;
+    }
+
+    // Takes a clock moved back into account. A corrected instant that the record holds is written again;
+    // the last success is in it only together with the elements (recordOf).
+    function checkClock(s, now) {
+        const before = s.policy;
+        s.policy = clockChecked(before, now);
+        if (s.policy.refusedMs < before.refusedMs
+            || (s.policy.elements !== null && s.policy.lastSuccessMs < before.lastSuccessMs))
+            s.unsaved = true;
+    }
+
+    function saveRecords() {
+        for (const s of urls.values()) {
+            const writer = s.unsaved ? activeWanters(s.url).find(v => v.cb.save) : undefined;
+            if (writer) {
+                s.unsaved = false;
+                writer.cb.save(s.url, recordOf(s.url, s.policy));
+            }
         }
-        return s;
     }
 
     function wantsRequest(v, url) {
@@ -240,10 +422,17 @@ export function createAgent(options) {
         owner.cb.startGet(seq, url);
     }
 
+    // Sends the request that is due for a URL, for the first active view that wants it, unless another
+    // process has been answered meanwhile.
+    function request(s, now) {
+        if (!lookAgain(s, now) || due(s, now) <= now)
+            startGet(s.url, activeWanters(s.url)[0]);
+    }
+
     // Keeps the request in flight consistent with the views: aborted when no active view wants its
     // URL; when its owner paused or left while another active view wants it, aborted and sent again
     // for that view.
-    function reconcile() {
+    function reconcile(now) {
         const f = inflight;
         const wanters = activeWanters(f.url);
         if (wanters.length === 0) {
@@ -253,34 +442,45 @@ export function createAgent(options) {
         if (wanters.some(v => v.id === f.owner))
             return;
         abortInflight();
-        startGet(f.url, wanters[0]);
+        request(urls.get(f.url), now);
+    }
+
+    // The URL with the most overdue request that an active view wants, or null.
+    function mostOverdue(now) {
+        let best = null, bestDue = Infinity;
+        for (const s of urls.values()) {
+            if (activeWanters(s.url).length === 0)
+                continue;
+            const d = due(s, now);
+            if (d <= now && d < bestDue) {
+                best = s;
+                bestDue = d;
+            }
+        }
+        return best;
     }
 
     // One evaluation at the instant now: take a clock moved back into account, reconcile the request in
-    // flight, show what is held, start the most overdue request, re-arm the views' timers.
+    // flight, show what is held, start the most overdue request that is still due after a look at its
+    // record, save what is to be kept, re-arm the views' timers.
     function step(now) {
         for (const s of urls.values())
-            s.policy = clockChecked(s.policy, now);
+            checkClock(s, now);
 
         if (inflight)
-            reconcile();
+            reconcile(now);
 
         dispatchShown();
 
-        if (!inflight) {
-            let best = null, bestDue = Infinity;
-            for (const s of urls.values()) {
-                if (activeWanters(s.url).length === 0)
-                    continue;
-                const d = due(s, now);
-                if (d <= now && d < bestDue) {
-                    best = s;
-                    bestDue = d;
-                }
-            }
-            if (best)
-                startGet(best.url, activeWanters(best.url)[0]);
+        while (!inflight) {
+            const s = mostOverdue(now);
+            if (s === null)
+                break;
+            request(s, now);
         }
+        for (const s of urls.values())
+            s.looked = false;
+        saveRecords();
 
         for (const v of views.values()) {
             let deadline = NaN;
@@ -297,10 +497,13 @@ export function createAgent(options) {
 
     // Applies an answer to a URL; the one that stops it warns.
     function apply(url, now, answer, reason) {
-        const s = stateOf(url);
+        const s = urls.get(url);
         s.policy = answered(s.policy, now, answer);
+        if (s.policy.failures === 0)
+            s.unsaved = true;
         if (s.policy.stopped)
-            warn("IssOrbit: no further request to " + url + " until the process restarts: " + reason);
+            warn("IssOrbit: no further request to " + url + " from this process; one started later asks again "
+                + STOP_PAUSE_MS / 86400000 + " days from now at the earliest: " + reason);
     }
 
     return {
@@ -332,7 +535,7 @@ export function createAgent(options) {
                     return;
                 Object.assign(v, fields);
                 if (v.joined && v.url !== "")
-                    stateOf(v.url, v.offsetMs);
+                    join(v, now);
                 step(now);
             });
         },
@@ -394,7 +597,7 @@ export function createAgent(options) {
 
         /**
          * A copy of the per-URL state (tests, diagnostics), or null: { url, offsetMs, elements,
-         * lastSuccessMs, failures, refusals, retryAt, stopped }.
+         * lastSuccessMs, failures, refusals, refusedMs, retryAt, stopped }.
          */
         state(url) {
             const s = urls.get(url);

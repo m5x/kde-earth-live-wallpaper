@@ -5,6 +5,7 @@
 // - NASA's own trajectory of the station against the element set of its start;
 // - an instant as Unix ms or Date gives the state of its minutes after the epoch;
 // - the CSV line is read exactly, and everything that is not the station's orbit is refused;
+// - an element set is checked field by field, whatever it was made from;
 // - orbits outside the model are refused, a decayed one has no position.
 //
 // The references are tests/node/fixtures/iss-reference.mjs (tools/iss-reference.mjs). The limits of
@@ -13,7 +14,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { initOrbit, parseCsv, parseEpoch, propagate, propagateMinutes } from "../../package/contents/ui/sgp4.mjs";
+import { checkedElements, initOrbit, parseCsv, parseEpoch, propagate, propagateMinutes } from "../../package/contents/ui/sgp4.mjs";
 import { ELEMENT_SETS, NASA, VERIFICATION } from "./fixtures/iss-reference.mjs";
 import { applyMatrix, j2000ToTeme } from "./iss-frames.mjs";
 
@@ -158,6 +159,32 @@ test("everything that is not the station's orbit is refused", () => {
 test("orbits just inside the limits are accepted", () => {
     for (const changes of [{ MEAN_MOTION: "15.0001" }, { MEAN_MOTION: "16.4999" }, { INCLINATION: "51.0001" }, { INCLINATION: "52.4999" }, { ECCENTRICITY: "0" }, { ECCENTRICITY: ".0199999" }])
         assert.notEqual(parseCsv(csv(changes)), null, JSON.stringify(changes));
+});
+
+// --- An element set by itself --------------------------------------------------------------
+
+test("checkedElements: the station's set is returned itself, anything else is null", () => {
+    const read = parseCsv(csv({}));
+    const set = (changes) => Object.assign({}, read, changes);
+    assert.equal(checkedElements(read), read);
+    const frozen = Object.freeze(set({}));
+    assert.equal(checkedElements(frozen), frozen);
+    assert.deepEqual(Object.keys(read).sort(), ["argp", "bstar", "catalog", "ecc", "epochMs", "incl", "ma", "n", "raan"]);
+    for (const key of Object.keys(read)) {
+        const without = set({});
+        delete without[key];
+        assert.equal(checkedElements(without), null, "no " + key);
+        for (const value of [String(read[key]), NaN, Infinity, -Infinity, null, undefined, true, [read[key]]])
+            assert.equal(checkedElements(set({ [key]: value })), null, key + ": " + String(value));
+    }
+    for (const changes of [{ catalog: 49044 }, { n: 15 }, { n: 14 }, { n: 16.5 }, { n: 17 }, { incl: 51 }, { incl: 50 }, { incl: 52.5 },
+        { incl: 53 }, { ecc: 0.02 }, { ecc: 0.5 }, { ecc: -0.0001 }])
+        assert.equal(checkedElements(set(changes)), null, JSON.stringify(changes));
+    for (const changes of [{ n: 15.0001 }, { n: 16.4999 }, { incl: 51.0001 }, { incl: 52.4999 }, { ecc: 0 }, { ecc: 0.0199999 },
+        { bstar: -1e-4 }, { raan: -43 }, { argp: -284 }, { ma: -75 }, { epochMs: -1.5 }])
+        assert.notEqual(checkedElements(set(changes)), null, JSON.stringify(changes));
+    for (const value of [undefined, null, 25544, "25544", true, [], {}])
+        assert.equal(checkedElements(value), null, JSON.stringify(value));
 });
 
 // --- Limits of the model -----------------------------------------------------------------

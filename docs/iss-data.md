@@ -224,12 +224,20 @@ Nor is the offset, which every process draws anew.
 A view may give the agent two callbacks, `load(url)`, which returns the text or `""`, and `save(url, text)`. Both are
 optional and synchronous. `IssOrbit.qml` passes them on to its `store` (`EarthView.issStore`, `null` for none).
 
-- **Read** when a joined view first names an address, also while it is paused, and again before each request, through an
-  active view. This later look takes over a later answer that another process got meanwhile (`newerState`): its set is
-  shown, and no request is sent unless one is still due.
-- **Saved** once after a success, after a refusal, and after the instant of one of them was
-  [corrected](#clock-rules), through one active view. While there is none the save waits for the resume. A failure, a
-  time-out and an aborted request save nothing.
+- **Read** when a joined view first names an address, also while it is paused, and again, through an active view and at
+  most once an evaluation, before each request and before a [corrected](#clock-rules) instant is saved. These later looks
+  take over a later answer that another process got meanwhile: its set is shown unless the one held has the same or a
+  later epoch, and no request is sent unless one is still due.
+  - Before a request, the answer with the later instant is the later one (`newerState`).
+  - Before a correction is saved, a text that this process neither read nor saved last is the later answer, whatever the
+    instants say: another process wrote it since, and a corrected instant is not the instant of an answer.
+  - A record ahead of the clock is not taken over in either look. Before a correction is saved, such a record of another
+    process is not replaced either: it may hold a refusal this process does not know. It is corrected by the process that
+    wrote it or by the next start, or replaced by the next answer.
+- **Saved** once after a success, after a refusal, and after the instant of one of them was corrected, through one active
+  view. While there is none the save waits for the resume. What a correction saves is the merged state after its look, and
+  it saves nothing when the file holds that already. A success or refusal of this process is saved without another look,
+  being the latest answer there is. A failure, a time-out and an aborted request save nothing.
 
 A set out of its age (14 days) is dropped at the first look when a request is due: an ISS view then waits for the answer
 as it does without a record. The next record leaves the success of a dropped set out.
@@ -261,6 +269,14 @@ far it moved. Every firing of the check timer re-evaluates against the scheduler
 With a [record](#the-record) the corrected success or refusal is saved again as soon as a view is active. Otherwise each
 start would correct the recorded instant to a later now, and frequent restarts would never let a request fall due. The
 look before a request ignores a record that lies ahead of the clock, for the same reason.
+
+The desktop and the lock screen share the record, so the other process may have been answered since this one last read or
+saved it, while its views were paused or while they were active and nothing was due. The record is therefore read before
+the correction is saved, and a later answer of the other process is taken over
+([when it is read](#the-record)): a success with its set, a refusal with its count and its pause. What this process was
+answered itself then counts as no later than that. A later success of the other process also ends the pause this one keeps
+after a failure or a refusal; one that [stopped](#the-stop) takes over the set and stays stopped. The look adds no request,
+and nothing is read because of a correction while every view is paused.
 
 ## Requests a day
 
@@ -307,7 +323,11 @@ set, the longest time without a success is 22.5 hours with the clock right, 30.7
   limit), the record (what it gives back, each field missing, of another type or out of its range, a later answer of
   another process), a start on each kind of record with the requests, the set shown, the next request and the saved text,
   when nothing is saved, two processes on one record, the clock moved back and forward, that no clock is read, and the
-  simulations above.
+  simulations above. Two processes with the clock moved back, the first paused or active, seeing the clock during the
+  pause or only on the resume: the second one's success, first and second refusal and mere correction survive, and
+  without one the first saves its correction; a record ahead of the clock left as it is, a process that stopped, a set of
+  a later epoch, a file that cannot be written, a missing or damaged record, a request handed over in the same step, and
+  an answer in the step of a correction.
 - `tests/clouds/tst_iss.qml` (gate step (i), run by `tools/clouds-test.sh` against a loopback stand-in for
   CelesTrak, [development.md](development.md#live-iss-orbit-tests)): one GET on joining without conditional
   headers, the next one at the next window's offset, one update and one frame per new set and none for the
@@ -318,8 +338,9 @@ set, the longest time without a success is 22.5 hours with the clock right, 30.7
   timer; every request goes to 127.0.0.1.
 - `tests/clouds/tst_issstore.qml` (gate step (i), against the same loopback server): the file the record is kept in, for
   the assembled `EarthView` and `WallpaperView`: written with the first answer, starts on a record of 1 and of 25 hours,
-  not touched while the station is not wanted or the wallpaper is paused, no update and no frame for a write, damaged and
-  unwritable files, two wallpapers on one file, and no file without `issStoreFile`.
+  not touched while the station is not wanted or the wallpaper is paused, a success and a refusal of another process
+  kept when the clock was moved back during a pause, no update and no frame for a write, damaged and unwritable files,
+  two wallpapers on one file, and no file without `issStoreFile`.
 - `tests/pacing/tst_iss.qml` (gate step (h), against the pacing run's loopback server): the ISS views request the
   orbit with `iss` off, release it on leaving, and fly the fallback orbit after a failure, without an answer and with
   too old elements.

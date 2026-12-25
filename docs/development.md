@@ -1059,14 +1059,17 @@ draw the station from the elements they receive ([renderer.md](renderer.md#the-s
   set. The cases: without a file one GET, and the file then holds the address, the instant and the nine numbers; a
   success an hour ago, in Whole Earth and in ISS Chase with `Iss` off, no GET and the live orbit in every ready frame; one
   25 hours ago, the stored set until the one GET is answered; with the station off or Mars neither read nor written;
-  paused during the request, after its answer and with the clock moved back, written only after the resume; the same set
+  paused during the request, after its answer and with the clock moved back, read again and written only after the resume;
+  another process's success or first refusal written to the file during such a pause, taken over and kept; the same set
   again, written without an update or a frame; a folder with a space, `#`, `%` and `?` in its name; two wallpapers on one
   file; none without `issStoreFile`.
   The script puts the damaged and the unwritable files into the folder: an empty, a truncated and a random file, a section
   header without its end, a file of mode 444, and an empty folder of mode 555, which `rm -rf` can still remove. Each costs one
   GET, the station is shown, and where writing is possible the file then holds a valid record. Only the broken header makes
   Qt print a warning. The test reads the files' bytes with `XMLHttpRequest`, for which the script sets
-  `QML_XHR_ALLOW_FILE_READ=1`.
+  `QML_XHR_ALLOW_FILE_READ=1`. With `QML_XHR_ALLOW_FILE_WRITE=1` it also writes the other process's record that way: the
+  `Settings` objects of one process share what Qt holds of a file, so a record written through one would be known to the
+  view's store without a read.
 
 ## Aurora data tests
 

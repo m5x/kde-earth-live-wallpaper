@@ -30,7 +30,8 @@
 // success that lies ahead of the clock is stored as now, and a retry instant further ahead than its own
 // pause as now plus that pause. The instants are stored, not limited on the fly, because a limit that
 // is recomputed from now moves along with it and never falls due. For the same reason a corrected
-// success or refusal is recorded again.
+// success or refusal is recorded again, after a look at the record: a later answer of another process is
+// taken over, not overwritten.
 //
 // The file is an ECMAScript module that Node imports natively and QML imports with
 // `import "issorbit.mjs" as IssOrbitAgent`. No top-level await, no `import.meta`. QML evaluates a
@@ -231,8 +232,11 @@ function lastAnswerMs(state) {
  * elements of the later epoch (the object held at an equal one) and the later success of the two.
  */
 export function newerState(state, recorded) {
-    if (recorded === null || lastAnswerMs(recorded) <= lastAnswerMs(state))
-        return state;
+    return recorded === null || lastAnswerMs(recorded) <= lastAnswerMs(state) ? state : takenOver(state, recorded);
+}
+
+// The recorded state of a later answer, with what state adds to it (newerState).
+function takenOver(state, recorded) {
     const keep = state.elements !== null
         && (recorded.elements === null || state.elements.epochMs >= recorded.elements.epochMs);
     return Object.assign({}, recorded, {
@@ -260,10 +264,12 @@ export function newerState(state, recorded) {
  *   save(url, text)              optional: keeps text (recordOf) for url in place of the last one
  *
  * load and save are synchronous and do not throw. The record is read when a joined view first names a
- * URL, paused or not, and again before each request, through an active view, because another process may
- * have asked meanwhile. It is saved at the end of the step after a success, a refusal, or a correction of
- * the instant of one of them, once and through one active view; while there is none, the save waits for
- * the step that has one. An agent whose views have neither starts from nothing and keeps nothing.
+ * URL, paused or not, and again before each request and before a corrected instant is saved, through an active
+ * view and at most once a step, because another process may have asked meanwhile. It is saved at the end of
+ * the step after a success, a refusal, or a correction of the instant of one of them, once and through one
+ * active view; while there is none, the save, and the look before a correction, wait for the step that has
+ * one. A correction is not saved when the record holds the merged state already, or another process's answer
+ * from ahead of the clock. An agent whose views have neither starts from nothing and keeps nothing.
  *
  * A view reports { url, joined, active, offsetMs, timeoutMs }: joined while it wants the orbit, active
  * while joined and not paused (only then is a request sent for it). At most one request is in flight;
@@ -319,15 +325,20 @@ export function createAgent(options) {
             offsetMs: isFinite(v.offsetMs) ? v.offsetMs : NaN,
             policy: initialState(),
             looked: true,         // the record was looked at in this step
-            unsaved: false        // the record is to be written
+            tookOver: false,      // that look took over an answer another process got
+            unsaved: false,       // an answer of this process is to be saved
+            corrected: false,     // a corrected instant is to be saved
+            readText: "",         // the record last read and taken into account
+            savedText: ""         // the record last saved, whether or not the store could keep it
         };
         urls.set(s.url, s);
-        const recorded = readRecord(s, v);
-        if (recorded === null)
+        const record = readRecord(s, v);
+        if (record === null)
             return;
+        s.readText = record.text;
         // Instants ahead of the clock count here, corrected to now: a clock that was wrong when they
         // were written must not cost a request at every start.
-        s.policy = recorded;
+        s.policy = record.state;
         checkClock(s, now);
         // Elements out of age draw nothing; without them an ISS view waits for the request that is due
         // instead of flying the fallback orbit. lastSuccessMs stays, so the same record read again is
@@ -337,46 +348,89 @@ export function createAgent(options) {
             s.policy = Object.assign({}, s.policy, { elements: null });
     }
 
+    // The record of a URL as the view v reads it: { text, state }, or null when there is none.
     function readRecord(s, v) {
-        return v.cb.load ? stateOfRecord(v.cb.load(s.url), s.url) : null;
+        if (!v.cb.load)
+            return null;
+        const text = v.cb.load(s.url), state = stateOfRecord(text, s.url);
+        return state === null ? null : { text: text, state: state };
     }
 
-    // Looks at the record again, once a step, and takes over an answer another process got: true when there
-    // was one. A record ahead of the clock is ignored: corrected to now at each look, it would never let a
-    // request fall due.
+    // The look before a request: looks at the record again, once a step, and takes over an answer another
+    // process got. True when this look, or the one before a correction earlier in the step, took one over: the
+    // request may no longer be due. A record ahead of the clock is ignored: corrected to now at each look, it
+    // would never let a request fall due.
     function lookAgain(s, now) {
         if (s.looked)
-            return false;
+            return s.tookOver;
         s.looked = true;
         const reader = activeWanters(s.url).find(v => v.cb.load);
-        const recorded = reader ? readRecord(s, reader) : null;
-        if (recorded === null || lastAnswerMs(recorded) > now)
+        const record = reader ? readRecord(s, reader) : null;
+        if (record === null || lastAnswerMs(record.state) > now)
             return false;
-        const policy = newerState(s.policy, recorded);
+        s.readText = record.text;
+        const policy = newerState(s.policy, record.state);
         if (policy === s.policy)
             return false;
         s.policy = policy;
         s.unsaved = false;
+        s.corrected = false;
+        s.tookOver = true;
         dispatchShown();
         return true;
     }
 
-    // Takes a clock moved back into account. A corrected instant that the record holds is written again;
+    // The look before a corrected instant is saved, through the view that saves it; without an active one the
+    // correction waits. An answer of this process that is still to be saved is the latest there is and needs no
+    // look. A text this process neither read nor saved last was written by another one since, so it is the later
+    // answer whatever the instants say: a corrected instant is not the instant of an answer. The own instants count
+    // as no later than it when it is taken over, and the merged state is saved only when it differs from the text.
+    // A process that stopped stays stopped. Such a text ahead of the clock is left as it is, neither taken over nor
+    // replaced by the older own state.
+    function lookBeforeCorrection(s, now) {
+        if (!s.corrected || s.unsaved || s.looked)
+            return;
+        const writer = writerFor(s);
+        if (!writer || !writer.cb.load)
+            return;
+        s.looked = true;
+        const record = readRecord(s, writer);
+        if (record === null || record.text === s.readText || record.text === s.savedText)
+            return;
+        const at = lastAnswerMs(record.state);
+        if (at > now) {
+            s.corrected = false;
+            return;
+        }
+        s.readText = record.text;
+        s.policy = Object.assign(takenOver(clockChecked(s.policy, at), record.state), { stopped: s.policy.stopped });
+        s.corrected = recordOf(s.url, s.policy) !== record.text;
+        s.tookOver = true;
+    }
+
+    // Takes a clock moved back into account. A corrected instant that the record holds is to be saved again;
     // the last success is in it only together with the elements (recordOf).
     function checkClock(s, now) {
         const before = s.policy;
         s.policy = clockChecked(before, now);
         if (s.policy.refusedMs < before.refusedMs
             || (s.policy.elements !== null && s.policy.lastSuccessMs < before.lastSuccessMs))
-            s.unsaved = true;
+            s.corrected = true;
+    }
+
+    // The view that saves the record of a URL, or undefined while no active one can.
+    function writerFor(s) {
+        return activeWanters(s.url).find(v => v.cb.save);
     }
 
     function saveRecords() {
         for (const s of urls.values()) {
-            const writer = s.unsaved ? activeWanters(s.url).find(v => v.cb.save) : undefined;
+            const writer = s.unsaved || s.corrected ? writerFor(s) : undefined;
             if (writer) {
                 s.unsaved = false;
-                writer.cb.save(s.url, recordOf(s.url, s.policy));
+                s.corrected = false;
+                s.savedText = recordOf(s.url, s.policy);
+                writer.cb.save(s.url, s.savedText);
             }
         }
     }
@@ -460,12 +514,15 @@ export function createAgent(options) {
         return best;
     }
 
-    // One evaluation at the instant now: take a clock moved back into account, reconcile the request in
-    // flight, show what is held, start the most overdue request that is still due after a look at its
-    // record, save what is to be kept, re-arm the views' timers.
+    // One evaluation at the instant now: take a clock moved back into account, look at the record of each
+    // corrected instant that can be saved, reconcile the request in flight, show what is held, start the most
+    // overdue request that is still due after a look at its record (one look a step), save what is to be kept,
+    // re-arm the views' timers.
     function step(now) {
         for (const s of urls.values())
             checkClock(s, now);
+        for (const s of urls.values())
+            lookBeforeCorrection(s, now);
 
         if (inflight)
             reconcile(now);
@@ -479,7 +536,7 @@ export function createAgent(options) {
             request(s, now);
         }
         for (const s of urls.values())
-            s.looked = false;
+            s.looked = s.tookOver = false;
         saveRecords();
 
         for (const v of views.values()) {

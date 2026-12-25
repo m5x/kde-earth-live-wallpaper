@@ -16,7 +16,9 @@
 // - the station off, or Mars: nothing is read or written, a missing file stays missing; switched on, or back on the
 //   Earth, the file is read and written;
 // - paused during the request, right after its answer, over several windows and with the clock moved back: nothing is
-//   written while paused, once after the resume;
+//   read or written while paused; after the resume the file is read once and the corrected instant written once;
+// - another process's success or refusal written to the file during such a pause: the resume reads the file once, shows
+//   the other's set and keeps its answer in the file, and asks nothing;
 // - an answer with the same set: the new instant is written, without an update or a frame;
 // - an empty, truncated or random file, a broken section header, a read-only file, a read-only folder and a missing
 //   folder: one GET, the station is there, a valid record afterwards where writing is possible, one warning of Qt's
@@ -173,9 +175,11 @@ Item {
             return m === null ? null : JSON.parse(m[1]);
         }
 
-        // The text of a record with the served numbers and the given epoch.
-        function recordOf(prefix, okMs, epochMs) {
-            return "{\"v\":1,\"url\":\"" + orbitUrl(prefix) + "\",\"ok\":" + okMs + ",\"refusals\":0,\"refused\":null,\"elements\":"
+        // The text of a record with the served numbers and the given epoch, and with a first refusal when its instant is
+        // given.
+        function recordOf(prefix, okMs, epochMs, refusedMs) {
+            return "{\"v\":1,\"url\":\"" + orbitUrl(prefix) + "\",\"ok\":" + okMs + ",\"refusals\":"
+                + (refusedMs === undefined ? "0,\"refused\":null" : "1,\"refused\":" + refusedMs) + ",\"elements\":"
                 + "{\"catalog\":25544,\"epochMs\":" + epochMs + ",\"bstar\":0.00012407,\"incl\":51.6323,\"raan\":87.8343,"
                 + "\"ecc\":0.000676,\"argp\":155.6488,\"ma\":204.4821,\"n\":15.49957443}}";
         }
@@ -187,6 +191,24 @@ Item {
             settings.setValue("record", text);
             settings.sync();
             compare(recordText(path), text, "the prepared file");
+            return bytes(path);
+        }
+
+        // Writes a record as another process does while a view runs; returns the file's bytes. Not through a Settings
+        // object: those of one process share what Qt holds of a file, and the view's would know the text without
+        // reading it (tools/clouds-test.sh allows XMLHttpRequest to write files).
+        function writeAsAnotherProcess(path, text) {
+            const r = { done: false };
+            const xhr = new XMLHttpRequest();
+            xhr.onreadystatechange = function () {
+                if (xhr.readyState === XMLHttpRequest.DONE)
+                    r.done = true;
+            };
+            // Not synchronous: such a request ends before the event loop has written the bytes.
+            xhr.open("PUT", fileUrl(path));
+            xhr.send("[General]\nrecord=" + JSON.stringify(text) + "\n");
+            tryVerify(() => r.done, 5000, "the write ends");
+            compare(recordText(path), text, "the other process's record");
             return bytes(path);
         }
 
@@ -436,6 +458,7 @@ Item {
             });
             tryVerify(() => r.view.paused, 10000, "paused right after the answer");
             compare(store.saves, 1, "written with the answer, before the pause");
+            const loads = store.loads;
             const before = bytes(file);
             verifyRecord(file, p, start, servedEpochMs);
             for (let k = 0; k < 6; ++k) {
@@ -445,6 +468,7 @@ Item {
             const back = start - 3 * day;
             r.view.clockStart = back;
             wait(1000);
+            compare(store.loads, loads, "nothing is read while paused");
             compare(store.saves, 1, "nothing is written while paused");
             compare(bytes(file), before, "the file is unchanged");
             r.view.pauseRequested = false;
@@ -452,7 +476,48 @@ Item {
             verifyRecord(file, p, back, servedEpochMs);
             wait(500);
             compare(store.saves, 2, "written once");
+            compare(store.loads, loads + 1, "after one look");
             expectRequests(p, 1, "a corrected instant asks nothing");
+        }
+
+        function test_answerOfAnotherProcess_data() {
+            return [{ tag: "a success", name: "success", refused: false }, { tag: "a first refusal", name: "refusal", refused: true }];
+        }
+
+        // The clock is moved back during the pause, and another process is answered an hour before the clock's new time:
+        // later than anything this process knows, though its own success counts as from the new time.
+        function test_answerOfAnotherProcess(data) {
+            const p = "store-other-" + data.name, file = p + ".ini", store = makeStore(file);
+            const r = createEarth(p, store);
+            tryVerify(() => r.view.issElements !== null, 10000, "the elements are committed");
+            verifyRecord(file, p, start, servedEpochMs);
+            r.view.pauseRequested = true;
+            verify(r.view.paused);
+            const loads = store.loads, back = start - 3 * day, at = back - hour, newerEpochMs = servedEpochMs + 6 * hour;
+            r.view.clockStart = back;
+            const written = data.refused ? recordOf(p, at - hour, newerEpochMs, at) : recordOf(p, at, newerEpochMs);
+            const before = writeAsAnotherProcess(file, written);
+            wait(500);
+            compare(store.loads, loads, "nothing is read while paused");
+            compare(store.saves, 1, "nothing is written while paused");
+            compare(bytes(file), before, "the file is unchanged");
+            compare(r.view.issElements.epochMs, servedEpochMs, "nothing is shown while paused");
+            r.view.pauseRequested = false;
+            tryVerify(() => r.view.issElements.epochMs === newerEpochMs, 10000, "the other process's set is committed");
+            wait(500);
+            compare(store.loads, loads + 1, "one look");
+            if (data.refused) {
+                // The own success, as late as the refusal at most, is later than the one in the file.
+                compare(store.saves, 2, "written once");
+                compare(recordText(file), recordOf(p, at, newerEpochMs, at), "the refusal and its count stay");
+            } else {
+                compare(store.saves, 1, "nothing to write");
+                compare(bytes(file), before, "the file's bytes");
+            }
+            const state = OrbitAgent.sharedAgent.state(orbitUrl(p));
+            compare(state.refusals, data.refused ? 1 : 0);
+            compare(state.retryAt, data.refused ? at + day : NaN);
+            expectRequests(p, 1, "no further request");
         }
 
         // --- Cost -----------------------------------------------------------------------------------

@@ -2,7 +2,8 @@
 // Checks of package/contents/ui/issorbit.mjs, the request agent for the station's orbit, with fake views
 // on a simulated clock: when a request is due, what counts as a success, a failure and a refusal, the
 // stop after two refusals with its one warning, the views' sharing, pause and leaving, the time limit,
-// the record of a URL's state and the processes that start from one, the clock moved back and forward,
+// the record of a URL's state, the processes that start from one and those that share one, the clock moved
+// back and forward, the look at the record before a corrected instant is saved,
 // and simulations of 30 days, in one process and with restarts on one record, that count the requests
 // in any 24 hours against the bounds of docs/decisions.md "ISS". The CSV answers and the stored text are
 // kept here; no request leaves the process and no file is written.
@@ -948,6 +949,244 @@ test("of two URLs the more overdue one, asked for by another process, is passed 
     assert.equal(a.shown.epochMs, now - 2 * HOUR);
     assert.equal(a.deadline, T0 + 2 * WINDOW + HOUR);
     assert.ok(b.get);
+});
+
+// --- The look before a correction is saved ------------------------------------------------------------
+
+// The store as one process sees it: its own loads and saves counted, on the text all share.
+function countedOn(store) {
+    const counted = {
+        loads: 0,
+        saves: [],
+        load(url) { counted.loads++; return store.load(url); },
+        save(url, saved) { store.save(url, saved); counted.saves.push(JSON.parse(saved)); }
+    };
+    return counted;
+}
+
+// The clock is moved back by more than the time until the first process looks again, so that what it knows still
+// lies ahead then: only so is there anything to correct.
+const BACK = NOW - 5 * DAY;
+
+// How the first process comes to see the clock moved back: an evaluation while it is paused, as a test's clock has
+// it; the resume, as in the installed wallpaper, whose timer is stopped while paused; or its timer, never paused.
+const SEEN = ["while paused", "on the resume", "never paused"];
+
+// Two processes, first and second, on one record of a success, then the clock at BACK. act(second, store) is what the
+// second does; it returns the instant of the last thing done. An hour later, at now, the first process looks again.
+// Returns { store, first, counts, now }, counts being the store as the first process sees it.
+function clockBack(seen, act) {
+    const store = makeStore(own({})), counts = countedOn(store);
+    const first = startOn(counts, NOW), second = startOn(store, NOW);
+    if (seen !== "never paused")
+        first.agent.update(first.view.id, { active: false }, NOW + MIN);
+    if (seen === "while paused")
+        first.agent.evaluate(BACK);
+    const now = act(second, store) + HOUR;
+    if (seen === "while paused")
+        first.agent.evaluate(now - MIN);
+    assert.deepEqual([counts.loads, counts.saves.length], [1, 0], seen + ": nothing read or saved before");
+    assert.equal(first.view.shows.length, 1);
+    if (seen === "never paused")
+        first.agent.evaluate(now);
+    else
+        first.agent.update(first.view.id, { active: true }, now);
+    return { store: store, first: first, counts: counts, now: now };
+}
+
+test("the clock moved back: another process's answer survives the correction, delayed or at once", () => {
+    const rows = [
+        ["a success", [ok(NOW - 2 * HOUR)], at => at + WINDOW],
+        ["a first refusal", [{ status: 403 }], at => at + DAY],
+        ["a second refusal", [{ status: 403 }, { status: 403 }], at => at + 7 * DAY]
+    ];
+    for (const seen of SEEN) {
+        for (const [name, answers, nextAfter] of rows) {
+            const label = name + ", seen " + seen;
+            let at = NaN, others = null;
+            const { store, first, counts, now } = clockBack(seen, (second, shared) => {
+                second.agent.evaluate(BACK);
+                for (const a of answers) {
+                    at = second.view.deadline;
+                    second.agent.evaluate(at);
+                    answer(second.agent, second.view, a, at);
+                }
+                others = JSON.parse(shared.text);
+                return at;
+            });
+            const refused = others.refusals > 0;
+            // Seen late, the own success counts as no later than the other's refusal.
+            const success = refused && seen !== "while paused" ? at : others.ok;
+            assert.deepEqual(JSON.parse(store.text), Object.assign({}, others, { ok: success }), label + ": the record");
+            assert.equal(counts.loads, 2, label + ": one look");
+            assert.equal(counts.saves.length, success === others.ok ? 0 : 1, label + ": saved only when it says something new");
+            assert.equal(first.view.shown.epochMs, refused ? NOW - 7 * HOUR : NOW - 2 * HOUR, label);
+            assert.equal(first.view.shows.length, refused ? 1 : 2, label + ": a set taken over is shown, in the same step");
+            assert.equal(first.view.deadline, nextAfter(at), label);
+            assert.deepEqual(first.agent.requestLog, [], label);
+            const third = startOn(store, now + MIN);
+            assert.equal(third.view.get, null, label);
+            assert.equal(third.view.deadline, nextAfter(at), label + ": a process started later");
+            // Not looked at or saved again.
+            const saves = counts.saves.length;
+            first.agent.evaluate(now + 2 * MIN);
+            assert.deepEqual([counts.loads, counts.saves.length], [2, saves], label);
+        }
+    }
+});
+
+test("the clock moved back without another answer: the correction is saved once, or the other's is kept", () => {
+    for (const seen of SEEN) {
+        const alone = clockBack(seen, () => BACK);
+        const success = seen === "while paused" ? BACK : alone.now;
+        assert.equal(alone.counts.loads, 2, seen);
+        assert.deepEqual(alone.counts.saves, [Object.assign(JSON.parse(own({})), { ok: success })], seen);
+        // The other process has only corrected the same success.
+        const both = clockBack(seen, second => {
+            second.agent.evaluate(BACK + MIN);
+            return BACK + MIN;
+        });
+        assert.equal(both.counts.loads, 2, seen);
+        assert.deepEqual(both.counts.saves, [], seen);
+        assert.equal(JSON.parse(both.store.text).ok, BACK + MIN, seen);
+        assert.equal(both.first.agent.lastSuccessMs(URL), BACK + MIN, seen);
+        for (const { first } of [alone, both]) {
+            assert.equal(first.view.deadline, BACK + 9 * HOUR, seen);
+            assert.equal(first.view.shows.length, 1, seen);
+            assert.deepEqual(first.agent.requestLog, [], seen);
+        }
+    }
+});
+
+test("a record ahead of the clock that another process wrote is neither taken over nor replaced", () => {
+    for (const gone of [false, true]) {
+        const store = makeStore(own({})), counts = countedOn(store);
+        const refused = startOn(store, NOW), older = startOn(counts, NOW);
+        const at = refused.view.deadline;
+        refused.agent.evaluate(at);
+        answer(refused.agent, refused.view, { status: 403 }, at);
+        const text = store.text;
+        older.agent.evaluate(BACK);
+        older.agent.evaluate(BACK + MIN);
+        assert.deepEqual([counts.loads, counts.saves.length], [2, 0]);
+        assert.equal(store.text, text, "the refusal stays in the record");
+        assert.deepEqual([older.agent.state(URL).refusals, older.view.deadline], [0, BACK + 9 * HOUR]);
+        assert.deepEqual(older.agent.requestLog, []);
+        // Corrected by the process that was refused, or by the next one started.
+        const now = BACK + HOUR;
+        if (!gone)
+            refused.agent.evaluate(now);
+        const p = gone ? startOn(store, now) : refused;
+        assert.deepEqual([JSON.parse(store.text).refusals, JSON.parse(store.text).refused], [1, now]);
+        assert.equal(p.view.get, null);
+        assert.equal(p.view.deadline, now + DAY);
+    }
+});
+
+test("a stopped process takes over another's set and stays stopped", () => {
+    const store = makeStore(own({ ok: NOW - 2 * DAY, refusals: 1, refused: NOW - DAY }));
+    const { agent, warnings, view } = startOn(store, NOW);
+    answer(agent, view, { status: 403 }, NOW);
+    assert.equal(agent.state(URL).stopped, true);
+    store.text = own({ ok: BACK, elements: elementsOf(NOW) });
+    const text = store.text;
+    agent.evaluate(BACK + HOUR);
+    assert.equal(view.shown.epochMs, NOW);
+    assert.equal(agent.state(URL).stopped, true);
+    for (let day = 0; day <= 30; day++) {
+        agent.evaluate(BACK + HOUR + day * DAY);
+        assert.ok(isNaN(view.deadline));
+    }
+    assert.equal(agent.requestLog.length, 1);
+    assert.equal(store.text, text);
+    assert.equal(warnings.length, 1);
+});
+
+test("the own set of a later epoch is kept, and saved once with the other's answer", () => {
+    const store = makeStore(own({}));
+    const { agent, view } = startOn(store, NOW);
+    store.text = own({ ok: BACK, elements: elementsOf(NOW - DAY) });
+    agent.evaluate(BACK + HOUR);
+    agent.evaluate(BACK + 2 * HOUR);
+    assert.deepEqual(store.saves, [JSON.parse(own({ ok: BACK }))]);
+    assert.equal(view.shows.length, 1);
+});
+
+test("a correction with nothing of another process in the record: as if it had not been looked at", () => {
+    // Not writable: the text read at the start stays, older than the own refusal.
+    const old = own({ ok: NOW - 20 * HOUR }), readOnly = makeStore(old);
+    readOnly.save = () => {};
+    const { agent, view } = startOn(readOnly, NOW);
+    answer(agent, view, { status: 403 }, NOW);
+    agent.evaluate(NOW - HOUR);
+    const state = agent.state(URL);
+    assert.deepEqual([state.refusals, state.refusedMs, view.deadline], [1, NOW - HOUR, NOW - HOUR + DAY]);
+    // Missing, damaged, of another address or version.
+    for (const text of ["", own({}).slice(0, 80), own({ url: URL + "&x" }), own({ v: 2 })]) {
+        const store = makeStore(own({}));
+        const p = startOn(store, NOW);
+        store.text = text;
+        p.agent.evaluate(BACK);
+        assert.equal(store.loads, 2, text);
+        assert.deepEqual(store.saves, [JSON.parse(own({ ok: BACK }))], text);
+        assert.equal(p.view.deadline, BACK + 9 * HOUR, text);
+    }
+});
+
+test("the correction's look is the step's only one: a request follows when it is due by the merged state", () => {
+    // The other process's answer was long enough ago for the next request.
+    const store = makeStore(own({}));
+    const { agent, view } = startOn(store, NOW);
+    store.text = own({ ok: BACK - 10 * HOUR, elements: elementsOf(NOW) });
+    agent.evaluate(BACK);
+    assert.equal(store.loads, 2);
+    assert.ok(view.get);
+    assert.equal(view.shown.epochMs, NOW);
+    // The owner of a request pauses in the step of the correction: the second view asks only when due.
+    for (const [ago, due] of [[HOUR, false], [10 * HOUR, true]]) {
+        const shared = makeStore(own({}));
+        const p = newAgent();
+        const a = makeView(p.agent, shared), b = makeView(p.agent, shared);
+        join(p.agent, a, NOW);
+        join(p.agent, b, NOW);
+        p.agent.evaluate(a.deadline);
+        assert.ok(a.get);
+        const loads = shared.loads;
+        shared.text = own({ ok: BACK - ago });
+        p.agent.update(a.id, { active: false }, BACK);
+        assert.equal(shared.loads, loads + 1);
+        assert.equal(a.get, null);
+        assert.equal(b.get !== null, due);
+    }
+});
+
+test("an answer that arrives in the step of a correction is saved without a look", () => {
+    const store = makeStore(own({}));
+    const { agent, view } = startOn(store, NOW);
+    agent.evaluate(view.deadline);
+    assert.equal(store.loads, 2);
+    store.text = own({ ok: BACK - HOUR });
+    answer(agent, view, { status: 403 }, BACK);
+    assert.equal(store.loads, 2);
+    assert.deepEqual(store.saves, [JSON.parse(own({ ok: BACK, refusals: 1, refused: BACK }))]);
+});
+
+test("the correction is read and saved through one active view; one without load saves it as it is", () => {
+    const store = makeStore(own({}));
+    const paused = countedOn(store), a = countedOn(store), b = countedOn(store);
+    const { agent } = newAgent();
+    const views = [paused, null, a, b].map(s => makeView(agent, s));
+    for (const v of views)
+        join(agent, v, NOW, { active: v !== views[0] });
+    agent.evaluate(BACK);
+    assert.deepEqual([paused, a, b].map(s => [s.loads, s.saves.length]), [[1, 0], [1, 1], [0, 0]]);
+    const others = makeStore(own({}));
+    const writer = newAgent(), v = makeView(writer.agent, { save: others.save });
+    join(writer.agent, v, NOW);
+    answer(writer.agent, v, ok(EPOCH), NOW);
+    others.text = own({ ok: BACK - HOUR });
+    writer.agent.evaluate(BACK);
+    assert.deepEqual([others.loads, others.saves.map(r => r.ok)], [0, [NOW, BACK]]);
 });
 
 // --- The clock ------------------------------------------------------------------------------------

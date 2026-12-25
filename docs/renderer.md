@@ -790,7 +790,7 @@ eclipseCloud = 1 − 0.985 · hidden                             // at the cloud
 4. Outside an eclipse each term costs one uniform comparison and branch. During an eclipse, outside
 the penumbra the pre-test stops each term after 10 operations and 3 calls; inside the penumbra a
 globe pixel with the cloud shell does 68 operations and 25 calls for both terms. No texture is
-sampled. The compiled `earth.frag.qsb` is 46284 bytes.
+sampled. The size of the compiled shader is in [Shader variants](#shader-variants).
 
 ## Auroras
 
@@ -903,8 +903,8 @@ agree. Fetches per item pixel = (one-fetch pixels + 3 × pattern pixels) / item 
 The worst case is Horizon looking at the lit oval: 2.2 fetches per item pixel and the pattern on up
 to 2.8 million pixels; from Tromsø, inside the strong oval's polar cap, the view looks into the cap,
 where the grid is below the floor, so every night-side pixel takes its one fetch and none the
-pattern. The compiled `earth.frag.qsb` is 46284 bytes, 26676 bytes compiled the same way without
-the term's functions and calls; most of the difference is compression ([Shader variants](#shader-variants)).
+pattern. Compiled the same way without the term's functions and calls, `earth.frag.qsb` would be
+26874 bytes; most of the difference to its size ([Shader variants](#shader-variants)) is compression.
 
 ## Lunar eclipse
 
@@ -951,8 +951,8 @@ colour = albedo · (light · (1 − hidden) + night + glow)
 **Cost per pixel**, static counts of the compiled SPIR-V (`spirv-dis`): with the flag off one uniform
 comparison and branch; `lunarShadow` 8 arithmetic operations and 8 library calls (two Length, Cross,
 Atan2, FClamp, Asin, SmoothStep, FMax) plus `occult` 17 and 4, inside the penumbra and in the umbra
-alike, and no texture fetch. The compiled `body.frag.qsb`, with the halo and the rings of
-[other bodies](#other-bodies) too, is 10783 bytes.
+alike, and no texture fetch. The compiled `body.frag.qsb` also holds the halo and the rings of
+[other bodies](#other-bodies); its size is in [Shader variants](#shader-variants).
 
 **Measured** by `tests/render/tst_earthmoon.qml` on a grey Moon map at the greatest eclipse of
 2025-03-14: the mean linear luminance of the view's Moon in totality is 0.0434 (landscape) and 0.0445
@@ -1933,7 +1933,7 @@ variant.
 `body.frag.qsb` is `highp` too: its GLSL 100 es variant declares `precision highp float` and `precision highp int` for
 the whole shader, so the lunar-eclipse term, the ray–sphere and the ray–plane intersections all run at full precision;
 it carries `GL_EXT_shader_texture_lod` (`texture2DLodEXT` for the body map and the ring strip), and its GLSL 120
-variant `GL_ARB_shader_texture_lod`. The compiled file is 13920 bytes. `earth.frag.qsb` is 46284 bytes, 171712
+variant `GL_ARB_shader_texture_lod`. The compiled file is 13920 bytes. `earth.frag.qsb` is 46588 bytes, 173099
 unpacked: a `.qsb` file is compressed with a window of 32 KiB, and every GLSL variant of this shader is longer than
 that (about 35 KB), so the variants, almost equal, do not compress against each other. A shader that crosses that
 length changes its file by far more than its content. `sun.frag.qsb` (5209 bytes) is `highp` in the same way: its GLSL

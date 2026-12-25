@@ -184,8 +184,8 @@ node tests/render/milkyway-fixtures.mjs "$fixture_dir"
 # Pyramids of the Earth's day map with known levels and level 0 of the assembled night map as an ordinary
 # picture, for tests/render/tst_pyramid.qml and test_pole of tests/render/tst_earthview.qml.
 node tests/render/pyramid-fixtures.mjs build/package/contents/textures/night-linear.ktx "$fixture_dir"
-# Folders of detail tiles (one colour a tile, a grey, a pattern, kinds of sea, lake, land, snow and ice, a coast, an
-# incomplete one and two with a tile that cannot be used) and maps to go with them, for
+# Folders of detail tiles (one colour a tile, a grey, a pattern, kinds of sea, lake, brown water, land, snow and ice, a
+# coast, an incomplete one and two with a tile that cannot be used) and maps to go with them, for
 # tests/render/tst_detailtiles.qml.
 node tests/render/detail-fixtures.mjs "$fixture_dir/detail"
 # Aurora grid pictures as the assembled aurora.mjs encodes them (an empty grid and upstream's

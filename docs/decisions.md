@@ -422,10 +422,11 @@ The decisions of the 8K/Ultra detail milestone. Upstream is Earth Now.
   2^0.25 texels a pixel and none from 2 texels on. Under the tiles the relief is reduced by 85 %. The rows stay on
   the map at the poles, the columns wrap at ±180°. A camera flight loads only the window it ends on.
 - **Water under the tiles:** the tile's hue, blue against red, decides what is water and mirrors the Sun, and the shipped
-  ocean mask only where the tile is almost black; half of the mask is enough there, and a full mask adds half to the blue, for
+  ocean mask where the tile is almost black; half of the mask is enough there, and a full mask adds half to the blue, for
   dark green lakes. A colour with much red is ice or land. Upstream's rule asks for an amount of blue, which NASA's deep
-  ocean is too dark to have. Brown river mouths do not glint: only the mask could tell them from bare soil, and it calls
-  some marsh and some islands sea.
+  ocean is too dark to have. Where the tile's red is clearly above its green, a nearly full mask decides alone, so
+  brown river mouths glint and brown land does not; the exceptions are small places that the mask calls sea, the largest in
+  Lake Chad's marsh and in the Yellow River's delta.
 - **Replacing a window:** the redraw that notices the move releases the old tiles and shows the 8K maps there; one
   further redraw shows the new tiles once they are loaded. Nothing is drawn while paused.
 - **Tiles while orbiting:** only while the orbit speed is at most 1° a second. The other motions have no limit.

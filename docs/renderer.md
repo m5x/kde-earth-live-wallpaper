@@ -634,26 +634,37 @@ colour `c` in linear light (`waterOfColour()`):
 ```
 blue  = c.b · (1 + 0.5 m)
 hue   = (blue − c.r + 0.006 · min(1, 2 m)) / (blue + c.r + 0.006)
-water = smoothstep(0.4, 0.7, hue) · (1 − smoothstep(0.06, 0.1, c.r))
+blueWater  = smoothstep(0.4, 0.7, hue) · (1 − smoothstep(0.06, 0.1, c.r))
+brownWater = smoothstep(1.15, 1.35, c.r / (c.g + 0.0001)) · smoothstep(0.9, 0.95, m)
+water = max(blueWater, brownWater)
 ```
 
 - **The hue is a ratio,** because deep ocean is almost black in NASA's day map, yet much bluer than dark land. Upstream's rule,
   `smoothstep(0.02, 0.07, c.b − c.r)` in its place, asks for an amount of blue that deep ocean does not have. From 0.4 on,
   bluish snow in shade is no water.
-- **The mask decides only where the tile is almost black,** where `blue + c.r` is not much above 0.006, for example on
+- **The mask decides where the tile is almost black,** where `blue + c.r` is not much above 0.006, for example on
   Lake Victoria. Half of the mask is enough there, because its texels of 0.18° blur it along the coasts, where the tile draws
-  steep shores black. Elsewhere the tile's colour decides, so a coast is as sharp as the tile draws it, and an island that the
-  mask lacks does not glint.
+  steep shores black. Where the tile has another colour and is not brown, that colour decides, so a coast is as sharp as the
+  tile draws it, and an island that the mask lacks does not glint.
+- **The mask decides where the tile is brown,** its red clearly above its green: brown river water has the colour of bare soil.
+  A smaller ratio of red to green lets more of the water between brown and blue glint, and with it more of Lake Chad's marsh;
+  a larger one breaks the glint off the Yangtze and in the Gulf of Khambhat into the blocks of the tile's picture, whose
+  colours differ a little. The mask must be nearly full, because it is blurred over the land beside the water too. It need not
+  be 1: single texels of it on the open water off the Amazon are 0.95 and would be dark holes in the glint.
 - **The mask adds to the blue,** up to half as much again where it is full, for lakes whose picture is dark green, with as
   much blue as red. With more than that the green shores of islands that the mask lacks glint too.
 - **The limit on red** keeps ice out, white and blue. Blue ice has the hue of shallow sea, but a red of 0.1 and more, where
   shallow sea has about 0.01.
 
-Over the real day tiles, weighted by area, the mean of `water` is 0.9995 on the ocean (mask above 0.99, brightness
-`dot(c, (0.3, 0.5, 0.2))` below 0.3, up to 66° latitude), with 0.05 % of that area below one half, and below 0.0001 on land (mask
-below 0.01). Upstream's rule in place of the hue's gives 0.29, 72 % and 0.0003. If the mask called all that land up to 66° one half,
-as it does along the coasts, the mean there would be 0.0003; if it called it sea, 0.0006. Means over boxes, with that of the
-mask:
+Over the real day tiles, weighted by area, the mean of `water` is 0.9996 on the ocean (mask above 0.99, brightness
+`dot(c, (0.3, 0.5, 0.2))` below 0.3, up to 66° latitude), with 0.04 % of that area below one half, and below 0.0001 on land (mask
+below 0.01). Upstream's rule in place of the hue's, without `brownWater`, gives 0.29, 72 % and 0.0003. If the mask called all that
+land up to 66° one half, as it does along the coasts, the mean there would be 0.0003.
+
+What `brownWater` adds, `water − blueWater` times the area, is measured against a map of the land that does not depend on the
+mask: Natural Earth at 1:10 million with its small islands and lakes, whose coasts are off by a few kilometres. It is
+71996 km² on water and 1072 km² on land, there in 97 separate places, the largest of 272 km² or 0.73 of a mask texel (one is
+382 km² · cos(latitude)). Means over boxes, with that of the mask:
 
 | Place | Latitude | Longitude | Tiles | Mask |
 |---|---|---|---|---|
@@ -665,15 +676,24 @@ mask:
 | Lake Kyoga, whose picture is dark green | 1.2° N to 1.7° N | 32.6° E to 33.3° E | 0.02 | 0.40 |
 | Great Slave Lake, partly dark green, partly brown | 61° N to 62° N | 115° W to 113° W | 0.33 | 0.80 |
 | South coast of Cuba | 19.8° N to 20.05° N | 77.5° W to 76° W | 0.53 | 0.50 |
-| Río de la Plata, whose water is brown | 35.5° S to 34.5° S | 58° W to 56° W | 0.15 | 0.65 |
-| Mouth of the Amazon, whose water is brown | 0° to 1° N | 50° W to 49° W | 0.00 | 0.87 |
+| Río de la Plata, whose water is brown | 35.5° S to 34.5° S | 58° W to 56° W | 0.42 | 0.65 |
+| Mouth of the Amazon, whose water is brown | 0° to 1° N | 50° W to 49° W | 0.72 | 0.87 |
+| Mouth of the Yangtze, whose water is brown | 30° N to 32° N | 121.5° E to 123° E | 0.56 | 0.88 |
+| Lake Chad's marsh, the worst place on land | 13° N to 13.5° N | 14.5° E to 15.2° E | 0.06 | 0.86 |
 | Blue ice in the Transantarctic Mountains | 86° S to 85° S | 154° W to 153° W | 0.00 | 0.00 |
 | North Greenland, in dark blue shade | 81° N to 82° N | 56° W to 55° W | 0.03 | 0.01 |
 
 What the rule gets wrong:
 
-- **Brown water does not glint.** Its colour is that of bare soil, so only the mask could tell, and the mask also calls some
-  land water ([the ocean mask](#textures)), for example the marsh in Lake Chad's southern pool.
+- **Brown water glints in part.** Between brown and blue water a green-brown band, whose red is about equal to its green, stays
+  without a glint, because grassland has its colour: 0.2° to 0.5° wide off the Río de la Plata, the Amazon and the Yangtze. So do
+  a strip of up to one mask texel along the coast and rivers narrower than that, where the mask is not full. Where the red is
+  only just above the green, as in the south of the Gulf of Khambhat and in the Gulf of Ob, the glint has patches.
+- **Some brown land glints** where the mask calls it sea ([the ocean mask](#textures)): the marsh and the shores of Lake Chad's
+  southern pool (272 km² and less), the bare front of the Yellow River's delta (189 km² by Natural Earth's coast; the tile
+  draws land and muddy water there in one colour), islands in Bahía Anegada (76 km²), and with less than 50 km² each Faure Island
+  and the Burrup Peninsula in Western Australia, the south shore of the Cahora Bassa reservoir, the salt flats of
+  Hamun-i-Mashkel and beside Great Salt Lake, and smaller islands and shores.
 - **Dark green lakes glint in part:** a lighter green, or one with less blue than red, is that of forest.
 - **Dark blue shade in the mountains of the far north** has the colour of shallow sea and little red. It covers at most 3 % of a
   cell of 1° × 1°, and only the mask could tell it from the lakes that the mask lacks.
@@ -768,7 +788,7 @@ eclipseCloud = 1 − 0.985 · hidden                             // at the cloud
 4. Outside an eclipse each term costs one uniform comparison and branch. During an eclipse, outside
 the penumbra the pre-test stops each term after 10 operations and 3 calls; inside the penumbra a
 globe pixel with the cloud shell does 68 operations and 25 calls for both terms. No texture is
-sampled. The compiled `earth.frag.qsb` is 28590 bytes.
+sampled. The compiled `earth.frag.qsb` is 46284 bytes.
 
 ## Auroras
 
@@ -881,8 +901,8 @@ agree. Fetches per item pixel = (one-fetch pixels + 3 × pattern pixels) / item 
 The worst case is Horizon looking at the lit oval: 2.2 fetches per item pixel and the pattern on up
 to 2.8 million pixels; from Tromsø, inside the strong oval's polar cap, the view looks into the cap,
 where the grid is below the floor, so every night-side pixel takes its one fetch and none the
-pattern. The compiled `earth.frag.qsb` is 28590 bytes, 23369 bytes compiled the same way without
-the term's functions and calls.
+pattern. The compiled `earth.frag.qsb` is 46284 bytes, 26676 bytes compiled the same way without
+the term's functions and calls; most of the difference is compression ([Shader variants](#shader-variants)).
 
 ## Lunar eclipse
 
@@ -1909,7 +1929,7 @@ variant.
 `body.frag.qsb` is `highp` too: its GLSL 100 es variant declares `precision highp float` and `precision highp int` for
 the whole shader, so the lunar-eclipse term, the ray–sphere and the ray–plane intersections all run at full precision;
 it carries `GL_EXT_shader_texture_lod` (`texture2DLodEXT` for the body map and the ring strip), and its GLSL 120
-variant `GL_ARB_shader_texture_lod`. The compiled file is 13920 bytes. `earth.frag.qsb` is 45911 bytes, 170492
+variant `GL_ARB_shader_texture_lod`. The compiled file is 13920 bytes. `earth.frag.qsb` is 46284 bytes, 171712
 unpacked: a `.qsb` file is compressed with a window of 32 KiB, and every GLSL variant of this shader is longer than
 that (about 35 KB), so the variants, almost equal, do not compress against each other. A shader that crosses that
 length changes its file by far more than its content. `sun.frag.qsb` (5209 bytes) is `highp` in the same way: its GLSL
@@ -1982,7 +2002,8 @@ is above one half. The rule is the tool's own, without the limit on red of `wate
 ([the detail window](#the-detail-window)), because that limit would change little here: 397 of the 133445 mask texels with sea
 south of 60° S would be lower, by 36 of 255 on average and by 143 at most, 66 off North Greenland, by 43 on average and by
 111 at most, and 6 at all other places, by 32 at most. In those texels, along the Antarctic coast and off North Greenland, blue
-ice can glint weakly on the 8K maps and not under the tiles. South of 79° S every texel is land: the day map has no open sea
+ice can glint weakly on the 8K maps and not under the tiles. The term for brown water of `waterOfColour()` has no
+counterpart here, because it asks the mask, which this rule makes. South of 79° S every texel is land: the day map has no open sea
 there, but some ice in shade that is blue enough to pass for water.
 
 What is not water by this rule is land. The rule does not know green, brown and olive water, though, so a region that holds
@@ -2039,6 +2060,7 @@ would lose their glint. Elsewhere the mask is that of `specular.jpg`:
 
 - **Lake Chad's southern pool** glints with its marsh. The day map draws its open water and its marsh in nearly the
   same green: "dry" would take the glint from 30 of its 36 mask texels, and the picture does not tell which are marsh.
+  Under the detail tiles only its brown edges glint.
 - **Reefs, lagoons and banks:** the day map shows the rims of Aldabra, Saint-François (Seychelles), Cargados Carajos,
   Tabiteuea, Nonouti and Anaa, the reef south of Palau, and the banks at Cayo Largo and Cayo Cantiles (Cuba) and at Great
   Harbour Cay (Bahamas) in one pale turquoise, land and shallow water alike. They keep their glint.
@@ -2764,7 +2786,8 @@ shading is affine in the map's light raised to 1.12:
   within 2 of 255. Clear blue water glints also where the mask says land; deep ocean, shallow sea, a dark green lake and a colour
   that is almost black where it says sea, the last also where it says one half, as along a coast. The almost black one over
   land, forest over one half, and bright land, forest, bluish snow in shade, ice and blue ice over sea do not, nor does blue
-  ice over land.
+  ice over land. Brown river water glints where the mask says sea and not where it says land or one half, nor does reddish
+  desert over land: brown water over sea fails without the term for brown water, the other three without its mask factor.
 - **Coast:** where the tiles' and the mask's coast coincide, the sea glints in full and the land not at all to within two of
   the tiles' texels (at most 3 of 255 off; 1 measured), while the mask alone fades by up to 44 of 255 beside it.
 - **Glint at the window's edge:** over deep ocean the glint across the east and west edges, also near ±180°, is that of the base

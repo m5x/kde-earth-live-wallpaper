@@ -5,19 +5,20 @@
 // night tiles in linear BC1, all of 264×264 texels, gutters of 4 and 3 texels included, encoded with the
 // shipped maps' own tool (tools/bc1.mjs):
 // - colours/: one colour a tile. Day: red 255 or 132 and green 0, 130 or 255 by the column, blue 0, 66 or 132
-//   by the row; night (linear light): red 99 or 132, green 65, 97 or 130, blue 0, 66 or 132. Every day colour has
-//   too much red to be water for the shader, whatever the ocean mask says, and every night colour passes the city
-//   lights' threshold;
+//   by the row; night (linear light): red 99 or 132, green 65, 97 or 130, blue 0, 66 or 132. To the shader the day
+//   colours of columns 0 to 2, whose red is clearly above their green, are water where the ocean mask is full, and the
+//   others are none, whatever the mask says; every night colour passes the city lights' threshold;
 // - grey/: day tiles of 132,130,132, night black; with base-grey.png, a base map of the same grey;
 // - pattern/: one smooth pattern of longitude and latitude over all tiles, the gutters holding the
 //   neighbours' texels, wrapped at ±180° and repeating the edge row at the poles; with pattern-day.png and
 //   pattern-night.png, base maps of the same pattern;
-// - water/, land/, deep/, dark/, forest/, snow/, ice/, shallow/, lake/ and blueice/: day tiles of one colour, night
-//   black, each with a base map of the same colour, base-<name>.png: clear blue water, bright land, deep ocean
+// - water/, land/, deep/, dark/, forest/, snow/, ice/, shallow/, lake/, blueice/, brown/ and redland/: day tiles of one
+//   colour, night black, each with a base map of the same colour, base-<name>.png: clear blue water, bright land, deep ocean
 //   (almost black, but blue), almost black without blue, dark land, bluish snow in shade, ice, dark enough that the
-//   Sun's glint on it does not clip, and three colours that are frequent in NASA's day map: shallow sea (the
+//   Sun's glint on it does not clip, and colours that are frequent in NASA's day map: shallow sea (the
 //   Bahamas), a lake whose picture is dark green (Great Slave Lake) and blue ice (Antarctica, 86° S), which has the
-//   hue of water and is land by its red alone;
+//   hue of water and is land by its red alone; brown river water (off the Amazon and in the Río de la Plata) and reddish
+//   desert, whose red is clearly above their green, so that only the ocean mask tells them apart;
 // - half.png: a normal-specular map without relief whose ocean is one half everywhere, as along a coast;
 // - coast/: in every day tile the western half in the colour of deep/ and the eastern half in that of forest/,
 //   the border between two BC1 blocks, night black; with coast-mask.png, a normal-specular map without relief
@@ -88,7 +89,8 @@ writeFolder("colours", (map, col, row) => flatTile(map, map === "day"
 writeFolder("grey", flat(GREY, BLACK));
 writePicture("base-grey.png", 64, 32, () => GREY);
 for (const [name, colour] of Object.entries({ water: WATER, land: LAND, deep: DEEP, dark: [0, 8, 0], forest: FOREST,
-    snow: [90, 105, 123], ice: [189, 190, 189], shallow: [25, 73, 132], lake: [8, 28, 16], blueice: [99, 150, 197] })) {
+    snow: [90, 105, 123], ice: [189, 190, 189], shallow: [25, 73, 132], lake: [8, 28, 16], blueice: [99, 150, 197],
+    brown: [115, 89, 49], redland: [165, 113, 66] })) {
     writeFolder(name, flat(colour, BLACK));
     writePicture(`base-${name}.png`, 64, 32, () => colour);
 }

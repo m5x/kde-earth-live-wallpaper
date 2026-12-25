@@ -428,16 +428,32 @@ const float WATER_RED_NONE = 0.1;
 // How much the tile's blue gains where the ocean mask is full. A larger value lets more of the lakes glint whose
 // picture is dark green, and with them the green shores of islands that the mask lacks.
 const float WATER_BLUE_GAIN = 0.5;
+// The red over the green from which a tile's colour begins to be brown and from which it is brown in full: brown water
+// has the colour of bare soil, so there the ocean mask decides alone. Smaller values let more of the water between brown
+// and blue glint, and with it the marsh and the dry shores that the mask calls sea; larger ones break the glint on brown
+// water into the blocks of the tile's picture, whose colours differ a little.
+const float WATER_BROWN_FROM = 1.15;
+const float WATER_BROWN_FULL = 1.35;
+// The ocean mask from which brown ground begins to be water and from which it is water in full. Smaller values let the
+// brown land beside lakes and coasts glint, because the mask is blurred there; larger ones leave dark holes in the glint,
+// because single texels of the mask on open brown water are only 0.95.
+const float WATER_MASK_FROM = 0.9;
+const float WATER_MASK_FULL = 0.95;
 
 // The ocean mask under the tiles, from the day tile's colour in linear light and the shipped mask at the same
-// place: a blue hue with little red. The hue is a ratio because deep ocean is almost black in the tiles but
-// still far bluer than dark land. Where the tile is almost black the mask decides, and half of it is enough, because
-// it is blurred along the coasts: a coast is where the tile draws it.
+// place: a blue hue with little red, or brown where the mask is nearly full. The hue is a ratio because deep ocean is
+// almost black in the tiles but still far bluer than dark land. Where the tile is almost black the mask decides, and half
+// of it is enough, because it is blurred along the coasts: a coast is where the tile draws it. Where the tile is brown the
+// mask decides too, but there land and water look alike, so it has to be nearly full.
 float waterOfColour(vec3 colour, float mask)
 {
     float blue = colour.b * (1.0 + WATER_BLUE_GAIN * mask);
     float hue = (blue - colour.r + WATER_HUE_FLOOR * min(1.0, 2.0 * mask)) / (blue + colour.r + WATER_HUE_FLOOR);
-    return smoothstep(WATER_HUE_FROM, WATER_HUE_FULL, hue) * (1.0 - smoothstep(WATER_RED_FROM, WATER_RED_NONE, colour.r));
+    float blueWater = smoothstep(WATER_HUE_FROM, WATER_HUE_FULL, hue) * (1.0 - smoothstep(WATER_RED_FROM, WATER_RED_NONE, colour.r));
+    // The small addend keeps a colour without green from a division by zero.
+    float brownWater = smoothstep(WATER_BROWN_FROM, WATER_BROWN_FULL, colour.r / (colour.g + 0.0001))
+        * smoothstep(WATER_MASK_FROM, WATER_MASK_FULL, mask);
+    return max(blueWater, brownWater);
 }
 
 // Equirectangular coordinate of the unit vector N, upstream's sphere UVs with Qt's

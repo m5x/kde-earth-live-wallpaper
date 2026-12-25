@@ -9,7 +9,8 @@
 // - the blend over 4.8° at the window's open edges and none towards a pole; the weight of the texels per pixel;
 // - under the tiles 15 % of the relief;
 // - the Sun's glint under the tiles: on deep, shallow and almost black sea and on a dark green lake as on the base
-//   map, also where the mask is only one half, as along a coast; none on dark land, snow, ice and blue ice; a coast
+//   map, also where the mask is only one half, as along a coast; none on dark land, snow, ice and blue ice; on brown water
+//   where the mask is full, and none there or on reddish land where it is empty or one half; a coast
 //   where the tiles draw it, not where the mask blurs it; no step at the window's edges;
 // - a missing, an incomplete and a damaged folder give the base picture, with no, one and one warning;
 // - no tiles, and no file requested, at zoom 1.5, for another body, the Sun, the Earth & Moon view and the ISS
@@ -489,7 +490,8 @@ Item {
                 for (const [folder, mask, look] of [["water", "land", "sea"], ["land", "sea", "land"], ["deep", "sea", "sea"],
                     ["dark", "sea", "sea"], ["dark", "land", "land"], ["forest", "sea", "land"], ["forest", "land", "land"],
                     ["snow", "land", "land"], ["snow", "sea", "land"], ["ice", "sea", "land"], ["dark", "half", "sea"], ["forest", "half", "land"],
-                    ["lake", "sea", "sea"], ["blueice", "land", "land"], ["blueice", "sea", "land"], ["shallow", "sea", "sea"]])
+                    ["lake", "sea", "sea"], ["blueice", "land", "land"], ["blueice", "sea", "land"], ["shallow", "sea", "sea"],
+                    ["brown", "sea", "sea"], ["brown", "land", "land"], ["brown", "half", "land"], ["redland", "land", "land"]])
                     rows.push({ tag: folder + "-over-" + mask + "-" + size.name, size: size, folder: folder, mask: mask, look: look });
             return rows;
         }

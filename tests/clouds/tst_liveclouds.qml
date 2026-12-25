@@ -15,6 +15,9 @@
 // - a map that cannot be packed is shown whole, decoded at 4096x2048 at most;
 // - the swap: the shader's cloud map is always a ready image, the old map is released;
 // - several views, one request and one download; a view left during a download, whose picture is kept;
+// - a near and a far view: one completed download, of the 8192x4096 map, in either order; the far view shows it decoded at
+//   half its size; the near view gone, the 4096x2048 map only in the next window; one view between the sizes; a map
+//   that cannot be packed; the 8192x4096 map failing;
 // - mode switching: off holds no cloud texture, bundled makes no request; back to live mode, from another body and
 //   to a map shown before: the picture held, with no request and without the bundled map between; back to live before
 //   the bundled map has loaded: the live map kept; during a backoff, nothing until the retry time;
@@ -391,7 +394,7 @@ Item {
                 tryVerify(() => r.view.flying, 5000, "the flight to " + view);
                 tryVerify(() => !r.view.flying, 30000, "the flight ends");
                 expectRequests(p, count, view);
-                tryVerify(() => showsVersion(r, "\"map1\"", count > 1 && view !== "farOut" ? path8k : path4k), 5000, view + "'s map");
+                tryVerify(() => showsVersion(r, "\"map1\"", count > 1 ? path8k : path4k), 5000, view + "'s map");
             }
             compare(requests(p), "4096x2048 - 200, 8192x4096 - 200");
         }
@@ -677,6 +680,119 @@ Item {
             tryVerify(() => showsVersion(d, "\"a\""), 10000, "the close view shows the live map");
             expectRequests(p, 2, "the close view");
             compare(requests(p), "4096x2048 - 200, 8192x4096 - 200");
+            pair.parent = null;
+        }
+
+        // --- One file for both sizes -----------------------------------------------------------------
+
+        // The requests whose answer was sent completely, as "<resolution> <status>", comma-separated.
+        function completed(prefix) {
+            return serverLog(prefix).filter(e => e.sent).map(e => e.path.replace(/^.*images\/([0-9x]+)\/.*$/, "$1") + " " + e.status).join(", ");
+        }
+
+        // The view shows the 8192x4096 map's version, decoded at its own size or at half of it.
+        function showsLarge(r, etag, half) {
+            const p = r.layer.shownPicture, scale = half ? 2 : 1;
+            return showsVersion(r, etag, path8k) && r.layer.front.implicitWidth === p.width / scale && r.layer.front.implicitHeight === p.height / scale;
+        }
+
+        function test_nearAndFar_data() {
+            return [{ tag: "near first", first: "closeUp", second: "wholeEarth" }, { tag: "far first", first: "wholeEarth", second: "closeUp" }];
+        }
+
+        function test_nearAndFar(data) {
+            const p = "mixed" + data.first, start = t0 + 5 * minute;
+            control(p, { etag: "\"a\"", slowMs: 1000 });
+            pair.parent = root;
+            const views = {};
+            views[data.first] = create(p, start, { view: data.first }, left);
+            tryVerify(() => serverLog(p).length === 1 && serverLog(p)[0].status === 200, 5000, "the first transfer has begun");
+            views[data.second] = create(p, start, { view: data.second }, right);
+            const near = views.closeUp, far = views.wholeEarth;
+            tryVerify(() => showsLarge(near, "\"a\"", false) && showsLarge(far, "\"a\"", true), 15000, "both show the one file");
+            compare(far.effect.cloudTexSize, Qt.vector2d(512, 256), "the whole map's size as it is decoded");
+            compare(far.effect.cloudPack, Qt.vector4d(32, 72, 60, 1));
+            compare(completed(p), "8192x4096 200");
+            expectRequests(p, data.first === "closeUp" ? 1 : 2, "no other request");
+            compare(failures(p, path4k) <= 0 && failures(p, path8k) === 0, true, "no failure");
+
+            // The next window's version: one request, and one update for each view.
+            control(p, { etag: "\"b\"", body: "map2", slowMs: 0, holdMap: true });
+            const requested = serverLog(p).length;
+            for (const r of [far, near])
+                setTime(r, t0 + windowMs + offset);
+            tryVerify(() => serverLog(p).length === requested + 1, 5000);
+            const counts = [begin(near), begin(far)];
+            control(p, { holdMap: false });
+            tryVerify(() => showsLarge(near, "\"b\"", false) && showsLarge(far, "\"b\"", true), 10000, "both show the new version");
+            wait(300);
+            compare(counts.map(c => c.updates()), [1, 1], "one update for each view");
+            compare(completed(p), "8192x4096 200, 8192x4096 200");
+
+            // The near view goes: nothing more in this window, then only the smaller map.
+            near.view.cloudMode = "off";
+            setTime(far, t0 + 2 * windowMs - minute);
+            expectRequests(p, requested + 1, "the rest of the window");
+            verify(showsLarge(far, "\"b\"", true));
+            control(p, { etag: "\"c\"", body: "map1" });
+            setTime(far, t0 + 2 * windowMs + offset);
+            tryVerify(() => showsVersion(far, "\"c\"", path4k), 5000, "the smaller map");
+            compare(completed(p), "8192x4096 200, 8192x4096 200, 4096x2048 200");
+            compare(far.layer.front.implicitWidth, 1024, "at its own size");
+            pair.parent = null;
+        }
+
+        // Whole Earth, Close-up and back, again and again: the 8192x4096 map serves both.
+        function test_farAndNearInOneView() {
+            const p = "tofro", r = create(p, t0 + 5 * minute);
+            tryVerify(() => showsVersion(r, "\"map1\"", path4k) && r.view.ready, 10000);
+            const rec = watchEarthWithoutClouds(r);
+            for (const view of ["closeUp", "wholeEarth", "closeUp", "wholeEarth"]) {
+                r.view.view = view;
+                tryVerify(() => showsLarge(r, "\"map1\"", view === "wholeEarth"), 10000, view);
+                tryVerify(() => !r.view.flying, 30000, "the flight ends");
+            }
+            rec.stop();
+            compare(JSON.stringify(rec.events), "[]", "never without clouds");
+            expectRequests(p, 2, "one request for each map");
+            compare(completed(p), "4096x2048 200, 8192x4096 200");
+        }
+
+        // A map that cannot be packed: one decoded picture for both views.
+        function test_nearAndFarWholeMap() {
+            const p = "mixedwhole";
+            control(p, { body: "large" });
+            pair.parent = root;
+            const near = create(p, t0 + 5 * minute, { view: "closeUp" }, left), far = create(p, t0 + 5 * minute, null, right);
+            for (const r of [near, far]) {
+                tryVerify(() => showsVersion(r, "\"map1\"", path8k), 20000, "the map is shown");
+                compare(r.layer.front.sourceSize, Qt.size(4096, 2048));
+                compare(r.effect.cloudPack.w, 0);
+            }
+            expectRequests(p, 1, "one request");
+            pair.parent = null;
+        }
+
+        // The larger map fails: the far view has its own, and shares the larger one's new version after the recovery.
+        function test_nearAndFarFailing() {
+            const p = "mixedfailing";
+            control(p, { failSize: "8192x4096" });
+            pair.parent = root;
+            const near = create(p, t0 + 5 * minute, { view: "closeUp" }, left), far = create(p, t0 + 5 * minute, null, right);
+            tryVerify(() => showsVersion(far, "\"map1\"", path4k), 10000, "its own map");
+            verify(showsBundled(near));
+            compare(completed(p), "8192x4096 503, 4096x2048 200");
+            control(p, { failSize: "" });
+            for (const r of [far, near])
+                setTime(r, t0 + 6 * minute);
+            tryVerify(() => showsLarge(near, "\"map1\"", false), 10000, "the retry");
+            expectRequests(p, 3, "the retry only");
+            verify(showsVersion(far, "\"map1\"", path4k), "no change within the window");
+            control(p, { etag: "\"b\"", body: "map2" });
+            for (const r of [far, near])
+                setTime(r, t0 + windowMs + offset);
+            tryVerify(() => showsLarge(near, "\"b\"", false) && showsLarge(far, "\"b\"", true), 10000, "the next version");
+            expectRequests(p, 4, "one request for both");
             pair.parent = null;
         }
 

@@ -6,11 +6,12 @@
 // released. A change to off releases the map with the next commit in the same way, and going back to the mode shown
 // before that commit cancels the change. So what is on screen, and cloudsOn and liveShown with it, change only with
 // the scheduler's updates, never while the view is paused; the update of the resume shows a map that became ready
-// and a mode chosen meanwhile. Two releases happen at once, because they are made inside an update that needs the
-// memory: every map when another body is to be shown (wanted), and a large live map when an ISS view is entered
-// (releaseLargeMap()).
+// and a mode chosen meanwhile. Every map is released at once when another body is to be shown (wanted), because that
+// happens inside an update that needs the memory.
 // The agent tells the hub which live map the view wants, whether it shows live clouds and whether it is paused, and
-// shows the pictures the hub holds. It performs a request the hub decides on in a WorkerScript of its own
+// shows the pictures the hub holds, decoded at the size the hub names: the picture of the 8192x4096 map at half its
+// size in a view that wants the 4096x2048 one. The same picture at another size is loaded and committed like a new map.
+// It performs a request the hub decides on in a WorkerScript of its own
 // (cloud-worker.mjs: the conditional GET and the packing), which exists until its picture has been taken or it has ended,
 // also when the view has left live mode meanwhile; two single-shot timers serve the next check and the request's
 // time limit, and neither runs while the view is paused or without live clouds. A picture is a string of several
@@ -63,11 +64,11 @@ Item {
     readonly property bool readyOnce: priv.readyOnce
     // True when the map shown is a live one; false while the bundled map stands in.
     readonly property bool liveShown: priv.shownKind === "live"
-    // The live map shown: { id, url, etag, packed, width, height } (the hub's picture without its text); null otherwise.
+    // The live map shown: { id, url, etag, packed, width, height, arrived } (the hub's picture without its text) and
+    // decoded, the width it is decoded at; null otherwise.
     readonly property var shownPicture: priv.shownKind === "live" ? priv.shownInfo : null
-    // True while a live map that takes about as much graphics memory as a whole 4096x2048 one is shown or loading.
-    readonly property bool largeMapHeld: priv.shownKind === "live" && priv.shownInfo.large || priv.pending !== null && priv.pending.info.large
-    // Scheduler time of the last successful check of the view's live map; NaN before.
+    // Scheduler time of the last successful check of the live map shown, or, while none is, of the one asked for; NaN
+    // before.
     readonly property real lastCheckMs: priv.lastCheckMs
     // Live clouds with the Earth, and not paused: only then does the view cause requests.
     readonly property bool active: priv.started && root.effectiveMode === "live" && root.redrawScheduler !== null
@@ -152,7 +153,7 @@ Item {
         // The owner holds the latch (holdReady): readyOnce stays false until releaseReady.
         property bool readyHeld: false
         // The image shown (0: buffers.a, 1: buffers.b, -1: none), what it shows ("" for nothing, "bundled" or "live")
-        // and its facts: { source, large } of the bundled map, shownPicture's with large of a live one.
+        // and its facts: { source } of the bundled map, shownPicture's of a live one.
         property int shown: -1
         property string shownKind: ""
         property var shownInfo: null
@@ -175,7 +176,7 @@ Item {
     readonly property var hubCallbacks: ({
             startGet: (seq, url, ifNoneMatch, known) => root.startJob(seq, url, ifNoneMatch, known),
             abortGet: seq => root.abortJob(seq),
-            show: picture => root.showLive(picture),
+            show: (picture, size) => root.showLive(picture, size),
             armRequestTimer: (seq, ms) => root.armRequestTimer(seq, ms),
             stopRequestTimer: () => requestTimer.stop(),
             armCheckTimer: deadline => root.armCheckTimer(deadline),
@@ -252,8 +253,8 @@ Item {
         return load;
     }
 
-    // Loads source into the image reserved, decoded at the given size (undefined: its own); the next update after it
-    // is Ready commits it.
+    // Loads source into the image reserved, decoded at the given size (undefined: its own), which is set first; the next
+    // update after it is Ready commits it.
     function assign(load, source, size) {
         const image = root.imageAt(load.index);
         load.picture = null;
@@ -318,7 +319,7 @@ Item {
             root.dropPending();
             return;
         }
-        root.assign(root.begin("bundled", { source: source, large: false }, null), source, undefined);
+        root.assign(root.begin("bundled", { source: source }, null), source, undefined);
     }
 
     // The bundled map stands in when there is no map at all.
@@ -327,12 +328,12 @@ Item {
             root.showBundled();
     }
 
-    // The hub's picture for this view, unless it is shown or loading. A whole map wider than 4096 texels is decoded at
-    // half its size: it would not fit into the memory budgets.
-    function showLive(picture) {
-        if (priv.pending !== null && priv.pending.kind === "live" && priv.pending.info.id === picture.id)
+    // The hub's picture for this view, decoded at the given size, unless it is shown or loading at that size.
+    function showLive(picture, size) {
+        const same = info => info.id === picture.id && info.decoded === size.width;
+        if (priv.pending !== null && priv.pending.kind === "live" && same(priv.pending.info))
             return;
-        if (priv.shownKind === "live" && priv.shownInfo.id === picture.id) {
+        if (priv.shownKind === "live" && same(priv.shownInfo)) {
             root.dropPending();
             return;
         }
@@ -343,11 +344,12 @@ Item {
             packed: picture.packed,
             width: picture.width,
             height: picture.height,
-            large: Clouds.isLargeMap(picture.url, picture.packed)
+            arrived: picture.arrived,
+            decoded: size.width
         }, picture);
         root.afterFrame(() => {
             if (priv.pending === load)
-                root.assign(load, load.picture.text, !load.info.packed && load.info.width > 4096 ? Qt.size(4096, 2048) : undefined);
+                root.assign(load, load.picture.text, size.width < picture.width ? Qt.size(size.width, size.height) : undefined);
         });
     }
 
@@ -385,19 +387,6 @@ Item {
         }
     }
 
-    // Releases a large live map, shown or loading, at once: the globe has no clouds until the map in its place is
-    // ready. The owner calls it inside an update, after setting the resolution wanted instead.
-    function releaseLargeMap() {
-        if (!root.largeMapHeld)
-            return;
-        if (priv.pending !== null && priv.pending.info.large)
-            root.dropPending();
-        if (priv.shownKind === "live" && priv.shownInfo.large)
-            root.clearShown();
-        root.syncHub();
-        root.standIn();
-    }
-
     // --- The hub ---
 
     // Tells the hub what the view wants and which live picture it shows or loads.
@@ -406,13 +395,15 @@ Item {
             return;
         const t = root.requestTimeoutMs;
         const live = root.currentMode() === "live", active = live && !root.redrawScheduler.paused;
+        const larger = Clouds.largerResolution(root.resolution);
         Clouds.sharedHub.update(priv.agentId, {
             url: root.liveUrl,
+            larger: larger !== "" ? Clouds.liveImageUrl(root.baseUrl, larger) : "",
             live: live,
             active: active,
             offsetMs: root.checkOffsetMs,
             timeoutMs: isFinite(t) && t > 0 ? t : Clouds.GET_TIMEOUT_MS,
-            has: priv.pending !== null && priv.pending.kind === "live" ? priv.pending.info.id : priv.shownKind === "live" ? priv.shownInfo.id : 0
+            has: priv.pending !== null && priv.pending.kind === "live" ? priv.pending.info : priv.shownKind === "live" ? priv.shownInfo : null
         }, root.now());
         if (!active) {
             checkTimer.stop();
@@ -426,7 +417,7 @@ Item {
     function startJob(seq, url, ifNoneMatch, known) {
         priv.job = {
             seq: seq,
-            message: { seq: seq, url: url, ifNoneMatch: ifNoneMatch, known: known, pack: Clouds.isPackedMap(url) },
+            message: { seq: seq, url: url, ifNoneMatch: ifNoneMatch, known: known },
             worker: workerComponent.createObject(root),
             sent: false,
             announced: false
@@ -497,7 +488,7 @@ Item {
     }
 
     function refreshState() {
-        priv.lastCheckMs = Clouds.sharedHub.lastSuccessMs(root.liveUrl);
+        priv.lastCheckMs = Clouds.sharedHub.lastCheckMs(priv.agentId);
     }
 
     // --- Readiness and life ---
@@ -542,7 +533,7 @@ Item {
     onWantedChanged: root.applyMode()
     onEffectiveModeChanged: root.applyMode()
     onActiveChanged: root.syncHub()
-    onLiveUrlChanged: { root.syncHub(); root.refreshState(); }
+    onLiveUrlChanged: root.syncHub()
     onBundledMapChanged: {
         if (!priv.started || root.effectiveMode === "off")
             return;

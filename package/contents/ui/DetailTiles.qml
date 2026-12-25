@@ -53,6 +53,8 @@ Item {
     readonly property bool loaded: priv.loaded
     // The folder could not be used: nothing is requested until inputChanged().
     readonly property bool failed: priv.failed
+    // Tiles released by commit() still have their textures: true until the frame that gives them up has been swapped.
+    readonly property bool releasing: priv.releaseStage > 0
     // Files requested and windows shown since the start.
     readonly property int filesRequested: priv.filesRequested
     readonly property int windowsShown: priv.windowsShown

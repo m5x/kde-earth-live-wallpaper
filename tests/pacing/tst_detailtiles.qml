@@ -18,7 +18,9 @@
 // - a folder whose path has "#", "?", "%", a space or a letter like "ž" (fixtures/detail-paths/) shows its window at
 //   the same cost, and an incomplete or a missing one there falls back like any other;
 // - two views hold their own windows;
-// - the update that enters another body, the Sun, the Earth & Moon view or an ISS view releases the tiles.
+// - the update that enters another body, the Sun, the Earth & Moon view or an ISS view releases the tiles;
+// - the station's model comes with the update that enters an ISS view, or, when that update releases tiles, with one more
+//   update after a frame synchronised after the release has been swapped.
 // The clock stands still. An orbit is moved by setting the clock, which moves the camera without a flight and
 // costs one update. The small views choose their window like a 4K screen (pixelWidth, pixelHeight). The
 // night sky, the clouds and the eclipses are off. Every window of counted updates and frames starts after
@@ -710,6 +712,37 @@ Item {
             waitWindow(r);
             compare(r.layer.filesRequested, 16);
             compare(r.view.detailWindow, Qt.vector4d(2, 2, 0, 1));
+        }
+
+        function test_issModelAfterTiles_data() {
+            const rows = [];
+            for (const view of ["issChase", "issAbove"])
+                for (const tiles of [true, false])
+                    rows.push({ tag: view + (tiles ? ", tiles shown" : ", no tiles"), view: view, tiles: tiles });
+            return rows;
+        }
+
+        function test_issModelAfterTiles(data) {
+            const props = { clockStart: Date.UTC(2026, 11, 23, 5, 8), issUrl: "http://127.0.0.1:9/iss-off",
+                issElementsOverride: Reference.ELEMENT_SETS.find(s => s.source === "celestrak-1.raw").elements };
+            const r = data.tiles ? createShown("grey", props) : create(props), events = [];
+            drainFrames();
+            r.scheduler.updateCountChanged.connect(() => note({ kind: "U", held: held(r).length, model: findChild(r.view, "issModel") !== null }));
+            log = events;
+            r.view.view = data.view;
+            tryVerify(() => findChild(r.view, "issModel") !== null && findChild(r.view, "issModel").shown, 30000, "the model is shown");
+            log = null;
+            const updates = events.filter(e => e.kind === "U"), order = events.map(e => e.kind + (e.model ? "(model)" : "")).join(" ");
+            console.log(data.tag + ": " + order);
+            verify(updates.every(e => e.held === 0), "the tiles are released by the first update");
+            compare(updates.findIndex(e => e.model), data.tiles ? 1 : 0, "the update that creates the model: " + order);
+            if (data.tiles) {
+                const between = events.slice(events.indexOf(updates[0]), events.indexOf(updates[1])), sync = between.findIndex(e => e.kind === "sync");
+                verify(sync > 0 && between.findIndex((e, i) => i > sync && e.kind === "swap") > 0, "a frame gives the tiles up first: " + order);
+            }
+            // The frame with the model's first pose asks for one more, because a layer has changed.
+            drainFrames();
+            verifyQuiet(r, "with the model shown");
         }
 
         function cleanupTestCase() {

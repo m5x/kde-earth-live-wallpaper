@@ -15,9 +15,9 @@
 // - paused: nothing for 2 s, and a view chosen meanwhile is shown by the resume's one update;
 // - what is drawn: the model in both views, the path only in issAbove, never a marker or a label;
 // - 60 changes between the ISS views and Earth views: the same pictures as at first;
-// - the clouds: only the 2048×1024 live map; a large one shown or loading on entering is released by
-//   the entering update, which creates no model yet, and comes back without a request; a packed 4096×2048 one stays
-//   until the 2048×1024 map replaces it;
+// - the clouds: the 8192×4096 live map; one shown or loading on entering stays, also between the two views and back in
+//   Close-up, with one request in all; from Whole Earth its map stays until the 8192×4096 one replaces it; never a moment
+//   without clouds, and the model always comes with the entering update, also the one of a resume;
 // - the orbit: the fallback orbit after a failure, after 2 s without an answer and with elements too old;
 //   the picture before it stays meanwhile, black at start-up; a late answer changes to the live orbit
 //   with one update; the wait starts again after a pause;
@@ -106,7 +106,8 @@ Item {
                     waitMs: r.scheduler.timerIntervalMs,
                     model: model !== null,
                     cloudsOn: r.clouds.cloudsOn,
-                    largeMap: r.clouds.largeMapHeld
+                    // The live map shown, 0 for none.
+                    cloudId: r.clouds.shownPicture !== null ? r.clouds.shownPicture.id : 0
                 });
             }
         }
@@ -629,117 +630,147 @@ Item {
             return r.view.liveCloudsShown && r.clouds.shownPicture.url.indexOf("/" + size + "/") > 0;
         }
 
-        function test_cloudsFromTheStart() {
-            const p = "iss-clouds-start", r = create(liveClouds(p, 1));
-            tryVerify(() => showsLive(r, "2048x1024"), 15000, "the live map");
+        // Counts the changes of cloudsOn from now on, none of which may be seen: { count, stop }.
+        function watchClouds(r) {
+            const w = { count: 0 }, onChange = () => { w.count += 1; };
+            r.clouds.cloudsOnChanged.connect(onChange);
+            w.stop = () => r.clouds.cloudsOnChanged.disconnect(onChange);
+            return w;
+        }
+
+        function issViews_data() {
+            return [{ tag: "issChase", view: "issChase", other: "issAbove" }, { tag: "issAbove", view: "issAbove", other: "issChase" }];
+        }
+
+        function test_cloudsFromTheStart_data() {
+            return issViews_data();
+        }
+
+        function test_cloudsFromTheStart(data) {
+            const p = "iss-clouds-start-" + data.view, r = create(Object.assign(liveClouds(p, 1), { view: data.view }));
+            tryVerify(() => showsLive(r, "8192x4096"), 15000, "the live map");
             settle(r);
             wait(300);
             const log = serverLog(p);
             compare(log.length, 1, "one request: " + JSON.stringify(log));
-            compare(log[0].path, "/" + p + "/images/2048x1024/clouds.jpg");
-            verify(!r.clouds.shownPicture.packed, "shown whole");
-            verify(!r.clouds.largeMapHeld);
+            compare(log[0].path, "/" + p + "/images/8192x4096/clouds.jpg");
+            verify(r.clouds.shownPicture.packed, "shown packed");
+            compare(r.clouds.front.implicitWidth, r.clouds.shownPicture.width, "at its own size");
         }
 
-        // Entering from Close-up with the 8192×4096 map shown.
-        function test_cloudsReleaseHeldMap() {
-            const p = "iss-clouds-held", r = create(Object.assign({ view: "closeUp" }, liveClouds(p, 2)));
-            // The shipped map, for the time without clouds.
-            r.view.bundledCloudMap = Qt.resolvedUrl("../../build/package/contents/textures/clouds.jpg");
+        function test_cloudsFromCloseUp_data() {
+            return issViews_data();
+        }
+
+        // From Close-up with its map shown into an ISS view, to the other one and back: always the same picture.
+        function test_cloudsFromCloseUp(data) {
+            const p = "iss-clouds-held-" + data.view, r = create(Object.assign({ view: "closeUp" }, liveClouds(p, 1)));
             tryVerify(() => showsLive(r, "8192x4096"), 15000, "the live map");
             settle(r);
-            verify(r.clouds.largeMapHeld);
-            const id = r.clouds.shownPicture.id;
-            let cloudsAt = NaN, bundledShown = false;
-            const watch = () => {
-                if (r.clouds.cloudsOn && isNaN(cloudsAt)) {
-                    cloudsAt = Date.now();
-                    bundledShown = !r.view.liveCloudsShown;
-                }
-            };
-            record(r);
-            r.clouds.cloudsOnChanged.connect(watch);
-            r.view.view = "issChase";
-            tryVerify(() => !isNaN(cloudsAt), 15000, "clouds again");
-            r.clouds.cloudsOnChanged.disconnect(watch);
-            verify(samples.length > 0 && samples[0].issView === "issChase");
-            console.log("iss clouds: " + (cloudsAt - samples[0].real) + " ms without clouds after entering from Close-up");
-            verify(samples.every(s => !s.largeMap), "the large map after the entering update");
-            verify(!samples[0].cloudsOn && !samples[0].model, "no clouds and no model in the update that releases the map");
-            verify(bundledShown, "the bundled map comes first");
-            verify(r.globe.visible, "the globe stays");
-            tryVerify(() => showsLive(r, "2048x1024"), 15000, "the live 2048×1024 map");
-            settle(r);
-            verify(samples[1].model, "the model comes with the next update");
-            compare(mapRequests(p), "8192x4096, 2048x1024", "one request");
-
-            // Close-up again, and an ISS view once more: the pictures held, without a request.
-            r.view.view = "closeUp";
-            tryVerify(() => showsLive(r, "8192x4096"), 15000, "the 8192×4096 map");
-            compare(r.clouds.shownPicture.id, id);
-            r.view.view = "issAbove";
-            settle(r);
-            tryVerify(() => showsLive(r, "2048x1024"), 15000, "the 2048×1024 map again");
-            verify(!r.clouds.largeMapHeld);
+            const id = r.clouds.shownPicture.id, front = r.clouds.front, watch = watchClouds(r);
+            for (const view of [data.view, data.other, "closeUp"]) {
+                record(r);
+                r.view.view = view;
+                tryVerify(() => samples.length > 0, 15000);
+                settle(r);
+                compare(samples[0].issView, view === "closeUp" ? "" : view);
+                verify(samples[0].model || view === "closeUp", view + ": the model with the first update");
+                compare(findChild(r.view, "issModel") !== null, view !== "closeUp", view + ": the model afterwards");
+                verify(samples.every(s => s.cloudsOn && s.cloudId === id), view + ": the same live map in every update");
+            }
+            watch.stop();
+            compare(watch.count, 0, "no moment without clouds");
+            compare(r.clouds.front, front, "nothing was loaded again");
             wait(300);
-            compare(mapRequests(p), "8192x4096, 2048x1024");
+            compare(mapRequests(p), "8192x4096", "one request");
         }
 
-        function test_cloudsDropLoadingMap_data() {
+        function test_cloudsFromWholeEarth_data() {
+            return issViews_data();
+        }
+
+        // From Whole Earth: its map stays until the larger one replaces it, and that one serves Whole Earth on the way back.
+        function test_cloudsFromWholeEarth(data) {
+            const p = "iss-clouds-far-" + data.view, r = create(Object.assign({ view: "wholeEarth" }, liveClouds(p, 2)));
+            tryVerify(() => showsLive(r, "4096x2048"), 15000, "the live map");
+            settle(r);
+            control(p, { holdMap: true });
+            const watch = watchClouds(r);
+            record(r);
+            r.view.view = data.view;
+            tryVerify(() => serverLog(p).length === 2, 15000, "the larger map is asked for");
+            settle(r);
+            verify(samples[0].issView === data.view && samples[0].model, "the model comes with the entering update");
+            verify(showsLive(r, "4096x2048"), "the map shown stays");
+            control(p, { holdMap: false });
+            tryVerify(() => showsLive(r, "8192x4096"), 15000, "the 8192×4096 map");
+            settle(r);
+            r.view.view = "wholeEarth";
+            tryVerify(() => r.clouds.shownPicture.decoded === r.clouds.shownPicture.width / 2, 15000, "the same picture at half its size");
+            verify(showsLive(r, "8192x4096"));
+            settle(r);
+            watch.stop();
+            compare(watch.count, 0, "no moment without clouds");
+            verify(samples.every(s => s.cloudsOn && s.cloudId !== 0), "a live map in every update");
+            compare(mapRequests(p), "4096x2048, 8192x4096", "one request more");
+        }
+
+        function test_cloudsLoadingOnEntering_data() {
             return [{ tag: "during its transfer", ready: false }, { tag: "ready to be shown", ready: true }];
         }
 
-        // Entering while the 8192×4096 map is on its way: it is never shown there, and its picture is kept.
-        function test_cloudsDropLoadingMap(data) {
+        // Entering while the 8192×4096 map is on its way: it is shown in the ISS view.
+        function test_cloudsLoadingOnEntering(data) {
             const p = "iss-clouds-loading" + (data.ready ? "-ready" : "");
-            control(p, { delayMs: 700 });
-            const r = create(Object.assign({ view: "closeUp" }, liveClouds(p, 2)));
-            tryVerify(() => mapRequests(p) !== "", 15000, "the map is asked for");
-            tryVerify(() => r.view.ready, 30000);
+            control(p, { holdMap: true });
+            const r = create(Object.assign({ view: "closeUp" }, liveClouds(p, 1)));
+            tryVerify(() => serverLog(p).length === 1, 15000, "the map is asked for");
+            settle(r);
             verify(!r.view.liveCloudsShown, "still loading");
-            sampled = r;
-            samples = [];
-            sampler.target = r.scheduler;
+            const watch = watchClouds(r), enter = () => { r.view.view = "issChase"; };
+            record(r);
             if (data.ready) {
-                const enter = () => {
-                    if (r.clouds.largeMapHeld)
-                        r.view.view = "issChase";
-                };
                 r.clouds.shownChanged.connect(enter);
+                control(p, { holdMap: false });
                 tryCompare(r.view, "view", "issChase", 15000);
                 r.clouds.shownChanged.disconnect(enter);
             } else {
-                r.view.view = "issChase";
+                enter();
+                settle(r);
+                control(p, { holdMap: false });
             }
-            tryVerify(() => showsLive(r, "2048x1024"), 15000, "the 2048×1024 map");
+            tryVerify(() => showsLive(r, "8192x4096"), 15000, "the 8192×4096 map");
             settle(r);
-            verify(samples.every(s => !s.largeMap && s.cloudsOn), "the large map is dropped by the entering update, the bundled one stays");
-            compare(samples[0].model, !data.ready, "the model waits only for a map that was held");
-            r.view.view = "closeUp";
-            tryVerify(() => showsLive(r, "8192x4096"), 15000, "the picture kept");
-            compare(mapRequests(p), "8192x4096, 2048x1024");
-        }
-
-        // Entering from Whole Earth, whose packed 4096×2048 map takes no more memory than the 2048×1024 one.
-        function test_cloudsKeepPackedMap() {
-            const p = "iss-clouds-packed", r = create(Object.assign({ view: "wholeEarth" }, liveClouds(p, 2)));
-            tryVerify(() => showsLive(r, "4096x2048"), 15000, "the live map");
-            settle(r);
-            verify(r.clouds.shownPicture.packed && !r.clouds.largeMapHeld);
-            let changes = 0;
-            const watch = () => { changes += 1; };
-            r.clouds.cloudsOnChanged.connect(watch);
-            record(r);
-            r.view.view = "issChase";
-            tryVerify(() => showsLive(r, "2048x1024"), 15000, "the 2048×1024 map");
-            settle(r);
-            r.clouds.cloudsOnChanged.disconnect(watch);
-            compare(changes, 0, "no moment without clouds");
+            watch.stop();
+            compare(watch.count, 0, "no moment without clouds");
             verify(samples[0].issView === "issChase" && samples[0].model, "the model comes with the entering update");
-            compare(mapRequests(p), "4096x2048, 2048x1024", "one request more");
+            compare(samples[0].cloudId !== 0, data.ready, "a map that is ready is shown by the entering update");
+            wait(300);
+            compare(mapRequests(p), "8192x4096", "one request");
         }
 
-        // Back to the Earth in an ISS view that waits for its orbit: the map of the ISS views is the only one asked for.
+        // The view chosen while paused: the resume's one update shows it with its clouds and the model.
+        function test_cloudsPaused() {
+            const p = "iss-clouds-paused", r = create(Object.assign({ view: "closeUp" }, liveClouds(p, 1)));
+            tryVerify(() => showsLive(r, "8192x4096"), 15000, "the live map");
+            settle(r);
+            const id = r.clouds.shownPicture.id;
+            r.view.pauseRequested = true;
+            record(r);
+            const watch = watchClouds(r);
+            r.view.view = "issAbove";
+            wait(500);
+            compare(samples.length, 0, "no update while paused");
+            r.view.pauseRequested = false;
+            compare(samples.length, 1, "the resume's update");
+            verify(samples[0].issView === "issAbove" && samples[0].model && samples[0].cloudId === id, "the view, the model and the clouds");
+            settle(r);
+            watch.stop();
+            compare(watch.count, 0);
+            compare(mapRequests(p), "8192x4096", "one request");
+        }
+
+        // Back to the Earth in an ISS view that waits for its orbit: the map of the close views is the only one asked for.
         function test_cloudsBackToTheEarthWaiting() {
             const p = "iss-clouds-back";
             control(p, { hang: true });
@@ -750,10 +781,10 @@ Item {
             r.view.body = "earth";
             tryVerify(() => mapRequests(p + "-map") !== "", 1800, "a map is asked for while the view waits");
             verify(r.timer.running && r.view.shownIssView === "", "the view waits");
-            compare(mapRequests(p + "-map"), "2048x1024");
-            tryVerify(() => showsLive(r, "2048x1024"), 15000, "the live map");
+            compare(mapRequests(p + "-map"), "8192x4096");
+            tryVerify(() => showsLive(r, "8192x4096"), 15000, "the live map");
             settle(r);
-            compare(mapRequests(p + "-map"), "2048x1024", "one request");
+            compare(mapRequests(p + "-map"), "8192x4096", "one request");
         }
 
         // --- The orbit --------------------------------------------------------------------------------------------------

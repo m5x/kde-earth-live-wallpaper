@@ -7,12 +7,11 @@
 // thread. See docs/clouds.md.
 //
 // Protocol, one request per worker at a time:
-//   { seq, url, ifNoneMatch, known, pack }
+//   { seq, url, ifNoneMatch, known }
 //                     GET url, with the header If-None-Match unless ifNoneMatch is "", and no other header of its own.
-//                     known: ETags whose bodies are not wanted. pack: whether to pack the map; a map that cannot be
-//                     packed is passed on whole. The reply is { seq, status, etag, outcome, width, height }: status is
-//                     the HTTP status (0 for a refused, failed or cut connection), etag the answer's ("" when absent),
-//                     and outcome
+//                     known: ETags whose bodies are not wanted. A map that cannot be packed is passed on whole. The
+//                     reply is { seq, status, etag, outcome, width, height }: status is the HTTP status (0 for a
+//                     refused, failed or cut connection), etag the answer's ("" when absent), and outcome
 //                       "unchanged"  a 304, or an answer with a known ETag, whose transfer is cut short
 //                       "packed"     a packed picture of width × height texels waits
 //                       "whole"      the file itself waits, a picture of width × height texels
@@ -27,7 +26,7 @@
 
 import { packCloudMap } from "./cloudpack.mjs";
 
-let current = null; // { seq, xhr, known, pack } of the request in flight
+let current = null; // { seq, xhr, known } of the request in flight
 let waiting = null; // { reply, text } of the picture not yet handed over
 
 // --- The picture's text -------------------------------------------------------------------------
@@ -123,18 +122,16 @@ function mapSize(b) {
 // --- The request ------------------------------------------------------------------------------------
 
 // The picture made from the file: { outcome, width, height, text }.
-function pictureOf(bytes, pack) {
-    if (pack) {
-        try {
-            const packed = packCloudMap(bytes);
-            if (packed.reason === undefined) {
-                const text = textOf(packed.bytes);
-                if (text !== "")
-                    return { outcome: "packed", width: packed.width, height: packed.height, text: text };
-            }
-        } catch (e) {
-            // A fault of the packer is a file it cannot pack.
+function pictureOf(bytes) {
+    try {
+        const packed = packCloudMap(bytes);
+        if (packed.reason === undefined) {
+            const text = textOf(packed.bytes);
+            if (text !== "")
+                return { outcome: "packed", width: packed.width, height: packed.height, text: text };
         }
+    } catch (e) {
+        // A fault of the packer is a file it cannot pack.
     }
     const size = mapSize(bytes), text = size !== null ? textOf(bytes) : "";
     return text !== "" ? { outcome: "whole", width: size.width, height: size.height, text: text }
@@ -162,7 +159,7 @@ function finish(request) {
         send(request.seq, status, etag, "failed");
         return;
     }
-    const picture = pictureOf(bytes, request.pack);
+    const picture = pictureOf(bytes);
     const reply = { seq: request.seq, status: status, etag: etag, outcome: picture.outcome, width: picture.width, height: picture.height };
     if (picture.text !== "")
         waiting = { reply: reply, text: picture.text };
@@ -171,7 +168,7 @@ function finish(request) {
 
 function start(msg) {
     const x = new XMLHttpRequest();
-    const request = { seq: msg.seq, xhr: x, known: msg.known, pack: msg.pack };
+    const request = { seq: msg.seq, xhr: x, known: msg.known };
     current = request;
     waiting = null;
     x.onreadystatechange = function () {

@@ -73,7 +73,7 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 - Live cloud maps reach the graphics card whole and packed: the rows within 67.5° of latitude, where the server's map has
   data, in three overlapping bands as the red, green and blue of one picture, with all mip levels. The shader mirrors and
   fades the rest as the server's map does. A file without the server's form is not packed but shown whole, decoded at
-  4096×2048 at most; so is the 2048×1024 map of the ISS views ([renderer.md](renderer.md#textures)).
+  4096×2048 at most ([renderer.md](renderer.md#textures)).
 - At the listed places the day map decides where the ocean mask has land, so the Sun's glint does not shine there: Antarctica
   with its ice shelves, the ice off North Greenland and on the Lena delta, the dry land of the Aral Sea, of Lake Chad's
   northern pool and of the Rann of Kutch, Hawaii and four other island groups, and 84 small islands
@@ -86,8 +86,10 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 - One conditional GET (`If-None-Match` with the ETag, never a HEAD), at most once per 3-hour window plus random jitter, sent
   from a `WorkerScript`, which also packs the map. A server that ignores the condition and sends the version already known changes nothing.
 - Failures back off from 1 to 60 minutes while the clouds shown stay, or the bundled clouds when there is no live map.
-- The server's JPEG is used: 8K above zoom 1 (Side View, Close-up, Horizon), 4K in all other views, 2K in the ISS views. The 8K map is
+- The server's JPEG is used: 8K above zoom 1 (Side View, Close-up, Horizon and the two ISS views), 4K in all other views. The 8K map is
   fetched only while a view needs it.
+- One file for all screens of a process: while a view needs the 8K map, only that one is fetched, and the views up to zoom 1 show the
+  same picture decoded at half its size. When the 8K map fails, they fetch their own. A paused view does not decide the file.
 - A version of a file that can be neither packed nor shown is downloaded once and not again.
 - The picture of a map is kept in main memory: a view that returns from another body, from Off or Built-in, or from another view shows it without a
   download.
@@ -380,9 +382,10 @@ The decisions of the ISS milestone. Upstream is Earth Now.
   and no setting of its own. The stars, the Moon and an eclipse's shadow move slower than the ground
   and add no term. "Maximum quality" changes nothing there.
 - **GPU memory:** the budgets of [Textures in v1](#textures-in-v1) do not change. The ISS views hold
-  the 2048×1024 cloud map: the packed 8192×4096 map, or a whole 4096×2048 one, held on entering is released at once, and the bundled map is
-  shown until the live 2048×1024 one arrives. The station's model is created only when no such map
-  is held. A packed 4096×2048 map takes about as much memory as the 2048×1024 one and stays until that has arrived.
+  the packed 8192×4096 cloud map, as every view above zoom 1 does, and no map is released on entering. With everything held ISS
+  Chase takes 139.7 MB and Above the ISS 125.8 MB, within the 155 MB of close views by 15.3 and 29.2 MB. The station's model is
+  created by the update that shows the view; when that update releases detail tiles, by the next one, after the frame that has
+  given them up, so that the tiles and the model are never held together.
 - **Without live elements:** the ISS views fly a fallback orbit, a constant in `iss.mjs` without drag,
   and the info line says "ISS: not the live position". It is used for nothing else: marker, path and
   pass text need live elements. It needs no refresh at a release.
@@ -403,12 +406,13 @@ The decisions of the 8K/Ultra detail milestone. Upstream is Earth Now.
   frame that uploads the new map to the next one, is not counted. With everything held it lies above the budget
   ([renderer.md](renderer.md#textures)):
 
-  | Swap | Side View (125 MB) | Close views (155 MB) | Close views with a detail window (155 MB) |
-  |---|---|---|---|
-  | 4K to 8K map | 128.1 MB, 3.1 MB above | 128.1 MB, within | 164.3 MB, 9.3 MB above |
-  | 8K to 8K map | 162.0 MB, 37.0 MB above | 162.0 MB, 7.0 MB above | 198.2 MB, 43.2 MB above |
+  | Swap | Side View (125 MB) | Close views (155 MB) | Close views with a detail window (155 MB) | ISS Chase (155 MB) | Above the ISS (155 MB) |
+  |---|---|---|---|---|---|
+  | 4K to 8K map | 128.1 MB, 3.1 MB above | 128.1 MB, within | 164.3 MB, 9.3 MB above | 151.3 MB, within | 137.3 MB, within |
+  | 8K to 8K map | 162.0 MB, 37.0 MB above | 162.0 MB, 7.0 MB above | 198.2 MB, 43.2 MB above | 185.2 MB, 30.2 MB above | 171.2 MB, 16.2 MB above |
 
-  Back in a view up to zoom 1 the swap from the 8K to the 4K map has the first row's 128.1 MB.
+  Back in a view up to zoom 1 the swap from the 8K map to the same at half its size has 127.9 MB, 2.9 MB above 125 MB, and one to a
+  newer 4K map the first row's 128.1 MB.
 - **Sources:** NASA's originals, pinned by SHA-256: for the day *Blue Marble: Next Generation*, October 2004, of
   21600×10800 pixels, for the night *Black Marble 2016* of 13500×6750 pixels, both resized in linear light.
 - **Night lights:** the threshold stays 0.12 to 0.45. The 8K map keeps small lights that a 4K map averages below it, so

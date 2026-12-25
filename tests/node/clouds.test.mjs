@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Checks of package/contents/ui/clouds.mjs: the cloud modes, which live map a view shows, and the hub's
-// fetch policy with fake views on a simulated clock: one conditional GET per 3-hour window at the window start
+// Checks of package/contents/ui/clouds.mjs: the cloud modes, which live map a view shows and how large it is decoded, and
+// the hub's fetch policy with fake views on a simulated clock: one conditional GET per 3-hour window at the window start
 // plus the offset, what each answer means, the picture held and when it is dropped, one request for several
-// views, the backoff sequence and recovery, pause, aborts and time-outs, fencing of stale reports, backwards
+// views, the 8192x4096 map alone for views of both sizes, the backoff sequence and recovery, pause, aborts and time-outs, fencing of stale reports, backwards
 // clock jumps, and the worst-case number of requests and bytes per day under adversarial servers with
 // frequent changes of the mode and the size. Expected values are derived here from the policy constants.
 import { test } from "node:test";
@@ -11,6 +11,9 @@ import assert from "node:assert/strict";
 import * as clouds from "../../package/contents/ui/clouds.mjs";
 import { VIEWS } from "../../package/contents/ui/camera.mjs";
 import { windowWanted } from "../../package/contents/ui/detail.mjs";
+import { ISS_VIEWS, issViewParams, stationShown } from "../../package/contents/ui/iss.mjs";
+import { initOrbit } from "../../package/contents/ui/sgp4.mjs";
+import { ELEMENT_SETS } from "./fixtures/iss-reference.mjs";
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -22,21 +25,26 @@ const OFFSET = 25 * MIN;
 const BASE = "http://127.0.0.1:1/test/images/";
 const URL4K = clouds.liveImageUrl(BASE, "4096x2048");
 const URL8K = clouds.liveImageUrl(BASE, "8192x4096");
-const URL2K = clouds.liveImageUrl(BASE, "2048x1024");
+// A map of another server, which has nothing to do with these two.
+const OTHER = clouds.liveImageUrl("http://127.0.0.1:1/other/images/", "8192x4096");
 const E1 = "\"e1\"", E2 = "\"e2\"", E3 = "\"e3\"";
 
 // --- Fake views ---------------------------------------------------------------------------
 
-// A fake view: records what the hub asks of it.
+// A fake view: records what the hub asks of it. sizes: the widths its pictures are decoded at.
 function makeAgent(hub, name) {
-    const agent = { name: name, id: 0, get: null, aborted: [], shown: [], requestTimer: null, deadline: NaN };
+    const agent = { name: name, id: 0, get: null, aborted: [], shown: [], sizes: [], has: null, requestTimer: null, deadline: NaN };
     agent.id = hub.register({
         startGet(seq, url, ifNoneMatch, known) {
             assert.equal(agent.get, null, name + " still runs a request");
             agent.get = { seq: seq, url: url, ifNoneMatch: ifNoneMatch, known: known };
         },
         abortGet(seq) { agent.aborted.push(seq); },
-        show(picture) { agent.shown.push(picture); },
+        show(picture, size) {
+            agent.shown.push(picture);
+            agent.sizes.push(size.width);
+            agent.has = { id: picture.id, url: picture.url, arrived: picture.arrived, decoded: size.width };
+        },
         armRequestTimer(seq, ms) { agent.requestTimer = { seq: seq, ms: ms }; },
         stopRequestTimer() { agent.requestTimer = null; },
         armCheckTimer(deadline) { agent.deadline = deadline; },
@@ -47,14 +55,14 @@ function makeAgent(hub, name) {
 
 function want(hub, agent, url, now, state) {
     const s = Object.assign({ live: true, paused: false }, state || {});
-    hub.update(agent.id, { url: url, live: s.live, active: s.live && !s.paused, offsetMs: OFFSET }, now);
+    hub.update(agent.id, { url: url, larger: url === URL4K ? URL8K : "", live: s.live, active: s.live && !s.paused, offsetMs: OFFSET }, now);
 }
 
 const pause = (hub, agent, url, now) => want(hub, agent, url, now, { paused: true });
 // The view shows no live clouds: Off, Built-in, or another body.
 function leave(hub, agent, url, now) {
     want(hub, agent, url, now, { live: false });
-    hub.update(agent.id, { has: 0 }, now);
+    hub.update(agent.id, { has: null }, now);
 }
 
 // The view's worker answers its request.
@@ -68,7 +76,8 @@ function answer(hub, agent, reply, now) {
 
 // A new map arrives: its announcement, then its text.
 function deliver(hub, agent, etag, text, now, outcome) {
-    answer(hub, agent, { outcome: outcome || "packed", etag: etag, width: 4096, height: 528 }, now);
+    const size = agent.get.url === URL8K ? { width: 8192, height: 1040 } : { width: 4096, height: 528 };
+    answer(hub, agent, Object.assign({ outcome: outcome || "packed", etag: etag }, outcome === "whole" ? { width: 8192, height: 4096 } : size), now);
     const seq = agent.get.seq;
     agent.get = null;
     hub.pictureDone(seq, text, now);
@@ -76,7 +85,12 @@ function deliver(hub, agent, etag, text, now, outcome) {
 
 const notModified = (hub, agent, now) => answer(hub, agent, { status: 304, outcome: "unchanged" }, now);
 const fail = (hub, agent, now) => answer(hub, agent, { status: 503, outcome: "failed" }, now);
+const aborted = (hub, agent, now) => answer(hub, agent, { status: 0, outcome: "aborted" }, now);
 const texts = agent => agent.shown.map(p => p.text);
+// The pictures shown with the widths they are decoded at.
+const pictures = agent => agent.shown.map((p, i) => p.text + " " + agent.sizes[i]);
+// The requests as "4K" or "8K" with their condition.
+const requests = hub => hub.requestLog.map(e => (e.url === URL8K ? "8K" : e.url === URL4K ? "4K" : e.url) + (e.ifNoneMatch !== "" ? " " + e.ifNoneMatch : ""));
 const conditions = hub => hub.requestLog.map(e => e.ifNoneMatch);
 
 // A hub with a view that holds version e1 of URL4K, brought by a check at T0 + MIN.
@@ -98,19 +112,36 @@ test("cloud modes: live by default, unknown values act as live", () => {
         assert.equal(clouds.effectiveCloudMode(m), "live");
 });
 
-test("which live map: 8K above zoom 1, 4K otherwise, 2K in the ISS views", () => {
+test("which live map: 8K above zoom 1, 4K otherwise", () => {
     assert.equal(clouds.CLOUD_FINE_ZOOM, 1);
     for (const zoom of [0.3, VIEWS.farOut.zoom, 0.95, 1])
-        assert.equal(clouds.liveResolution({ zoom: zoom, issView: false }), "4096x2048", "zoom " + zoom);
+        assert.equal(clouds.liveResolution({ zoom: zoom }), "4096x2048", "zoom " + zoom);
     for (const zoom of [1 + 1e-9, 1.25, 1.5, 2.2, 4.2])
-        assert.equal(clouds.liveResolution({ zoom: zoom, issView: false }), "8192x4096", "zoom " + zoom);
-    for (const zoom of [0.3, 1, 1.25, 2.59, 3.05])
-        assert.equal(clouds.liveResolution({ zoom: zoom, issView: true }), "2048x1024", "ISS view, zoom " + zoom);
-    const byView = Object.fromEntries(Object.keys(VIEWS).map(v => [v, clouds.liveResolution({ zoom: VIEWS[v].zoom, issView: false })]));
+        assert.equal(clouds.liveResolution({ zoom: zoom }), "8192x4096", "zoom " + zoom);
+    const byView = Object.fromEntries(Object.keys(VIEWS).map(v => [v, clouds.liveResolution({ zoom: VIEWS[v].zoom })]));
     for (const v of ["sideView", "sideViewMirrored", "closeUp", "horizon"])
         assert.equal(byView[v], "8192x4096", v);
     for (const v of ["wholeEarth", "farOut"])
         assert.equal(byView[v], "4096x2048", v);
+});
+
+test("both ISS views show the 8K map all day in landscape and portrait", () => {
+    const orbit = initOrbit(ELEMENT_SETS[0].elements), start = Date.UTC(2026, 11, 23);
+    for (const view of Object.keys(ISS_VIEWS))
+        for (const [w, h] of [[3840, 2160], [2160, 3840]])
+            for (let t = start; t < start + DAY; t += 10 * MIN)
+                assert.equal(clouds.liveResolution(issViewParams(view, stationShown(orbit, t), w, h)), "8192x4096", view + " " + w + "x" + h);
+});
+
+test("the decoded size: a packed 8K picture at half its size for a view that wants 4K, a whole map 4096 texels wide at most", () => {
+    const packed = { packed: true, width: 8192, height: 1040 };
+    assert.deepEqual(clouds.decodeSize(packed, false), { width: 8192, height: 1040 });
+    assert.deepEqual(clouds.decodeSize(packed, true), { width: 4096, height: 520 });
+    assert.deepEqual(clouds.decodeSize({ packed: true, width: 4096, height: 528 }, false), { width: 4096, height: 528 });
+    for (const half of [false, true]) {
+        assert.deepEqual(clouds.decodeSize({ packed: false, width: 8192, height: 4096 }, half), { width: 4096, height: 2048 });
+        assert.deepEqual(clouds.decodeSize({ packed: false, width: 2048, height: 1024 }, half), { width: 2048, height: 1024 });
+    }
 });
 
 test("the detail window keeps its own limit, zoom 1.5", () => {
@@ -121,11 +152,9 @@ test("the detail window keeps its own limit, zoom 1.5", () => {
     assert.equal(windowWanted(view(1.51)), true);
 });
 
-test("live map URLs, which are packed, and which take as much memory as a whole 4096x2048 map", () => {
+test("live map URLs, and the larger map that serves the views of the smaller one", () => {
     assert.equal(clouds.liveImageUrl(clouds.LIVE_BASE_URL, "4096x2048"), "https://clouds.matteason.co.uk/images/4096x2048/clouds.jpg");
-    assert.deepEqual([URL2K, URL4K, URL8K].map(clouds.isPackedMap), [false, true, true]);
-    assert.deepEqual([URL2K, URL4K, URL8K].map(u => clouds.isLargeMap(u, true)), [false, false, true]);
-    assert.deepEqual([URL2K, URL4K, URL8K].map(u => clouds.isLargeMap(u, false)), [false, true, true]);
+    assert.deepEqual(["", "4096x2048", "8192x4096"].map(clouds.largerResolution), ["", "8192x4096", ""]);
 });
 
 test("window math, backoff and the offset range", () => {
@@ -146,7 +175,7 @@ test("the offset is drawn once per URL from the hub's random source", () => {
     const hub = clouds.createHub({ random: () => { draws++; return 0.25; } });
     const a = makeAgent(hub, "a");
     for (const url of [URL4K, URL8K, URL4K])
-        hub.update(a.id, { url: url, live: true, active: true }, T0);
+        hub.update(a.id, { url: url, larger: url === URL4K ? URL8K : "", live: true, active: true }, T0);
     assert.equal(hub.urlState(URL4K).offsetMs, W / 4);
     assert.equal(draws, 2, "one draw per URL");
 });
@@ -348,13 +377,305 @@ test("two views, one GET, both shown; a third joins without a request", () => {
 test("two URLs due together: one request at a time", () => {
     const hub = clouds.createHub(), a = makeAgent(hub, "a"), b = makeAgent(hub, "b");
     want(hub, a, URL4K, T0);
-    want(hub, b, URL8K, T0);
+    want(hub, b, OTHER, T0);
     assert.equal(hub.requestLog.length, 1);
     assert.ok(isNaN(b.deadline), "waits for the request in flight");
     answer(hub, a, { outcome: "packed", etag: E1, width: 4096, height: 528 }, T0);
     assert.equal(hub.requestLog.length, 1, "the picture has not been handed over yet");
     hub.pictureDone(a.get.seq, "one", T0);
-    assert.equal(b.get.url, URL8K);
+    assert.equal(b.get.url, OTHER);
+});
+
+// --- One file for views of both sizes ----------------------------------------------------------------
+
+// A far view that shows the 8K picture "eight" at half its size, and a near view that brought it at T0 + MIN.
+function sharing() {
+    const hub = clouds.createHub(), near = makeAgent(hub, "near"), far = makeAgent(hub, "far");
+    want(hub, near, URL8K, T0 + MIN);
+    want(hub, far, URL4K, T0 + MIN);
+    deliver(hub, near, E1, "eight", T0 + MIN);
+    assert.deepEqual(pictures(near), ["eight 8192"]);
+    assert.deepEqual(pictures(far), ["eight 4096"]);
+    assert.deepEqual(requests(hub), ["8K"]);
+    return { hub, near, far };
+}
+
+test("far view first: the 4K transfer is aborted once, neither a check nor a failure, then one GET of the 8K map serves both", () => {
+    const hub = clouds.createHub(), far = makeAgent(hub, "far"), near = makeAgent(hub, "near");
+    want(hub, far, URL4K, T0);
+    const seq = far.get.seq;
+    want(hub, near, URL8K, T0 + 1000);
+    assert.deepEqual(far.aborted, [seq]);
+    assert.equal(far.requestTimer, null);
+    hub.evaluate(T0 + 1500);
+    assert.deepEqual(requests(hub), ["4K"], "nothing before the worker's answer");
+    aborted(hub, far, T0 + 2000);
+    assert.deepEqual(requests(hub), ["4K", "8K"]);
+    assert.equal(hub.urlState(URL4K).failures, 0);
+    assert.ok(isNaN(hub.urlState(URL4K).lastCheckWindow));
+    assert.ok(isNaN(far.deadline));
+    deliver(hub, near, E1, "eight", T0 + 3000);
+    assert.deepEqual(pictures(near), ["eight 8192"]);
+    assert.deepEqual(pictures(far), ["eight 4096"]);
+    assert.equal(hub.lastCheckMs(far.id), T0 + 3000);
+    hub.evaluate(T0 + W - 1);
+    assert.deepEqual(far.aborted, [seq]);
+    assert.equal(hub.requestLog.length, 2);
+});
+
+test("the 4K file had arrived when the near view came: it is kept, and the far view does not change within the window", () => {
+    for (const announced of [true, false]) {
+        const hub = clouds.createHub(), far = makeAgent(hub, "far"), near = makeAgent(hub, "near");
+        want(hub, far, URL4K, T0);
+        if (announced)
+            answer(hub, far, { outcome: "packed", etag: E1, width: 4096, height: 528 }, T0 + 500);
+        want(hub, near, URL8K, T0 + 1000);
+        assert.equal(far.aborted.length, announced ? 0 : 1);
+        if (announced)
+            hub.pictureDone(far.get.seq, "four", T0 + 2000);
+        else
+            deliver(hub, far, E1, "four", T0 + 2000);
+        far.get = null;
+        assert.equal(near.shown.length, 0, "the smaller picture does not serve the near view");
+        deliver(hub, near, E2, "eight", T0 + 3000);
+        assert.deepEqual(pictures(far), ["four 4096"]);
+        assert.deepEqual(pictures(near), ["eight 8192"]);
+        assert.equal(hub.lastCheckMs(far.id), T0 + 2000, "of the file whose picture it shows");
+        // The next window's version, of the only file asked for, reaches both.
+        hub.evaluate(T0 + W + OFFSET);
+        deliver(hub, near, E3, "eight again", T0 + W + OFFSET);
+        assert.deepEqual(pictures(far), ["four 4096", "eight again 4096"]);
+        assert.deepEqual(requests(hub), ["4K", "8K", "8K " + E2]);
+    }
+});
+
+test("near view first, then far views: one GET; the picture held serves them", () => {
+    const { hub } = sharing(), third = makeAgent(hub, "third");
+    want(hub, third, URL4K, T0 + 2 * MIN);
+    assert.deepEqual(pictures(third), ["eight 4096"]);
+    assert.equal(hub.requestLog.length, 1);
+});
+
+test("near and far across three windows: one GET of the 8K map each, none of the 4K map; a 304 changes nothing", () => {
+    const { hub, near, far } = sharing();
+    for (let w = 1; w <= 3; ++w) {
+        const due = T0 + w * W + OFFSET;
+        assert.equal(near.deadline, due);
+        assert.ok(isNaN(far.deadline));
+        hub.evaluate(due);
+        if (w === 2)
+            notModified(hub, near, due);
+        else
+            deliver(hub, near, "\"w" + w + "\"", "version " + w, due);
+        assert.equal(hub.lastCheckMs(far.id), due);
+    }
+    assert.deepEqual(requests(hub), ["8K", "8K " + E1, "8K \"w1\"", "8K \"w1\""]);
+    assert.deepEqual(pictures(far), ["eight 4096", "version 1 4096", "version 3 4096"]);
+    assert.deepEqual(pictures(near), ["eight 8192", "version 1 8192", "version 3 8192"]);
+});
+
+for (const [how, go] of [["pauses", (hub, near, t) => pause(hub, near, URL8K, t)], ["leaves live mode or the Earth", (hub, near, t) => leave(hub, near, URL8K, t)],
+    ["wants the 4K map too", (hub, near, t) => want(hub, near, URL4K, t)], ["is destroyed", (hub, near, t) => hub.unregister(near.id, t)]]) {
+    test("the near view " + how + ": no request in that window, then only the 4K map at its offset", () => {
+        const { hub, near, far } = sharing();
+        go(hub, near, T0 + HOUR);
+        assert.equal(far.deadline, T0 + W + OFFSET);
+        hub.evaluate(T0 + W + OFFSET - 1);
+        assert.equal(hub.requestLog.length, 1);
+        assert.deepEqual(pictures(far), ["eight 4096"]);
+        hub.evaluate(T0 + W + OFFSET);
+        assert.deepEqual(requests(hub), ["8K", "4K"]);
+        const owner = far.get !== null ? far : near;
+        deliver(hub, owner, E2, "four", T0 + W + OFFSET);
+        assert.deepEqual(pictures(far), ["eight 4096", "four 4096"], "it arrived in a later window");
+        hub.evaluate(T0 + 2 * W + OFFSET);
+        assert.deepEqual(requests(hub), ["8K", "4K", "4K " + E2]);
+    });
+}
+
+test("the near view leaves during the transfer: it ends and serves the far view, with no request of the 4K map", () => {
+    const hub = clouds.createHub(), near = makeAgent(hub, "near"), far = makeAgent(hub, "far");
+    want(hub, near, URL8K, T0);
+    want(hub, far, URL4K, T0);
+    leave(hub, near, URL8K, T0 + 1000);
+    assert.deepEqual(near.aborted, []);
+    deliver(hub, near, E1, "eight", T0 + 2000);
+    assert.deepEqual(pictures(far), ["eight 4096"]);
+    hub.evaluate(T0 + W - 1);
+    assert.deepEqual(requests(hub), ["8K"]);
+});
+
+test("one view between the sizes in a window: one GET of the 8K map, the picture full, half and full", () => {
+    const hub = clouds.createHub(), a = makeAgent(hub, "a");
+    want(hub, a, URL4K, T0);
+    want(hub, a, URL8K, T0 + 100);
+    aborted(hub, a, T0 + 200);
+    deliver(hub, a, E1, "eight", T0 + 300);
+    for (const [k, url] of [URL4K, URL8K, URL4K, URL8K].entries())
+        want(hub, a, url, T0 + (k + 1) * MIN);
+    assert.deepEqual(pictures(a), ["eight 8192", "eight 4096", "eight 8192", "eight 4096", "eight 8192"]);
+    assert.deepEqual(requests(hub), ["4K", "8K"]);
+    assert.equal(a.aborted.length, 1);
+});
+
+test("a map that is shown whole is decoded once for both sizes: a change of the size shows nothing anew", () => {
+    const hub = clouds.createHub(), a = makeAgent(hub, "a");
+    want(hub, a, URL8K, T0);
+    deliver(hub, a, E1, "eight", T0, "whole");
+    want(hub, a, URL4K, T0 + MIN);
+    want(hub, a, URL8K, T0 + 2 * MIN);
+    assert.deepEqual(pictures(a), ["eight 4096"]);
+});
+
+test("a picture shown changes its size also when its last check is long ago", () => {
+    const { hub, near } = sharing();
+    pause(hub, near, URL8K, T0 + 2 * MIN);
+    pause(hub, near, URL4K, T0 + 5 * W);
+    assert.deepEqual(pictures(near), ["eight 8192", "eight 4096"]);
+});
+
+for (const [how, breakIt] of [["fails", fail], ["is unusable", (hub, a, t) => answer(hub, a, { outcome: "unusable", etag: E3 }, t)]]) {
+    test("the 8K map " + how + ": the far view uses its own file without an abort, and shares again after a success", () => {
+        const { hub, near, far } = sharing(), t = T0 + W + OFFSET;
+        hub.evaluate(t);
+        breakIt(hub, near, t);
+        assert.deepEqual(requests(hub), ["8K", "8K " + E1, "4K"], "its own file is due at the offset too");
+        // The near view's next request comes due during the transfer.
+        hub.evaluate(t + 5 * MIN);
+        assert.deepEqual(far.aborted, []);
+        deliver(hub, far, E2, "four", t + 5 * MIN);
+        assert.deepEqual(pictures(far), ["eight 4096", "four 4096"]);
+        assert.deepEqual(pictures(near), ["eight 8192"]);
+        let now = t + 5 * MIN;
+        if (near.get === null) {
+            now = near.deadline;
+            hub.evaluate(now);
+        }
+        deliver(hub, near, "\"good\"", "good", now);
+        const count = hub.requestLog.length;
+        assert.equal(hub.requestLog[count - 1].url, URL8K);
+        const next = near.deadline;
+        assert.ok(isNaN(far.deadline));
+        hub.evaluate(next);
+        assert.equal(hub.requestLog.length, count + 1);
+        assert.equal(near.get.url, URL8K);
+        deliver(hub, near, "\"better\"", "better", next);
+        assert.equal(far.shown.at(-1).text, "better");
+    });
+}
+
+test("the 8K map fails from the start: the far view's own file at once, with its own backoff", () => {
+    const hub = clouds.createHub(), near = makeAgent(hub, "near"), far = makeAgent(hub, "far");
+    want(hub, near, URL8K, T0);
+    want(hub, far, URL4K, T0);
+    fail(hub, near, T0 + 1000);
+    assert.equal(far.get.url, URL4K);
+    fail(hub, far, T0 + 2000);
+    assert.equal(near.deadline, T0 + 1000 + MIN);
+    assert.equal(far.deadline, T0 + 2000 + MIN);
+    hub.evaluate(T0 + 1000 + MIN);
+    deliver(hub, near, E1, "eight", T0 + 1000 + MIN);
+    assert.deepEqual(pictures(far), ["eight 4096"]);
+    // That check counts for the 4K map, whose failures stay counted.
+    leave(hub, near, URL8K, T0 + 2 * MIN);
+    assert.equal(far.deadline, T0 + W + OFFSET);
+    hub.evaluate(T0 + W + OFFSET);
+    fail(hub, far, T0 + W + OFFSET);
+    assert.equal(hub.urlState(URL4K).failures, 2);
+});
+
+test("an 8K picture that does not decode: the far view asks for its own file", () => {
+    const { hub, near, far } = sharing();
+    hub.undecodable(near.shown[0].id, T0 + 2 * MIN);
+    assert.deepEqual(requests(hub), ["8K", "4K"]);
+    assert.equal(far.get.url, URL4K);
+});
+
+test("at most one 4K transfer gives way to each request of the 8K map", () => {
+    const hub = clouds.createHub(), far = makeAgent(hub, "far"), near = makeAgent(hub, "near");
+    want(hub, far, URL4K, T0);
+    want(hub, near, URL8K, T0 + 1000);
+    leave(hub, near, URL8K, T0 + 2000);
+    aborted(hub, far, T0 + 3000);
+    assert.deepEqual(requests(hub), ["4K", "4K"]);
+    want(hub, near, URL8K, T0 + 4000);
+    assert.equal(far.aborted.length, 1, "the second one runs to its end");
+    deliver(hub, far, E1, "four", T0 + 5000);
+    assert.deepEqual(requests(hub), ["4K", "4K", "8K"]);
+});
+
+test("a paused near view does not decide the file; after its resume both may be loaded", () => {
+    const hub = clouds.createHub(), near = makeAgent(hub, "near"), far = makeAgent(hub, "far");
+    pause(hub, near, URL8K, T0);
+    want(hub, far, URL4K, T0);
+    deliver(hub, far, E1, "four", T0);
+    want(hub, near, URL8K, T0 + MIN);
+    deliver(hub, near, E2, "eight", T0 + MIN);
+    assert.deepEqual(requests(hub), ["4K", "8K"]);
+    assert.deepEqual(pictures(far), ["four 4096"]);
+});
+
+test("a far view without a picture shows the one that arrived last, in a tie its own", () => {
+    const { hub, near, far } = sharing();
+    // Two windows: the 4K map arrives in the first, the 8K map in both.
+    leave(hub, near, URL8K, T0 + HOUR);
+    hub.evaluate(T0 + W + OFFSET);
+    deliver(hub, far, E2, "four", T0 + W + OFFSET);
+    const own = makeAgent(hub, "own");
+    want(hub, own, URL4K, T0 + W + OFFSET + 1);
+    assert.deepEqual(pictures(own), ["four 4096"]);
+    want(hub, near, URL8K, T0 + W + OFFSET + MIN);
+    deliver(hub, near, E3, "eight two", T0 + W + OFFSET + MIN);
+    const tie = makeAgent(hub, "tie");
+    want(hub, tie, URL4K, T0 + W + HOUR);
+    assert.deepEqual(pictures(tie), ["four 4096"]);
+    hub.evaluate(T0 + 2 * W + OFFSET);
+    deliver(hub, near, "\"three\"", "eight three", T0 + 2 * W + OFFSET);
+    const last = makeAgent(hub, "last");
+    want(hub, last, URL4K, T0 + 2 * W + HOUR);
+    assert.deepEqual(pictures(last), ["eight three 4096"]);
+});
+
+test("a picture is dropped only when no view is served from it", () => {
+    const { hub, near, far } = sharing();
+    leave(hub, near, URL8K, T0 + 2 * MIN);
+    // The far view's own file fails: it goes on showing the 8K picture.
+    for (let t = far.deadline; t < T0 + 4 * W; t = far.deadline) {
+        hub.evaluate(t);
+        fail(hub, far, t);
+    }
+    assert.equal(hub.urlState(URL8K).picture.text, "eight");
+    const t = far.deadline;
+    hub.evaluate(t);
+    deliver(hub, far, E2, "four", t);
+    hub.evaluate(t + 1);
+    assert.equal(hub.urlState(URL8K).picture, null, "nobody is served from it");
+    // And the 4K picture goes while the far view is served by the 8K map.
+    want(hub, near, URL8K, t + 2);
+    deliver(hub, near, E1, "eight", t + 2);
+    for (let k = 1; k <= 3; ++k) {
+        const due = near.deadline;
+        hub.evaluate(due);
+        deliver(hub, near, "\"n" + k + "\"", "eight " + k, due);
+    }
+    assert.equal(hub.urlState(URL4K).picture, null);
+    assert.equal(hub.urlState(URL4K).etag, "");
+});
+
+test("a clock moved back: the 8K map's later check does not count, its next version is shown", () => {
+    const hub = clouds.createHub(), near = makeAgent(hub, "near"), far = makeAgent(hub, "far");
+    want(hub, near, URL8K, T0 + 5 * W + MIN);
+    want(hub, far, URL4K, T0 + 5 * W + MIN);
+    deliver(hub, near, E1, "eight", T0 + 5 * W + MIN);
+    hub.evaluate(T0 + 3 * W + MIN);
+    assert.equal(near.deadline, T0 + 3 * W + OFFSET);
+    leave(hub, near, URL8K, T0 + 3 * W + 2 * MIN);
+    assert.equal(far.deadline, T0 + 3 * W + OFFSET);
+    want(hub, near, URL8K, T0 + 3 * W + 3 * MIN);
+    hub.evaluate(T0 + 3 * W + OFFSET);
+    deliver(hub, near, E2, "eight two", T0 + 3 * W + OFFSET);
+    assert.deepEqual(pictures(far), ["eight 4096", "eight two 4096"]);
+    assert.deepEqual(requests(hub), ["8K", "8K " + E1]);
 });
 
 // --- The picture held -------------------------------------------------------------------------------
@@ -368,7 +689,7 @@ test("back from Off, Built-in or another body, and from another size, within the
     deliver(hub, a, E2, "eight", T0 + HOUR + MIN);
     want(hub, a, URL4K, T0 + HOUR + 2 * MIN);
     want(hub, a, URL8K, T0 + HOUR + 3 * MIN);
-    assert.deepEqual(texts(a), ["one", "one", "eight", "one", "eight"]);
+    assert.deepEqual(pictures(a), ["one 4096", "one 4096", "eight 8192", "eight 4096", "eight 8192"]);
     assert.equal(hub.requestLog.length, 2);
     // A view that still shows the picture is not told again.
     want(hub, a, URL8K, T0 + HOUR + 4 * MIN, { live: false });
@@ -445,19 +766,15 @@ test("views without live clouds and paused ones: no request, no deadline", () =>
     assert.ok(isNaN(a.deadline) && isNaN(b.deadline));
 });
 
-test("a view that wants another size during a transfer: the transfer ends, its picture is held, then the other is asked for", () => {
+test("a view that wants the smaller map during the transfer of the larger one: the transfer ends and serves it", () => {
     const hub = clouds.createHub(), a = makeAgent(hub, "a");
     want(hub, a, URL8K, T0);
     want(hub, a, URL4K, T0 + 1000);
     assert.deepEqual(a.aborted, []);
-    assert.equal(hub.requestLog.length, 1);
     deliver(hub, a, E1, "eight", T0 + 2000);
-    assert.equal(a.shown.length, 0, "not shown by a view that wants the other");
-    assert.equal(hub.requestLog[1].url, URL4K);
-    deliver(hub, a, E2, "four", T0 + 3000);
     want(hub, a, URL8K, T0 + 4000);
-    assert.deepEqual(texts(a), ["four", "eight"]);
-    assert.equal(hub.requestLog.length, 2);
+    assert.deepEqual(pictures(a), ["eight 4096", "eight 8192"]);
+    assert.deepEqual(requests(hub), ["8K"]);
 });
 
 for (const [how, go] of [["pausing", pause], ["leaving", leave]]) {
@@ -505,14 +822,14 @@ test("the view that runs the transfer pauses or leaves while another is active: 
     for (const go of [pause, leave]) {
         const hub = clouds.createHub(), a = makeAgent(hub, "a"), b = makeAgent(hub, "b");
         want(hub, a, URL4K, T0);
-        want(hub, b, URL8K, T0);
+        want(hub, b, OTHER, T0);
         const seq = a.get.seq;
         go(hub, a, URL4K, T0 + 1000);
         assert.deepEqual(a.aborted, []);
         assert.equal(a.requestTimer, null);
         assert.equal(b.requestTimer.seq, seq);
         deliver(hub, a, E1, "one", T0 + 2000);
-        assert.equal(b.get.url, URL8K);
+        assert.equal(b.get.url, OTHER);
         assert.equal(b.requestTimer.seq, b.get.seq);
     }
 });
@@ -578,22 +895,23 @@ function attemptsPerWindow() {
 // A 24-hour interval touches at most ceil(DAY / W) + 1 windows.
 const WINDOWS_PER_DAY = Math.ceil(DAY / W) + 1;
 // Sizes of one saved set of the server's maps, bytes (docs/clouds.md).
-const SIZES = { [URL2K]: 413826, [URL4K]: 1451108, [URL8K]: 5002651 };
+const SIZES = { [URL4K]: 1451108, [URL8K]: 5002651 };
 
 // Simulates one process for 24 hours. server(url, attempt in its window, t) gives { status, etag, usable, cut };
 // honest: the server answers 304 to a matching condition. views: how many views; plan(view, t) gives what the view
-// wants at t, { url, live }, asked every minute; a view that leaves waits until nothing is in flight, because
-// an aborted transfer is asked for again. Requests are answered after latencyMs. Returns per URL the requests and
-// downloads (complete bodies sent), those of unusable files, and the bytes.
+// wants at t, { url, live }, asked every minute, also while a request is in flight; a view that leaves waits until
+// nothing is, because a transfer aborted when no view is active is asked for again. Requests are answered after
+// latencyMs, an abort at once. Returns per URL the requests and downloads (complete bodies sent) without those aborted in
+// favour of the 8K map, these aborts, the downloads of unusable files, and the bytes.
 function simulateDay(server, startOffset, latencyMs, plan, views, honest) {
     const hub = clouds.createHub({ random: () => 0.37 }), start = T0 + startOffset;
     const agents = [];
     for (let i = 0; i < views; ++i)
         agents.push(makeAgent(hub, "view " + i));
     const seen = {}, out = {};
-    for (const url of [URL2K, URL4K, URL8K])
-        out[url] = { requests: 0, downloads: 0, unusable: 0, most: 0 };
-    let now = start, minute = start;
+    for (const url of [URL4K, URL8K])
+        out[url] = { requests: 0, downloads: 0, unusable: 0, most: 0, aborts: 0 };
+    let now = start, minute = start, asked = NaN, askedSeq = 0, gaveWay = false;
     const apply = () => {
         agents.forEach((a, i) => {
             const p = plan(i, now - start);
@@ -603,14 +921,39 @@ function simulateDay(server, startOffset, latencyMs, plan, views, honest) {
                 return;
             a.url = p.url;
             a.live = p.live;
-            hub.update(a.id, { url: p.url, live: p.live, active: p.live, has: p.live ? a.has || 0 : 0 }, now);
+            if (!p.live)
+                a.has = null;
+            hub.update(a.id, { url: p.url, larger: p.url === URL4K ? URL8K : "", live: p.live, active: p.live, has: a.has }, now);
         });
     };
     apply();
     while (now < start + DAY) {
         const a = agents.find(x => x.get !== null);
-        if (a) {
-            now += latencyMs;
+        if (a && a.get.seq !== askedSeq) {
+            askedSeq = a.get.seq;
+            asked = now;
+            if (a.get.url === URL8K)
+                gaveWay = false;
+        }
+        if (a && a.aborted.at(-1) === a.get.seq) {
+            assert.equal(a.get.url, URL4K, "only the 4K map gives way");
+            assert.ok(!gaveWay, "one abort per request of the 8K map");
+            gaveWay = true;
+            out[URL4K].aborts++;
+            aborted(hub, a, now);
+            continue;
+        }
+        const check = Math.min(...agents.map(x => isNaN(x.deadline) ? Infinity : x.deadline));
+        const done = a ? asked + latencyMs : Infinity;
+        if (Math.min(check, done) > minute + MIN) {
+            minute += MIN;
+            now = Math.max(now, minute);
+            apply();
+        } else if (check < done) {
+            now = Math.max(now, check);
+            hub.evaluate(now);
+        } else {
+            now = done;
             const { url, ifNoneMatch, known } = a.get, key = url + clouds.windowIndex(now), o = out[url];
             seen[key] = (seen[key] || 0) + 1;
             o.requests++;
@@ -634,19 +977,9 @@ function simulateDay(server, startOffset, latencyMs, plan, views, honest) {
                     answer(hub, a, { outcome: "unusable", etag: r.etag }, now);
                 }
             }
-            continue;
-        }
-        const check = Math.min(...agents.map(x => isNaN(x.deadline) ? Infinity : x.deadline));
-        if (check <= minute + MIN) {
-            now = Math.max(now, check);
-            hub.evaluate(now);
-        } else {
-            minute += MIN;
-            now = Math.max(now, minute);
-            apply();
         }
     }
-    out.bytes = [URL2K, URL4K, URL8K].reduce((sum, url) => sum + out[url].downloads * SIZES[url], 0);
+    out.bytes = [URL4K, URL8K].reduce((sum, url) => sum + out[url].downloads * SIZES[url], 0);
     return out;
 }
 
@@ -668,16 +1001,20 @@ for (let k = 1; k <= 8; ++k) {
 const PLANS = {
     "one view, 4K": { views: 1, plan: () => ({ url: URL4K, live: true }) },
     "one view, 8K": { views: 1, plan: () => ({ url: URL8K, live: true }) },
-    "one view, 2K": { views: 1, plan: () => ({ url: URL2K, live: true }) },
-    "two views, 4K and 8K": { views: 2, plan: i => ({ url: i ? URL8K : URL4K, live: true }) },
-    "another size every 7 minutes": { views: 1, plan: (i, t) => ({ url: [URL4K, URL8K, URL2K][Math.floor(t / (7 * MIN)) % 3], live: true }) },
+    "two views, 8K and 4K": { views: 2, plan: i => ({ url: i ? URL4K : URL8K, live: true }) },
+    "another size every 7 minutes": { views: 1, plan: (i, t) => ({ url: [URL4K, URL8K][Math.floor(t / (7 * MIN)) % 2], live: true }) },
+    "another size every minute": { views: 1, plan: (i, t) => ({ url: [URL4K, URL8K][Math.floor(t / MIN) % 2], live: true }) },
+    "a 4K view, and another one that changes its size every minute": {
+        views: 2,
+        plan: (i, t) => ({ url: i && Math.floor(t / MIN) % 2 ? URL8K : URL4K, live: true })
+    },
     "Off and back every 5 minutes, another size every 13": {
         views: 1,
         plan: (i, t) => ({ url: [URL4K, URL8K][Math.floor(t / (13 * MIN)) % 2], live: Math.floor(t / (5 * MIN)) % 2 === 0 })
     },
     "two views changing all the time": {
         views: 2,
-        plan: (i, t) => ({ url: [URL4K, URL8K, URL2K][Math.floor(t / ((3 + i) * MIN)) % 3], live: Math.floor(t / ((4 + 7 * i) * MIN)) % 3 !== 0 })
+        plan: (i, t) => ({ url: [URL4K, URL8K][Math.floor(t / ((3 + i) * MIN)) % 2], live: Math.floor(t / ((4 + 7 * i) * MIN)) % 3 !== 0 })
     }
 };
 
@@ -688,14 +1025,14 @@ test("worst case per day and process: requests and downloads stay within the bou
     assert.equal(requests, 72);
     const largest = {};
     for (const [planName, p] of Object.entries(PLANS)) {
-        const worst = { requests: 0, downloads: 0, unusable: 0, bytes: 0 };
+        const worst = { requests: 0, downloads: 0, unusable: 0, aborts: 0, bytes: 0 };
         for (const [name, server] of Object.entries(SERVERS)) {
             for (const honest of [true, false]) {
                 for (const startOffset of [0, 37 * MIN, W - MIN]) {
-                    for (const latency of [200, 20 * 1000]) {
+                    for (const latency of [200, 20 * 1000, 90 * 1000]) {
                         const r = simulateDay(server, startOffset, latency, p.plan, p.views, honest);
                         const label = planName + ", " + name + ", start +" + startOffset / MIN + " min, latency " + latency + " ms";
-                        for (const url of [URL2K, URL4K, URL8K]) {
+                        for (const url of [URL4K, URL8K]) {
                             const o = r[url];
                             assert.ok(o.most <= perWindow, label + ": " + o.most + " requests in a window for " + url);
                             assert.ok(o.requests <= requests, label + ": " + o.requests + " requests for " + url);
@@ -706,7 +1043,10 @@ test("worst case per day and process: requests and downloads stay within the bou
                             worst.requests = Math.max(worst.requests, o.requests);
                             worst.downloads = Math.max(worst.downloads, o.downloads);
                             worst.unusable = Math.max(worst.unusable, o.unusable);
+                            worst.aborts = Math.max(worst.aborts, o.aborts);
                         }
+                        if (planName === "two views, 8K and 4K" && (name === "a new map every window" || name === "a new map every time"))
+                            assert.equal(r[URL4K].requests + r[URL4K].aborts, 0, label + ": requests of the 4K map");
                         worst.bytes = Math.max(worst.bytes, r.bytes);
                     }
                 }
@@ -714,15 +1054,15 @@ test("worst case per day and process: requests and downloads stay within the bou
         }
         largest[planName] = worst;
         const typical = simulateDay(SERVERS["a new map every window"], 37 * MIN, 200, p.plan, p.views, true);
-        const sum = key => [URL2K, URL4K, URL8K].reduce((n, url) => n + typical[url][key], 0);
+        const sum = key => [URL4K, URL8K].reduce((n, url) => n + typical[url][key], 0);
         console.log(planName + ": a new map every window: " + sum("requests") + " requests, " + sum("downloads") + " downloads, " + typical.bytes
             + " bytes; largest simulated per URL " + JSON.stringify(worst));
     }
-    for (const url of [URL2K, URL4K, URL8K])
+    for (const url of [URL4K, URL8K])
         console.log("bound for " + url.split("/").at(-2) + ": " + requests + " requests, " + requests * SIZES[url] + " bytes a day; "
             + WINDOWS_PER_DAY * SIZES[url] + " bytes of unusable files");
     // Changing the mode and the size adds nothing to what a view that stays makes of each URL.
     for (const key of ["requests", "downloads", "unusable"])
-        for (const name of ["another size every 7 minutes", "Off and back every 5 minutes, another size every 13"])
+        for (const name of ["another size every 7 minutes", "another size every minute", "Off and back every 5 minutes, another size every 13"])
             assert.ok(largest[name][key] <= largest["one view, 4K"][key], name + ": " + key + " " + largest[name][key]);
 });

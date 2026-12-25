@@ -586,26 +586,26 @@ default lengths are 600 s, ten periods of the frame counter.
 | 14f | ISS Chase, portrait screen | as 14e (`iss = true`) with `screens = "portrait"` | `tools/measure.sh iss-chase-portrait 600 > iss-chase-portrait.md` | 1085 updates a minute (1060 to 1102) and about 22 frames for new poses: about 1107 on the portrait screen |
 | 14g | Above the ISS, both screens | as 14e (`iss = true`) with `view = "issAbove"`, `screens = "both"` | `tools/measure.sh iss-above 600 > iss-above.md` | 427 / 427 updates a minute (422 to 431) and about 13 frames for new poses: about 440 / 440 |
 | 14h | The reference for memory and power: Whole Earth in `orbit`, ISS off, with everything else that is held | the script with `iss = false`, `motion = "orbit"`, `nightSky = true`, `skyLabels = true`, `clouds = "live"`; then restart plasmashell (no request to CelesTrak: the station is off) and wait 20 minutes, one full orbit and the live map | `tools/measure.sh iss-memory-reference 900 > iss-memory-reference.md` (one orbit) | 280.48 by day and near 1800 over the dark side; 972.53 / 972.71 over an orbit that is dark for 45.6 % of its way (8f), more in winter and less in summer. GPU memory: below |
-| 14i | ISS Chase on both screens, otherwise as 14h | in the same plasmashell, at least 2 hours after the last request to CelesTrak, the script as in 14h with `view = "issChase"`, `iss = true` (one request, because the restart of 14h has dropped the orbit); wait a minute | `tools/measure.sh iss-memory 900 > iss-memory.md` | about 660 / 1107, as 14e and 14f. GPU memory: below. The GPU busy and power rows against 14h price the view; no figure for the power is known |
+| 14i | ISS Chase on both screens, otherwise as 14h | in the same plasmashell, at least 2 hours after the last request to CelesTrak, the script as in 14h with `view = "issChase"`, `iss = true` (one request, because the restart of 14h has dropped the orbit); wait a minute, and until the larger cloud map has arrived and is shown (the clouds get finer; it is requested at once) | `tools/measure.sh iss-memory 900 > iss-memory.md` | about 660 / 1107, as 14e and 14f. GPU memory: below. The GPU busy and power rows against 14h price the view; no figure for the power is known |
 
 **GPU memory in 14h and 14i.** [renderer.md](renderer.md#textures) counts per screen, in MB of 10⁶ bytes;
 `tools/measure.sh` prints MiB of 2²⁰ bytes, for the process and so for both screens together:
 
 | Per screen | 14h, MB | 14i, MB | Held when |
 |---|---|---|---|
-| The Earth's three maps, the live cloud map (packed 4096×2048, in ISS Chase 2048×1024), the Earth's placeholder texture | 73.12 | 72.77 | always; until the live map is there the built-in one, 72.77 in both |
+| The Earth's three maps, the live cloud map (packed 4096×2048, in ISS Chase packed 8192×4096), the Earth's placeholder texture | 73.12 | 107.02 | always; until the live map is there the built-in one, 72.77 in 14h, and in 14i the 4096×2048 one of 14h, 73.12 |
 | Star table, star meshes and constellations, at most | 2.00 | 2.00 | always |
 | Milky Way map | 4.19 | 4.19 | once the camera has been over the dark side since the start of plasmashell, which the wait before 14h ensures |
 | The night sky's Moon with its placeholder texture | 2.86 | 2.86 | once the Moon has been in the picture; it can come in only during 14i |
 | The station's model | – | 23.23 | in ISS Chase (9.26 in Above the ISS) |
-| **Together** | **82.17** (78.4 MiB) | **105.05** (100.2 MiB) | |
+| **Together** | **82.17** (78.4 MiB) | **139.30** (132.9 MiB) | |
 
-So 14i − 14h is 22.88 MB, 21.8 MiB per screen and 43.6 MiB for the process with both screens, and 2.73 MiB per screen
+So 14i − 14h is 57.13 MB, 54.5 MiB per screen and 109.0 MiB for the process with both screens, and 2.73 MiB per screen
 more when the Moon has come into the picture only during 14i. The rows themselves are larger than the
 table: the driver counts the window's own buffers and Plasma's items too. renderer.md's largest total for ISS Chase,
-105.5 MB, also counts what this set-up does not hold: an aurora grid (0.31 MB) and the placeholder textures of the Sun and of another
+139.7 MB, also counts what this set-up does not hold: an aurora grid (0.31 MB) and the placeholder textures of the Sun and of another
 body (0.13 MB). When a new live cloud map replaces the last one, every three hours, both are held for one redraw interval,
-11.53 MB per screen more in 14h and 11.18 MB in 14i; `tools/measure.sh` reads the memory once, at the end of the run, and practically never meets it.
+11.53 MB per screen more in 14h and 45.44 MB in 14i; `tools/measure.sh` reads the memory once, at the end of the run, and practically never meets it.
 
 The lock screen's own entries, for [hardware-checklist.md section 31](hardware-checklist.md#31-iss-the-lock-screen)
 (see [Configure the lock screen](#configure-the-lock-screen)); the second run has `View=issChase`:

@@ -47,6 +47,20 @@ export function isPackedCloudMap(width, height) {
     return width >= 2 * MIN_HEIGHT && width % 128 === 0 && height === cloudBands(width).rows;
 }
 
+/**
+ * Where a decoded picture of this size holds the rows of a cloud map: { rows, step, first } as cloudBands() gives them
+ * for a packed picture at its own size, their halves for one decoded at half its width and height, whose bands share
+ * 12 rows; null for a whole map.
+ */
+export function pictureBands(width, height) {
+    if (isPackedCloudMap(width, height))
+        return cloudBands(width);
+    if (!isPackedCloudMap(2 * width, 2 * height))
+        return null;
+    const full = cloudBands(2 * width);
+    return { rows: full.rows / 2, step: full.step / 2, first: full.first / 2 };
+}
+
 // --- Refusals ------------------------------------------------------------------------------
 
 const NOT_JPEG = "not a JPEG file";

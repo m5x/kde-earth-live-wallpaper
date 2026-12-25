@@ -72,8 +72,9 @@
 // Each scheduler update first latches the body, then commits the elements, then chooses the orbit the
 // view flies (iss.mjs viewOrbit, onAboutToUpdate): the live one, or, after a failed request, with elements
 // too old, or after 2 s without any, the fallback orbit (issLive tells which). Until then the scheduler
-// waits and the picture before stays. The clouds are the 2048x1024 live map there: a live map that takes the memory of
-// a whole 4096x2048 one is released with the update that enters, and the model is created only once none is held
+// waits and the picture before stays. The clouds follow the rule of all views, by the camera's zoom, and nothing of
+// them is released on entering. The update that shows the view creates the model, unless detail tiles released by it or
+// shortly before still have their textures: then the model comes with one more update, after the frame that gives them up
 // (docs/camera.md "The ISS views").
 // With the info line (minuteTicks) and iss on, each update of the Earth asks isspasses.mjs passWatch for the
 // station's next visible pass over the place (issPass), which searches only when something relevant changed.
@@ -491,14 +492,10 @@ Item {
         // lunarEclipse, auroras, view, iss and issPath inputs only here, so a change while paused draws
         // nothing until the next update.
         onFrameRequested: {
-            // The ISS view first. The live map wanted follows it and the camera the view is at or flies to in one
-            // step, so that a change of the view asks for no other map; then an ISS view releases a large map. An
-            // update that finds one held still creates no model; the next one does, once the map is released.
-            const largeMapHeld = cloudLayer.largeMapHeld;
+            // The ISS view and the live map wanted, which follows the camera the view is at or flies to, so that a
+            // change of the view asks only for the map it ends on.
             priv.shownIssView = scheduler.shownIssView;
-            priv.cloudResolution = Clouds.liveResolution({ zoom: scheduler.targetCamera.zoom, issView: priv.shownIssView !== "" });
-            if (priv.shownIssView !== "")
-                cloudLayer.releaseLargeMap();
+            priv.cloudResolution = Clouds.liveResolution({ zoom: scheduler.targetCamera.zoom });
             // The clouds before everything that asks whether the globe is shown: a new map ready is committed, one of a
             // mode left is released, only here.
             priv.committingClouds = true;
@@ -514,11 +511,12 @@ Item {
             priv.issPathActive = root.issPath;
             priv.issShownOrbit = priv.body !== "earth" || !root.texturesReady || priv.shownIssView === "issChase" ? null
                 : priv.shownIssView !== "" ? priv.issViewOrbit : root.iss ? priv.issLiveOrbit : null;
-            priv.issModelActive = priv.shownIssView !== "" && !largeMapHeld;
             priv.bandAnimationActive = root.bandAnimation;
             root.updateIssPass(scheduler.timeMs);
             root.updateViewMoon();
             root.updateDetail();
+            // The station's model with the first update of an ISS view, but never beside detail tiles just released.
+            priv.issModelActive = priv.shownIssView !== "" && !detailLayer.releasing;
             earthEffect.update();
             if (issLayerLoader.item) {
                 const station = issLayerLoader.item as IssLayer;
@@ -697,9 +695,10 @@ Item {
             return;
         priv.body = scheduler.effectiveBody;
         // An ISS view that waits for its orbit ends this update before the live map wanted is latched
-        // (onFrameRequested); the one of the body before must not be asked for meanwhile.
+        // (onFrameRequested); the one of the body before must not be asked for meanwhile. The view's camera is not known
+        // yet, but it is close in every orbit.
         if (scheduler.issView !== "")
-            priv.cloudResolution = Clouds.liveResolution({ zoom: NaN, issView: true });
+            priv.cloudResolution = Clouds.liveResolution({ zoom: Infinity });
         if (priv.switchPending)
             return;
         cloudLayer.holdReady();
@@ -946,6 +945,8 @@ Item {
         objectName: "detailTiles"
 
         onShownChanged: scheduler.boost(0)
+        // The station's model waits for the textures of released tiles (onFrameRequested).
+        onReleasingChanged: if (!detailLayer.releasing && priv.shownIssView !== "" && !priv.issModelActive) scheduler.boost(0)
     }
 
     ShaderEffect {
@@ -979,13 +980,13 @@ Item {
         property vector3d sunDir: root.vector3(root.frame.sunDir)
         property Image cloudMap: cloudLayer.front
         // The size of the whole cloud map, and where the texture holds its rows (shaders/earth.frag, cloudPack): a
-        // packed map, told by its size, holds the rows within 67.5° in three bands (cloudpack.mjs), any other all rows.
-        readonly property size cloudPicture: Qt.size(Math.max(cloudLayer.front.sourceSize.width, 1),
-            Math.max(cloudLayer.front.sourceSize.height, 1))
-        readonly property bool cloudPacked: CloudPack.isPackedCloudMap(cloudPicture.width, cloudPicture.height)
-        property vector2d cloudTexSize: Qt.vector2d(cloudPicture.width, cloudPacked ? cloudPicture.width / 2 : cloudPicture.height)
-        readonly property var cloudBands: CloudPack.cloudBands(cloudPicture.width)
-        property vector4d cloudPack: cloudPacked ? Qt.vector4d(cloudBands.first, cloudBands.rows, cloudBands.step, 1)
+        // packed map, told by the size of the decoded picture, holds the rows within 67.5° in three bands (cloudpack.mjs
+        // pictureBands()), any other all rows.
+        readonly property size cloudPicture: Qt.size(Math.max(cloudLayer.front.implicitWidth, 1),
+            Math.max(cloudLayer.front.implicitHeight, 1))
+        readonly property var cloudBands: CloudPack.pictureBands(cloudPicture.width, cloudPicture.height)
+        property vector2d cloudTexSize: Qt.vector2d(cloudPicture.width, cloudBands !== null ? cloudPicture.width / 2 : cloudPicture.height)
+        property vector4d cloudPack: cloudBands !== null ? Qt.vector4d(cloudBands.first, cloudBands.rows, cloudBands.step, 1)
             : Qt.vector4d(0, cloudPicture.height, cloudPicture.height, 0)
         property real cloudsOn: cloudLayer.cloudsOn ? 1 : 0
         property vector3d moonPos: root.vector3(root.eclipseUniforms.moonPos)

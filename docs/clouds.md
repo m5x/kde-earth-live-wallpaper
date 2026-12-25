@@ -44,7 +44,8 @@ Read-only state for the user interface:
 - `liveCloudsShown`: true while the clouds on screen are a live map (false while the bundled map stands in). It changes with the
   picture, not with the mode;
 - `liveCloudsLastCheckMs`: the scheduler time (ms since the Unix epoch) of the last successful check
-  of the view's live map, NaN before the first.
+  of the file whose picture the view shows or loads, or, while it has none, of the file asked for on its behalf; NaN before the
+  first.
 
 ## Live map
 
@@ -56,24 +57,22 @@ Read-only state for the user interface:
 
   | Views | Map | Shown as |
   |---|---|---|
-  | zoom above 1 (`CLOUD_FINE_ZOOM`): Side View, Close-up, Horizon | `8192x4096` | packed, 8192×1040 texels |
-  | zoom up to 1: Whole Earth, Far Out, and the Earth & Moon view, whatever the stored fine-tuning says | `4096x2048` | packed, 4096×528 texels |
-  | [the ISS views](#the-iss-views) | `2048x1024` | whole |
+  | zoom above 1 (`CLOUD_FINE_ZOOM`): Side View, Close-up, Horizon and [the ISS views](#the-iss-views) | `8192x4096` | packed, 8192×1040 texels |
+  | zoom up to 1: Whole Earth, Far Out, and the Earth & Moon view, whatever the stored fine-tuning says | `4096x2048`, or `8192x4096` when that file is held or another view needs it ([Sharing between views](#sharing-between-views)) | packed, 4096×528 texels, or the larger file's picture at half its size, 4096×520 |
 
   The zoom is that of the camera the view is at or flies to, and it is read together with the view, once per scheduler update. So a
   change of the view asks only for the map it ends on. Before the first update no map is wanted.
-- **Size:** one saved set of the three files has 413826, 1451108 and 5002651 bytes (`2048x1024`, `4096x2048`,
-  `8192x4096`). The sizes change with the clouds; the figures below use these.
+- **Size:** one saved pair of files has 1451108 (`4096x2048`) and 5002651 bytes (`8192x4096`). The sizes change with the clouds; the figures below use these.
 - **Versions:** the server sends a strong quoted `ETag` that differs per resolution and
   `cache-control: public, max-age=7200, must-revalidate`, and it answered one conditional GET, sent by hand outside the gate,
   with `304`. Whether it does so in the running wallpaper is to be confirmed by hand on real hardware; with a server that answers
   `200` instead, [the transfer is cut short](#a-request).
 
-**The picture.** The worker packs the `4096x2048` and the `8192x4096` map; the shader reads the packed picture like the whole
+**The picture.** The worker packs the map; the shader reads the packed picture like the whole
 one ([renderer.md](renderer.md#filtering)). A file that the packer refuses is shown whole from the same bytes when it is a complete JPEG:
 a readable header up to the scan with the tables the scan needs, a picture twice as wide as high and at most 8192 texels wide, the
-end-of-image marker at the end of the file. Such a map is decoded at 4096×2048 texels when it is wider (`sourceSize`), which takes less
-GPU memory than the packed `8192x4096` one. Everything else is **unusable**: a truncated file, another format or shape, or a file whose
+end-of-image marker at the end of the file. Such a map is decoded at 4096×2048 texels when it is wider (`sourceSize`), in every view,
+which takes less GPU memory than the packed `8192x4096` one. Everything else is **unusable**: a truncated file, another format or shape, or a file whose
 base64 text is longer than the 16777215 characters that a worker's message can carry (12582894 bytes). The worker rejects it, because an `Image`
 that cannot decode a `data:` URL logs the whole URL. A picture that passes and still ends in `Image.Error` is treated as unusable too.
 
@@ -97,14 +96,17 @@ after it appears.
 
 ### When a map is checked
 
-For each live map URL that at least one active view wants (a view is active when it is in `live`
-mode and not paused; a view showing another body than the Earth counts as `off`,
+For each live map URL that is to be requested for at least one active view ([Sharing between views](#sharing-between-views); a view
+is active when it is in `live` mode and not paused; a view showing another body than the Earth counts as `off`,
 [renderer.md](renderer.md#other-bodies)), the next request is due:
 
 1. after `n > 0` consecutive failures: at the failure time plus min(60, 2^(n−1)) minutes;
-2. otherwise, when no picture of this URL is held and no check of it was completed in the current window: at once
+2. otherwise, when no picture that can be shown for this URL is held and no check of it was completed in the current window: at once
    (start-up, a size wanted for the first time, a resume into an unchecked window);
 3. otherwise: at the offset into the window after the last checked one.
+
+While its picture is held, a successful check of the `8192x4096` file counts as one of the `4096x2048` file too, also after a failure
+of the latter, whose count stays.
 
 A coarse timer that fires early only re-arms.
 
@@ -117,7 +119,7 @@ without it when there is none. What the answer means:
 |---|---|---|---|
 | `304`, or `200` with the `ETag` of the version held | unchanged | yes, a success | nothing changes, no update |
 | `200` without an `ETag` whose picture equals the one held | unchanged | yes, a success | the same |
-| `200` with a new version that can be shown | a new picture | yes, a success | by every view that wants the URL, one update each |
+| `200` with a new version that can be shown | a new picture | yes, a success | by every view that is served from the URL, one update each |
 | `200` with a new version that is unusable; its `ETag` is remembered | unusable | yes, without a success time | what was shown stays |
 | `304`, or `200` with the `ETag` of a version known to be unusable | still unusable | yes, without a success time | the same |
 | Any other status, a refused connection, one cut in the middle (status 0, or a body shorter than its `Content-Length`), no end within 120 s (`GET_TIMEOUT_MS`), `304` to a request without a condition | failure | no; rule 1 schedules the retry after 1, 2, 4, 8, 16, 32, 60, 60 … minutes | what was shown stays, the bundled map when there was no live one |
@@ -134,12 +136,12 @@ A checked window resets the failure count. `liveCloudsLastCheckMs` is the time o
 
 ### The picture held
 
-The hub holds one picture per URL as the text of a `data:` URL, in main memory only. A live view that wants the URL shows it at once and without a
+The hub holds one picture per URL as the text of a `data:` URL, in main memory only. A live view that can be served from the URL shows it at once and without a
 request when the URL's last check lies in the current window or the one before: after Off, Built-in or another body, after another
 size, or when a second view is created. The bundled map does not come between. An older picture is shown only once a check has
 confirmed or replaced it.
 
-At any evaluation the hub drops a picture that no live view wants (a paused view still wants its own) and whose last check lies before the previous
+At any evaluation the hub drops a picture that no live view is served from or would be (a paused view counts here) and whose last check lies before the previous
 window, with its `ETag`. When the last cloud layer that ever showed live clouds is destroyed, all pictures go, and the windows of their
 URLs count as unchecked, so that a view created later asks again, like a restart.
 
@@ -151,7 +153,8 @@ A packed `8192x4096` map takes about 5.7 million characters. Main memory and tim
 - One view, the owner, runs it in a `WorkerScript` of its own, which ends with the request. The limit timer runs in an active view: when
   that one pauses or leaves, another takes it over with the full limit.
 - **A transfer runs to its end while any view of the engine is active,** whatever map that view wants by then. A view left during the
-  download therefore finds its picture on the way back.
+  download therefore finds its picture on the way back. The exception is a `4096x2048` file in whose place the larger one is to be
+  requested ([Sharing between views](#sharing-between-views)).
 - When the last active view pauses, leaves live mode or shows another body, the transfer is aborted. That is neither a check
   nor a failure. The worker answers every abort; if the file had arrived by then, its picture is finished and held, and a paused
   view shows it with the resume. Until the answer nothing else is asked for.
@@ -173,9 +176,24 @@ A packed `8192x4096` map takes about 5.7 million characters. Main memory and tim
   engine). All views of the engine share one check per URL and window, one download, one packing and one picture held. The
   tests with several views in the gate run in one engine; whether plasmashell runs the wallpapers of all screens in one engine is to be
   confirmed on real hardware. Separate engines would each make their own requests.
-- **Decoding:** the views' `Image`s have the same source, so Qt Quick's pixmap cache decodes the picture once per process.
-- **Two sizes** in one engine, for example Whole Earth on one screen and Close-up on the other, are two URLs with a request and a
-  download each.
+- **Decoding:** the views' `Image`s have the same source, so Qt Quick's pixmap cache decodes the picture once per process and size.
+- **One file for all screens:** while at least one active view wants the `8192x4096` file, it is the only one requested. A view up to
+  zoom 1, on another screen for example, makes no request; it shows the same picture decoded at half its width and height
+  ([renderer.md](renderer.md#textures)). A map that cannot be packed is decoded at 4096×2048 texels for both, so both share one
+  decoded picture. A smaller picture never serves a view above zoom 1.
+- **The larger picture held** also serves a view up to zoom 1 when no view needs the larger file: back from Close-up to Whole Earth
+  the same picture is shown at half its size, with no request. The smaller file is due again at its offset in the window after the
+  later one of the two files' checks.
+- **Which of two pictures** a view up to zoom 1 shows: with none shown, the one that arrived in the later window, its own file's when
+  both arrived in the same one. A view that shows a live picture changes only to one that arrived in a later window, so a close view
+  entered on another screen costs it no redraw.
+- **A smaller file on its way** when the larger one becomes wanted and due, because the second screen started a moment later, is
+  aborted: neither a check nor a failure. If it had arrived, its picture is finished and held. The larger file is requested
+  after the worker's answer. At most one transfer gives way to each request of the larger file.
+- **When the larger file fails** or brings an unusable version, the views up to zoom 1 request their own file, with its own due times
+  and backoff, and no transfer gives way. A success of the larger file brings the sharing back.
+- **Paused views do not decide the file.** While the close view is paused, a Whole Earth on another screen requests the smaller one. After
+  the resume both files may be loaded in one window.
 - The lock screen runs its own process (kscreenlocker_greet), with its own hub. Its greeter
   installs a network access manager that refuses non-local requests (kscreenlocker
   `greeter/noaccessnetworkaccessmanagerfactory.cpp`), so live clouds fail there and its views show
@@ -191,9 +209,10 @@ arrives. A new map thus costs one update and one frame ([pacing.md](pacing.md#bo
 The shader always samples a ready image, and the Earth is shown only once a cloud map is committed, by the same update, at
 start-up and again after each return from another body, whose switch cleared the cloud map
 ([renderer.md](renderer.md#other-bodies), "The switch"); so, in the modes `live` and `bundled`, no
-frame draws the Earth without clouds. The exceptions are a change from `off` to another mode while
-the Earth is shown and [entering an ISS view](#the-iss-views) from a close view: the globe stays shown, and its
-clouds appear once their map is loaded. An unchanged version, a failure, a timer firing or a
+frame draws the Earth without clouds. The exception is a change from `off` to another mode while
+the Earth is shown: the globe stays shown, and its
+clouds appear once their map is loaded. The picture shown wanted at its other size, full or half, is loaded and committed like a
+new map, with one update. An unchanged version, a failure, a timer firing or a
 change of the size without a new map causes no redraw.
 
 **Two steps.** The picture's text is copied on the GUI thread twice: when the worker's message arrives and when it becomes an `Image`'s source. The
@@ -203,22 +222,16 @@ the event loop; a pause lets a waiting step run. No timer is involved.
 
 ### The ISS views
 
-The two [ISS views](camera.md#the-iss-views) are close views (zoom about 3.05 and 2.59) that show the
-`2048x1024` map whole, because the station's model takes GPU memory that a large map would need
-([renderer.md](renderer.md#textures)). Large are the packed `8192x4096` map and any map of that URL or of `4096x2048` that is
-shown whole (`isLargeMap()`).
+The two [ISS views](camera.md#the-iss-views) follow the ordinary rule: their cameras' zoom is about 3.05 (ISS Chase) and 2.59 (Above
+the ISS), so they show the `8192x4096` map. With Built-in clouds, without a network and until the first live map they
+show the bundled one.
 
-- **Entering with a large map** shown or loading (`largeMapHeld`), the update that shows the view releases
-  it (`releaseLargeMap()`): a load is dropped, a map shown is cleared at once and the bundled map takes its place, or the
-  `2048x1024` picture when it is held. The globe stays, but
-  has no clouds until that map is loaded, 33 ms on the 16-CPU development host under load
-  (`tests/pacing/tst_iss.qml`, the shipped map). The station's model is created by the next update.
-- **The live `2048x1024` map** follows by the rules above: a request at once when no picture of it is held and this window had none.
-- **Entering with the packed `4096x2048` map,** which takes as much memory as the `2048x1024` one, or with the bundled map: it
-  stays until the `2048x1024` map replaces it, without a moment without clouds.
-- **Back in another view** its map is the picture held, without a request.
-- **Back from another body into an ISS view** that still waits for the station's orbit, only the `2048x1024` map is wanted
-  meanwhile.
+- **Entering, leaving and changing between them** releases no map and drops no transfer or load, so the Earth always has its clouds.
+  From Close-up, Horizon or Side View the same picture stays, with no request. From Whole Earth the map shown stays until the
+  `8192x4096` one replaces it.
+- **The station's model** does not wait for the clouds ([renderer.md](renderer.md#the-space-stations-model)); together they stay within the
+  memory budget ([renderer.md](renderer.md#textures)).
+- **Back from another body into an ISS view** that still waits for the station's orbit, the `8192x4096` map is wanted at once.
 
 ### Clock rules
 
@@ -248,24 +261,27 @@ Per process, per live map URL, over any 24 hours:
   not, gets at most 9, and unusable files are transferred at most 9 times.
 - **Changes of the mode and of the view** add nothing to these bounds, because the pictures are held.
 - **Aborts:** each pause, change of the mode or change of the body that interrupts a transfer while no other view is active adds one repeated
-  request (an aborted attempt is not counted as a check).
+  request (an aborted attempt is not counted as a check). A `4096x2048` transfer that gives way to the larger file adds one request, at most
+  one per request of that file.
 - **Qt's own repetitions** are not counted: over HTTP/1.1 its network code can send a request again when the server closes the connection
   early. Observed with the loopback server that cuts a transfer.
 
 | URL | Bytes, bound for one day | A new map every window, 8 a day | Unusable files, bound for one day |
 |---|---|---|---|
-| `2048x1024` | 29795472 (29.8 MB) | 3310608 (3.3 MB) | 3724434 (3.7 MB) |
 | `4096x2048` | 104479776 (104.5 MB) | 11608864 (11.6 MB) | 13059972 (13.1 MB) |
 | `8192x4096` | 360190872 (360.2 MB) | 40021208 (40.0 MB) | 45023859 (45.0 MB) |
 
-Views of `4096x2048` and `8192x4096` in one process download 51630072 bytes (51.6 MB) a day. Nine windows are touched when a start-up
+A near and a far view in one process download the `8192x4096` file alone, 40021208 bytes (40.0 MB) a day. One view that changes between
+near and far every few minutes downloads 41.5 to 45.8 MB a day in the simulation, because in some windows the smaller file comes
+due first. Nine windows are touched when a start-up
 request falls into the first one. A request carries well under a kilobyte.
 
 `tests/node/clouds.test.mjs` simulates 24 hours against adversarial servers: always failing, every transfer cut off, failing or cutting off k times and then
 succeeding in every window for k = 1 … 8, a new map every window and every time, always the same unusable map and a new one every time; each once
 honouring the condition and once ignoring it, at several start times and latencies, for single views, two views of different sizes, and views that change
-their size and mode every few minutes. It checks the counts per URL against this bound, which it derives from the policy constants. The largest
-simulated totals for one URL were 57 requests and 57 transfers; for a process with two views 384584760 bytes.
+their size and mode every few minutes or every minute. It checks the counts per URL against this bound, which it derives from the policy
+constants, at most one abort per request of the larger file, and no request of the smaller one beside a view that stays near while the server
+works. The largest simulated totals for one URL were 57 requests and 57 transfers; for a process with two views 361410504 bytes.
 
 ## Tests
 
@@ -274,10 +290,11 @@ simulated totals for one URL were 57 requests and 57 transfers; for a process wi
 - `tools/clouds-test.sh` (gate step (i)) runs `tests/clouds/tst_liveclouds.qml` against a loopback
   HTTP server (`tests/clouds/server.mjs`, bound to 127.0.0.1); see
   [development.md](development.md#live-cloud-tests). No test contacts the real server.
-- `tests/pacing/tst_iss.qml` (gate step (h)) checks the ISS views against the same server: only
-  `2048x1024` is requested from a start in such a view; an `8192x4096` map shown or loading is gone after the
-  entering update, the bundled and then the live `2048x1024` map follow after one request; a packed `4096x2048` map stays until then; back in
-  Close-up the `8192x4096` picture is shown without a request.
+- `tests/pacing/tst_iss.qml` (gate step (h)) checks the ISS views against the same server: one request, for `8192x4096`, from a start in
+  such a view; from Close-up the same picture in every update, also between the two views and back, with no request; from Whole Earth its map
+  until the larger one is shown; a map on its way when the view is entered is shown there; nothing while paused; and never a moment without
+  clouds.
+- `tests/render/tst_clouds.qml` (gate step (e)) compares the packed map at half its size with the whole one at half its size.
 
 Test-only `EarthView` inputs, left at their defaults by the wallpaper:
 

@@ -4,6 +4,7 @@
 // - a map packed by cloudpack.mjs is drawn as the whole map it was made from: in every band, at the band borders,
 //   at 67.5°, at the poles, across ±180° and in the built-in views, for the clouds, their shadow and their cover
 //   over the city lights and the glint;
+// - the same for a packed map decoded at half its size against the whole map at half its size;
 // - towards the poles a packed map fades to grey 232 as docs/renderer.md states;
 // - a uniform map gives the same picture enlarged and not enlarged;
 // - where the map is enlarged, the clouds follow the cubic B-spline, also across ±180° and at 67.5°, so no texel shows
@@ -83,11 +84,19 @@ Item {
         }
 
         // Grabs of one camera with each of the named cloud maps, by name, with the camera and the frame.
-        function pictures(size, props, names) {
+        // half: with the JPEG maps decoded at half their size, as a view up to zoom 1 shows the 8192x4096 map.
+        function pictures(size, props, names, half) {
             const view = create(size, props), r = { width: size.width, height: size.height, params: view.cameraParams };
             for (const name of names) {
                 view.bundledCloudMap = fixture(name);
                 r[name] = grab(view);
+                if (half && name.endsWith(".jpg")) {
+                    const front = findChild(view, "cloudLayer").front, w = front.implicitWidth / 2, h = front.implicitHeight / 2;
+                    front.sourceSize = Qt.size(w, h);
+                    tryVerify(() => front.status === Image.Ready && front.implicitWidth === w, 60000, "decoded at half its size");
+                    compare(front.implicitHeight, h);
+                    r[name] = grab(view);
+                }
             }
             view.destroy();
             return r;
@@ -257,7 +266,9 @@ Item {
         // --- Packed and whole ------------------------------------------------------------------------
 
         // most: the largest difference measured, which only the fade and the limb may show. The server's map
-        // fades each texel, the shader each sample; at the limb a pixel spans many rows.
+        // fades each texel, the shader each sample; at the limb a pixel spans many rows. half: the same for maps decoded at
+        // half their size, where it is another one: their bands share 12 rows instead of 24, enough for the filter up to
+        // level 2, and the views of a small globe use coarser levels.
         function test_packedEqualsWhole_data() {
             const rows = [];
             const cases = [
@@ -271,36 +282,45 @@ Item {
                 { name: "north pole", props: { view: "wholeEarth", zoom: 5, lat: 89, lon: 10 }, most: 4 },
                 { name: "south pole", props: { view: "wholeEarth", zoom: 5, lat: -89, lon: 10 }, most: 4 },
                 { name: "dateline", props: { view: "wholeEarth", zoom: 5, lat: 10, lon: 179.5 }, most: 0 },
-                { name: "Whole Earth", props: { view: "wholeEarth", lat: 30, lon: 14 }, most: 7 },
-                { name: "Far Out", props: { view: "farOut", lat: 30, lon: 14 }, most: 8 },
+                { name: "Whole Earth", props: { view: "wholeEarth", lat: 30, lon: 14 }, most: 7, half: 16 },
+                { name: "Far Out", props: { view: "farOut", lat: 30, lon: 14 }, most: 8, half: 25 },
                 { name: "Close-up", props: { view: "closeUp", lat: 50, lon: 14 }, most: 3 },
                 { name: "Horizon", props: { view: "horizon", lat: 50, lon: 14 }, most: 3 }
             ];
             for (const c of cases)
                 for (const map of ["waves", "blocks"])
                     for (const size of sizes)
-                        rows.push({ tag: c.name + ", " + map + ", " + size.name, props: c.props, most: c.most, map: map, size: size });
+                        rows.push({ tag: c.name + ", " + map + ", " + size.name, props: c.props, most: c.most, half: c.half, map: map, size: size });
             return rows;
         }
 
-        function comparePacked(data, props) {
-            const whole = "clouds-" + data.map + ".jpg", packed = "clouds-" + data.map + "-packed.jpg";
-            const r = pictures(data.size, props, [whole, packed, "clouds-none.png"]);
+        // half: with the maps of twice the size, both decoded at half of it.
+        function comparePacked(data, props, half) {
+            const name = "clouds-" + data.map + (half ? "-double" : ""), whole = name + ".jpg", packed = name + "-packed.jpg";
+            const r = pictures(data.size, props, [whole, packed, "clouds-none.png"], half);
             verify(!r[whole].equals(r["clouds-none.png"]), "the map shows");
             const d = difference(r[whole], r[packed]);
             let inData = 0;
             for (const p of d.at) {
                 const P = pointAt(r, p.x, p.y, shellRadius);
-                if (P !== null && P.facing > 0.35 && Math.abs(P.y) < Math.sin(65 * deg) && footprint(r, P, shellRadius).lod <= 3)
+                if (P !== null && P.facing > 0.35 && Math.abs(P.y) < Math.sin(65 * deg) && footprint(r, P, shellRadius).lod <= (half ? 2 : 3))
                     inData++;
             }
             console.log(data.tag + ": largest difference " + d.max + " in " + d.at.length + " pixels, " + inData + " of them on the rows with data");
             compare(inData, 0, "pixels that differ within the rows with data");
-            verify(d.max <= data.most, "the largest difference is " + d.max);
+            verify(d.max <= (half && data.half !== undefined ? data.half : data.most), "the largest difference is " + d.max);
         }
 
         function test_packedEqualsWhole(data) {
             comparePacked(data, Object.assign({ clockStart: noonAt(data.props.lon, lightDay(data.props.lat)) }, data.props));
+        }
+
+        function test_packedEqualsWholeAtHalfSize_data() {
+            return test_packedEqualsWhole_data();
+        }
+
+        function test_packedEqualsWholeAtHalfSize(data) {
+            comparePacked(data, Object.assign({ clockStart: noonAt(data.props.lon, lightDay(data.props.lat)) }, data.props), true);
         }
 
         // The same with the shadow on a grey day map, the lights of a grey night map and the glint of an ocean all over,

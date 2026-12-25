@@ -1032,11 +1032,14 @@ constellations' line table reaching `Image.Ready` (once per `SkyLabels` item;
 staleness or its release ([aurora-data.md](aurora-data.md#swap-and-redraw)), and each new set of the
 ISS's elements and their release (committed by that update, `IssOrbit.commit()`,
 [iss-data.md](iss-data.md#commit-and-redraw)), each `iss` and `issPath` change, and in the [ISS
-views](#the-iss-views) the table of the station's model reaching `Image.Ready` (once per `IssModel` item), a
+views](#the-iss-views) the table of the station's model reaching `Image.Ready` (once per `IssModel` item), the end of the
+release of a detail window on entering one (this update creates the model,
+[renderer.md](renderer.md#the-space-stations-model)), a
 failed orbit request while no elements are held, and the end of the wait for an orbit, each `detailTiles` and
 `detailTileBase` change, a [detail window](#the-detail-window) whose tiles are all loaded, and a detail tile or folder that
 cannot be used while tiles are still drawn. Measured on llvmpipe with the live server's saved maps, a new `4096x2048` and a new `8192x4096` cloud
-map cost one update and one frame each, in a 384×216 and in a 3840×2160 window. A live-cloud check that
+map cost one update and one frame each, in a 384×216 and in a 3840×2160 window, and for each of two views that show the larger
+file at its two sizes. The picture shown at its other size, full or half, costs one update too. A live-cloud check that
 finds no new map, a failure, a cloud timer firing or a Milky Way map ending in `Image.Error` causes no
 redraw; nor does an aurora check answered 304, an aurora failure while no grid is shown or one that
 keeps the grid shown, or an aurora timer firing; nor does an ISS orbit answer with the same or an older
@@ -1427,7 +1430,9 @@ with the update's frame, and the second, requested at least 50 ms after the paus
   both sides, and a speed changed on a running orbit; each folder that cannot be used, with its warnings, other windows and
   the changes that try again; complete, incomplete and missing folders at paths with characters that mean something in a URL
   (`#`, `?`, `%`), a space and letters outside ASCII; a damaged tile in the next window; a folder deleted while its
-  window is shown; two views; and Mars, the Sun, Earth & Moon and the ISS views entered and left. Every counted or zero-frame window starts after
+  window is shown; two views; and Mars, the Sun, Earth & Moon and the ISS views entered and left. With a window shown the update that
+  enters an ISS view creates no station's model, and exactly one more does, after a frame synchronised after the release has been
+  swapped; without one the first update does. Every counted or zero-frame window starts after
   `drainFrames`. A pause may draw one frame itself.
 - `tests/node/pacing.iss.test.mjs`: [the ISS marker's term](#the-iss-markers-term). The marker's speed
   against the difference of two places projected with the camera's own basis, in `fixed`, `orbit` and

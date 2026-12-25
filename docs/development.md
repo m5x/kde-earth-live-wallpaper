@@ -271,7 +271,8 @@ are not compared with references, and only the PNGs directly in `build/render/` 
 The cloud maps of `tests/render/tst_clouds.qml` come from `node tests/render/clouds-fixtures.mjs <directory>`, which builds them
 with `tests/node/cloud-map-fixtures.mjs` in the live server's form at 1024×512 and packs them with the assembled `cloudpack.mjs`:
 `clouds-waves.jpg`, `clouds-blocks.jpg` (hard-edged squares) and `clouds-black.jpg` (no cloud within 67.5°), each with
-`…-packed.jpg` and its texels as plain bytes in `….grey`, and two uniform maps, `clouds-uniform-small.png` (64×32) and
+`…-packed.jpg` and its texels as plain bytes in `….grey`; `clouds-waves-double.jpg` and `clouds-blocks-double.jpg`, the same patterns at
+2048×1024, whole and packed, which the test decodes at half their size; and two uniform maps, `clouds-uniform-small.png` (64×32) and
 `clouds-uniform-large.png` (4096×2048). The JPEGs have quality 100, because coarser quantisation breaks the mirror image where
 the fade begins within a block.
 
@@ -331,7 +332,7 @@ Its reference cases, `maps-*`, render at 960×540 and 540×960. The assertions a
 [renderer.md](renderer.md#render-tests).
 
 `tests/render/tst_clouds.qml` asserts the globe shader's sampling of cloud maps in a 960×960 window: packed maps against the
-whole ones, the fade towards the poles, the soft filter of enlarged clouds and maps that change. It chooses the map with the
+whole ones, both also decoded at half their size, the fade towards the poles, the soft filter of enlarged clouds and maps that change. It chooses the map with the
 view's `bundledCloudMap` and reads the fixtures' bytes with `XMLHttpRequest` (`QML_XHR_ALLOW_FILE_READ=1`, set by the script).
 It saves no reference case. The assertions are listed in [renderer.md](renderer.md#render-tests).
 
@@ -845,7 +846,8 @@ tests:
   stops the server on every exit path. The server refuses to serve on anything but 127.0.0.1. It
   stands in for the live cloud server under per-test path prefixes: `/<prefix>/images/<resolution>/clouds.jpg` with an ETag,
   `304` for a matching `If-None-Match`, and each prefix's behaviour (ETag, HTTP status, no
-  answer, delay, which body, the condition ignored, the connection cut after half the map, the map sent slowly in ten parts) set by
+  answer, delay, which body, the condition ignored, the connection cut after half the map, the map sent slowly in ten parts, one
+  resolution failing) set by
   `POST /_control/<prefix>`. Its request log, read by
   `GET /_log/<prefix>`, has each request's condition and status and whether the whole answer was sent. Each test case uses its own prefix as the views'
   `liveCloudsBaseUrl`, so the
@@ -857,7 +859,9 @@ tests:
   reached the server; the test's `cleanupTestCase` checks that every request of the hub was a GET to 127.0.0.1.
   The views take the fixture globe maps through `dayMap`, `nightMap` and `normalSpecularMap`. The cases tell a live map by
   `CloudLayer.shownPicture` (its ETag, URL and id), because its image's `source` is the picture itself.
-  - **Requests:** the condition and the status of every request; a change of the view and a flight; two, three and four views; a view destroyed or left
+  - **Requests:** the condition and the status of every request; a change of the view and a flight; two, three and four views; a near and a
+    far view, which share the `8192x4096` file, in both orders, over three windows, with a map that cannot be packed and with that file
+    failing (`failSize`); one view between near and far; a view destroyed or left
     during a transfer; a pause during one; the backoff, a time-out, a cut transfer and a closed port.
   - **What is shown:** the return from Off, Built-in, Mars and the Sun and to another size without a request, and without the bundled map or a
     frame without clouds between; whole maps; unusable files over three windows, transferred once.
@@ -1961,6 +1965,8 @@ JPEG with red, green and blue components. It has the [form](#module-form) of the
 - `cloudBands(width)`: `{ rows, step, first }`, the packed picture's rows and where the map's rows lie in it, for a map of that
   width.
 - `isPackedCloudMap(width, height)`: whether a picture of this size is a packed map.
+- `pictureBands(width, height)`: the bands of a decoded picture of this size, those of `cloudBands()` for a packed map and their halves
+  for one decoded at half its width and height; null for a whole map.
 
 Its long loops run in functions called once per run of bounded length (a row of blocks, 16 KiB of the file), because Qt's
 JavaScript engine compiles a function only between two calls of it.

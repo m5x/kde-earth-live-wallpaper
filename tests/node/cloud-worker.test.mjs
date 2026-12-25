@@ -86,7 +86,7 @@ let nextSeq = 1;
 function get(fields) {
     const seq = nextSeq++;
     sent.length = 0;
-    post(Object.assign({ seq: seq, url: URL, ifNoneMatch: "", known: [], pack: true }, fields || {}));
+    post(Object.assign({ seq: seq, url: URL, ifNoneMatch: "", known: [] }, fields || {}));
     return { seq: seq, x: requests.at(-1) };
 }
 
@@ -159,12 +159,6 @@ test("files that cannot be packed are passed on as they are", () => {
     }
 });
 
-test("a map that is not to be packed is passed on as it is", () => {
-    const reply = replyTo(MAP, { pack: false });
-    assert.equal(reply.outcome, "whole");
-    assert.deepEqual(takeBytes(reply.seq), MAP);
-});
-
 test("what cannot be shown is unusable: cut files, other files, other shapes, files too long for a message", () => {
     // A map whose header names a quantisation table that the file does not have.
     const noTable = MAP.slice(), at = noTable.findIndex((v, i) => v === 0xff && noTable[i + 1] === 0xdb);
@@ -183,23 +177,23 @@ test("what cannot be shown is unusable: cut files, other files, other shapes, fi
         "too long": long
     };
     for (const [name, bytes] of Object.entries(files)) {
-        for (const pack of [true, false]) {
-            const reply = replyTo(bytes, { pack: pack });
-            assert.deepEqual(reply, { seq: reply.seq, status: 200, etag: E1, outcome: "unusable", width: 0, height: 0 }, name);
-            sent.length = 0;
-            post({ take: reply.seq });
-            assert.equal(sent.length, 0, name);
-        }
+        const reply = replyTo(bytes);
+        assert.deepEqual(reply, { seq: reply.seq, status: 200, etag: E1, outcome: "unusable", width: 0, height: 0 }, name);
+        sent.length = 0;
+        post({ take: reply.seq });
+        assert.equal(sent.length, 0, name);
     }
 });
 
 test("the longest text is the longest string Qt passes on", () => {
     // 12582894 bytes give 16777192 characters and with the prefix 16777215, one byte more is too long.
+    // The file cannot be packed.
+    const map = convert(["-interlace", "JPEG"]);
     for (const [length, outcome] of [[12582894, "whole"], [12582895, "unusable"]]) {
         const bytes = new Uint8Array(length);
-        bytes.set(MAP.subarray(0, MAP.length - 2));
+        bytes.set(map.subarray(0, map.length - 2));
         bytes.set([0xff, 0xd9], length - 2);
-        const reply = replyTo(bytes, { pack: false });
+        const reply = replyTo(bytes);
         assert.equal(reply.outcome, outcome);
         if (outcome === "whole") {
             sent.length = 0;

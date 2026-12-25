@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { packCloudMap, cloudBands, isPackedCloudMap } from "../../package/contents/ui/cloudpack.mjs";
+import { packCloudMap, cloudBands, isPackedCloudMap, pictureBands } from "../../package/contents/ui/cloudpack.mjs";
 import { blocks, decoded, FORMS, greyMap, jpeg, waves } from "./cloud-map-fixtures.mjs";
 
 const W = 1024, H = 512;
@@ -58,6 +58,18 @@ test("a packed picture is told from a whole map by its size", () => {
     }
     for (const [w, h] of [[0, 0], [1, 1], [64, 32], [64, 24], [1024, 143], [NaN, NaN]])
         assert.equal(isPackedCloudMap(w, h), false, w + "x" + h);
+});
+
+test("the bands of a decoded picture: a packed one at its own size and at half of it, none in a whole map", () => {
+    for (const w of [1024, 2048, 4096, 8192]) {
+        const full = cloudBands(w);
+        assert.deepEqual(pictureBands(w, full.rows), full);
+        assert.deepEqual(pictureBands(w / 2, full.rows / 2), { rows: full.rows / 2, step: full.step / 2, first: full.first / 2 });
+        assert.equal(pictureBands(w, w / 2), null);
+    }
+    assert.deepEqual(pictureBands(4096, 520), { rows: 520, step: 508, first: 256 });
+    for (const [w, h] of [[1, 1], [64, 32], [4096, 519], [NaN, NaN]])
+        assert.equal(pictureBands(w, h), null, w + "x" + h);
 });
 
 // --- Packing ----------------------------------------------------------------------------------

@@ -509,9 +509,9 @@ void sphereFootprint(vec3 d, float qLen, float t, vec3 N, float R, out vec2 duvX
 const float CLOUD_POLE = 232.0 / 255.0;
 const float CLOUD_FADE_FROM = 76.5 / 180.0;
 const float CLOUD_FADE_FULL = 87.0 / 180.0;
-// Neighbouring bands share 24 rows. The texture filter changes from one to the other in their middle, so that it
-// reaches 12 rows without leaving a band: bilinear filtering at level 3 reads up to 8 rows from the sample.
-const float CLOUD_BAND_MARGIN = 12.0;
+// Neighbouring bands share 24 rows, 12 in a packed map decoded at half its size. The texture filter changes from one to
+// the other in their middle, so that it reaches 12 or 6 rows without leaving a band: bilinear filtering reads up to 8
+// rows from the sample at level 3, up to 4 at level 2.
 
 // The coverage at uv from one bilinear fetch at a level of detail, not yet faded towards the poles. acrossMeridian
 // continues a fetch at level 0 over ±180°, where Qt clamps the picture at its edge: within half a texel of it the
@@ -523,7 +523,8 @@ float cloudTexel(vec2 uv, float lod, bool acrossMeridian)
     float held = cloudTexSize.y - 2.0 * cloudPack.x;
     float below = abs(clamp(uv.y, 0.0, 1.0) * cloudTexSize.y - cloudPack.x);
     float row = min(below, 2.0 * held - below);
-    bool green = row >= cloudPack.z + CLOUD_BAND_MARGIN, blue = row >= 2.0 * cloudPack.z + CLOUD_BAND_MARGIN;
+    float margin = 0.5 * (cloudPack.y - cloudPack.z);
+    bool green = cloudPack.w > 0.0 && row >= cloudPack.z + margin, blue = green && row >= 2.0 * cloudPack.z + margin;
     row -= blue ? 2.0 * cloudPack.z : green ? cloudPack.z : 0.0;
     vec2 at = vec2(fract(uv.x), clamp(row, 0.5, cloudPack.y - 0.5) / cloudPack.y);
     vec3 bands = textureLod(cloudMap, at, lod).rgb;

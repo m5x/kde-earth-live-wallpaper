@@ -423,15 +423,15 @@ servers without any action of yours: those of the live clouds, the auroras and t
 - **To whom:** `clouds.matteason.co.uk`, the server of the
   [live-cloud-maps](https://github.com/matteason/live-cloud-maps) project, run privately by its author.
 - **What:** a conditional `GET` of `https://clouds.matteason.co.uk/images/4096x2048/clouds.jpg`; in the Side
-  View, Close-up and Horizon views, and in every other view zoomed in beyond 1, of the `8192x4096` map, in the two ISS views of the
-  `2048x1024` one. It carries the version of the map already held (`If-None-Match`), and the server answers
+  View, Close-up, Horizon and two ISS views, and in every other view zoomed in beyond 1, of the `8192x4096` map. When one of several
+  screens needs the larger map, only that one is downloaded, and the other screens show it at half its size. The request carries the version of the map already held (`If-None-Match`), and the server answers
   "unchanged" without a map, or sends the new one.
   The requests carry no settings, place or other data of
   yours; the server sees your IP address and the time of the request, as with any download.
 - **How often:** once per three-hour window, at a random time into the window chosen once per
   process, plus a check when the wallpaper starts or first shows a map of another size. After a failure the retries wait 1, 2, 4 … up to
   60 minutes. Typically that is 8 requests and 8 downloads a day, about 11.6 MB (40.0 MB for `8192x4096`,
-  3.3 MB for `2048x1024`); with a failing server at most 72 requests a day for each map size. The map is kept in main memory, so
+  also with several screens in different views); with a failing server at most 72 requests a day for each map size. The map is kept in main memory, so
   returning from another body, from Off or Built-in, or from another view downloads nothing again; a pause during a download makes it
   start again later. The counts
   cover all screens together when Plasma runs their wallpapers in one QML engine, otherwise each

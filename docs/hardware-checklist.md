@@ -786,26 +786,27 @@ The ISS views redraw many times a second, day and night. How much power that tak
 ## 30. ISS: GPU memory of the views
 
 [renderer.md](renderer.md#textures) counts the station's model with its layer, 23.2 MB per screen in ISS Chase and
-9.3 MB in Above the ISS, and measures with traces under llvmpipe that these are all the model adds. An ISS view holds at
-most 105.5 MB per screen (Above the ISS 91.5 MB), within the 155 MB budget. Left to real hardware: what the drivers
+9.3 MB in Above the ISS, and measures with traces under llvmpipe that these are all the model adds. An ISS view shows the packed
+8192×4096 cloud map and holds at most 139.7 MB per screen (Above the ISS 125.8 MB), within the 155 MB budget. Left to real hardware: what the drivers
 allocate for the layer and its 4 samples.
 
 1. Run the scenarios 14h and 14i of [measurement.md](measurement.md#iss-scenarios), whose table lists what each holds, and
-   compare the `… GPU memory` rows. Expected: 14i above 14h by about 21.8 MiB per screen, so 43.6 MiB for the process with
+   compare the `… GPU memory` rows. Expected: 14i above 14h by about 54.5 MiB per screen, so 109.0 MiB for the process with
    both screens, and by 2.73 MiB per screen more when the Moon has come into the picture only during 14i.
-2. The Earth Live share by that table is 100.2 MiB per screen in 14i, against the budget of 147.8 MiB (155 MB). The rows
+2. The Earth Live share by that table is 132.9 MiB per screen in 14i, against the budget of 147.8 MiB (155 MB). The rows
    show more, because they count the window's buffers and Plasma's own items: subtract the row of scenario 1 (plain
    colour) to compare. Record a share well above the budget, and any difference far from step 1's.
 3. **Optional, the cloud swap's peak:** when a new live cloud map replaces the last one (at most every three hours), both
-   are held for one frame, 116.7 MB per screen at most, within the budget. The once-a-second loops for the GPU
+   are held for one frame, 185.2 MB per screen at most, 30.2 MB above the budget, which counts what a view holds steadily
+   ([decisions.md](decisions.md#8kultra-detail)). The once-a-second loops for the GPU
    memory in [measurement.md](measurement.md#sun-scenarios) show it only by luck; expected is that the memory after the
    swap is that before it.
 4. Back in Whole Earth, a minute later: the model's share is freed.
 5. **Optional, entering from a close view with two screens,** in the plasmashell of step 1, which holds the orbit:
-   both screens in Close-up with live clouds, so that the packed 8192×4096 map is held, and with the detail pack where it is
-   installed; then switch one screen to ISS Chase. The update that enters releases that map, and the model is
-   created only when none is held; with the bundled map already held for the other screen, both can fall into one
-   frame. Expected: no stall and no error, and the memory a few seconds later is that of step 1. Record any spike that
+   both screens in Close-up with live clouds and with the detail pack where it is
+   installed; then switch one screen to ISS Chase. Its clouds stay the same, without a moment without them. With the detail pack the station
+   appears one redraw after the view, once the tiles are released; without it at once. Expected: no stall and no error, and the memory of
+   that screen a few seconds later is that of step 1. Record any spike that
    the once-a-second loop shows.
 
 ## 31. ISS: the lock screen
@@ -932,7 +933,8 @@ the change wanted:
    seen, not a black hole and not brighter than the city lights around it; between them it dims or lights up smoothly
    over about 20 s. The station flies through the shadow in most revolutions, for about half an hour each time.
 3. **The arrays** face the Sun: the wings turn slowly, in steps too small to notice, and the lit side is the Sun's side.
-4. **The ground and the clouds** are soft in both views, because the maps are enlarged there. Is that acceptable?
+4. **The ground and the clouds** are soft in both views, because the maps are enlarged there. The live clouds are the server's
+   finest map, the one of Close-up. Is that acceptable?
 5. **The horizon** in ISS Chase: the curved edge of the Earth with the thin glow of the atmosphere, the stars above it, by
    day and by night, and the city lights below at night.
 6. **Marker, label and path** in Whole Earth, Close-up, Horizon, Side View, Far Out and Earth & Moon, at 100 % and at 200 %
@@ -1063,7 +1065,7 @@ in [section 36](#36-8k-maps-the-look-on-the-4k-screens).
 
 ## 41. Detail tiles: GPU memory
 
-[renderer.md](renderer.md#textures) counts 36214400 bytes (36.2 MB, 34.5 MiB) per screen for a window, and at most 152.1 MB
+[renderer.md](renderer.md#textures) counts 36214400 bytes (36.2 MB, 34.5 MiB) per screen for a window, and at most 152.8 MB
 per screen in close views with everything switched on, against the budget of 155 MB. On an AMD GPU (the
 `… GPU memory MiB (AMD)` row) and on an Nvidia GPU (`… GPU memory (NVIDIA)`), under the OpenGL and the Vulkan RHI (the
 environment switch of [section 9](#9-the-milky-way-map)):

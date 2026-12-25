@@ -2818,7 +2818,33 @@ GitHub Actions runs two workflows. Neither contains project logic: both call the
   `KPlugin.Version` in `package/metadata.json`; otherwise the run fails. It runs
   `nix build .#release` and attaches the tarball and its `.sha256` to the GitHub release for the
   tag, creating the release when it does not exist. Only the publishing job holds
-  `contents: write`; the build job is read-only.
+  `contents: write`; the build job is read-only. It does not use the cache of the Nix store described
+  below, so that no release contains, or is checked with, store paths that another run wrote.
+
+`ci.yml` keeps the Nix store between runs, so that a run does not download the dev shell again. It
+needs no account and no secret: `nix-community/cache-nix-action` stores it in GitHub's Actions cache.
+
+- **What is kept**: one entry of about 1.25 GB for each version of the dev shell. It holds all store
+  paths the run has after preparing the dev shell, including the nixpkgs source and what the project
+  builds itself (the Plasma host shim, the test locale), and Nix's database of them.
+- **The key**: a hash of `flake.lock`, `flake.nix` and `tools/plasma-host/`, the files the dev shell is
+  made from. Whoever makes the dev shell depend on another file of the repository adds it to the key in
+  `ci.yml`. There is no fallback to an entry with another key, so entries do not collect old paths.
+- **When it is rebuilt**: a run on `main` that finds no entry for its key downloads and builds
+  everything in the step "Dev shell" and saves it before the gate, whatever the gate's result. This
+  happens after a change of those files, and when GitHub has deleted the entry: after 7 days in which
+  no run read it, or, the least recently used first, when the repository's entries exceed 10 GB. Any
+  other run without an entry downloads everything and saves nothing.
+- **Who writes it**: only runs on `main`. A pull request, also one from a fork, reads the entry of
+  `main` and cannot change it.
+- **Clearing it by hand**: on GitHub under Actions, Caches, or with `gh cache list` and
+  `gh cache delete <key>`. The next run on `main`, or one started there with "Run workflow", saves it
+  again.
+- **When "Restore the Nix store" fails**: an entry was found but not fully restored, and the run stops
+  on purpose, because the gate must not run on half a store. Run it again; if it fails again, clear the
+  entry. The action merges the database of the entry with that of the installed Nix and knows only one
+  layout of it, so with an update of `install-nix-action` check that the cache action supports the new
+  Nix version.
 
 The gate runs on a standard hosted runner (`ubuntu-latest` for a public repository: 4 CPUs, 16 GB;
 the job log does not print the count), where the concurrent steps load every CPU. To reproduce that

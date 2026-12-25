@@ -27,5 +27,23 @@ jobs:
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
         with:
           extra_nix_config: experimental-features = nix-command flakes
+      # The dev shell's store paths, kept between runs. Only main saves them; the release does
+      # not use them. See docs/development.md "Continuous integration".
+      - name: Restore the Nix store
+        id: nix-store
+        uses: nix-community/cache-nix-action/restore@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-dev-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock', 'flake.nix', 'tools/plasma-host/**') }}
+          # Stop when an entry is found but not fully restored: the gate must not run on half a
+          # store. The action reads "primary", not the "primary-key" its description names.
+          fail-on: primary.not-restored
+      - name: Dev shell
+        run: nix develop --command true
+      # Before the gate, so that a failing gate or a cancelled run does not lose it.
+      - name: Save the Nix store
+        if: github.ref == 'refs/heads/main' && steps.nix-store.outputs.hit-primary-key != 'true'
+        uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: ${{ steps.nix-store.outputs.primary-key }}
       - name: Verification gate
         run: nix develop --command tools/verify.sh

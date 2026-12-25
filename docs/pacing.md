@@ -2,7 +2,7 @@
 
 Earth Live draws a new frame only when the picture has moved by one device pixel, at most
 `maxFps` times per second and at least once per `maxIntervalMs`. While it is paused it makes no update
-and requests no redraw; a map that arrives and a change of the clouds can still cost a frame each
+and requests no redraw; the pause itself and a map that arrives can still cost a frame each that repeats the picture
 ([Pause](#pause)). Three files implement this:
 
 - `package/contents/ui/pacing.mjs`: pure functions and constants (motion modes, the redraw interval,
@@ -1021,7 +1021,8 @@ Callers in the package pass 0: every change of `orbitSpeed`, `maxFps`, `maxInter
 `minuteTicks` becoming true, the
 item's `width` or `height`, each of the three textures (day map, night map, normal-specular map)
 reaching `Image.Ready` and all maps of the body drawn being complete (the update that shows the globe; the request
-coincides with the last map's own, except with maps from Qt's pixmap cache), each new cloud map shown (the bundled map, or a new live map after its swap),
+coincides with the last map's own, except with maps from Qt's pixmap cache), each new cloud map reaching `Image.Ready`, live or bundled (committed by that update, `CloudLayer.commit()`; the update
+that commits the last map missing also shows the globe),
 each `cloudMode` change, each `nightSky` change, each `solarEclipse` change, the star table reaching `Image.Ready` (once per
 `NightSky` item) and the Milky Way map reaching `Image.Ready` (once per `NightSky` item, after the
 first dark update requested it; [renderer.md](renderer.md#milky-way)), each `skyLabels` change and the
@@ -1034,7 +1035,8 @@ ISS's elements and their release (committed by that update, `IssOrbit.commit()`,
 views](#the-iss-views) the table of the station's model reaching `Image.Ready` (once per `IssModel` item), a
 failed orbit request while no elements are held, and the end of the wait for an orbit, each `detailTiles` and
 `detailTileBase` change, a [detail window](#the-detail-window) whose tiles are all loaded, and a detail tile or folder that
-cannot be used while tiles are still drawn. A live-cloud check that
+cannot be used while tiles are still drawn. Measured on llvmpipe with the live server's saved maps, a new `4096x2048` and a new `8192x4096` cloud
+map cost one update and one frame each, in a 384×216 and in a 3840×2160 window. A live-cloud check that
 finds no new map, a failure, a cloud timer firing or a Milky Way map ending in `Image.Error` causes no
 redraw; nor does an aurora check answered 304, an aurora failure while no grid is shown or one that
 keeps the grid shown, or an aurora timer firing; nor does an ISS orbit answer with the same or an older
@@ -1183,25 +1185,29 @@ reason to `pauseReasons`. When `paused` becomes true the scheduler stops the sin
 ends any boost and any camera flight (so the `FrameAnimation` stops): nothing wakes up while paused, and an update posted
 before the pause does nothing. When it becomes false the scheduler makes one synchronous update at
 `now()` (so it coalesces with any frame the state change itself causes) and then schedules
-normally. Settings changed while paused take effect with that update, except a change of the clouds (below).
+normally. Settings changed while paused take effect with that update.
+
+**The frame of the pause itself.** Stopping the last running timer of the process makes Qt Quick's render loop draw one frame. It
+repeats the picture; with another view running, or any other QML timer, there is none.
 
 **A map that arrives while paused.** Qt Quick itself draws one frame when an `Image` in the window finishes loading, also
-a hidden one's. While paused that frame repeats the picture shown, without an update, because every layer but
-the clouds takes a new map over only in an update: the resume's update shows it. Which maps cost that frame depends
+a hidden one's. While paused that frame repeats the picture shown, without an update, because every layer takes a new map over only in
+an update: the resume's update shows it. Which maps cost that frame depends
 on where they load:
 
 - **In the window, one frame each:** the Earth's day, night and normal-specular maps, another body's map and Saturn's ring
   strip, the Moon map of the Earth & Moon view and that of the night sky, the Milky Way map, the star table, the
-  constellations' line table, the table of the space station's model and the cloud maps.
-- **Outside the window, no frame:** the auroras' grid ([aurora-data.md](aurora-data.md#swap-and-redraw)), the Sun's picture
+  constellations' line table and the table of the space station's model.
+- **Outside the window, no frame:** the cloud maps ([clouds.md](clouds.md#swap-and-redraw)), the auroras' grid
+  ([aurora-data.md](aurora-data.md#swap-and-redraw)), the Sun's picture
   ([sun-image.md](sun-image.md)) and the [detail tiles](#the-detail-window). Such an `Image` has no visual parent until an
   update commits it.
 
-**The clouds are the exception.** The cloud layer does not wait for an update: a bundled cloud map that arrives while
-paused, whether it was loading at the pause or a change of the clouds' mode asked for it, is swapped in at once, and
-switching the clouds off clears them at once. With the globe shown, the frame drawn then shows the change, still without an
-update. A live map does not arrive while paused: a paused view makes no live-cloud request, runs no cloud timer and drops
-the request or the load it owns ([clouds.md](clouds.md#pause-abort-and-resume)).
+**The clouds.** Nothing about them changes on screen while paused. A bundled map that was loading at the pause, a live map whose file had
+arrived by then, and the map that a change of the mode asks for are prepared meanwhile; the clouds switched off stay until the resume; and the info line's
+"Live clouds" follows the picture. The resume's one update shows the change. A mode changed and changed back while paused loads nothing and changes nothing. A
+paused view causes no live-cloud request and runs no cloud timer, and a transfer that no other view needs is
+aborted ([clouds.md](clouds.md#pause-and-resume)).
 
 ### Signals
 
@@ -1286,7 +1292,7 @@ otherwise waits for D-Bus time-zone change signals and clock-skew notifications 
 | Boost `FrameAnimation` | every animation tick (vsync) | only while a `boost(durationMs > 0)` or a camera flight lasts and the view is not paused | bounded by the transition's duration or the flight's settle instant |
 | Debug log `Timer` (`repeat: true`) | `debugLogPeriodMs`, default 60000 ms | only while `debugFrameCounter` is true | off by default; one log line per period |
 | `CloudLayer` check `Timer` (`repeat: false`) | the time until the hub's next live-cloud deadline for the view's map, converted to real time (`/ timeScale`): up to one 3-hour window, or a backoff of 1 to 60 minutes | only while the view is in `live` mode, not paused and has a future deadline; not with a frozen clock (`timeScale` 0) | it fires when a check is due ([clouds.md](clouds.md)); a firing that finds nothing due only re-arms |
-| `CloudLayer` request `Timer` (`repeat: false`) | 30 s for a HEAD, 120 s for a GET (real time) | only while a live-cloud request owned by the view is in flight | the time limit of that one request; stopped when it completes |
+| `CloudLayer` request `Timer` (`repeat: false`) | 120 s (real time) | only while a live-cloud request is in flight whose limit the hub has given to this view, which is not paused | the time limit of that one request; stopped when the file has arrived; another view that is not paused takes it over |
 | `SunImageLayer` check `Timer` (`repeat: false`) | the time until the agent's next deadline for the Sun's live image, converted to real time (`/ timeScale`): up to one check interval (30, 60 or 180 minutes), or a backoff of 1 to 60 minutes | only while the Sun is shown with the live image on, the view is not paused and a deadline lies ahead; not with a frozen clock | it fires when a check is due ([sun-image.md](sun-image.md)); a firing that finds nothing due only re-arms |
 | `SunImageLayer` request `Timer` (`repeat: false`) | 120 s (real time) | only while a live-image request owned by the view is in flight (its GET and the readback of the picture's disc) | the time limit of that one request; stopped when it completes |
 | `AuroraLayer` check `Timer` (`repeat: false`) | the time until the agent's next deadline for the aurora forecast, converted to real time (`/ timeScale`): up to one 30-minute window, a backoff of 1 to 60 minutes, or the staleness instant of the grid shown | only while the Earth is shown with `auroras` on, the view is not paused and a deadline lies ahead; not with a frozen clock | it fires when a check is due or the grid shown becomes stale ([aurora-data.md](aurora-data.md)); a firing that finds nothing due only re-arms |
@@ -1870,5 +1876,8 @@ with the update's frame, and the second, requested at least 50 ms after the paus
     late, and the updates per simulated minute are `framesPerMinuteWithMinuteTicks` of the view's
     interval (3 in Whole Earth, 2 in the Earth & Moon view).
 - `tests/clouds/tst_liveclouds.qml` ([clouds.md](clouds.md#tests)) checks the cloud layer's share:
-  a live-cloud check that finds the same map makes no scheduler update, a new map exactly one, and a
-  paused view runs neither cloud timer.
+  a live-cloud check that finds the same map makes no scheduler update and no frame, a new map exactly one of each, and a
+  paused view runs neither cloud timer. A live map whose file has arrived or whose picture is ready at the pause, the bundled map as the first
+  one of a view, and every change of the mode while paused: no update, no frame and an identical grabbed picture until the
+  resume, whose one update shows the change; a mode changed back while paused touches no image. In an orbit with 20 updates a second a new picture is taken
+  from the worker and given to its image after a frame each.

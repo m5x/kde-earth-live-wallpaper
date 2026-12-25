@@ -22,10 +22,10 @@
 #
 # When tests/pacing/tst_aurora.qml, tests/pacing/tst_detailtiles.qml or tests/pacing/tst_iss.qml runs, the
 # script also starts the loopback server tests/clouds/server.mjs (bound to 127.0.0.1 only, serving
-# build/pacing/fixtures/aurora/, which also holds the live-cloud stand-in map1.jpg; the proxy variables
+# build/pacing/fixtures/aurora/, which also holds the live-cloud stand-ins; the proxy variables
 # unset), writes its address to build/pacing/server.mjs and its log to build/pacing/server.log, stops
-# it on exit, prints how many aurora, cloud-map and orbit requests reached it, and fails when a request
-# target with a URL fragment reached it. A run without these files starts no server.
+# it on exit and prints how many aurora, cloud-map and orbit requests reached it. A run without these
+# files starts no server.
 #
 # Usage: tools/pacing-test.sh [tests/pacing/tst_<name>.qml ...]
 #   With no arguments every tests/pacing/tst_*.qml file runs; otherwise only the named files.
@@ -135,8 +135,8 @@ for n in "${!aurora_copies[@]}"; do
     cp "$aurora_dir/${aurora_copies[$n]}" "$aurora_dir/aurora-grid-$n.bmp"
 done
 
-# The live-cloud stand-in of tools/clouds-test.sh, served to tests/pacing/tst_iss.qml.
-magick -size 64x32 gradient:white-black -colorspace Gray -strip -quality 90 "$aurora_dir/map1.jpg"
+# The live-cloud stand-ins of tools/clouds-test.sh, served to tests/pacing/tst_iss.qml.
+node tests/clouds/cloud-fixtures.mjs "$aurora_dir"
 
 # Folders of detail tiles for tests/pacing/tst_detailtiles.qml in fixtures/detail/ (the render tests'
 # generated ones), and a copy of one in the loopback server's directory, which one case has it delete.
@@ -316,11 +316,6 @@ done
 
 if [ -n "$server_pid" ]; then
     stop_server
-    # The ETag travels in the URL fragment of the image cache key; HTTP never sends it.
-    if grep -E '^(HEAD|GET|POST) .*#' "$server_log"; then
-        echo "pacing-test: FAIL: a request target with a URL fragment reached the loopback server" >&2
-        failed+=("server")
-    fi
     aurora_requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/json/ovation_aurora_latest\.json' "$server_log" || true)
     map_requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/images/' "$server_log" || true)
     orbit_requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/NORAD/' "$server_log" || true)

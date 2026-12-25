@@ -362,7 +362,7 @@ Item {
             verify(!findChild(r.view, "earthEffect").visible);
             verify(!findChild(r.view, "bodyEffect").visible);
             verify(!findChild(r.view, "viewMoon").visible);
-            compare(findChild(r.view, "cloudLayer").mode, "off");
+            compare(findChild(r.view, "cloudLayer").effectiveMode, "off");
             compare(r.view.shadowGeometry, null, "no eclipse geometry");
             compare(r.view.lunarShadow, null);
         }

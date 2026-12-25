@@ -63,18 +63,17 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 ## Textures in v1
 
 - 8K day map, 8K night lights ([8K/Ultra detail](#8kultra-detail)), 2K normal + specular packed into one texture, 2K
-  clouds.
+  bundled clouds.
 - Stored in plain git.
 - Budget: at most 125 MB of GPU memory per screen in views up to zoom 1.5, and at most 155 MB per
-  screen in close views (zoom above 1.5), where the live cloud map is 4096×2048 (the two ISS views
-  are close views with the 2048×1024 map). The night sky with the Milky Way map loaded counts toward
-  them.
+  screen in close views (zoom above 1.5), for what a view holds steadily. The night sky with the Milky Way map loaded counts toward
+  them. The live cloud maps fit in because they are packed.
 - The day map, the night lights and the Milky Way map are BC1-compressed textures (KTX 1.1 files, uploaded without
   mipmaps); the other textures are uncompressed.
 - Live cloud maps reach the graphics card whole and packed: the rows within 67.5° of latitude, where the server's map has
   data, in three overlapping bands as the red, green and blue of one picture, with all mip levels. The shader mirrors and
-  fades the rest as the server's map does. A file without the server's form is not packed. The shader takes packed and
-  ordinary maps; the wallpaper loads the maps as the server sends them ([renderer.md](renderer.md#textures)).
+  fades the rest as the server's map does. A file without the server's form is not packed but shown whole, decoded at
+  4096×2048 at most; so is the 2048×1024 map of the ISS views ([renderer.md](renderer.md#textures)).
 - At the listed places the day map decides where the ocean mask has land, so the Sun's glint does not shine there: Antarctica
   with its ice shelves, the ice off North Greenland and on the Lena delta, the dry land of the Aral Sea, of Lake Chad's
   northern pool and of the Rann of Kutch, Hawaii and four other island groups, and 84 small islands
@@ -83,23 +82,26 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 
 ## Live clouds
 
-- Pure QML.
-- A HEAD request reads the ETag, and the image is fetched only when it changed, at most once per
-  3-hour window plus random jitter, and once more each time the user switches a view back to live
-  clouds while it holds no live map and no failure backoff runs.
-- Failures back off from 1 to 60 minutes while the bundled clouds are shown.
-- The server's JPEG is used: 2K by default, 4K for close views.
+- Pure QML and JavaScript.
+- One conditional GET (`If-None-Match` with the ETag, never a HEAD), at most once per 3-hour window plus random jitter, sent
+  from a `WorkerScript`, which also packs the map. A server that ignores the condition and sends the version already known changes nothing.
+- Failures back off from 1 to 60 minutes while the clouds shown stay, or the bundled clouds when there is no live map.
+- The server's JPEG is used: 8K above zoom 1 (Side View, Close-up, Horizon), 4K in all other views, 2K in the ISS views. The 8K map is
+  fetched only while a view needs it.
+- A version of a file that can be neither packed nor shown is downloaded once and not again.
+- The picture of a map is kept in main memory: a view that returns from another body, from Off or Built-in, or from another view shows it without a
+  download.
+- Nothing about the clouds changes on screen while the wallpaper is paused; the resume shows a new map or mode.
 - Where its map is enlarged in both directions, the cloud layer is drawn through a cubic B-spline filter that fades in between
   1 and 2 pixels per texel, for the live and the bundled clouds alike. The cloud shadow and the cover over the lights and the
   glint keep the bilinear filter.
 - There is no disk cache across plasmashell restarts.
 - A second host, NASA's Solar Dynamics Observatory (`sdo.gsfc.nasa.gov`), serves the Sun's live
-  image. It follows these rules except where [Planets and Moon](#planets-and-moon) sets its own: one
-  conditional GET instead of HEAD and GET, and its own check interval.
+  image. It follows these rules except where [Planets and Moon](#planets-and-moon) sets its own: its own check interval, no `WorkerScript`, and no picture kept
+  while the Sun is not shown.
 - A third host, NOAA's Space Weather Prediction Center (`services.swpc.noaa.gov`), serves the aurora
   forecast (`/json/ovation_aurora_latest.json`). It follows these rules except where
-  [Auroras](#auroras) sets its own: one conditional GET per 30-minute window instead of HEAD and GET,
-  the request and its parsing in a `WorkerScript`, and the auroras removed 30 minutes after the
+  [Auroras](#auroras) sets its own: 30-minute windows, and the auroras removed 30 minutes after the
   forecast's time.
 - A fourth host, CelesTrak (`celestrak.org`), serves the orbit of the ISS
   (`/NORAD/elements/gp.php?CATNR=25544&FORMAT=CSV`). It follows these rules except where [ISS](#iss)
@@ -378,9 +380,9 @@ The decisions of the ISS milestone. Upstream is Earth Now.
   and no setting of its own. The stars, the Moon and an eclipse's shadow move slower than the ground
   and add no term. "Maximum quality" changes nothing there.
 - **GPU memory:** the budgets of [Textures in v1](#textures-in-v1) do not change. The ISS views hold
-  the 2048×1024 cloud map: a 4096×2048 map held on entering is released at once, and the bundled map is
-  shown until the live 2048×1024 one arrives. The station's model is created only when no 4096×2048 map
-  is held.
+  the 2048×1024 cloud map: the packed 8192×4096 map, or a whole 4096×2048 one, held on entering is released at once, and the bundled map is
+  shown until the live 2048×1024 one arrives. The station's model is created only when no such map
+  is held. A packed 4096×2048 map takes about as much memory as the 2048×1024 one and stays until that has arrived.
 - **Without live elements:** the ISS views fly a fallback orbit, a constant in `iss.mjs` without drag,
   and the info line says "ISS: not the live position". It is used for nothing else: marker, path and
   pass text need live elements. It needs no refresh at a release.
@@ -397,9 +399,16 @@ The decisions of the 8K/Ultra detail milestone. Upstream is Earth Now.
   uncompressed with mipmaps would take 179 MB of GPU memory instead of 25.2 MB, and without smaller levels the
   city lights would alias in Whole Earth and Far Out.
 - **GPU memory:** the budgets of [Textures in v1](#textures-in-v1) stay 125 and 155 MB per screen, for what a view
-  holds steadily. Replacing tiles releases the old ones first, so it adds no peak; two swaps of live cloud maps
-  may lie above the budget, from the frame that uploads the new map to the next one: the swap of two 4096×2048 maps, and
-  with a detail window shown the swap from the 2048×1024 to the 4096×2048 map on entering a close view.
+  holds steadily. Replacing tiles releases the old ones first, so it adds no peak. The peak of a swap of two live cloud maps, from the
+  frame that uploads the new map to the next one, is not counted. With everything held it lies above the budget
+  ([renderer.md](renderer.md#textures)):
+
+  | Swap | Side View (125 MB) | Close views (155 MB) | Close views with a detail window (155 MB) |
+  |---|---|---|---|
+  | 4K to 8K map | 128.1 MB, 3.1 MB above | 128.1 MB, within | 164.3 MB, 9.3 MB above |
+  | 8K to 8K map | 162.0 MB, 37.0 MB above | 162.0 MB, 7.0 MB above | 198.2 MB, 43.2 MB above |
+
+  Back in a view up to zoom 1 the swap from the 8K to the 4K map has the first row's 128.1 MB.
 - **Sources:** NASA's originals, pinned by SHA-256: for the day *Blue Marble: Next Generation*, October 2004, of
   21600×10800 pixels, for the night *Black Marble 2016* of 13500×6750 pixels, both resized in linear light.
 - **Night lights:** the threshold stays 0.12 to 0.45. The 8K map keeps small lights that a 4K map averages below it, so

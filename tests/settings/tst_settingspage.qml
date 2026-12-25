@@ -79,9 +79,10 @@ Item {
             failOnWarning(/.*/);
         }
 
-        // Qt 6.12 logs this once for every WorkerScript it creates; a wallpaper view showing the Earth
-        // with the auroras on creates the aurora layer's worker (AuroraLayer.qml).
-        function expectAuroraWorker() {
+        // Qt 6.12 logs this once for every WorkerScript it creates: a wallpaper view showing the Earth creates the aurora
+        // layer's with the auroras on (AuroraLayer.qml), and the cloud layer's for each request for a live map
+        // (CloudLayer.qml).
+        function expectWorker() {
             ignoreWarning("QObject::connect(QJSEngine, QtObject): invalid nullptr parameter");
         }
 
@@ -437,8 +438,10 @@ Item {
             compare(values.Auroras, true, "the page's default keeps the auroras on");
 
             // The view starts hidden (paused: no live-cloud request) until its live maps point at a
-            // loopback address where nothing listens; its aurora URL is a closed loopback port.
-            expectAuroraWorker();
+            // loopback address where nothing listens; its aurora URL is a closed loopback port. One request for a live map
+            // follows, whose next attempt would be a minute later.
+            expectWorker();
+            expectWorker();
             const holder = Qt.createQmlObject("import QtQuick; Item { visible: false; width: 192; height: 108 }", root, "holder");
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
             compare(component.status, Component.Ready, component.errorString());
@@ -491,7 +494,7 @@ Item {
             compare(values.SkyLabels, data.skyLabels);
 
             if (values.Auroras)
-                expectAuroraWorker();
+                expectWorker();
             const holder = Qt.createQmlObject("import QtQuick; Item { visible: false; width: 192; height: 108 }", root, "holder");
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
             compare(component.status, Component.Ready, component.errorString());

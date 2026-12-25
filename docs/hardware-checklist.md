@@ -320,7 +320,7 @@ of 2025-03-14) show what to expect.
    fine-tuning does not apply to it.", and the Place and Motion sections show their notes; selecting
    another view brings the sliders back and hides the notes.
 6. **GPU memory per screen** with the Moon map (scenario 10c): about 2.86 MB more than Whole Earth
-   (the Moon map and the ring sampler's dummy texture), at most 81.8 MB per screen with the clouds,
+   (the Moon map and the ring sampler's dummy texture), at most 82.2 MB per screen with the clouds,
    the Milky Way map and the constellations, also after a switch from a view whose night-sky Moon
    was drawn, within the 125 MB budget.
 7. **The lunar eclipse:** view the grabs `earth-moon-lunar-eclipse-*-4k.png` and
@@ -791,7 +791,7 @@ most 105.5 MB per screen (Above the ISS 91.5 MB), within the 155 MB budget. Left
 allocate for the layer and its 4 samples.
 
 1. Run the scenarios 14h and 14i of [measurement.md](measurement.md#iss-scenarios), whose table lists what each holds, and
-   compare the `… GPU memory` rows. Expected: 14i above 14h by about 22.2 MiB per screen, so 44.3 MiB for the process with
+   compare the `… GPU memory` rows. Expected: 14i above 14h by about 21.8 MiB per screen, so 43.6 MiB for the process with
    both screens, and by 2.73 MiB per screen more when the Moon has come into the picture only during 14i.
 2. The Earth Live share by that table is 100.2 MiB per screen in 14i, against the budget of 147.8 MiB (155 MB). The rows
    show more, because they count the window's buffers and Plasma's own items: subtract the row of scenario 1 (plain
@@ -802,8 +802,8 @@ allocate for the layer and its 4 samples.
    swap is that before it.
 4. Back in Whole Earth, a minute later: the model's share is freed.
 5. **Optional, entering from a close view with two screens,** in the plasmashell of step 1, which holds the orbit:
-   both screens in Close-up with live clouds, so that the 4096×2048 map is held, and with the detail pack where it is
-   installed; then switch one screen to ISS Chase. The update that enters releases the 4096×2048 map, and the model is
+   both screens in Close-up with live clouds, so that the packed 8192×4096 map is held, and with the detail pack where it is
+   installed; then switch one screen to ISS Chase. The update that enters releases that map, and the model is
    created only when none is held; with the bundled map already held for the other screen, both can fall into one
    frame. Expected: no stall and no error, and the memory a few seconds later is that of step 1. Record any spike that
    the once-a-second loop shows.
@@ -980,14 +980,14 @@ AMD GPU (the `… GPU memory MiB (AMD)` row) and on an Nvidia GPU (`… GPU memo
 [section 9](#9-the-milky-way-map)):
 
 1. Whole Earth with the night sky off and live clouds (scenario 2b) against the plain-colour wallpaper (scenario 1), each
-   after a restart of plasmashell: about 72.7 MB (69.3 MiB) per screen for the maps and the clouds, next to the window's
+   after a restart of plasmashell: about 73.1 MB (69.7 MiB) per screen for the maps and the clouds, next to the window's
    own buffers.
-2. Close-up and Horizon with live clouds, `DetailTiles` false as in the set-ups there: about 33.6 MB (32.0 MiB) per screen more, the 4096×2048 cloud map in place of the
-   2048×1024 one.
+2. Close-up and Horizon with live clouds, `DetailTiles` false as in the set-ups there: about 33.9 MB (32.3 MiB) per screen more, the packed 8192×4096 cloud map in place of the
+   packed 4096×2048 one.
 3. **A driver that unpacks BC1** would hold each map as 8192×6144 pixels of 4 bytes, 201.3 MB (192 MiB), so the
    process would hold about 350 MB per screen more than step 1 says. Record any figure near that.
 4. **The cloud swap:** in Close-up wait for a new live map (at most every three hours) while the once-a-second loops for the
-   GPU memory in [measurement.md](measurement.md#sun-scenarios) run: for one frame at most 44.7 MB per screen more, after it the same
+   GPU memory in [measurement.md](measurement.md#sun-scenarios) run: for one redraw interval at most 45.4 MB per screen more, after it the same
    as before.
 5. **Away and back:** set `Body` to `mars`, wait a minute, set it to `earth`: the memory falls by about 28 MB per screen with
    Mars and returns to step 1's figure with the Earth, never above it.

@@ -10,7 +10,7 @@
 # pictures and their expected facts) are written by tests/clouds/aurora-fixtures.mjs.
 # Environment as the render and pacing tests: the xcb platform plugin on an Xvfb display,
 # the OpenGL RHI and Mesa llvmpipe. Fails on a failing, erroring or skipped test, on a test
-# file that does not load, and when a request target with a URL fragment reached the server.
+# file that does not load, and when a HEAD request for a cloud map reached the server.
 # Writes its logs and fixtures to build/clouds/.
 #
 # Usage: tools/clouds-test.sh
@@ -42,15 +42,9 @@ earthlive_scratch_env build/scratch/clouds
 rm -rf "$out_dir"
 mkdir -p "$fixture_dir"
 
-# Two distinct small greyscale JPEG cloud maps; a big one, 1024x1024 (4 MiB as a Qt texture,
-# above Qt Quick's 2 MiB cache of unreferenced pixmaps, so a released map is not kept in
-# memory, as with the real maps); a file that is not an image; and the render tests' grey
+# The cloud maps the server sends (tests/clouds/cloud-fixtures.mjs), and the render tests' grey
 # day map, black night map and flat normal-specular map.
-magick -size 64x32 gradient:white-black -colorspace Gray -strip -quality 90 "$fixture_dir/map1.jpg"
-magick -size 64x32 xc:gray20 -fill white -draw 'rectangle 10,5 40,20' -colorspace Gray -strip -quality 90 \
-    "$fixture_dir/map2.jpg"
-magick -size 1024x1024 gradient:white-black -colorspace Gray -strip -quality 90 "$fixture_dir/big.jpg"
-for _ in $(seq 64); do printf 'not a JPEG image. '; done >"$fixture_dir/garbage.jpg"
+node tests/clouds/cloud-fixtures.mjs "$fixture_dir"
 magick -size 64x32 xc:'#808080' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/grey.png"
 magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-black.png"
 magick -size 64x32 xc:'#808000' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/flat.png"
@@ -144,11 +138,11 @@ while read -r line; do
     [ "$skipped" = 0 ] || fail "skipped tests: $line"
 done <<<"$totals"
 
-# The ETag travels in the URL fragment of the image cache key; HTTP never sends it.
-if grep -E '^(HEAD|GET|POST) .*#' "$server_log"; then
-    fail "a request target with a URL fragment reached the server"
+# The live clouds' policy: conditional GETs only.
+if grep -E '^HEAD /[A-Za-z0-9_-]+/images/' "$server_log"; then
+    fail "a HEAD request for a cloud map reached the server"
 fi
-requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/images/' "$server_log" || true)
+requests=$(grep -cE '^GET /[A-Za-z0-9_-]+/images/' "$server_log" || true)
 echo "clouds-test: $requests map requests reached the loopback server"
 sun_requests=$(grep -cE '^(HEAD|GET) /[A-Za-z0-9_-]+/assets/img/latest/' "$server_log" || true)
 echo "clouds-test: $sun_requests Sun image requests reached the loopback server"

@@ -9,7 +9,9 @@
 // its smaller levels, and the packed relief and ocean map (normal-specular.png). The
 // globe appears only once all three are loaded and the clouds of the cloud mode are shown, at the
 // start and again on each return from another body; each texture reaching Image.Ready asks the scheduler for a redraw. The cloud map (live,
-// bundled or none) comes from the CloudLayer child (docs/clouds.md). With the night sky on, a
+// bundled or none) comes from the CloudLayer child, which loads it outside the window; only the scheduler's updates commit
+// it, so a new map and a change of the cloud mode each show with one update, and none while the view is paused
+// (docs/clouds.md). With the night sky on, a
 // NightSky item above the globe item adds the Milky Way, the stars, the planets and the Moon to the
 // picture (NightSky.qml, SkyBodies.qml); it is loaded and drawn only from the scheduler's updates,
 // the Milky Way map only once the view has been dark, the Moon map only once the Moon has been in
@@ -70,8 +72,8 @@
 // Each scheduler update first latches the body, then commits the elements, then chooses the orbit the
 // view flies (iss.mjs viewOrbit, onAboutToUpdate): the live one, or, after a failed request, with elements
 // too old, or after 2 s without any, the fallback orbit (issLive tells which). Until then the scheduler
-// waits and the picture before stays. The clouds are the 2048x1024 map there: a 4096x2048 map held on
-// entering is released with the update that enters, and the model is created only once none is held
+// waits and the picture before stays. The clouds are the 2048x1024 live map there: a live map that takes the memory of
+// a whole 4096x2048 one is released with the update that enters, and the model is created only once none is held
 // (docs/camera.md "The ISS views").
 // With the info line (minuteTicks) and iss on, each update of the Earth asks isspasses.mjs passWatch for the
 // station's next visible pass over the place (issPass), which searches only when something relevant changed.
@@ -289,7 +291,8 @@ Item {
     // one is held), "bundled" (the bundled map, standing still) or "off" (no cloud texture).
     // Any other value acts as "live". The live maps contain modified EUMETSAT data.
     property string cloudMode: Clouds.DEFAULT_CLOUD_MODE
-    // Read-only live-cloud state: whether a live map is shown, and the scheduler time (ms since
+    // A change shows with the next scheduler update, which it asks for.
+    // Read-only live-cloud state: whether the clouds on screen are a live map, and the scheduler time (ms since
     // the Unix epoch) of the last successful check of the view's live map (NaN before).
     readonly property bool liveCloudsShown: cloudLayer.liveShown
     readonly property real liveCloudsLastCheckMs: cloudLayer.lastCheckMs
@@ -365,12 +368,13 @@ Item {
         : bodyImage.status === Image.Ready && (root.bodyLook === null || root.bodyLook.ring === null || ringImage.status === Image.Ready))
     // The globe is shown by the update that follows (priv.bodyShown). The request is the one the last map's
     // Image.Ready makes, in the same turn of the event loop; with maps from Qt's pixmap cache, as in a second
-    // view, that one can be served before this property has changed.
+    // view, that one can be served before this property has changed. The update that commits the clouds, the last
+    // map as a rule, shows the globe itself.
     onTexturesReadyChanged: {
-        if (root.texturesReady)
-            scheduler.boost(0);
-        else
+        if (!root.texturesReady)
             priv.bodyShown = false;
+        else if (!priv.committingClouds)
+            scheduler.boost(0);
     }
     // True once the textures are loaded and the globe (the Earth, the body or the Sun) is shown.
     readonly property bool ready: root.texturesReady
@@ -487,12 +491,19 @@ Item {
         // lunarEclipse, auroras, view, iss and issPath inputs only here, so a change while paused draws
         // nothing until the next update.
         onFrameRequested: {
-            // The ISS view first. The clouds' zoom follows it, then the close map is released, so that the
-            // released view asks for the map of its new zoom. An update that finds the close map held still
-            // creates no model; the next one does, once the map is released.
-            const closeMapHeld = cloudLayer.closeMapHeld;
+            // The ISS view first. The live map wanted follows it and the camera the view is at or flies to in one
+            // step, so that a change of the view asks for no other map; then an ISS view releases a large map. An
+            // update that finds one held still creates no model; the next one does, once the map is released.
+            const largeMapHeld = cloudLayer.largeMapHeld;
             priv.shownIssView = scheduler.shownIssView;
-            priv.closeMapAllowed = priv.shownIssView === "";
+            priv.cloudResolution = Clouds.liveResolution({ zoom: scheduler.targetCamera.zoom, issView: priv.shownIssView !== "" });
+            if (priv.shownIssView !== "")
+                cloudLayer.releaseLargeMap();
+            // The clouds before everything that asks whether the globe is shown: a new map ready is committed, one of a
+            // mode left is released, only here.
+            priv.committingClouds = true;
+            cloudLayer.commit();
+            priv.committingClouds = false;
             priv.drawnBody = priv.body;
             priv.solarEclipseActive = root.solarEclipse;
             priv.lunarEclipseActive = root.lunarEclipse;
@@ -503,7 +514,7 @@ Item {
             priv.issPathActive = root.issPath;
             priv.issShownOrbit = priv.body !== "earth" || !root.texturesReady || priv.shownIssView === "issChase" ? null
                 : priv.shownIssView !== "" ? priv.issViewOrbit : root.iss ? priv.issLiveOrbit : null;
-            priv.issModelActive = priv.shownIssView !== "" && !closeMapHeld;
+            priv.issModelActive = priv.shownIssView !== "" && !largeMapHeld;
             priv.bandAnimationActive = root.bandAnimation;
             root.updateIssPass(scheduler.timeMs);
             root.updateViewMoon();
@@ -551,10 +562,12 @@ Item {
         property bool lunarEclipseActive: false
         // The auroras input as of the last scheduler update: whether the globe draws the auroras.
         property bool aurorasActive: false
-        // The ISS view drawn as of the last scheduler update ("" for none), whether the clouds may hold the
-        // close map (not in an ISS view), and whether the station's model exists.
+        // The ISS view drawn as of the last scheduler update ("" for none), the live cloud map wanted (clouds.mjs
+        // liveResolution; "" before the first update), and whether the station's model exists.
         property string shownIssView: ""
-        property bool closeMapAllowed: true
+        property string cloudResolution: ""
+        // An update is committing the clouds, and shows the globe if that makes it ready.
+        property bool committingClouds: false
         property bool issModelActive: false
         // The elements last committed with their orbit (null for elements that give none), built once per
         // set, so that everything drawn from them shares one object.
@@ -683,6 +696,10 @@ Item {
         if (!priv.completed || scheduler.effectiveBody === priv.body)
             return;
         priv.body = scheduler.effectiveBody;
+        // An ISS view that waits for its orbit ends this update before the live map wanted is latched
+        // (onFrameRequested); the one of the body before must not be asked for meanwhile.
+        if (scheduler.issView !== "")
+            priv.cloudResolution = Clouds.liveResolution({ zoom: NaN, issView: true });
         if (priv.switchPending)
             return;
         cloudLayer.holdReady();
@@ -903,25 +920,23 @@ Item {
         }
     }
 
-    // The cloud map and the view's live-cloud agent, in the cloud mode while the Earth's maps are
-    // requested and "off" otherwise (no cloud map, out of the live-cloud hub). A new map shown asks
-    // for one redraw.
+    // The cloud map and the view's live-cloud agent while the Earth's maps are requested (priv.mapsBody); a body
+    // change makes `wanted` false in the update that starts it, which releases every map in that update. A map
+    // ready to be shown asks for one update, which commits it (onFrameRequested).
     CloudLayer {
         id: cloudLayer
         objectName: "cloudLayer"
 
         redrawScheduler: scheduler
-        mode: priv.mapsBody === "earth" ? root.cloudMode : "off"
+        wanted: priv.mapsBody === "earth"
+        mode: root.cloudMode
         bundledMap: root.bundledCloudMap
         baseUrl: root.liveCloudsBaseUrl
-        // The Earth & Moon view's own camera sets the resolution there (well below CLOSE_ZOOM). The ISS
-        // views are close views, but their share of the GPU memory goes to the station's model.
-        closeMapAllowed: priv.closeMapAllowed
-        zoom: priv.shownIssView !== "" ? 1 : priv.earthMoonActive && root.cameraParams ? root.cameraParams.zoom : root.zoom
+        resolution: priv.cloudResolution
         checkOffsetMs: root.liveCloudCheckOffsetMs
         requestTimeoutMs: root.liveCloudRequestTimeoutMs
 
-        onMapShown: scheduler.boost(0)
+        onShownChanged: scheduler.boost(0)
     }
 
     // The detail window's tiles, committed by each scheduler update (updateDetail). A window loaded, and tiles

@@ -59,7 +59,7 @@ Every change must pass the gate. Its steps:
   `IssOrbit.qml`, `IssLayer.qml`, `IssModel.qml`, `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
   `SkyLabels.qml`, `SkyBodies.qml`, `SkyBodyNames.qml`), the settings page (`config.qml` and the six
   section files in `contents/ui/settings/`), the astronomy, sky, sky-layout, sky-bodies, shadow,
-  Earth & Moon, ISS (`sgp4.mjs`, `iss.mjs`, `isspasses.mjs`, `issorbit.mjs`), body-look, camera, pacing, clouds, cloud-packer,
+  Earth & Moon, ISS (`sgp4.mjs`, `iss.mjs`, `isspasses.mjs`, `issorbit.mjs`), body-look, camera, pacing, clouds, cloud-packer, cloud-worker,
   detail-window, Sun-image, config, flight, place, city-search, settings-logic and info-line modules, the
   generated sky names (`contents/ui/SkyNames.qml`), the
   six data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
@@ -553,15 +553,14 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tests/render/aurora-fixtures.mjs`, `aurora/aurora-strong.bmp`, a copy of it shared by the rate cases
   of `tst_aurora.qml`, and `aurora/aurora-grid-0.bmp` to `aurora-grid-6.bmp`, copies of the strong
   grid, `grid-a.bmp`, `grid-b.bmp` and `grid-empty.bmp`, each loaded by one case of `tst_aurora.qml`
-  only, the mapping named in the script; and there `map1.jpg`, the live-cloud tests' stand-in map, for
+  only, the mapping named in the script; and there the live-cloud tests' stand-in maps (`tests/clouds/cloud-fixtures.mjs`), for
   `tst_iss.qml`, which also takes its body maps from `set-0/`; `detail/`, the render tests' folders of detail tiles,
   `detail-paths/`, copies of `detail/grey/` and `detail/incomplete/` in directories whose names have characters that mean
   something in a URL, and `aurora/detail-removed/`, a copy of `detail/grey/`, for `tst_detailtiles.qml`). When `tests/pacing/tst_aurora.qml`,
   `tests/pacing/tst_detailtiles.qml` or `tests/pacing/tst_iss.qml` is among the files, it also unsets the proxy variables, starts the loopback server `tests/clouds/server.mjs` on 127.0.0.1
   over `build/pacing/fixtures/aurora/` (its log in `build/pacing/server.log`), writes its address to
   `build/pacing/server.mjs` for the test to import, stops it on every exit path, prints
-  `pacing-test: <n> aurora, <n> cloud-map and <n> orbit requests reached the loopback server` after the runs, and
-  fails when a request target with a URL fragment reached it; a run without these files starts no server. It then runs every
+  `pacing-test: <n> aurora, <n> cloud-map and <n> orbit requests reached the loopback server` after the runs; a run without these files starts no server. It then runs every
   `tests/pacing/tst_*.qml` file at the same time, each in its own `qmltestrunner` in the render
   test's environment (xcb on its own `xvfb-run --auto-display` display, the OpenGL RHI, Mesa
   llvmpipe, checked with `glxinfo`), with the scene graph setup logged (`QSG_INFO=1`), with
@@ -830,50 +829,63 @@ tests:
 - `tests/node/clouds.test.mjs` tests `package/contents/ui/clouds.mjs` in Node (gate step (f)): the
   policy and the hub with fake views on a simulated clock, including the worst-case requests and
   bytes per day.
+- `tests/node/cloud-worker.test.mjs` tests the worker, `package/contents/ui/cloud-worker.mjs`, with a fake `WorkerScript` and a fake
+  `XMLHttpRequest` that answers in Qt's order of ready states: the request's header, packed and whole pictures byte for byte, unusable files,
+  `304`, the transfer of a known version cut short at `LOADING` and never at `HEADERS_RECEIVED`, aborts at every stage, and the longest
+  text a message can carry. Its maps are generated (`tests/node/cloud-map-fixtures.mjs`).
 - `tools/clouds-test.sh` (gate step (i)) runs `tests/clouds/tst_liveclouds.qml` with
   `qmltestrunner` in the render test's environment (xcb on `xvfb-run --auto-display`, the OpenGL
-  RHI, Mesa llvmpipe, checked with `glxinfo`). It generates its fixtures in `build/clouds/fixtures/`
-  with ImageMagick (two distinct small greyscale JPEG cloud maps, `map1.jpg` and `map2.jpg`; a
-  1024×1024 greyscale map, `big.jpg`, 4 MiB as a Qt texture and so above Qt Quick's 2 MiB cache of
-  unreferenced pixmaps: a released map is not kept in memory, as with the real maps, and a reload
-  after a switch back to live mode reaches the server; a file that is not an image, `garbage.jpg`;
-  and the grey day map, black night map and flat normal-specular map), starts the loopback server `tests/clouds/server.mjs` on 127.0.0.1 with a
+  RHI, Mesa llvmpipe, checked with `glxinfo`). `tests/clouds/cloud-fixtures.mjs` writes its cloud maps into `build/clouds/fixtures/`:
+  `map1.jpg` and `map2.jpg`, two maps of 1024×512 in the server's form, which are packed; `whole.jpg` (2048×1024) and `large.jpg`
+  (8192×4096), progressive and so shown whole; `truncated.jpg`; and `garbage.jpg`, no JPEG. Decoded, `whole.jpg` is above Qt Quick's 2 MiB cache of
+  unreferenced pictures, as the real maps are, so a released one is gone. The script adds the grey day map, the black night map and the flat normal-specular
+  map, starts the loopback server `tests/clouds/server.mjs` on 127.0.0.1 with a
   port the system picks, writes its address to `build/clouds/server.mjs` for the test to import, and
   stops the server on every exit path. The server refuses to serve on anything but 127.0.0.1. It
-  stands in for the live cloud server under per-test path prefixes: `HEAD` and `GET`
-  `/<prefix>/images/<resolution>/clouds.jpg`, with each prefix's behaviour (ETag, HTTP status, no
-  answer, delay, which body) set by `POST /_control/<prefix>` and its request log read by
-  `GET /_log/<prefix>`. Each test case uses its own prefix as the views' `liveCloudsBaseUrl`, so the
+  stands in for the live cloud server under per-test path prefixes: `/<prefix>/images/<resolution>/clouds.jpg` with an ETag,
+  `304` for a matching `If-None-Match`, and each prefix's behaviour (ETag, HTTP status, no
+  answer, delay, which body, the condition ignored, the connection cut after half the map, the map sent slowly in ten parts) set by
+  `POST /_control/<prefix>`. Its request log, read by
+  `GET /_log/<prefix>`, has each request's condition and status and whether the whole answer was sent. Each test case uses its own prefix as the views'
+  `liveCloudsBaseUrl`, so the
   hub's state for its URLs is its own. The views' clocks stand still (`timeScale` 0) and the cases
   move them by setting `clockStart`; a fixed `liveCloudCheckOffsetMs` puts the checks at known
   times, and a short `liveCloudRequestTimeoutMs` makes a request that is never answered fail
-  quickly. One case runs the clock fast to exercise the real check timer. The script fails on a
-  failing, erroring or skipped test, on a test file that does not load, and when a request target
-  with a URL fragment reached the server (the ETag travels only in the image cache key's fragment);
-  the test's `cleanupTestCase` checks that every request of the hub went to the loopback server.
-  The views take the fixture globe maps through `dayMap`, `nightMap` and `normalSpecularMap`;
-  `test_otherBody` shows Mars (the shipped map) and checks that no request is made and no cloud map
-  held, also across a window's check, and that a live Earth view switched to Mars and back resumes;
-  `test_sun` does the same for the Sun over three windows' checks, checks that the hub made no request
-  of any URL meanwhile, and walks the Sun view's object tree: every `Image` holds an empty source or a
-  `file:`/`qrc:` URL, with the Sun's live image off (the `EarthView` default; its requests are tested
-  in `tst_sunimage.qml`, below).
-  Three cases take the view's `bundledCloudMap` from the loopback server (the big fixture under a
-  prefix of its own, so its reload reaches the server). The two returns to the Earth delay it with the prefix's
-  `delayMs`, so that it finishes loading after the three small Earth maps; the mode change holds it with `holdMap`.
-  While `holdMap` is true the server logs the requests of the prefix's maps and keeps their answers; the control
-  request that sets it to false sends them in order. `test_returnToEarthWaitsForClouds`
-  (rows `bundled`, `live`, `off`) switches the Earth to Mars, delays the map (in the `live` row the
-  live map too) and switches back; it records each window `afterAnimating` (through a QML
-  `Connections`), each change of `earthEffect.visible` and of the view's `ready` at which the Earth is
-  shown without clouds in a mode other than `off`, and asserts that there is none, that the three
-  Earth maps were `Image.Ready` before the cloud map, and that the bundled map was requested again;
-  the `off` row asserts that the Earth is shown with no cloud map and no request.
-  `test_pendingReturnWaitsForClouds` makes the same return with Earth → Mars → Earth issued in two
-  scheduler updates of one event-loop turn, before the switch's second phase.
-  `test_modeChangeKeepsGlobe` switches the cloud mode `bundled` → `off` → `bundled` while the Earth is
-  shown and asserts that the globe is never hidden and the clouds go off and on again: they stay off, also in a frame
-  drawn meanwhile, until the case has the held map answered.
+  quickly. One case runs the clock fast to exercise the real check timer, and one lets the view orbit. The script fails on a
+  failing, erroring or skipped test, on a test file that does not load, and when a HEAD request for a cloud map
+  reached the server; the test's `cleanupTestCase` checks that every request of the hub was a GET to 127.0.0.1.
+  The views take the fixture globe maps through `dayMap`, `nightMap` and `normalSpecularMap`. The cases tell a live map by
+  `CloudLayer.shownPicture` (its ETag, URL and id), because its image's `source` is the picture itself.
+  - **Requests:** the condition and the status of every request; a change of the view and a flight; two, three and four views; a view destroyed or left
+    during a transfer; a pause during one; the backoff, a time-out, a cut transfer and a closed port.
+  - **What is shown:** the return from Off, Built-in, Mars and the Sun and to another size without a request, and without the bundled map or a
+    frame without clouds between; whole maps; unusable files over three windows, transferred once.
+  - `test_otherBody` shows Mars (the shipped map) and checks that no request is made and no cloud map
+    held, also across a window's check;
+    `test_sun` does the same for the Sun over three windows' checks, checks that the hub made no request
+    of any URL meanwhile, and walks the Sun view's object tree: every `Image` holds an empty source or a
+    `file:`/`qrc:` URL, with the Sun's live image off (the `EarthView` default; its requests are tested
+    in `tst_sunimage.qml`, below).
+  - **While paused** (`test_liveMapWhilePaused`, `test_firstMapWhilePaused`, `test_modeWhilePaused`, `test_modeAndBackWhilePaused`): updates and
+    frames counted after a drain, and grabbed pictures compared. A `Timer` of the test keeps running, because Qt Quick draws a frame when the last timer of the
+    process stops ([pacing.md](pacing.md#pause)). A pause at an exact stage of a transfer is made in a signal handler: the end of the request's time
+    limit is the arrival of the file, `CloudLayer.shownChanged` a picture that is ready.
+  - Three cases take the view's `bundledCloudMap` from the loopback server (`whole.jpg` under a
+    prefix of its own, so its reload reaches the server). The two returns to the Earth delay it with the prefix's
+    `delayMs`, so that it finishes loading after the three small Earth maps; the mode change holds it with `holdMap`.
+    While `holdMap` is true the server logs the requests of the prefix's maps and keeps their answers; the control
+    request that sets it to false sends them in order. `test_returnToEarthWaitsForClouds`
+    (rows `bundled`, `live`, `off`) switches the Earth to Mars, delays the maps and switches back; it records each window `afterAnimating` (through a QML
+    `Connections`), each change of `earthEffect.visible` and of the view's `ready` at which the Earth is
+    shown without clouds in a mode other than `off`, and asserts that there is none. In the row `bundled` the three
+    Earth maps were `Image.Ready` before the cloud map, which was requested again; in the row `live` the picture held is
+    shown and neither map requested; the `off` row asserts that the Earth is shown with no cloud map and no request.
+    `test_pendingReturnWaitsForClouds` makes the same return with Earth → Mars → Earth issued in two
+    scheduler updates of one event-loop turn, before the switch's second phase.
+    `test_modeChangeKeepsGlobe` switches the cloud mode `bundled` → `off` → `bundled` while the Earth is
+    shown and asserts that the globe is never hidden and the clouds go off and on again: they stay off, also in a frame
+    drawn meanwhile, until the case has the held map answered.
+
   Logs are kept in `build/clouds/` (`clouds.log`, `server.log`, `xvfb.log`).
 
 ## Live Sun image tests

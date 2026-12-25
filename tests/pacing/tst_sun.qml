@@ -317,7 +317,7 @@ Item {
                     compare(held(r).length, 0, "no map with the Sun");
                     verify(r.sun.visible);
                     verify(!findChild(r.view, "earthEffect").visible && !findChild(r.view, "bodyEffect").visible);
-                    compare(findChild(r.view, "cloudLayer").mode, "off");
+                    compare(findChild(r.view, "cloudLayer").effectiveMode, "off");
                 } else {
                     verify(held(r).length > 0, body + ": its maps are held");
                     verify(!r.sun.visible);

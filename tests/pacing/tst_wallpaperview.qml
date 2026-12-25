@@ -11,7 +11,7 @@
 //   false is off, and a close view is given no folder, requests no tile and logs nothing;
 // - hostile values assigned to the EarthView directly;
 // - the Earth & Moon view: its own camera whatever the stored fine-tuning, a cut into and out of
-//   it, and the live cloud map's resolution chosen by its camera (read from the cloud layer with
+//   it, and the live cloud map chosen by its camera (read from the cloud layer with
 //   the clouds off, so no request is made);
 // - the Body entry: another body over its first place without a flight, Earth & Moon acting as
 //   Whole Earth with another body, a wrongly cased body acting as the Earth, and the info line
@@ -368,19 +368,16 @@ Item {
             verify(!r.view.flying);
         }
 
-        // In the view the live cloud map's resolution follows the view's own camera (2K, as its zoom
-        // is far below Clouds.CLOSE_ZOOM), not the stored fine-tuning's zoom.
-        function test_earthMoonLiveCloudResolution() {
+        // In the view the live cloud map follows the view's own camera, not the stored fine-tuning's zoom.
+        function test_earthMoonLiveCloudMap() {
             const r = create(config({ View: "earthMoon", FineTuned: true, Zoom: 8 }));
             waitShown(r);
             const layer = findChild(r.view, "cloudLayer");
-            verify(r.view.cameraParams.zoom < Clouds.CLOSE_ZOOM, "the view's zoom " + r.view.cameraParams.zoom);
-            compare(Clouds.liveResolutionForZoom(r.view.cameraParams.zoom), Clouds.liveResolutionForZoom(Clouds.CLOSE_ZOOM / 2));
-            compare(layer.liveUrl, Clouds.liveImageUrl(Clouds.LIVE_BASE_URL, Clouds.liveResolutionForZoom(r.view.cameraParams.zoom)));
-            verify(Clouds.liveResolutionForZoom(8) !== Clouds.liveResolutionForZoom(r.view.cameraParams.zoom), "a close-up would differ");
-            // The same stored zoom outside the view selects the close map.
+            verify(r.view.cameraParams.zoom < Clouds.CLOUD_FINE_ZOOM, "the view's zoom " + r.view.cameraParams.zoom);
+            compare(layer.liveUrl, Clouds.liveImageUrl(Clouds.LIVE_BASE_URL, "4096x2048"));
+            // The same stored zoom outside the view selects the finest map.
             r.wallpaper.configuration = config({ View: "closeUp", FineTuned: true, Zoom: 8 });
-            tryVerify(() => layer.liveUrl === Clouds.liveImageUrl(Clouds.LIVE_BASE_URL, Clouds.liveResolutionForZoom(8)), 2000);
+            tryCompare(layer, "liveUrl", Clouds.liveImageUrl(Clouds.LIVE_BASE_URL, "8192x4096"), 2000);
         }
 
         // --- Body -----------------------------------------------------------------------------

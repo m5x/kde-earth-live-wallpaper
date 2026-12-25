@@ -925,7 +925,7 @@ Item {
                 compare(image.status, Image.Null, name + " holds no image");
             }
             verify(!findChild(r.view, "earthEffect").visible);
-            compare(findChild(r.view, "cloudLayer").mode, "off");
+            compare(findChild(r.view, "cloudLayer").effectiveMode, "off");
             const ring = findChild(r.view, "ringMapImage");
             compare(String(ring.source), "", "only Saturn has a ring map");
             compare(ring.status, Image.Null);

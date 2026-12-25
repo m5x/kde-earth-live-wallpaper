@@ -310,7 +310,7 @@ nix develop --command node --input-type=module -e 'import { earthMoonParams } fr
 |---|---|---|---|---|
 | 10a | Earth & Moon, night sky off | `View` `earthMoon`, `NightSky` false, `Clouds` `live` | `tools/measure.sh earth-moon 300 > earth-moon.md` | as printed: 1.22 to 1.39 / 1.00 ([pacing.md](pacing.md#the-earth--moon-view)) |
 | 10b | Earth & Moon, night sky on | as 10a with `NightSky` true | `tools/measure.sh earth-moon-sky 300 > earth-moon-sky.md` | as printed: as 10a while the camera is over the day side, 7.93 to 9.61 / 4.56 to 5.42 while it is over the night side |
-| 10c | GPU memory with the Moon map | 10a and 10b, then 2b in Whole Earth with the night sky off | the `… GPU memory` rows of 10a, 10b and 2b | 10a against 2b: the Moon map and the view's Moon's dummy texture, 2.86 MB per screen; totals per screen with the 2048×1024 live map 75.6 MB (10a) and up to 81.2 MB with the Milky Way map (10b, 81.8 MB with the constellations, also after a switch from a view whose night-sky Moon was drawn), against the 125 MB budget ([renderer.md](renderer.md#textures)) |
+| 10c | GPU memory with the Moon map | 10a and 10b, then 2b in Whole Earth with the night sky off | the `… GPU memory` rows of 10a, 10b and 2b | 10a against 2b: the Moon map and the view's Moon's dummy texture, 2.86 MB per screen; totals per screen with the packed 4096×2048 live map 75.9 MB (10a) and up to 81.5 MB with the Milky Way map (10b, 82.1 MB with the constellations, 82.2 MB after a switch from a view whose night-sky Moon was drawn), against the 125 MB budget ([renderer.md](renderer.md#textures)) |
 | 10d | The cut | 2b (Whole Earth), then switch `View` to `earthMoon` and back with the desktop script during the run | `tools/measure.sh earth-moon-cut 120 > earth-moon-cut.md` | no burst of flight frames: the frame counter's period with the switch shows at most two frames more than 2b's (the switch and the Moon map's load) |
 
 ### Other-body scenarios
@@ -325,8 +325,8 @@ screens):
 
 | # | Scenario | Set-up | Command | Expected |
 |---|---|---|---|---|
-| 11a | GPU memory with a 4096×2048 body map | `Body` `mars` in Whole Earth; then `saturn`; against 2b (the Earth) | `tools/measure.sh body-mars 300 > body-mars.md`, `tools/measure.sh body-saturn 300 > body-saturn.md` | per screen 44.8 MB (Mars, with Qt's dummy texture in the ring sampler) and 44.8 MB (Saturn, with the ring strip and the dummy texture kept from Mars) against the Earth's 72.7 MB with the 2048×1024 live map ([renderer.md](renderer.md#textures)): the `… GPU memory` rows fall by about 28 MB per screen (no cloud map is held and no live-cloud request is made); 2.84 fpm (Mars) and 3.29 fpm (Saturn) |
-| 11b | The switch's peak | 2b (the Earth, Whole Earth); during the run set `Body` `saturn`, wait 60 s, set `Body` `earth`, and sample the GPU memory once per second meanwhile (below) | `tools/measure.sh body-switch 180 > body-switch.md` | the GPU memory never above the Earth's set (the larger of the two sets, never their sum): 72.7 MB per screen, 72.8 MB once a body without rings such as 11a's Mars has been shown since plasmashell started, whose dummy texture is kept ([renderer.md](renderer.md#textures)); one dark frame at each switch and no burst of flight frames |
+| 11a | GPU memory with a 4096×2048 body map | `Body` `mars` in Whole Earth; then `saturn`; against 2b (the Earth) | `tools/measure.sh body-mars 300 > body-mars.md`, `tools/measure.sh body-saturn 300 > body-saturn.md` | per screen 44.8 MB (Mars, with Qt's dummy texture in the ring sampler) and 44.8 MB (Saturn, with the ring strip and the dummy texture kept from Mars) against the Earth's 73.1 MB with the packed 4096×2048 live map ([renderer.md](renderer.md#textures)): the `… GPU memory` rows fall by about 28 MB per screen (no cloud map is held and no live-cloud request is made); 2.84 fpm (Mars) and 3.29 fpm (Saturn) |
+| 11b | The switch's peak | 2b (the Earth, Whole Earth); during the run set `Body` `saturn`, wait 60 s, set `Body` `earth`, and sample the GPU memory once per second meanwhile (below) | `tools/measure.sh body-switch 180 > body-switch.md` | the GPU memory never above the Earth's set (the larger of the two sets, never their sum): 73.1 MB per screen, also once a body without rings such as 11a's Mars has been shown since plasmashell started, whose dummy texture of 0.07 MB is kept ([renderer.md](renderer.md#textures)); one dark frame at each switch and no burst of flight frames |
 | 11c | Saturn in Close-up | `Body` `saturn`, `View` `closeUp`; against 2b with `View` `closeUp` (the Earth) | `tools/measure.sh body-saturn-closeup 300 > body-saturn-closeup.md` | 19.66 fpm against the Earth's 17.46 fpm in the same view; Saturn's item covers the whole 3840×2160 screen (8.29 Mpx per redraw against the Earth's 5.86 Mpx) and 6.71 Mpx of the 2160×3840 screen (5.11 Mpx), with one map tap per pixel; the GPU busy and power rows against the Earth's Close-up price it |
 | 11d | Jupiter's band animation in Whole Globe | `Body` `jupiter`, `View` `wholeEarth`, `BandAnimation` true (`d.writeConfig("BandAnimation", true);`); then the same with `BandAnimation` false | `tools/measure.sh body-jupiter-bands 300 > body-jupiter-bands.md`, `tools/measure.sh body-jupiter 300 > body-jupiter.md` | 61.2 fpm with the bands on against 7.1 fpm off, on both 4K screens ([pacing.md](pacing.md#band-term)); with the bands on each redraw reads the map twice per pixel over Jupiter's 1.92 Mpx; the GPU busy and power rows of the two runs price the animation |
 | 11e | Jupiter's band animation in Close-up | as 11d with `View` `closeUp` | `tools/measure.sh body-jupiter-bands-closeup 300 > body-jupiter-bands-closeup.md`, `tools/measure.sh body-jupiter-closeup 300 > body-jupiter-closeup.md` | 365.5 fpm on against 42.2 fpm off, on both 4K screens; 5.86 Mpx (3840×2160) and 5.11 Mpx (2160×3840) per redraw with two map taps per pixel; the busiest band case |
@@ -593,19 +593,19 @@ default lengths are 600 s, ten periods of the frame counter.
 
 | Per screen | 14h, MB | 14i, MB | Held when |
 |---|---|---|---|
-| The Earth's three maps, the 2048×1024 cloud map, the Earth's placeholder texture | 72.77 | 72.77 | always; the live map replaces the built-in one, of the same size |
+| The Earth's three maps, the live cloud map (packed 4096×2048, in ISS Chase 2048×1024), the Earth's placeholder texture | 73.12 | 72.77 | always; until the live map is there the built-in one, 72.77 in both |
 | Star table, star meshes and constellations, at most | 2.00 | 2.00 | always |
 | Milky Way map | 4.19 | 4.19 | once the camera has been over the dark side since the start of plasmashell, which the wait before 14h ensures |
 | The night sky's Moon with its placeholder texture | 2.86 | 2.86 | once the Moon has been in the picture; it can come in only during 14i |
 | The station's model | – | 23.23 | in ISS Chase (9.26 in Above the ISS) |
-| **Together** | **81.82** (78.0 MiB) | **105.05** (100.2 MiB) | |
+| **Together** | **82.17** (78.4 MiB) | **105.05** (100.2 MiB) | |
 
-So 14i − 14h is 23.23 MB, 22.2 MiB per screen and 44.3 MiB for the process with both screens, and 2.73 MiB per screen
+So 14i − 14h is 22.88 MB, 21.8 MiB per screen and 43.6 MiB for the process with both screens, and 2.73 MiB per screen
 more when the Moon has come into the picture only during 14i. The rows themselves are larger than the
 table: the driver counts the window's own buffers and Plasma's items too. renderer.md's largest total for ISS Chase,
 105.5 MB, also counts what this set-up does not hold: an aurora grid (0.31 MB) and the placeholder textures of the Sun and of another
-body (0.13 MB). When a new live cloud map replaces the last one, every three hours, both are held for one frame,
-11.18 MB per screen more; `tools/measure.sh` reads the memory once, at the end of the run, and practically never meets it.
+body (0.13 MB). When a new live cloud map replaces the last one, every three hours, both are held for one redraw interval,
+11.53 MB per screen more in 14h and 11.18 MB in 14i; `tools/measure.sh` reads the memory once, at the end of the run, and practically never meets it.
 
 The lock screen's own entries, for [hardware-checklist.md section 31](hardware-checklist.md#31-iss-the-lock-screen)
 (see [Configure the lock screen](#configure-the-lock-screen)); the second run has `View=issChase`:

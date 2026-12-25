@@ -1,19 +1,17 @@
 // SPDX-License-Identifier: MIT
 //
-// Clouds for Earth Live: the cloud modes and the live-cloud fetch policy. The policy decides
-// when the live cloud map is checked (a HEAD request for its ETag), when a new version is
-// loaded, and when the current window's version is loaded again for a view that holds no
-// live map (a reload), for every view of one QML engine together (the hub). It reads no clock, does no
-// I/O and uses no QML globals: CloudLayer.qml passes the scheduler's instant into every call
-// and performs the requests the hub asks for through the callbacks it registered. See
-// docs/clouds.md.
+// Clouds for Earth Live: the cloud modes, which live map a view shows, and the live-cloud fetch policy. The
+// policy decides when a live cloud map is asked for (one conditional GET per 3-hour window), what an answer
+// means, how long the picture made from it is kept, and which view shows it, for every view of one QML engine
+// together (the hub). It reads no clock, does no I/O and uses no QML globals: CloudLayer.qml passes the
+// scheduler's instant into every call and performs the requests the hub asks for in a worker
+// (cloud-worker.mjs). See docs/clouds.md.
 //
 // The live cloud maps come from https://clouds.matteason.co.uk
-// (github.com/matteason/live-cloud-maps). The resolution rule for close views (zoom above
-// 1.5) and the backoff (1, 2, 4 … at most 60 minutes) are those of Earth Now's
-// wantedCloudRes and loadLiveClouds (https://github.com/Hensobo/earth-now, commit
-// 3688d667ab5c31df7db08966ccb49c839b381006, web/index.html), Copyright (c) 2026 Henning
-// Sobota, MIT License; full text in the repository's LICENSE file.
+// (github.com/matteason/live-cloud-maps). The backoff (1, 2, 4 … at most 60 minutes) and the limit of close
+// views (zoom above 1.5) are those of Earth Now's loadLiveClouds and wantedCloudRes
+// (https://github.com/Hensobo/earth-now, commit 3688d667ab5c31df7db08966ccb49c839b381006, web/index.html),
+// Copyright (c) 2026 Henning Sobota, MIT License; full text in the repository's LICENSE file.
 //
 // The file is an ECMAScript module that Node imports natively and QML imports with
 // `import "clouds.mjs" as Clouds`. It is self-contained: no imports, no top-level await, no
@@ -32,15 +30,22 @@ export function effectiveCloudMode(mode) {
     return CLOUD_MODES.indexOf(mode) >= 0 ? mode : DEFAULT_CLOUD_MODE;
 }
 
-// --- Live map URLs --------------------------------------------------------------------
+// --- Live maps --------------------------------------------------------------------------
 
 /** Base URL of the live cloud maps; the image is <base><resolution>/clouds.jpg. */
 export const LIVE_BASE_URL = "https://clouds.matteason.co.uk/images/";
-/** Resolution of the live map for most views. */
-export const RESOLUTION_DEFAULT = "2048x1024";
-/** Resolution of the live map for close views. */
-export const RESOLUTION_CLOSE = "4096x2048";
-/** Zoom above which a view is close (upstream's cfg.zoom > 1.5). */
+/** The live map of the views above CLOUD_FINE_ZOOM. */
+export const RESOLUTION_FINE = "8192x4096";
+/** The live map of all other views but the ISS views. */
+export const RESOLUTION_DEFAULT = "4096x2048";
+/** The live map of the ISS views. */
+export const RESOLUTION_ISS = "2048x1024";
+/** Zoom above which a view shows the finest live map. */
+export const CLOUD_FINE_ZOOM = 1;
+/**
+ * Zoom above which a view is close (upstream's cfg.zoom > 1.5): the detail tiles (detail.mjs) and the GPU
+ * memory budgets (docs/decisions.md) follow it. The live map does not.
+ */
 export const CLOSE_ZOOM = 1.5;
 
 /** The live cloud map of the given resolution: a three-component JPEG with equal red, green and blue. */
@@ -48,34 +53,35 @@ export function liveImageUrl(base, resolution) {
     return String(base) + resolution + "/clouds.jpg";
 }
 
-/** The live map resolution for a view's zoom. */
-export function liveResolutionForZoom(zoom) {
-    return zoom > CLOSE_ZOOM ? RESOLUTION_CLOSE : RESOLUTION_DEFAULT;
+/** The live map for a view. view: { zoom, issView }, the zoom of its target camera and whether it is an ISS view. */
+export function liveResolution(view) {
+    return view.issView ? RESOLUTION_ISS : view.zoom > CLOUD_FINE_ZOOM ? RESOLUTION_FINE : RESOLUTION_DEFAULT;
+}
+
+/** Whether the live map at url is packed (cloudpack.mjs) before it is shown: every map but that of the ISS views. */
+export function isPackedMap(url) {
+    return !url.endsWith(liveImageUrl("/", RESOLUTION_ISS));
 }
 
 /**
- * The URL an Image loads for one version of a live map: the image URL with the ETag in the
- * fragment. HTTP never sends the fragment, so the server sees the plain image path, while
- * Qt Quick's pixmap cache (keyed by the full URL) shares one load among all Images that
- * show the same version and starts a new load only when the ETag changes.
+ * Whether the live map at url, packed or not, takes about as much graphics memory as a whole 4096x2048 map: the
+ * packed 8192x4096 map, and any map of that size or the next one down that is shown unpacked.
  */
-export function versionUrl(imageUrl, etag) {
-    return imageUrl + "#v=" + encodeURIComponent(etag);
+export function isLargeMap(url, packed) {
+    return url.endsWith(liveImageUrl("/", RESOLUTION_FINE)) || !packed && url.endsWith(liveImageUrl("/", RESOLUTION_DEFAULT));
 }
 
 // --- Policy constants -----------------------------------------------------------------
 
 const MINUTE_MS = 60 * 1000;
 
-/** The live maps change every three hours: at most one scheduled check per window. */
+/** The live maps change every three hours: at most one completed check per window. */
 export const WINDOW_MS = 3 * 60 * MINUTE_MS;
 /** First retry delay after a failure (upstream: 1 minute). */
 export const BACKOFF_BASE_MS = MINUTE_MS;
 /** Longest retry delay (upstream: 60 minutes). */
 export const BACKOFF_MAX_MS = 60 * MINUTE_MS;
-/** Real-time limit of a HEAD request. */
-export const HEAD_TIMEOUT_MS = 30 * 1000;
-/** Real-time limit of loading a map (GET). */
+/** Real-time limit of a request with its transfer. */
 export const GET_TIMEOUT_MS = 120 * 1000;
 
 /** Index of the 3-hour window containing t (ms since the Unix epoch; UTC-aligned). */
@@ -105,79 +111,73 @@ export function checkOffsetMs(random, offsetMs) {
 }
 
 /**
- * When the map with state s is due for its next check, at the instant now, for a URL that
- * at least one active view wants. shown tells whether any view shows a live version of it.
+ * When the map with state s is due for its next check, at the instant now, for a URL that at least one active
+ * view wants. held tells whether a picture of it is held.
  * - after n > 0 consecutive failures: s.retryAt;
- * - else, when no check of it has happened in the current window and no view shows a live
- *   version of it: now;
- * - else the offset into the window after the last checked one. A window the clock has moved
- *   back into (lastCheckWindow above the current one) counts as unchecked.
+ * - else, when no check of it was completed in the current window and no picture of it is held: now;
+ * - else the offset into the window after the last checked one. A window the clock has moved back into
+ *   (lastCheckWindow above the current one) counts as unchecked.
  * s: { offsetMs, failures, retryAt, lastCheckWindow (NaN before the first check) }.
- * For a view that holds no live map at all, a reload (reloadDue) takes precedence over the
- * last rule.
  */
-export function dueTime(s, now, shown) {
+export function dueTime(s, now, held) {
     if (s.failures > 0)
         return s.retryAt;
     const current = windowIndex(now);
     const checkedNow = isFinite(s.lastCheckWindow) && s.lastCheckWindow === current;
-    if (!checkedNow && !shown)
+    if (!checkedNow && !held)
         return now;
     const base = isFinite(s.lastCheckWindow) && s.lastCheckWindow <= current ? s.lastCheckWindow : current - 1;
     return windowStart(base + 1) + s.offsetMs;
 }
 
 /**
- * Whether the map with state s is due for a reload at the instant now: one GET of the version
- * the current window's check found (s.etag), without a HEAD. True exactly when no failure
- * backoff runs, the current window had its successful check (the same equality rule as in
- * dueTime, so a window the clock has moved back into stays unchecked), bare is true (an
- * active view that wants the URL holds no live map at all and loads none: a view switched
- * back to live clouds, or resumed while it shows the bundled map) and shown is false (no
- * view shows a live version of the URL; otherwise that version is shared with no request).
- * s: { failures, etag ("" before a successful HEAD), lastCheckWindow }.
+ * Whether a held picture may be shown at the instant now without a check before: its URL's last completed check
+ * lies in the current window or the one before it.
  */
-export function reloadDue(s, now, bare, shown) {
-    return s.failures === 0 && s.etag !== "" && isFinite(s.lastCheckWindow)
-        && s.lastCheckWindow === windowIndex(now) && bare && !shown;
+export function recentlyChecked(s, now) {
+    return isFinite(s.lastCheckWindow) && s.lastCheckWindow >= windowIndex(now) - 1;
 }
 
 // --- Hub ------------------------------------------------------------------------------
 
 /**
- * The live-cloud state machine for all views of one engine. Each view (agent) registers
- * callbacks and keeps the hub informed of what it wants; the hub decides every request:
+ * The live-cloud state machine for all views of one engine. Each view (agent) registers callbacks and keeps the
+ * hub informed of what it wants; the hub decides every request and what every view shows:
  *
- *   startHead(seq, url)        send a HEAD request for url; report headDone(seq, …)
- *   abortHead()                abort the agent's HEAD request
- *   loadVersion(seq, vurl, url, etag)
- *                              load vurl (version etag of the map url) into the back image;
- *                              report loadDone(id, seq, ok, …)
- *   dropLoad()                 clear the back image (cancels its load)
+ *   startGet(seq, url, ifNoneMatch, known)
+ *                              GET url, with If-None-Match when ifNoneMatch is not ""; an answer whose ETag is in
+ *                              the list known may be cut short. Report getDone(seq, …) and, for a file that can be
+ *                              shown, pictureDone(seq, …)
+ *   abortGet(seq)              abort the request seq; report getDone(seq, …) in any case
+ *   show(picture)              show the picture { id, url, etag, text, packed, width, height }
  *   armRequestTimer(seq, ms)   real-time limit of the request seq; report timedOut(seq, …)
  *   stopRequestTimer()
  *   armCheckTimer(deadline)    evaluate(…) again at the scheduler instant deadline; NaN stops
  *   changed()                  the hub's state for the agent changed (lastSuccessMs)
  *
- * A request is a check (HEAD, then a GET when the ETag names a version some active agent
- * does not show) or a reload (a GET of the current window's version for agents that hold no
- * live map; see reloadDue). Every dispatch carries a sequence id; reports with a stale id are
- * ignored. At most one request is in flight per hub. options.random replaces Math.random for
- * the offset draws.
+ * An agent is live while its view shows the Earth with live clouds, and active while it is live and not paused.
+ * At most one request is in flight per hub, performed by one agent, its owner; it goes on as long as any agent is
+ * active, whatever that agent wants, and its owner may have left live mode. The picture of each URL is held until no
+ * live agent wants it and its last check is more than a window old, or until the last agent is gone. Every request
+ * carries a sequence id; reports with a stale id are ignored. options.random replaces Math.random for the offset
+ * draws.
  */
 export function createHub(options) {
     const random = options && options.random ? options.random : Math.random;
     const urls = new Map();       // image URL → per-URL state
     const agents = new Map();     // agent id → agent record (insertion order = id order)
-    const requestLog = [];        // { method, url } of every request dispatched
+    const requestLog = [];        // { method, url, ifNoneMatch } of every request made
     const queue = [];
     let busy = false;
     let nextAgentId = 1;
     let nextSeq = 1;
-    let inflight = null;          // { seq, kind: "head" | "get", url, etag, owner, pending, reload }
+    let nextPictureId = 1;
+    // The request in flight: { seq, url, ifNoneMatch, owner, timer (the agent whose timer limits it, 0 for none),
+    // stage: "transfer", "aborting" (until the owner answers) or "arrived" (until the picture's text is there),
+    // reply (the owner's getDone report once arrived) }.
+    let inflight = null;
 
-    // Callbacks may report synchronously (a cached image is ready at once); such reports
-    // are queued and handled after the current step.
+    // Callbacks may report synchronously; such reports are queued and handled after the current step.
     function run(step) {
         queue.push(step);
         if (busy)
@@ -198,231 +198,189 @@ export function createHub(options) {
                 url: url,
                 offsetMs: checkOffsetMs(random, offsetMs),
                 failures: 0,
-                failTime: NaN,
                 retryAt: NaN,
                 lastCheckWindow: NaN,
                 lastSuccessMs: NaN,
-                etag: ""
+                etag: "",           // the last ETag seen
+                picture: null
             };
             urls.set(url, s);
         }
         return s;
     }
 
-    function activeWanters(url) {
-        const result = [];
+    function firstActive(url) {
         for (const a of agents.values())
-            if (a.active && a.url === url)
-                result.push(a);
-        return result;
+            if (a.active && (url === undefined || a.url === url))
+                return a;
+        return null;
     }
 
-    function shows(a, url, etag) {
-        return a.shownUrl === url && a.shownEtag !== "" && (etag === undefined || a.shownEtag === etag);
-    }
-
-    function shownByAny(url, etag) {
+    function wantedLive(url) {
         for (const a of agents.values())
-            if (shows(a, url, etag))
+            if (a.live && a.url === url)
                 return true;
         return false;
     }
 
-    // A successful check or reload marks the window it ends in as checked.
-    function success(s, now) {
+    // --- What an answer means ---
+
+    // The window in which it ends is checked, and a backoff is over.
+    function checked(s, now) {
         s.failures = 0;
-        s.failTime = NaN;
         s.retryAt = NaN;
-        s.lastSuccessMs = now;
         s.lastCheckWindow = windowIndex(now);
+    }
+
+    // The version held is the server's current one.
+    function success(s, now) {
+        checked(s, now);
+        s.lastSuccessMs = now;
     }
 
     function failure(s, now) {
         s.failures += 1;
-        s.failTime = now;
         s.retryAt = now + backoffMs(s.failures);
     }
 
-    function dispatchLoad(a, seq, url, etag) {
-        a.pendingSeq = seq;
-        a.pendingUrl = url;
-        a.pendingEtag = etag;
-        a.cb.loadVersion(seq, versionUrl(url, etag), url, etag);
-    }
-
-    function dropPending(a) {
-        a.pendingSeq = 0;
-        a.cb.dropLoad();
-    }
-
-    // Aborts the request in flight; an aborted attempt is neither a check nor a failure.
-    function abortInflight() {
-        const f = inflight;
-        inflight = null;
-        const owner = agents.get(f.owner);
-        if (owner)
-            owner.cb.stopRequestTimer();
-        if (f.kind === "head") {
-            if (owner)
-                owner.cb.abortHead();
+    // The server has the version etag, which it need not have sent: the one held, or one that cannot be shown.
+    function unchanged(s, etag, now) {
+        if (s.picture !== null && s.picture.etag === etag) {
+            s.etag = etag;
+            success(s, now);
+        } else if (etag === s.etag) {
+            checked(s, now);
         } else {
-            for (const id of f.pending) {
-                const a = agents.get(id);
-                if (a && a.pendingSeq === f.seq)
-                    dropPending(a);
-            }
+            failure(s, now);
         }
     }
 
-    function startCheck(url) {
-        const wanters = activeWanters(url);
-        if (wanters.length === 0)
+    // The version cannot be shown: its ETag is remembered, so that it is not transferred again.
+    function unusable(s, etag, now) {
+        if (etag !== "")
+            s.etag = etag;
+        checked(s, now);
+    }
+
+    function keep(s, reply, text, now) {
+        s.etag = reply.etag;
+        if (s.picture !== null && s.picture.text === text) {
+            s.picture.etag = reply.etag;
+        } else {
+            s.picture = {
+                id: nextPictureId++,
+                url: s.url,
+                etag: reply.etag,
+                text: text,
+                packed: reply.outcome === "packed",
+                width: reply.width,
+                height: reply.height,
+                successBefore: s.lastSuccessMs
+            };
+        }
+        success(s, now);
+    }
+
+    // Drops the picture held; the ETag stays when it is that of a later version that cannot be shown.
+    function dropPicture(s) {
+        if (s.etag === s.picture.etag)
+            s.etag = "";
+        s.picture = null;
+    }
+
+    // --- The request in flight ---
+
+    function stopTimer(f) {
+        const a = agents.get(f.timer);
+        f.timer = 0;
+        if (a)
+            a.cb.stopRequestTimer();
+    }
+
+    function armTimer(f, agent) {
+        f.timer = agent.id;
+        agent.cb.armRequestTimer(f.seq, agent.timeoutMs);
+    }
+
+    function start(s) {
+        const owner = firstActive(s.url), known = [];
+        if (s.etag !== "")
+            known.push(s.etag);
+        if (s.picture !== null && s.picture.etag !== "" && s.picture.etag !== s.etag)
+            known.push(s.picture.etag);
+        const f = { seq: nextSeq++, url: s.url, ifNoneMatch: s.etag, owner: owner.id, timer: 0, stage: "transfer", reply: null };
+        inflight = f;
+        requestLog.push({ method: "GET", url: f.url, ifNoneMatch: f.ifNoneMatch });
+        armTimer(f, owner);
+        owner.cb.startGet(f.seq, f.url, f.ifNoneMatch, known);
+    }
+
+    function abort(f) {
+        stopTimer(f);
+        f.stage = "aborting";
+        agents.get(f.owner).cb.abortGet(f.seq);
+    }
+
+    // Aborts a transfer once no agent is active, and keeps its time limit with an active one.
+    function reconcile(f) {
+        if (f.stage !== "transfer")
             return;
-        const owner = wanters[0];
-        const seq = nextSeq++;
-        inflight = { seq: seq, kind: "head", url: url, etag: "", owner: owner.id, pending: null, reload: false };
-        requestLog.push({ method: "HEAD", url: url });
-        owner.cb.armRequestTimer(seq, owner.headTimeoutMs);
-        owner.cb.startHead(seq, url);
-    }
-
-    function startGet(url, etag, need, reload) {
-        const seq = nextSeq++;
-        const owner = need[0];
-        inflight = { seq: seq, kind: "get", url: url, etag: etag, owner: owner.id, pending: new Set(need.map(a => a.id)),
-            reload: !!reload };
-        requestLog.push({ method: "GET", url: versionUrl(url, etag) });
-        owner.cb.armRequestTimer(seq, owner.getTimeoutMs);
-        for (const a of need)
-            dispatchLoad(a, seq, url, etag);
-    }
-
-    // Keeps the request in flight consistent with the agents: aborted when no active agent
-    // wants its URL; a HEAD whose owner paused or left is aborted and sent again for an
-    // active agent; a GET drops agents that paused or left, joins active agents that want
-    // the version and moves its time limit to an agent that still loads it.
-    function reconcile(now) {
-        const f = inflight;
-        const wanters = activeWanters(f.url);
-        if (wanters.length === 0) {
-            abortInflight();
+        const next = firstActive();
+        if (next === null) {
+            abort(f);
             return;
         }
-        if (f.kind === "head") {
-            const owner = agents.get(f.owner);
-            if (!owner || !owner.active || owner.url !== f.url) {
-                abortInflight();
-                startCheck(f.url);
-            }
-            return;
-        }
-        for (const id of Array.from(f.pending)) {
-            const a = agents.get(id);
-            if (!a || !a.active || a.url !== f.url || a.pendingSeq !== f.seq) {
-                if (a && a.pendingSeq === f.seq)
-                    dropPending(a);
-                f.pending.delete(id);
-            }
-        }
-        for (const a of wanters) {
-            if (!f.pending.has(a.id) && !shows(a, f.url, f.etag)) {
-                f.pending.add(a.id);
-                dispatchLoad(a, f.seq, f.url, f.etag);
-            }
-        }
-        if (f.pending.size === 0) {
-            // Every active agent that wants the URL shows the version already.
-            const owner = agents.get(f.owner);
-            if (owner)
-                owner.cb.stopRequestTimer();
-            inflight = null;
-            success(stateOf(f.url), now);
-            return;
-        }
-        if (!f.pending.has(f.owner)) {
-            const old = agents.get(f.owner);
-            if (old)
-                old.cb.stopRequestTimer();
-            const owner = agents.get(f.pending.values().next().value);
-            f.owner = owner.id;
-            owner.cb.armRequestTimer(f.seq, owner.getTimeoutMs);
+        const timer = agents.get(f.timer);
+        if (!timer || !timer.active) {
+            stopTimer(f);
+            armTimer(f, next);
         }
     }
 
-    // Whether an active agent that wants url holds no live map at all and loads none.
-    function bareWanter(url) {
-        for (const a of agents.values())
-            if (a.active && a.url === url && a.shownEtag === "" && a.pendingSeq === 0)
-                return true;
-        return false;
-    }
-
-    // One evaluation at the instant now: reconcile the request in flight, drop loads nobody
-    // needs, share shown versions, start the most overdue check or a reload (due at now),
-    // re-arm the agents' timers.
+    // One evaluation at the instant now: reconcile the request in flight, drop pictures nobody needs, show the
+    // held ones, start the most overdue check, re-arm the agents' timers.
     function step(now) {
         for (const s of urls.values())
             if (s.failures > 0 && s.retryAt > now + BACKOFF_MAX_MS)
                 s.retryAt = now + backoffMs(s.failures);
 
-        if (inflight)
-            reconcile(now);
+        if (inflight !== null)
+            reconcile(inflight);
 
+        for (const s of urls.values())
+            if (s.picture !== null && !recentlyChecked(s, now) && !wantedLive(s.url) && !(inflight !== null && inflight.url === s.url))
+                dropPicture(s);
+
+        // Paused views too: they load the picture now and show it with the update of the resume.
         for (const a of agents.values()) {
-            const inFlightLoad = inflight && inflight.kind === "get" && a.pendingSeq === inflight.seq;
-            if (a.pendingSeq !== 0 && !inFlightLoad && (!a.active || a.pendingUrl !== a.url))
-                dropPending(a);
+            const s = a.live ? urls.get(a.url) : undefined;
+            if (s && s.picture !== null && a.has !== s.picture.id && recentlyChecked(s, now)) {
+                a.has = s.picture.id;
+                a.cb.show(s.picture);
+            }
         }
 
-        // Sharing: an active agent that does not show the newest shown version of its URL
-        // loads the version another agent shows; the image is then a cache hit, no request.
-        for (const a of agents.values()) {
-            if (!a.active || a.url === "" || a.pendingSeq !== 0)
-                continue;
-            if (inflight && inflight.url === a.url)
-                continue;
-            const s = stateOf(a.url, a.offsetMs);
-            let etag = "";
-            if (s.etag !== "" && shownByAny(a.url, s.etag))
-                etag = s.etag;
-            else if (!shows(a, a.url))
-                for (const other of agents.values())
-                    if (shows(other, a.url)) {
-                        etag = other.shownEtag;
-                        break;
-                    }
-            if (etag !== "" && !shows(a, a.url, etag) && a.shareFailed !== versionUrl(a.url, etag))
-                dispatchLoad(a, nextSeq++, a.url, etag);
-        }
-
-        if (!inflight) {
-            let best = null, bestDue = Infinity, bestReload = false;
+        if (inflight === null) {
+            let best = null, bestDue = Infinity;
             for (const s of urls.values()) {
-                if (activeWanters(s.url).length === 0)
+                if (firstActive(s.url) === null)
                     continue;
-                const shown = shownByAny(s.url);
-                const reload = reloadDue(s, now, bareWanter(s.url), shown);
-                const due = reload ? now : dueTime(s, now, shown);
+                const due = dueTime(s, now, s.picture !== null);
                 if (due <= now && due < bestDue) {
                     best = s;
                     bestDue = due;
-                    bestReload = reload;
                 }
             }
-            if (best && bestReload)
-                startGet(best.url, best.etag, activeWanters(best.url).filter(a => !shows(a, best.url, best.etag)), true);
-            else if (best)
-                startCheck(best.url);
+            if (best !== null)
+                start(best);
         }
 
         for (const a of agents.values()) {
             let deadline = NaN;
-            if (a.active && a.url !== "" && !(inflight && inflight.url === a.url)) {
-                // A URL due by reload waits for the request in flight, whose end evaluates again.
-                const s = stateOf(a.url, a.offsetMs);
-                const shown = shownByAny(a.url);
-                const due = dueTime(s, now, shown);
-                if (due > now && !reloadDue(s, now, bareWanter(a.url), shown))
+            // Without a deadline a URL that is due waits for the request in flight, whose end evaluates again.
+            if (a.active && a.url !== "" && !(inflight !== null && inflight.url === a.url)) {
+                const s = stateOf(a.url, a.offsetMs), due = dueTime(s, now, s.picture !== null);
+                if (due > now)
                     deadline = due;
             }
             a.cb.armCheckTimer(deadline);
@@ -439,25 +397,20 @@ export function createHub(options) {
                 id: id,
                 cb: callbacks,
                 url: "",
+                live: false,
                 active: false,
                 offsetMs: NaN,
-                headTimeoutMs: HEAD_TIMEOUT_MS,
-                getTimeoutMs: GET_TIMEOUT_MS,
-                shownUrl: "",
-                shownEtag: "",
-                pendingSeq: 0,
-                pendingUrl: "",
-                pendingEtag: "",
-                shareFailed: ""
+                timeoutMs: GET_TIMEOUT_MS,
+                has: 0
             });
             return id;
         },
 
         /**
-         * Updates what an agent wants and shows, then evaluates at now. fields (any subset):
-         * url (the live map it wants, "" for none), active (live mode and not paused),
-         * offsetMs (check offset for a URL state it creates; NaN = random), headTimeoutMs,
-         * getTimeoutMs, shownUrl and shownEtag (its front image; "" when not live).
+         * Updates what an agent wants and shows, then evaluates at now. fields (any subset): url (the live map it
+         * wants, "" for none), live, active (live and not paused), offsetMs (check offset for a URL state it
+         * creates; NaN = random), timeoutMs (time limit of a request), has (the id of the live picture it shows or
+         * loads, 0 for none).
          */
         update(id, fields, now) {
             run(() => {
@@ -471,13 +424,28 @@ export function createHub(options) {
             });
         },
 
-        /** Removes an agent (the agent has stopped its own request and timers). */
+        /**
+         * Removes an agent whose view is gone, and its request with it. The last one takes every picture along; the
+         * window of a picture dropped is then unchecked, so that a view made later asks again.
+         */
         unregister(id, now) {
             run(() => {
                 if (!agents.delete(id))
                     return;
-                if (inflight || agents.size > 0)
+                if (inflight !== null && inflight.owner === id) {
+                    stopTimer(inflight);
+                    inflight = null;
+                }
+                if (agents.size > 0) {
                     step(now);
+                    return;
+                }
+                for (const s of urls.values()) {
+                    if (s.picture !== null) {
+                        dropPicture(s);
+                        s.lastCheckWindow = NaN;
+                    }
+                }
             });
         },
 
@@ -486,82 +454,77 @@ export function createHub(options) {
             run(() => step(now));
         },
 
-        /** A HEAD request finished: HTTP status (0 = network error) and its ETag header. */
-        headDone(seq, status, etag, now) {
+        /**
+         * The owner's report on the request seq: { status (HTTP, 0 for none), etag ("" for none), outcome, width,
+         * height }. outcome: "unchanged" (304, or the answer was one of the known versions), "packed" or "whole" (a
+         * picture of width × height texels waits; pictureDone follows), "unusable" (a complete answer that cannot be
+         * shown), "failed" or "aborted".
+         */
+        getDone(seq, reply, now) {
             run(() => {
-                if (!inflight || inflight.seq !== seq || inflight.kind !== "head")
-                    return;
                 const f = inflight;
+                if (f === null || f.seq !== seq || f.stage === "arrived")
+                    return;
+                stopTimer(f);
+                if (reply.outcome === "packed" || reply.outcome === "whole") {
+                    f.stage = "arrived";
+                    f.reply = reply;
+                    return;
+                }
                 inflight = null;
-                const owner = agents.get(f.owner);
-                if (owner)
-                    owner.cb.stopRequestTimer();
                 const s = stateOf(f.url);
-                const tag = etag ? String(etag) : "";
-                if (status >= 200 && status < 300 && tag !== "") {
-                    s.etag = tag;
-                    const need = activeWanters(f.url).filter(a => !shows(a, f.url, tag));
-                    if (need.length === 0)
-                        success(s, now);
+                if (reply.outcome === "unchanged") {
+                    const etag = reply.status === 304 ? f.ifNoneMatch : reply.etag;
+                    if (etag !== "")
+                        unchanged(s, etag, now);
                     else
-                        startGet(f.url, tag, need);
-                } else {
+                        failure(s, now);
+                } else if (reply.outcome === "unusable") {
+                    unusable(s, reply.etag, now);
+                } else if (f.stage === "transfer") {
                     failure(s, now);
                 }
                 step(now);
             });
         },
 
-        /** The agent's back image finished loading the version seq: ok = Ready, else Error. */
-        loadDone(id, seq, ok, now) {
+        /** The text (a data: URL) of the picture that getDone(seq, …) announced. */
+        pictureDone(seq, text, now) {
             run(() => {
-                const a = agents.get(id);
-                if (!a || a.pendingSeq !== seq || seq === 0)
+                const f = inflight;
+                if (f === null || f.seq !== seq || f.stage !== "arrived")
                     return;
-                a.pendingSeq = 0;
-                if (ok) {
-                    a.shownUrl = a.pendingUrl;
-                    a.shownEtag = a.pendingEtag;
-                    a.shareFailed = "";
-                }
-                if (inflight && inflight.seq === seq) {
-                    const f = inflight;
-                    f.pending.delete(id);
-                    inflight = null;
-                    const owner = agents.get(f.owner);
-                    if (owner)
-                        owner.cb.stopRequestTimer();
-                    if (ok) {
-                        // The other agents load the same cached image; their reports follow.
-                        success(stateOf(f.url), now);
-                    } else {
-                        for (const other of f.pending) {
-                            const b = agents.get(other);
-                            if (b && b.pendingSeq === seq)
-                                dropPending(b);
-                        }
-                        failure(stateOf(f.url), now);
+                inflight = null;
+                keep(stateOf(f.url), f.reply, text, now);
+                step(now);
+            });
+        },
+
+        /** The picture id did not decode: its version cannot be shown. */
+        undecodable(id, now) {
+            run(() => {
+                for (const s of urls.values()) {
+                    if (s.picture !== null && s.picture.id === id) {
+                        s.lastSuccessMs = s.picture.successBefore;
+                        s.picture = null;
                     }
-                } else if (!ok) {
-                    a.shareFailed = versionUrl(a.pendingUrl, a.pendingEtag);
                 }
                 step(now);
             });
         },
 
-        /** The real-time limit of the request seq passed. */
+        /** The real-time limit of the request seq passed: a failure, whatever its owner still answers. */
         timedOut(seq, now) {
             run(() => {
-                if (!inflight || inflight.seq !== seq)
+                if (inflight === null || inflight.seq !== seq || inflight.stage !== "transfer")
                     return;
-                const url = inflight.url;
-                abortInflight();
-                failure(stateOf(url), now);
+                abort(inflight);
+                failure(stateOf(inflight.url), now);
                 step(now);
             });
         },
 
-        /** Scheduler time of the last successful check of url; NaN before. */
+        /** Scheduler time of the last check of url that found the version held, or brought it; NaN before. */
         lastSuccessMs(url) {
             const s = urls.get(url);
             return s ? s.lastSuccessMs : NaN;
@@ -573,13 +536,12 @@ export function createHub(options) {
             return s ? Object.assign({}, s) : null;
         },
 
-        /** The request in flight: { seq, kind, url, etag, owner, reload }, or null. */
+        /** The request in flight: { seq, url, owner, stage }, or null. */
         inFlight() {
-            return inflight ? { seq: inflight.seq, kind: inflight.kind, url: inflight.url, etag: inflight.etag, owner: inflight.owner,
-                reload: inflight.reload } : null;
+            return inflight ? { seq: inflight.seq, url: inflight.url, owner: inflight.owner, stage: inflight.stage } : null;
         },
 
-        /** Every request dispatched by this hub, in order: { method, url }. */
+        /** Every request made by this hub, in order: { method, url, ifNoneMatch }. */
         requestLog: requestLog
     };
 }

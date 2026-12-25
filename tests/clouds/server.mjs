@@ -4,7 +4,9 @@
 // serves a stand-in for the live cloud server, for NASA's SDO image, for NOAA's OVATION aurora
 // forecast and for CelesTrak's elements of the ISS under per-test prefixes:
 //
-//   HEAD|GET /<prefix>/images/<resolution>/clouds.jpg   the map, per the prefix's behaviour
+//   HEAD|GET /<prefix>/images/<resolution>/clouds.jpg
+//            the map, per the prefix's behaviour: 304 without a body when If-None-Match equals its ETag,
+//            otherwise the map with its ETag
 //   HEAD|GET /<prefix>/assets/img/latest/latest_1024_HMIIC.jpg
 //            the Sun's image (SDO's path), per the prefix's behaviour: 304 without a body when
 //            If-None-Match equals its ETag or, without If-None-Match, If-Modified-Since equals its
@@ -27,8 +29,10 @@
 //   POST     /_control/<prefix>   JSON merged into the prefix's behaviour:
 //            etag (string; "" sends no ETag), status (HTTP status of map and image requests),
 //            hang (true: never answer), delayMs (answer after this delay),
-//            body ("map1" | "map2" | "big" | "garbage": the GET body, from the fixture
-//            directory); for the Sun's image sdoBody ("sun1" | "sun2" | "nodisc" | "garbage"),
+//            body ("map1" | "map2" | "whole" | "large" | "truncated" | "garbage": the GET body, from the fixture
+//            directory, tests/clouds/cloud-fixtures.mjs), ignoreCondition (true: 200 with the map whatever
+//            If-None-Match says), cut (true: the connection is closed after half the map), slowMs (the
+//            map is sent in ten parts over this time); for the Sun's image sdoBody ("sun1" | "sun2" | "nodisc" | "garbage"),
 //            sdoEtag and sdoLastModified ("" sends none); for the aurora forecast noaaFile
 //            ("ovation1" | "ovation2" | "garbage", the latter a truncated file), noaaEtag and
 //            noaaLastModified ("" sends none); for the ISS's elements issText (the body; by default
@@ -40,7 +44,8 @@
 //   POST     /_remove/<folder>    deletes that folder of the fixture directory, a plain name directly below it
 //            (tests/pacing/tst_detailtiles.qml, tests/pack/tst_packwallpaper.qml and tests/settings/tst_detailpack.qml:
 //            a folder of detail tiles removed while it is in use)
-//   GET      /_log/<prefix>       JSON list of the prefix's requests: { method, path } for a map;
+//   GET      /_log/<prefix>       JSON list of the prefix's requests: { method, path, ifNoneMatch, status, sent }
+//            for a map (status 0 until it is answered; sent: whether the whole answer has been sent);
 //            { method, path, ifNoneMatch, ifModifiedSince, userAgent, acceptLanguage } for the
 //            Sun's image; { method, path, ifNoneMatch, ifModifiedSince, acceptEncoding, encoding }
 //            for the aurora forecast (encoding: what was served, "gzip", "identity", or "" for a
@@ -55,7 +60,7 @@
 //
 // Usage: node tests/clouds/server.mjs <fixture directory>
 //   The directory may hold only the fixtures the caller's tests request: tools/clouds-test.sh
-//   writes all of them, tools/pacing-test.sh only the aurora forecast's, one cloud map and a folder to
+//   writes all of them, tools/pacing-test.sh only the aurora forecast's, the cloud maps and a folder to
 //   remove. For the detail pack's tests it is a folder with only folders to remove.
 import http from "node:http";
 import fs from "node:fs";
@@ -74,7 +79,9 @@ if (!fixtureDir) {
 const BODY_FILES = {
     map1: "map1.jpg",
     map2: "map2.jpg",
-    big: "big.jpg",
+    whole: "whole.jpg",
+    large: "large.jpg",
+    truncated: "truncated.jpg",
     garbage: "garbage.jpg",
     sun1: "sun1.jpg",
     sun2: "sun2.jpg",
@@ -123,6 +130,7 @@ const ISS_CSV = "OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATIO
     + "75.5495,0,U,25544,999,59106,.14619E-3,.76E-4,0\r\n";
 
 const DEFAULT_BEHAVIOUR = { etag: "\"map1\"", status: 200, hang: false, delayMs: 0, body: "map1",
+    ignoreCondition: false, cut: false, slowMs: 0,
     sdoBody: "sun1", sdoEtag: "\"319ed-6629680d69b83\"", sdoLastModified: "Mon, 14 Dec 2026 11:40:06 GMT",
     noaaFile: "ovation1", noaaEtag: "W/\"e089e-6632efcbfd897\"", noaaLastModified: "Tue, 22 Dec 2026 01:35:20 GMT",
     issText: ISS_CSV, issRedirect: "", hold: false, holdMap: false };
@@ -158,22 +166,50 @@ function sendKept(store, prefix) {
         answer();
 }
 
-function answerMap(req, res, b) {
+// Answers a map and records in entry what was sent.
+function answerMap(req, res, b, entry) {
+    entry.status = b.status;
+    res.on("finish", () => { entry.sent = true; });
     if (b.status < 200 || b.status >= 300) {
         res.writeHead(b.status, { "content-type": "text/plain", "content-length": "5" });
         res.end(req.method === "HEAD" ? undefined : "error");
         return;
     }
+    const validators = b.etag ? { etag: b.etag } : {};
+    if (b.etag && entry.ifNoneMatch === b.etag && !b.ignoreCondition) {
+        entry.status = 304;
+        res.writeHead(304, validators);
+        res.end();
+        return;
+    }
     const body = fixture(BODY_FILES[has(BODY_FILES, b.body) ? b.body : "map1"]);
     if (body === null) {
+        entry.status = 500;
         answerMissing(req, res);
         return;
     }
-    const headers = { "content-type": "image/jpeg", "content-length": String(body.length) };
-    if (b.etag)
-        headers.etag = b.etag;
-    res.writeHead(b.status, headers);
-    res.end(req.method === "HEAD" ? undefined : body);
+    res.writeHead(b.status, Object.assign({ "content-type": "image/jpeg", "content-length": String(body.length) }, validators));
+    if (req.method === "HEAD")
+        res.end();
+    else if (b.cut)
+        res.write(body.subarray(0, body.length >> 1), () => res.destroy());
+    else if (b.slowMs > 0)
+        sendSlowly(res, body, b.slowMs, 0);
+    else
+        res.end(body);
+}
+
+// Sends part n of ten, then the rest.
+function sendSlowly(res, body, slowMs, n) {
+    if (res.destroyed)
+        return;
+    const part = body.subarray(Math.floor(body.length * n / 10), Math.floor(body.length * (n + 1) / 10));
+    if (n === 9) {
+        res.end(part);
+        return;
+    }
+    res.write(part);
+    setTimeout(() => sendSlowly(res, body, slowMs, n + 1), slowMs / 10);
 }
 
 function answerSun(req, res, b) {
@@ -309,16 +345,17 @@ const server = http.createServer((req, res) => {
     }
     if ((req.method === "HEAD" || req.method === "GET")
         && (m = /^\/([A-Za-z0-9_-]+)\/images\/([0-9]+x[0-9]+)\/clouds\.jpg$/.exec(req.url))) {
-        log(m[1]).push({ method: req.method, path: req.url });
+        const entry = { method: req.method, path: req.url, ifNoneMatch: req.headers["if-none-match"] || "", status: 0, sent: false };
+        log(m[1]).push(entry);
         const b = Object.assign({}, behaviour(m[1]));
         if (b.hang)
             return; // never answered; the client aborts or times out
         if (b.holdMap)
-            keep(keptMaps, m[1], () => answerMap(req, res, b));
+            keep(keptMaps, m[1], () => answerMap(req, res, b, entry));
         else if (b.delayMs > 0)
-            setTimeout(() => answerMap(req, res, b), b.delayMs);
+            setTimeout(() => answerMap(req, res, b, entry), b.delayMs);
         else
-            answerMap(req, res, b);
+            answerMap(req, res, b, entry);
         return;
     }
     if ((req.method === "HEAD" || req.method === "GET")

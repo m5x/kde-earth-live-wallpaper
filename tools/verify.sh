@@ -64,7 +64,7 @@ step_d() {
     for file in metadata.json contents/config/main.xml contents/ui/main.qml contents/ui/EarthView.qml \
         contents/ui/RedrawScheduler.qml contents/ui/CloudLayer.qml contents/ui/WallpaperView.qml \
         contents/ui/DefaultPlace.qml contents/ui/TimeZoneSource.qml contents/ui/PlaceReadings.qml \
-        contents/ui/astronomy.mjs contents/ui/sky.mjs contents/ui/camera.mjs contents/ui/pacing.mjs contents/ui/clouds.mjs contents/ui/cloudpack.mjs \
+        contents/ui/astronomy.mjs contents/ui/sky.mjs contents/ui/camera.mjs contents/ui/pacing.mjs contents/ui/clouds.mjs contents/ui/cloudpack.mjs contents/ui/cloud-worker.mjs \
         contents/ui/sunimage.mjs contents/ui/SunImageLayer.qml \
         contents/ui/aurora.mjs contents/ui/aurora-worker.mjs contents/ui/AuroraLayer.qml \
         contents/ui/detail.mjs contents/ui/DetailTiles.qml contents/ui/DetailFolder.qml contents/ui/DetailPack.qml \

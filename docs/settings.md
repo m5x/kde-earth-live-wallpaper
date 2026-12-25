@@ -267,7 +267,9 @@ above zoom 1 (Side View, Close-up, Horizon, the two ISS views, and every view fi
 the larger one, about 5 MB instead of 1.5 MB for each new map, and the other views the smaller one. Switched off, every view shows
 the smaller one. After a change the clouds shown stay until the next picture is ready: switched off, the wallpaper shows the larger map it
 holds at half its size and downloads the smaller one with its next check; switched on in such a view, it asks for
-the larger one at once, unless it still holds it from an earlier check ([clouds.md](clouds.md#the-switch-of-the-finest-map)).
+the larger one at once, unless it still holds it from an earlier check. The larger map held is shown at once when it is not older than the
+clouds shown; otherwise the newer, smaller one stays until the larger map's next check, for up to most of a three-hour window
+([clouds.md](clouds.md#the-switch-of-the-finest-map)).
 
 The switch can be used only with **Live** and while the Earth is selected in the [Body](#body) section. Otherwise it is greyed out and keeps
 showing the stored choice. With several screens each has its own switch. A screen with the switch off never causes the larger

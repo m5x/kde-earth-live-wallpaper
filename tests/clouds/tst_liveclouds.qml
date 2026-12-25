@@ -18,6 +18,9 @@
 // - a near and a far view: one completed download, of the 8192x4096 map, in either order; the far view shows it decoded at
 //   half its size; the near view gone, the 4096x2048 map only in the next window; one view between the sizes; a map
 //   that cannot be packed; the 8192x4096 map failing; two near views, one with the finest map switched off;
+// - a close view entered, or the finest map switched on, while a newer 4096x2048 map is shown than the 8192x4096 one held:
+//   it stays, with no request, until the larger map's own check has brought a new version or confirmed the held one, also
+//   after a failure, beside a second view and while paused; a larger map from the same or a later window at once;
 // - mode switching: off holds no cloud texture, bundled makes no request; back to live mode, from another body and
 //   to a map shown before: the picture held, with no request and without the bundled map between; back to live before
 //   the bundled map has loaded: the live map kept; during a backoff, nothing until the retry time;
@@ -813,6 +816,174 @@ Item {
             pair.parent = null;
         }
 
+        // --- A newer smaller map and an older larger one -----------------------------------------------
+
+        // The 8192x4096 map is checked late in the window, the 4096x2048 one at offset.
+        readonly property real lateOffset: 120 * minute
+        readonly property real due: t0 + windowMs + lateOffset
+
+        // The two ways into a view that wants the larger map: large(r) and small(r) turn to either map.
+        readonly property var waysIn: ({
+                "close view": {
+                    large: r => { r.view.view = "closeUp"; },
+                    small: r => { r.view.view = "wholeEarth"; }
+                },
+                "switch": {
+                    large: r => { r.view.fineClouds = true; },
+                    small: r => { r.view.fineClouds = false; }
+                }
+            })
+
+        // A view that got the larger map "a" in window 0 and, wanting the smaller one, that map's "b" in window 1, both with
+        // their own check offsets. The clock stands at the smaller map's check. A new version needs another body: the hub
+        // takes the same one for the version held.
+        function newerSmall(p, way, props, parentItem) {
+            control(p, { etag: "\"a\"", body: "map1" });
+            const r = create(p, t0 + 5 * minute, Object.assign({ view: "closeUp", liveCloudCheckOffsetMs: lateOffset }, props || {}), parentItem);
+            tryVerify(() => showsLarge(r, "\"a\"", false) && r.view.ready, 10000, "the larger map");
+            r.view.liveCloudCheckOffsetMs = offset;
+            waysIn[way].small(r);
+            tryVerify(() => showsLarge(r, "\"a\"", true) && !r.view.flying, 30000, "the same at half its size");
+            control(p, { etag: "\"b\"" });
+            setTime(r, t0 + windowMs + offset);
+            tryVerify(() => showsVersion(r, "\"b\"", path4k), 10000, "the newer smaller map");
+            compare(requests(p), "8192x4096 - 200, 4096x2048 - 200");
+            return r;
+        }
+
+        // Records every live map the view shows from here on, as "<resolution> <etag> <width decoded>".
+        function recordShown(r) {
+            const list = [];
+            r.layer.shownPictureChanged.connect(() => {
+                const s = r.layer.shownPicture;
+                list.push(s === null ? "none" : s.url.replace(/^.*images\/([0-9x]+)\/.*$/, "$1") + " " + s.etag.replace(/"/g, "") + " " + s.decoded);
+            });
+            return list;
+        }
+
+        function test_olderLargerMap_data() {
+            const rows = [];
+            for (const way of ["close view", "switch"])
+                for (const answer of ["new version", "unchanged", "failure"])
+                    rows.push({ tag: way + ", " + answer, way: way, answer: answer });
+            return rows;
+        }
+
+        function test_olderLargerMap(data) {
+            const p = "older" + (data.way === "switch" ? "switch" : "view") + data.answer.replace(" ", "");
+            const r = newerSmall(p, data.way), held = Clouds.sharedHub.urlState(liveUrl(p, path8k)).picture.id, stays = () => showsVersion(r, "\"b\"", path4k);
+            const shown = recordShown(r), rec = watchEarthWithoutClouds(r);
+            setTime(r, t0 + windowMs + 30 * minute);
+            waysIn[data.way].large(r);
+            if (data.way === "close view")
+                tryVerify(() => r.view.flying, 5000, "the flight");
+            tryVerify(() => !r.view.flying, 30000, "the flight ends");
+            expectRequests(p, 2, "no request because of the wait");
+            verify(stays(), "the newer smaller map stays");
+            setTime(r, due - minute);
+            expectRequests(p, 2, "before the larger map's own check");
+
+            const large = r.layer.shownPicture.decoded;
+            control(p, Object.assign({ holdMap: true }, { "new version": { etag: "\"c\"", body: "map2" }, unchanged: { etag: "\"a\"" },
+                failure: { failSize: "8192x4096" } }[data.answer]));
+            setTime(r, due);
+            tryVerify(() => serverLog(p).length === 3, 5000, "the larger map's check");
+            compare(serverLog(p)[2].path.endsWith(path8k), true);
+            compare(serverLog(p)[2].ifNoneMatch, "\"a\"");
+            const count = begin(r);
+            verify(stays(), "until the answer");
+            control(p, { holdMap: false });
+            if (data.answer === "failure") {
+                tryVerify(() => failures(p, path8k) === 1, 5000, "the check failed");
+                wait(300);
+                verify(stays(), "a failure leaves it");
+                compare(count.updates(), 0);
+                compare(count.frames(), 0);
+                compare(shown.length, 0);
+                control(p, { failSize: "", etag: "\"c\"", body: "map2" });
+                setTime(r, due + minute);
+            }
+            const etag = data.answer === "unchanged" ? "a" : "c";
+            tryVerify(() => showsLarge(r, "\"" + etag + "\"", false), 10000, "the larger map");
+            compare(r.layer.shownPicture.id === held, data.answer === "unchanged", "the one held only when it is confirmed");
+            if (data.answer !== "failure") {
+                tryVerify(() => count.frames() > 0, 30000, "its frame");
+                drainFrames(r.view.Window.window);
+                wait(200);
+                compare(count.updates(), 1, "one update");
+                compare(count.frames(), 2, "its frame and the drain's");
+            }
+            rec.stop();
+            compare(JSON.stringify(rec.events), "[]", "never without clouds");
+            compare(shown.join(), "8192x4096 " + etag + " " + large, "shown from the wait on");
+            expectRequests(p, data.answer === "failure" ? 4 : 3, "no other request");
+        }
+
+        function test_currentLargerMap_data() {
+            const rows = [];
+            for (const way of ["close view", "switch"])
+                for (const held of ["same window", "later window"])
+                    rows.push({ tag: way + ", " + held, way: way, held: held });
+            return rows;
+        }
+
+        // The larger map held, which another view brought, comes from the window of the smaller one shown or from a later one.
+        function test_currentLargerMap(data) {
+            const p = "current" + (data.way === "switch" ? "switch" : "view") + data.held.replace(" ", ""), start = t0 + 5 * minute;
+            control(p, { etag: "\"a\"", body: "map1" });
+            pair.parent = root;
+            const r = create(p, start, data.way === "switch" ? { view: "closeUp", fineClouds: false } : { view: "wholeEarth" }, left);
+            tryVerify(() => showsVersion(r, "\"a\"", path4k) && r.view.ready, 10000, "the smaller map");
+            control(p, { etag: "\"b\"", body: "map2" });
+            const other = create(p, start, { view: "closeUp" }, right);
+            tryVerify(() => showsLarge(other, "\"b\"", false), 10000, "the larger map of the same window");
+            verify(showsVersion(r, "\"a\"", path4k));
+            let etag = "\"b\"", count = 2;
+            if (data.held === "later window") {
+                etag = "\"c\"";
+                count = 3;
+                control(p, { etag: etag, body: "map1" });
+                for (const x of [r, other])
+                    setTime(x, t0 + windowMs + offset);
+                tryVerify(() => showsLarge(other, etag, false) && showsLarge(r, etag, true), 10000, "the next window's larger map");
+            }
+            const shown = recordShown(r);
+            waysIn[data.way].large(r);
+            tryVerify(() => showsLarge(r, etag, false), 5000, "at once");
+            tryVerify(() => !r.view.flying, 30000, "the flight ends");
+            compare(shown.length, 1);
+            expectRequests(p, count, "no request");
+            pair.parent = null;
+        }
+
+        // A far view beside the waiting one: one request ends the wait, with one update of the waiting view only.
+        function test_olderLargerMapBesideFarView() {
+            const p = "olderbeside";
+            pair.parent = root;
+            const r = newerSmall(p, "close view", null, left), far = create(p, t0 + windowMs + offset, null, right);
+            tryVerify(() => showsVersion(far, "\"b\"", path4k) && far.view.ready, 10000);
+            r.view.view = "closeUp";
+            tryVerify(() => r.view.flying, 5000);
+            tryVerify(() => !r.view.flying, 30000, "the flight ends");
+            for (const x of [far, r])
+                setTime(x, due - minute);
+            expectRequests(p, 2, "no request because of the wait");
+            verify(showsVersion(r, "\"b\"", path4k));
+            control(p, { etag: "\"c\"", body: "map2", holdMap: true });
+            for (const x of [far, r])
+                setTime(x, due);
+            tryVerify(() => serverLog(p).length === 3, 5000);
+            const counts = [begin(r), begin(far)];
+            control(p, { holdMap: false });
+            tryVerify(() => showsLarge(r, "\"c\"", false), 10000, "the wait ends");
+            wait(300);
+            compare(counts.map(c => c.updates()), [1, 0]);
+            verify(showsVersion(far, "\"b\"", path4k), "no change within the window");
+            expectRequests(p, 3, "one request for both");
+            compare(requests(p).split(", ")[2], "8192x4096 a 200");
+            pair.parent = null;
+        }
+
         // The view that performs the transfer goes: another one that wants the map asks for it.
         function test_viewDestroyedDuringTransfer() {
             const p = "destroyed";
@@ -1315,6 +1486,62 @@ Item {
             verify(showsVersion(r, "\"map1\""));
             expectResumeShows(r, before, () => showsVersion(r, "\"b\""), data.tag);
             expectRequests(p, 2, "no other request");
+        }
+
+        function test_olderLargerMapWantedWhilePaused_data() {
+            return [{ tag: "close view", way: "close view" }, { tag: "switch", way: "switch" }];
+        }
+
+        // The larger map wanted while paused: nothing until the resume, after which the newer smaller one stays.
+        function test_olderLargerMapWantedWhilePaused(data) {
+            const p = "pausedolder" + (data.way === "switch" ? "switch" : "view"), r = newerSmall(p, data.way, { lat: 10, lon: 180 });
+            setTime(r, t0 + windowMs + 30 * minute);
+            drainFrames(r.view.Window.window);
+            r.view.pauseRequested = true;
+            const before = grabImage(r.view), count = begin(r), shown = recordShown(r);
+            waysIn[data.way].large(r);
+            expectStill(r, count, before, data.tag);
+            r.view.pauseRequested = false;
+            tryVerify(() => !r.view.flying, 30000, "the flight ends");
+            wait(300);
+            if (data.way === "switch")
+                compare(count.updates(), 1, "the resume's update");
+            verify(showsVersion(r, "\"b\"", path4k), "the newer smaller map stays");
+            compare(shown.length, 0);
+            expectRequests(p, 2, "no request because of the wait");
+            control(p, { etag: "\"c\"", body: "map2" });
+            setTime(r, due);
+            tryVerify(() => showsLarge(r, "\"c\"", false), 10000, "the larger map's own check");
+            compare(shown.length, 1);
+        }
+
+        // Another view's check ends the wait of a paused one: prepared meanwhile, shown by the resume.
+        function test_waitEndsWhilePaused() {
+            const p = "pausedwait";
+            pair.parent = root;
+            const r = newerSmall(p, "switch", { lat: 10, lon: 180 }, left);
+            setTime(r, t0 + windowMs + 30 * minute);
+            r.view.fineClouds = true;
+            wait(300);
+            verify(showsVersion(r, "\"b\"", path4k));
+            r.view.pauseRequested = true;
+            const other = create(p, t0 + windowMs + 30 * minute, { view: "closeUp" }, right);
+            tryVerify(() => showsLarge(other, "\"a\"", false) && other.view.ready, 10000, "a view without a live map shows the one held");
+            control(p, { etag: "\"c\"", body: "map2", holdMap: true });
+            setTime(other, due);
+            tryVerify(() => serverLog(p).length === 3, 5000);
+            const before = grabImage(r.view), counts = [begin(r), begin(other)];
+            control(p, { holdMap: false });
+            tryVerify(() => showsLarge(other, "\"c\"", false) && r.layer.back.status === Image.Ready, 10000, "the check, and the picture prepared");
+            wait(500);
+            compare(counts.map(c => c.updates()), [0, 1]);
+            compare(counts[1].frames(), 1, "the other view's frame only");
+            verify(grabImage(r.view).equals(before), "the picture is as before");
+            verify(showsVersion(r, "\"b\"", path4k));
+            expectStill(r, begin(r), before, "paused");
+            expectResumeShows(r, before, () => showsLarge(r, "\"c\"", false), "the end of the wait");
+            expectRequests(p, 3, "one request");
+            pair.parent = null;
         }
 
         // The bundled map as the first of a view that is paused before it arrives.

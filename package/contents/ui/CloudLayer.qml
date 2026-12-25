@@ -10,7 +10,9 @@
 // happens inside an update that needs the memory.
 // The agent tells the hub which live map the view wants, whether it shows live clouds and whether it is paused, and
 // shows the pictures the hub holds, decoded at the size the hub names: the picture of the 8192x4096 map at half its
-// size in a view that wants the 4096x2048 one. The same picture at another size is loaded and committed like a new map.
+// size in a view that wants the 4096x2048 one. A view that comes to want the 8192x4096 map keeps its picture of the
+// smaller one while the hub holds only an older one of the larger. The same picture at another size is loaded and
+// committed like a new map.
 // It performs a request the hub decides on in a WorkerScript of its own
 // (cloud-worker.mjs: the conditional GET and the packing), which exists until its picture has been taken or it has ended,
 // also when the view has left live mode meanwhile; two single-shot timers serve the next check and the request's
@@ -395,10 +397,11 @@ Item {
             return;
         const t = root.requestTimeoutMs;
         const live = root.currentMode() === "live", active = live && !root.redrawScheduler.paused;
-        const larger = Clouds.largerResolution(root.resolution);
+        const larger = Clouds.largerResolution(root.resolution), smaller = Clouds.smallerResolution(root.resolution);
         Clouds.sharedHub.update(priv.agentId, {
             url: root.liveUrl,
             larger: larger !== "" ? Clouds.liveImageUrl(root.baseUrl, larger) : "",
+            smaller: smaller !== "" ? Clouds.liveImageUrl(root.baseUrl, smaller) : "",
             live: live,
             active: active,
             offsetMs: root.checkOffsetMs,

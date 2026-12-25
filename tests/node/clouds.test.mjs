@@ -2,7 +2,8 @@
 // Checks of package/contents/ui/clouds.mjs: the cloud modes, which live map a view shows and how large it is decoded, and
 // the hub's fetch policy with fake views on a simulated clock: one conditional GET per 3-hour window at the window start
 // plus the offset, what each answer means, the picture held and when it is dropped, one request for several
-// views, the 8192x4096 map alone for views of both sizes, the backoff sequence and recovery, pause, aborts and time-outs, fencing of stale reports, backwards
+// views, the 8192x4096 map alone for views of both sizes, the newer small picture kept until the 8192x4096 map has been
+// checked, the backoff sequence and recovery, pause, aborts and time-outs, fencing of stale reports, backwards
 // clock jumps, and the worst-case number of requests and bytes per day under adversarial servers with
 // frequent changes of the mode and the size. Expected values are derived here from the policy constants.
 import { test } from "node:test";
@@ -31,9 +32,10 @@ const E1 = "\"e1\"", E2 = "\"e2\"", E3 = "\"e3\"";
 
 // --- Fake views ---------------------------------------------------------------------------
 
-// A fake view: records what the hub asks of it. sizes: the widths its pictures are decoded at.
-function makeAgent(hub, name) {
-    const agent = { name: name, id: 0, get: null, aborted: [], shown: [], sizes: [], has: null, requestTimer: null, deadline: NaN };
+// A fake view: records what the hub asks of it. sizes: the widths its pictures are decoded at. offsets: the check offsets
+// it gives per URL (default: OFFSET); the first view that wants a URL decides.
+function makeAgent(hub, name, offsets) {
+    const agent = { name: name, id: 0, offsets: offsets || {}, get: null, aborted: [], shown: [], sizes: [], has: null, requestTimer: null, deadline: NaN };
     agent.id = hub.register({
         startGet(seq, url, ifNoneMatch, known) {
             assert.equal(agent.get, null, name + " still runs a request");
@@ -53,9 +55,13 @@ function makeAgent(hub, name) {
     return agent;
 }
 
+// The map a view wants, with the other one of the same pair.
+const maps = url => ({ url: url, larger: url === URL4K ? URL8K : "", smaller: url === URL8K ? URL4K : "" });
+
 function want(hub, agent, url, now, state) {
     const s = Object.assign({ live: true, paused: false }, state || {});
-    hub.update(agent.id, { url: url, larger: url === URL4K ? URL8K : "", live: s.live, active: s.live && !s.paused, offsetMs: OFFSET }, now);
+    hub.update(agent.id, Object.assign({ live: s.live, active: s.live && !s.paused,
+        offsetMs: url in agent.offsets ? agent.offsets[url] : OFFSET }, maps(url)), now);
 }
 
 const pause = (hub, agent, url, now) => want(hub, agent, url, now, { paused: true });
@@ -163,9 +169,10 @@ test("the detail window keeps its own limit, zoom 1.5", () => {
     assert.equal(windowWanted(view(1.51)), true);
 });
 
-test("live map URLs, and the larger map that serves the views of the smaller one", () => {
+test("live map URLs, the larger map that serves the views of the smaller one, and the smaller one kept in the views of the larger", () => {
     assert.equal(clouds.liveImageUrl(clouds.LIVE_BASE_URL, "4096x2048"), "https://clouds.matteason.co.uk/images/4096x2048/clouds.jpg");
     assert.deepEqual(["", "4096x2048", "8192x4096"].map(clouds.largerResolution), ["", "8192x4096", ""]);
+    assert.deepEqual(["", "4096x2048", "8192x4096"].map(clouds.smallerResolution), ["", "", "4096x2048"]);
 });
 
 test("window math, backoff and the offset range", () => {
@@ -186,7 +193,7 @@ test("the offset is drawn once per URL from the hub's random source", () => {
     const hub = clouds.createHub({ random: () => { draws++; return 0.25; } });
     const a = makeAgent(hub, "a");
     for (const url of [URL4K, URL8K, URL4K])
-        hub.update(a.id, { url: url, larger: url === URL4K ? URL8K : "", live: true, active: true }, T0);
+        hub.update(a.id, Object.assign({ live: true, active: true }, maps(url)), T0);
     assert.equal(hub.urlState(URL4K).offsetMs, W / 4);
     assert.equal(draws, 2, "one draw per URL");
 });
@@ -731,6 +738,353 @@ test("a clock moved back: the 8K map's later check does not count, its next vers
     assert.deepEqual(requests(hub), ["8K", "8K " + E1]);
 });
 
+// --- A newer small picture and an older large one -----------------------------------------------------
+
+// The 4K map is checked early in the window and the 8K map late.
+const LATE = 120 * MIN;
+const OFFSETS = { [URL4K]: OFFSET, [URL8K]: LATE };
+const HELD = ["eight 8192", "eight 4096", "four 4096"];
+
+// A view that got the 8K picture "eight" in window 0, has wanted the 4K map since, and got its picture "four" in window 1.
+// near and far: the URLs it wants for that. base: the start of window 0.
+function newerSmall(near, far, base) {
+    const hub = clouds.createHub(), a = makeAgent(hub, "a", OFFSETS), t0 = base === undefined ? T0 : base;
+    want(hub, a, near || URL8K, t0 + 5 * MIN);
+    deliver(hub, a, E1, "eight", t0 + 5 * MIN);
+    want(hub, a, far || URL4K, t0 + HOUR);
+    hub.evaluate(t0 + W + OFFSET);
+    deliver(hub, a, E2, "four", t0 + W + OFFSET);
+    assert.deepEqual(pictures(a), HELD);
+    assert.deepEqual(requests(hub), ["8K", "4K"]);
+    return { hub, a };
+}
+
+// The same view, wanting the 8K map again from minute 30 of window 1.
+function waiting(near, far) {
+    const { hub, a } = newerSmall(near, far);
+    want(hub, a, near || URL8K, T0 + W + 30 * MIN);
+    return { hub, a };
+}
+
+// The later pictures a view was given.
+const since = a => pictures(a).slice(HELD.length);
+
+for (const [how, near, far] of [["a view that comes close", URL8K, URL4K], ["the finest map switched on", closeUpUrl(true), closeUpUrl(false)]]) {
+    const due = T0 + W + LATE;
+    // The one request at the 8K map's own time, with the picture "four" kept until its answer.
+    const asked = () => {
+        const { hub, a } = waiting(near, far);
+        assert.deepEqual(requests(hub), ["8K", "4K"], "no request because of the wait");
+        assert.deepEqual(since(a), []);
+        assert.equal(a.deadline, due);
+        assert.equal(hub.lastCheckMs(a.id), T0 + W + OFFSET, "of the file whose picture it shows");
+        for (let t = T0 + W + 31 * MIN; t < due; t += 7 * MIN)
+            hub.evaluate(t);
+        hub.evaluate(due - 1);
+        assert.deepEqual(requests(hub), ["8K", "4K"]);
+        hub.evaluate(due);
+        assert.deepEqual(requests(hub), ["8K", "4K", "8K " + E1]);
+        assert.deepEqual(since(a), []);
+        return { hub, a };
+    };
+
+    test(how + ": the newer small picture stays until the 8K map's own check, whose new version is shown; the older one never", () => {
+        const { hub, a } = asked();
+        deliver(hub, a, E3, "eight new", due);
+        hub.evaluate(due + MIN);
+        assert.deepEqual(since(a), ["eight new 8192"]);
+        assert.equal(a.deadline, T0 + 2 * W + LATE);
+        assert.equal(requests(hub).length, 3);
+    });
+
+    for (const [answered, reply] of [["304", { status: 304, outcome: "unchanged" }], ["200 with the known ETag", { outcome: "unchanged", etag: E1 }]])
+        test(how + ": " + answered + " ends the wait with the 8K picture held, and it need not wait again in that window", () => {
+            const { hub, a } = asked();
+            answer(hub, a, reply, due);
+            hub.evaluate(due + MIN);
+            assert.deepEqual(since(a), ["eight 8192"]);
+            want(hub, a, far, due + 2 * MIN);
+            assert.deepEqual(since(a), ["eight 8192", "four 4096"]);
+            want(hub, a, near, due + 3 * MIN);
+            assert.deepEqual(since(a), ["eight 8192", "four 4096", "eight 8192"]);
+            hub.evaluate(T0 + 2 * W - 1);
+            assert.equal(requests(hub).length, 3);
+        });
+
+    for (const [answered, reply, last] of [["a new version", (hub, a, t) => deliver(hub, a, E3, "eight new", t), "eight new 8192"], ["304", notModified, "eight 8192"]])
+        test(how + ": a failed check leaves the small picture, the retry's success (" + answered + ") ends the wait", () => {
+            const { hub, a } = asked();
+            fail(hub, a, due);
+            assert.deepEqual(since(a), []);
+            assert.equal(a.deadline, due + MIN);
+            hub.evaluate(due + MIN);
+            assert.deepEqual(requests(hub).slice(3), ["8K " + E1]);
+            assert.deepEqual(since(a), []);
+            reply(hub, a, due + MIN);
+            assert.deepEqual(since(a), [last]);
+        });
+
+    test(how + ": an unusable version leaves the small picture until the next success", () => {
+        const { hub, a } = asked();
+        answer(hub, a, { outcome: "unusable", etag: E3 }, due);
+        hub.evaluate(T0 + 2 * W - 1);
+        assert.equal(requests(hub).length, 3);
+        assert.deepEqual(since(a), []);
+        assert.equal(a.deadline, T0 + 2 * W + LATE);
+        hub.evaluate(T0 + 2 * W + LATE);
+        notModified(hub, a, T0 + 2 * W + LATE);
+        assert.deepEqual(since(a), [], "a 304 for the unusable version confirms nothing");
+        hub.evaluate(T0 + 3 * W + LATE);
+        deliver(hub, a, "\"e4\"", "eight new", T0 + 3 * W + LATE);
+        assert.deepEqual(since(a), ["eight new 8192"]);
+    });
+}
+
+test("a new version of the 8K map that does not decode: the small picture stays", () => {
+    const { hub, a } = waiting(), four = a.has, due = T0 + W + LATE;
+    hub.evaluate(due);
+    deliver(hub, a, E3, "broken", due);
+    hub.undecodable(a.has.id, due + 1000);
+    hub.update(a.id, { has: four }, due + 1000);
+    hub.evaluate(T0 + 2 * W - 1);
+    assert.deepEqual(since(a), ["broken 8192"]);
+    assert.equal(requests(hub).length, 3);
+});
+
+test("the 8K map is due already when the view comes to want it: asked for at once, the small picture stays until the answer", () => {
+    const { hub, a } = newerSmall(), t = T0 + W + LATE + 10 * MIN;
+    want(hub, a, URL8K, t);
+    assert.deepEqual(requests(hub), ["8K", "4K", "8K " + E1]);
+    assert.deepEqual(since(a), []);
+    notModified(hub, a, t);
+    assert.deepEqual(since(a), ["eight 8192"]);
+});
+
+test("the 8K map was last checked more than a window ago: asked for at once, held or not", () => {
+    for (const held of [true, false]) {
+        const { hub, a } = newerSmall(), t = T0 + 2 * W + 30 * MIN;
+        // A paused view that wants the 8K map keeps its picture.
+        if (held)
+            pause(hub, makeAgent(hub, "paused"), URL8K, T0 + W + HOUR);
+        hub.evaluate(T0 + 2 * W + OFFSET);
+        deliver(hub, a, E3, "four two", T0 + 2 * W + OFFSET);
+        assert.equal(hub.urlState(URL8K).picture !== null, held);
+        want(hub, a, URL8K, t);
+        assert.deepEqual(requests(hub).slice(3), [held ? "8K " + E1 : "8K"]);
+        assert.deepEqual(since(a), ["four two 4096"]);
+        deliver(hub, a, "\"e4\"", "eight new", t);
+        assert.deepEqual(since(a), ["four two 4096", "eight new 8192"]);
+    }
+});
+
+test("an 8K picture from the same window as the small one, or confirmed in it, is shown at once with no request", () => {
+    // Another view brings the 8K map later in the same window.
+    const hub = clouds.createHub(), a = makeAgent(hub, "a", OFFSETS), near = makeAgent(hub, "near", OFFSETS);
+    want(hub, a, URL4K, T0 + W + OFFSET);
+    deliver(hub, a, E1, "four", T0 + W + OFFSET);
+    want(hub, near, URL8K, T0 + W + 30 * MIN);
+    deliver(hub, near, E2, "eight", T0 + W + 30 * MIN);
+    assert.deepEqual(pictures(a), ["four 4096"]);
+    want(hub, a, URL8K, T0 + W + 40 * MIN);
+    assert.deepEqual(pictures(a), ["four 4096", "eight 8192"]);
+    assert.deepEqual(requests(hub), ["4K", "8K"]);
+
+    // Another view has an older one confirmed in the window.
+    const old = newerSmall(), other = makeAgent(old.hub, "other", OFFSETS);
+    want(old.hub, other, URL8K, T0 + W + 30 * MIN);
+    assert.deepEqual(pictures(other), ["eight 8192"], "it shows no live picture yet");
+    old.hub.evaluate(T0 + W + LATE);
+    notModified(old.hub, other, T0 + W + LATE);
+    assert.deepEqual(since(old.a), []);
+    want(old.hub, old.a, URL8K, T0 + W + LATE + MIN);
+    assert.deepEqual(since(old.a), ["eight 8192"]);
+    assert.deepEqual(requests(old.hub), ["8K", "4K", "8K " + E1]);
+});
+
+test("an 8K picture from a later window than the small one is shown at once with no request", () => {
+    const { hub, a } = newerSmall(), near = makeAgent(hub, "near", OFFSETS), four = a.has;
+    want(hub, near, URL8K, T0 + W + 30 * MIN);
+    hub.evaluate(T0 + W + LATE);
+    notModified(hub, near, T0 + W + LATE);
+    hub.evaluate(T0 + 2 * W + LATE);
+    deliver(hub, near, E3, "eight new", T0 + 2 * W + LATE);
+    assert.deepEqual(since(a), ["eight new 4096"]);
+    const count = requests(hub).length;
+    want(hub, a, URL8K, T0 + 2 * W + LATE + MIN);
+    assert.deepEqual(since(a), ["eight new 4096", "eight new 8192"]);
+    // A view still showing the small one, because its load was dropped.
+    const late = makeAgent(hub, "late", OFFSETS);
+    hub.update(late.id, Object.assign({ live: true, active: true, has: four }, maps(URL8K)), T0 + 2 * W + LATE + 2 * MIN);
+    assert.deepEqual(pictures(late), ["eight new 8192"]);
+    assert.equal(requests(hub).length, count);
+});
+
+test("a view that shows no live picture gets the older 8K picture at once, with no request", () => {
+    const { hub, a } = newerSmall();
+    leave(hub, a, URL4K, T0 + W + 28 * MIN);
+    want(hub, a, URL8K, T0 + W + 30 * MIN);
+    assert.deepEqual(since(a), ["eight 8192"]);
+    // One created beside a waiting view.
+    const b = waiting(), fresh = makeAgent(b.hub, "fresh", OFFSETS);
+    want(b.hub, fresh, URL8K, T0 + W + 31 * MIN);
+    assert.deepEqual(pictures(fresh), ["eight 8192"]);
+    assert.deepEqual(since(b.a), []);
+    for (const h of [hub, b.hub])
+        assert.deepEqual(requests(h), ["8K", "4K"]);
+});
+
+test("a view paused while it waits, or that comes to want the 8K map while paused: nothing is shown or asked for until the resume", () => {
+    for (const { hub, a } of [newerSmall(), waiting()]) {
+        pause(hub, a, URL8K, T0 + W + 40 * MIN);
+        hub.evaluate(T0 + W + 50 * MIN);
+        assert.ok(isNaN(a.deadline));
+        want(hub, a, URL8K, T0 + W + HOUR);
+        assert.equal(a.deadline, T0 + W + LATE);
+        pause(hub, a, URL8K, T0 + W + 61 * MIN);
+        hub.evaluate(T0 + W + LATE + MIN);
+        assert.deepEqual(requests(hub), ["8K", "4K"]);
+        assert.deepEqual(since(a), []);
+        // Due meanwhile: the resume asks, and the answer ends the wait.
+        const t = T0 + W + LATE + 10 * MIN;
+        want(hub, a, URL8K, t);
+        assert.deepEqual(requests(hub), ["8K", "4K", "8K " + E1]);
+        assert.deepEqual(since(a), []);
+        notModified(hub, a, t);
+        assert.deepEqual(since(a), ["eight 8192"]);
+    }
+});
+
+test("a pause during the request that would end the wait: neither a check nor a failure, the resume asks again", () => {
+    const { hub, a } = waiting(), due = T0 + W + LATE;
+    hub.evaluate(due);
+    pause(hub, a, URL8K, due + 1000);
+    assert.equal(a.aborted.length, 1);
+    aborted(hub, a, due + 2000);
+    const s = hub.urlState(URL8K);
+    assert.equal(s.failures, 0);
+    assert.equal(s.lastCheckWindow, clouds.windowIndex(T0));
+    want(hub, a, URL8K, due + 10 * MIN);
+    assert.deepEqual(requests(hub).slice(2), ["8K " + E1, "8K " + E1]);
+    assert.deepEqual(since(a), []);
+    deliver(hub, a, E3, "eight new", due + 10 * MIN);
+    assert.deepEqual(since(a), ["eight new 8192"]);
+});
+
+test("another active view's check ends the wait of a paused view, which gets the picture to prepare", () => {
+    for (const [reply, last] of [[notModified, "eight 8192"], [(hub, x, t) => deliver(hub, x, E3, "eight new", t), "eight new 8192"]]) {
+        const { hub, a } = waiting(), b = makeAgent(hub, "b", OFFSETS);
+        pause(hub, a, URL8K, T0 + W + 40 * MIN);
+        want(hub, b, URL8K, T0 + W + 41 * MIN);
+        assert.deepEqual(since(a), []);
+        hub.evaluate(T0 + W + LATE);
+        reply(hub, b, T0 + W + LATE);
+        assert.deepEqual(since(a), [last]);
+        want(hub, a, URL8K, T0 + W + LATE + MIN);
+        assert.deepEqual(since(a), [last]);
+        assert.equal(requests(hub).length, 3);
+    }
+});
+
+// The waiting view beside a far one that shows the same small picture.
+function waitingBesideFar() {
+    const { hub, a } = newerSmall(), far = makeAgent(hub, "far", OFFSETS);
+    want(hub, far, URL4K, T0 + W + 28 * MIN);
+    want(hub, a, URL8K, T0 + W + 30 * MIN);
+    assert.deepEqual(pictures(far), ["four 4096"]);
+    assert.ok(isNaN(far.deadline), "only the 8K map is asked for");
+    assert.equal(a.deadline, T0 + W + LATE);
+    return { hub, a, far };
+}
+
+test("a waiting view beside a far one: one request, of the 8K map at its own time; the far view changes in the next window", () => {
+    const { hub, a, far } = waitingBesideFar();
+    hub.evaluate(T0 + W + LATE);
+    deliver(hub, a, E3, "eight new", T0 + W + LATE);
+    assert.deepEqual(since(a), ["eight new 8192"]);
+    assert.deepEqual(pictures(far), ["four 4096"], "it arrived in the same window");
+    hub.evaluate(T0 + 2 * W + LATE);
+    deliver(hub, a, "\"e4\"", "eight next", T0 + 2 * W + LATE);
+    assert.deepEqual(pictures(far), ["four 4096", "eight next 4096"]);
+    assert.deepEqual(requests(hub), ["8K", "4K", "8K " + E1, "8K " + E3]);
+});
+
+test("two waiting views: one request ends both waits", () => {
+    const { hub, a, far } = waitingBesideFar();
+    want(hub, far, URL8K, T0 + W + 40 * MIN);
+    assert.deepEqual(pictures(far), ["four 4096"]);
+    hub.evaluate(T0 + W + LATE);
+    notModified(hub, a.get !== null ? a : far, T0 + W + LATE);
+    assert.deepEqual(since(a), ["eight 8192"]);
+    assert.deepEqual(pictures(far), ["four 4096", "eight 8192"]);
+    assert.deepEqual(requests(hub), ["8K", "4K", "8K " + E1]);
+});
+
+test("the 8K map fails during the wait: the far view asks for its own file at its time, and the waiting view keeps its picture", () => {
+    const { hub, a, far } = waitingBesideFar(), own = T0 + 2 * W + OFFSET;
+    for (let t = a.deadline; t < own; t = a.deadline) {
+        hub.evaluate(t);
+        fail(hub, a, t);
+        assert.equal(far.deadline, own);
+    }
+    hub.evaluate(own);
+    assert.equal(far.get.url, URL4K);
+    deliver(hub, far, E3, "four two", own);
+    assert.deepEqual(pictures(far), ["four 4096", "four two 4096"]);
+    assert.deepEqual(since(a), [], "a view above zoom 1 takes no new picture of the smaller file");
+    const t = a.deadline;
+    hub.evaluate(t);
+    deliver(hub, a, "\"e4\"", "eight new", t);
+    assert.deepEqual(since(a), ["eight new 8192"]);
+    assert.deepEqual(pictures(far), ["four 4096", "four two 4096"]);
+});
+
+test("the larger picture waited for stays held through a long failure, also in the views of the smaller map, until that one has been checked", () => {
+    const { hub, a } = waiting();
+    const failUntil = end => {
+        for (let t = a.deadline; t < end; t = a.deadline) {
+            hub.evaluate(t);
+            fail(hub, a, t);
+        }
+    };
+    failUntil(T0 + 3 * W + HOUR);
+    want(hub, a, URL4K, T0 + 3 * W + HOUR);
+    fail(hub, a, T0 + 3 * W + HOUR);
+    failUntil(T0 + 4 * W);
+    assert.equal(hub.urlState(URL8K).picture.text, "eight");
+    assert.deepEqual(since(a), []);
+    // Close again: asked for with its condition, and confirmed without a transfer.
+    want(hub, a, URL8K, T0 + 4 * W);
+    const t = a.get !== null ? T0 + 4 * W : a.deadline;
+    hub.evaluate(t);
+    assert.equal(requests(hub).at(-1), "8K " + E1);
+    notModified(hub, a, t);
+    assert.deepEqual(since(a), ["eight 8192"]);
+
+    const far = waiting();
+    want(far.hub, far.a, URL4K, T0 + W + HOUR);
+    far.hub.evaluate(T0 + 2 * W + OFFSET);
+    notModified(far.hub, far.a, T0 + 2 * W + OFFSET);
+    assert.equal(far.hub.urlState(URL8K).picture, null, "not held for a view that shows a checked picture of its own map");
+});
+
+test("a clock moved back to before the small picture's arrival: a success in the current window ends the wait, with no second request", () => {
+    for (const [reply, last] of [[notModified, "eight 8192"], [(hub, a, t) => deliver(hub, a, E3, "eight new", t), "eight new 8192"]]) {
+        const { hub, a } = newerSmall(URL8K, URL4K, T0 + 4 * W), due = T0 + 2 * W + LATE;
+        want(hub, a, URL8K, T0 + 2 * W + 30 * MIN);
+        assert.deepEqual(since(a), []);
+        assert.equal(a.deadline, due);
+        hub.evaluate(due);
+        assert.equal(requests(hub).length, 3);
+        reply(hub, a, due);
+        assert.deepEqual(since(a), [last]);
+        for (const url of [URL4K, URL8K])
+            want(hub, a, url, due + MIN);
+        hub.evaluate(T0 + 3 * W - 1);
+        assert.equal(pictures(a).at(-1), last);
+        assert.equal(requests(hub).length, 3);
+    }
+});
+
 // --- The picture held -------------------------------------------------------------------------------
 
 test("back from Off, Built-in or another body, and from another size, within the window: the picture held, no request", () => {
@@ -954,10 +1308,10 @@ const SIZES = { [URL4K]: 1451108, [URL8K]: 5002651 };
 // honest: the server answers 304 to a matching condition. views: how many views; plan(view, t) gives what the view
 // wants at t, { url, live }, asked every minute, also while a request is in flight; a view that leaves waits until
 // nothing is, because a transfer aborted when no view is active is asked for again. Requests are answered after
-// latencyMs, an abort at once. Returns per URL the requests and downloads (complete bodies sent) without those aborted in
+// latencyMs, an abort at once. offsets: the check offset of each URL. Returns per URL the requests and downloads (complete bodies sent) without those aborted in
 // favour of the 8K map, these aborts, the downloads of unusable files, and the bytes.
-function simulateDay(server, startOffset, latencyMs, plan, views, honest) {
-    const hub = clouds.createHub({ random: () => 0.37 }), start = T0 + startOffset;
+function simulateDay(server, startOffset, latencyMs, plan, views, honest, offsets) {
+    const hub = clouds.createHub(), start = T0 + startOffset;
     const agents = [];
     for (let i = 0; i < views; ++i)
         agents.push(makeAgent(hub, "view " + i));
@@ -976,7 +1330,7 @@ function simulateDay(server, startOffset, latencyMs, plan, views, honest) {
             a.live = p.live;
             if (!p.live)
                 a.has = null;
-            hub.update(a.id, { url: p.url, larger: p.url === URL4K ? URL8K : "", live: p.live, active: p.live, has: a.has }, now);
+            hub.update(a.id, Object.assign({ live: p.live, active: p.live, has: a.has, offsetMs: offsets[p.url] }, maps(p.url)), now);
         });
     };
     apply();
@@ -1068,54 +1422,66 @@ const PLANS = {
     "two views changing all the time": {
         views: 2,
         plan: (i, t) => ({ url: [URL4K, URL8K][Math.floor(t / ((3 + i) * MIN)) % 2], live: Math.floor(t / ((4 + 7 * i) * MIN)) % 3 !== 0 })
+    },
+    "two close views, one with its switch changed every 5 minutes": {
+        views: 2,
+        plan: (i, t) => ({ url: closeUpUrl(i === 0 || Math.floor(t / (5 * MIN)) % 2 === 0), live: true })
     }
 };
+
+// The check offsets of the two maps, minutes: the same, the 4K map early and the 8K map late in the window, and the reverse.
+const OFFSET_PAIRS = [[66.6, 66.6], [10, 170], [170, 10]];
 
 test("worst case per day and process: requests and downloads stay within the bounds derived from the constants", () => {
     const perWindow = attemptsPerWindow(), requests = perWindow * WINDOWS_PER_DAY;
     assert.equal(perWindow, 8, "offsets 0, 1, 3, 7, 15, 31, 63, 123 minutes fit into a window");
     assert.equal(WINDOWS_PER_DAY, 9);
     assert.equal(requests, 72);
-    const largest = {};
-    for (const [planName, p] of Object.entries(PLANS)) {
-        const worst = { requests: 0, downloads: 0, unusable: 0, aborts: 0, bytes: 0 };
-        for (const [name, server] of Object.entries(SERVERS)) {
-            for (const honest of [true, false]) {
-                for (const startOffset of [0, 37 * MIN, W - MIN]) {
-                    for (const latency of [200, 20 * 1000, 90 * 1000]) {
-                        const r = simulateDay(server, startOffset, latency, p.plan, p.views, honest);
-                        const label = planName + ", " + name + ", start +" + startOffset / MIN + " min, latency " + latency + " ms";
-                        for (const url of [URL4K, URL8K]) {
-                            const o = r[url];
-                            assert.ok(o.most <= perWindow, label + ": " + o.most + " requests in a window for " + url);
-                            assert.ok(o.requests <= requests, label + ": " + o.requests + " requests for " + url);
-                            assert.ok(o.unusable <= (name === "always the same unusable map" ? 1 : WINDOWS_PER_DAY),
-                                label + ": " + o.unusable + " unusable files for " + url);
-                            if (server(url, 1, T0).status === 200 && !server(url, 1, T0).cut)
-                                assert.ok(o.requests <= WINDOWS_PER_DAY, label + ": " + o.requests + " requests of a working server for " + url);
-                            worst.requests = Math.max(worst.requests, o.requests);
-                            worst.downloads = Math.max(worst.downloads, o.downloads);
-                            worst.unusable = Math.max(worst.unusable, o.unusable);
-                            worst.aborts = Math.max(worst.aborts, o.aborts);
+    for (const pair of OFFSET_PAIRS) {
+        const offsets = { [URL4K]: pair[0] * MIN, [URL8K]: pair[1] * MIN }, largest = {};
+        console.log("check offsets: 4K at " + pair[0] + " min, 8K at " + pair[1] + " min");
+        for (const [planName, p] of Object.entries(PLANS)) {
+            const worst = { requests: 0, downloads: 0, unusable: 0, aborts: 0, bytes: 0 };
+            for (const [name, server] of Object.entries(SERVERS)) {
+                for (const honest of [true, false]) {
+                    for (const startOffset of [0, 37 * MIN, W - MIN]) {
+                        for (const latency of [200, 20 * 1000, 90 * 1000]) {
+                            const r = simulateDay(server, startOffset, latency, p.plan, p.views, honest, offsets);
+                            const label = planName + ", " + name + ", offsets " + pair + ", start +" + startOffset / MIN + " min, latency " + latency + " ms";
+                            for (const url of [URL4K, URL8K]) {
+                                const o = r[url];
+                                assert.ok(o.most <= perWindow, label + ": " + o.most + " requests in a window for " + url);
+                                assert.ok(o.requests <= requests, label + ": " + o.requests + " requests for " + url);
+                                assert.ok(o.unusable <= (name === "always the same unusable map" ? 1 : WINDOWS_PER_DAY),
+                                    label + ": " + o.unusable + " unusable files for " + url);
+                                if (server(url, 1, T0).status === 200 && !server(url, 1, T0).cut)
+                                    assert.ok(o.requests <= WINDOWS_PER_DAY, label + ": " + o.requests + " requests of a working server for " + url);
+                                worst.requests = Math.max(worst.requests, o.requests);
+                                worst.downloads = Math.max(worst.downloads, o.downloads);
+                                worst.unusable = Math.max(worst.unusable, o.unusable);
+                                worst.aborts = Math.max(worst.aborts, o.aborts);
+                            }
+                            if (planName === "two views, 8K and 4K" && (name === "a new map every window" || name === "a new map every time"))
+                                assert.equal(r[URL4K].requests + r[URL4K].aborts, 0, label + ": requests of the 4K map");
+                            worst.bytes = Math.max(worst.bytes, r.bytes);
                         }
-                        if (planName === "two views, 8K and 4K" && (name === "a new map every window" || name === "a new map every time"))
-                            assert.equal(r[URL4K].requests + r[URL4K].aborts, 0, label + ": requests of the 4K map");
-                        worst.bytes = Math.max(worst.bytes, r.bytes);
                     }
                 }
             }
+            largest[planName] = worst;
+            const typical = simulateDay(SERVERS["a new map every window"], 37 * MIN, 200, p.plan, p.views, true, offsets);
+            const sum = key => [URL4K, URL8K].reduce((n, url) => n + typical[url][key], 0);
+            console.log("  " + planName + ": a new map every window: " + sum("requests") + " requests, " + sum("downloads") + " downloads, "
+                + typical.bytes + " bytes; largest simulated per URL " + JSON.stringify(worst));
         }
-        largest[planName] = worst;
-        const typical = simulateDay(SERVERS["a new map every window"], 37 * MIN, 200, p.plan, p.views, true);
-        const sum = key => [URL4K, URL8K].reduce((n, url) => n + typical[url][key], 0);
-        console.log(planName + ": a new map every window: " + sum("requests") + " requests, " + sum("downloads") + " downloads, " + typical.bytes
-            + " bytes; largest simulated per URL " + JSON.stringify(worst));
+        // Changing the mode and the size adds nothing to what a view that stays with one map makes of its URL.
+        for (const key of ["requests", "downloads", "unusable"]) {
+            const stays = Math.max(largest["one view, 4K"][key], largest["one view, 8K"][key]);
+            for (const name of ["another size every 7 minutes", "another size every minute", "Off and back every 5 minutes, another size every 13"])
+                assert.ok(largest[name][key] <= stays, "offsets " + pair + ", " + name + ": " + key + " " + largest[name][key]);
+        }
     }
     for (const url of [URL4K, URL8K])
         console.log("bound for " + url.split("/").at(-2) + ": " + requests + " requests, " + requests * SIZES[url] + " bytes a day; "
             + WINDOWS_PER_DAY * SIZES[url] + " bytes of unusable files");
-    // Changing the mode and the size adds nothing to what a view that stays makes of each URL.
-    for (const key of ["requests", "downloads", "unusable"])
-        for (const name of ["another size every 7 minutes", "another size every minute", "Off and back every 5 minutes, another size every 13"])
-            assert.ok(largest[name][key] <= largest["one view, 4K"][key], name + ": " + key + " " + largest[name][key]);
 });

@@ -92,6 +92,8 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
   map, so the wallpaper downloads 11.6 instead of 40.0 MB a day and holds 33.9 MB less graphics memory per screen above zoom 1.
 - One file for all screens of a process: while a view needs the 8K map, only that one is fetched, and the views up to zoom 1 show the
   same picture decoded at half its size. When the 8K map fails, they fetch their own. A paused view does not decide the file.
+- A newer 4K picture is not replaced by an older 8K one: a view that comes to need the 8K map keeps its picture until the 8K map's own check, at its usual
+  time, has brought a new version or confirmed the held one. The less detailed clouds can stay for up to most of a window; no request is added.
 - A version of a file that can be neither packed nor shown is downloaded once and not again.
 - The picture of a map is kept in main memory: a view that returns from another body, from Off or Built-in, or from another view shows it without a
   download.

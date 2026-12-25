@@ -109,8 +109,8 @@ end even when another one fails; the gate then exits non-zero with
 with `gate: PASS (<seconds>s)`. An interrupt or termination of the gate stops every running step
 together with everything it started (X servers, test runners, the loopback server): each step runs
 in its own process group, and the gate signals the groups. On this project's 16-CPU development host,
-with other work running on it, the gate measured 682 s; the render step (e) takes nearly all of it, and
-steps (h), (i) and (m) 192 s, 418 s and 67 s.
+with other work running on it, the gate measured 729 s; the render step (e) takes nearly all of it, and
+steps (h), (i) and (m) 199 s, 508 s and 75 s.
 
 A single step runs alone with its own command in the dev shell (for (b) to (d), the commands in the
 list above); every step but (c), (f) and (g) needs `build/package` from `tools/build.sh` first:
@@ -879,6 +879,12 @@ tests:
     during a transfer; a pause during one; the backoff, a time-out, a cut transfer and a closed port.
   - **What is shown:** the return from Off, Built-in, Mars and the Sun and to another size without a request, and without the bundled map or a
     frame without clouds between; whole maps; unusable files over three windows, transferred once.
+  - **A newer smaller map and an older larger one** (`test_olderLargerMap`, `test_currentLargerMap`, `test_olderLargerMapBesideFarView`,
+    `test_olderLargerMapWantedWhilePaused`, `test_waitEndsWhilePaused`): the way into Close-up from Whole Earth and `fineClouds` switched on. The view's
+    `liveCloudCheckOffsetMs` is changed between its first requests of the two files, so that each file's state has its own offset. The larger map's one request comes at its own offset
+    and ends with a new version, a `304` or a failure (`failSize`); every map shown from the wait on is recorded. A larger map of the same or of a later window, which a second view brought, is shown at
+    once. The other cases have a far view beside the waiting one, the larger map wanted while paused, and a wait that another view's check ends while the
+    waiting view is paused.
   - `test_otherBody` shows Mars (the shipped map) and checks that no request is made and no cloud map
     held, also across a window's check;
     `test_sun` does the same for the Sun over three windows' checks, checks that the hub made no request

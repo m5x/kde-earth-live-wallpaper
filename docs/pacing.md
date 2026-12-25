@@ -1042,8 +1042,8 @@ failed orbit request while no elements are held, and the end of the wait for an 
 `detailTileBase` change, a [detail window](#the-detail-window) whose tiles are all loaded, and a detail tile or folder that
 cannot be used while tiles are still drawn. Measured on llvmpipe with the live server's saved maps, a new `4096x2048` and a new `8192x4096` cloud
 map cost one update and one frame each, in a 384×216 and in a 3840×2160 window, and for each of two views that show the larger
-file at its two sizes. The picture shown at its other size, full or half, costs one update too. A live-cloud check that
-finds no new map, a failure, a cloud timer firing or a Milky Way map ending in `Image.Error` causes no
+file at its two sizes. The picture shown at its other size, full or half, costs one update too, and so does the larger picture held that a check has confirmed for a view
+that [kept a newer smaller one](clouds.md#sharing-between-views). Any other live-cloud check that finds no new map, a failure, a cloud timer firing or a Milky Way map ending in `Image.Error` causes no
 redraw; nor does an aurora check answered 304, an aurora failure while no grid is shown or one that
 keeps the grid shown, or an aurora timer firing; nor does an ISS orbit answer with the same or an older
 epoch, a failure or a refusal outside the ISS views or with elements held, a timer of `IssOrbit` firing, or the

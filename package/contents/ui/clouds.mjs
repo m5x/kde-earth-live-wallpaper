@@ -4,9 +4,10 @@
 // policy decides when a live cloud map is asked for (one conditional GET per 3-hour window), what an answer
 // means, how long the picture made from it is kept, which view shows it and at which size, for every view of one
 // QML engine together (the hub). While a view needs the 8192x4096 map, the other views show the same picture at half
-// its size, so one file serves all of them. The module reads no clock, does no I/O and uses no QML globals:
-// CloudLayer.qml passes the scheduler's instant into every call and performs the requests the hub asks for in a
-// worker (cloud-worker.mjs). See docs/clouds.md.
+// its size, so one file serves all of them. A view that comes to need the 8192x4096 map keeps its picture of the 4096x2048
+// one while the larger picture held is older, until a check of the larger map has confirmed or replaced that one. The
+// module reads no clock, does no I/O and uses no QML globals: CloudLayer.qml passes the scheduler's instant into every
+// call and performs the requests the hub asks for in a worker (cloud-worker.mjs). See docs/clouds.md.
 //
 // The live cloud maps come from https://clouds.matteason.co.uk
 // (github.com/matteason/live-cloud-maps). The backoff (1, 2, 4 … at most 60 minutes) and the limit of close
@@ -63,6 +64,14 @@ export function liveResolution(view) {
 /** The larger map whose picture also serves a view that wants the map of the given resolution, "" for none. */
 export function largerResolution(resolution) {
     return resolution === RESOLUTION_DEFAULT ? RESOLUTION_FINE : "";
+}
+
+/**
+ * The smaller map whose picture a view that wants the map of the given resolution can still show from before, "" for
+ * none.
+ */
+export function smallerResolution(resolution) {
+    return resolution === RESOLUTION_FINE ? RESOLUTION_DEFAULT : "";
 }
 
 // The widest whole map that is decoded at its own size: a larger one would not fit into the GPU memory budgets.
@@ -171,15 +180,21 @@ export function recentlyChecked(s, now) {
  * At most one request is in flight per hub, performed by one agent, its owner; it goes on as long as any agent is
  * active, whatever that agent wants, and its owner may have left live mode. An agent may name a larger map besides its
  * own: while an active agent wants that one, it is the only one of the two asked for, unless its last completed request
- * failed or brought a version that cannot be shown; its picture, held, serves both. The picture of each URL is held until no
- * live agent is served from it and its last check is more than a window old, or until the last agent is gone. Every request
- * carries a sequence id; reports with a stale id are ignored. options.random replaces Math.random for the offset
- * draws.
+ * failed or brought a version that cannot be shown; its picture, held, serves both. An agent that wants the larger map
+ * and shows a picture of the smaller one keeps it while the last successful check of the larger map lies in an earlier
+ * window than the one that picture arrived in; this changes no request. The picture of each URL is held until no live
+ * agent is served from it or keeps a smaller one in its place, and its last check is more than a window old, or until the
+ * last agent is gone. Every request carries a sequence id; reports with a stale id are ignored. options.random replaces
+ * Math.random for the offset draws.
  */
 export function createHub(options) {
     const random = options && options.random ? options.random : Math.random;
     const urls = new Map();       // image URL → per-URL state
-    const agents = new Map();     // agent id → agent record (insertion order = id order)
+    // agent id → agent record (insertion order = id order): the fields of register(). awaited: the id of the larger
+    // picture in whose place the agent keeps the smaller map's (waits()), also after it has turned to the smaller map
+    // again, until a picture of its own map with a recent check serves it; 0 for none. That larger picture stays held, so
+    // that the wait moves no request: without a picture held a map is due at once.
+    const agents = new Map();
     const requestLog = [];        // { method, url, ifNoneMatch } of every request made
     const queue = [];
     let busy = false;
@@ -254,10 +269,24 @@ export function createHub(options) {
         return p.id > q.id && p.arrived !== q.arrived;
     }
 
+    // Whether the agent keeps the picture of the smaller map it shows instead of an older one of its own map: that map's
+    // last successful check lies in a window before the one in which the picture shown arrived. A success in the current
+    // window ends the wait also when the clock was moved back to before that arrival.
+    function waits(a, now) {
+        const s = urls.get(a.url);
+        if (s === undefined || a.has === null || a.smaller === "" || a.has.url !== a.smaller)
+            return false;
+        const success = windowIndex(s.lastSuccessMs);
+        return success !== windowIndex(now) && a.has.arrived > success;
+    }
+
     // The picture held that the agent is to show, or null when what it shows stays. A picture it shows already is given
     // again as long as it is held, because the size it is wanted at may have changed. An agent that shows a picture of
-    // one of its two maps changes to the other's only when that one arrived in a later window.
+    // one of its two maps changes to the other's only when that one arrived in a later window; one that shows a picture of
+    // the smaller map and wants the larger one changes to that as soon as it need not wait (waits()).
     function pictureFor(a, now) {
+        if (waits(a, now))
+            return null;
         const own = urls.get(a.url), larger = urls.get(a.larger), has = a.has;
         let best = null;
         for (const s of [own, larger])
@@ -269,12 +298,14 @@ export function createHub(options) {
         return shown.picture !== null && shown.picture.id === has.id ? shown.picture : null;
     }
 
-    // Whether a live agent is served from the picture of s or would be, or has it checked under its own URL.
+    // Whether a live agent is served from the picture of s or would be, waits or has waited with a picture of the smaller
+    // map instead (agent.awaited), or has it checked under its own URL.
     function wanted(s, now) {
         for (const a of agents.values()) {
             if (!a.live)
                 continue;
-            if (a.has !== null && a.has.id === s.picture.id || a.url === s.url && !shared(a.larger) || pictureFor(a, now) === s.picture)
+            const kept = a.has !== null && (a.has.id === s.picture.id || a.awaited === s.picture.id);
+            if (kept || a.url === s.url && !shared(a.larger) || pictureFor(a, now) === s.picture)
                 return true;
         }
         return false;
@@ -429,6 +460,9 @@ export function createHub(options) {
 
         // Paused views too: they load the picture now and show it with the update of the resume.
         for (const a of agents.values()) {
+            const own = urls.get(a.url);
+            if (a.live && own !== undefined && own.picture !== null && recentlyChecked(own, now))
+                a.awaited = waits(a, now) ? own.picture.id : 0;
             const picture = a.live ? pictureFor(a, now) : null;
             if (picture === null)
                 continue;
@@ -478,11 +512,13 @@ export function createHub(options) {
                 cb: callbacks,
                 url: "",
                 larger: "",
+                smaller: "",
                 live: false,
                 active: false,
                 offsetMs: NaN,
                 timeoutMs: GET_TIMEOUT_MS,
-                has: null
+                has: null,
+                awaited: 0
             });
             return id;
         },
@@ -490,7 +526,8 @@ export function createHub(options) {
         /**
          * Updates what an agent wants and shows, then evaluates at now. fields (any subset): url (the live map it
          * wants, "" for none), larger (the larger map whose picture serves it as well, "" for none; the same for all
-         * agents with one url), live, active (live and not paused), offsetMs (check offset for a URL state it creates;
+         * agents with one url), smaller (the smaller map whose newer picture it keeps until its own map has been checked, ""
+         * for none), live, active (live and not paused), offsetMs (check offset for a URL state it creates;
          * NaN = random), timeoutMs (time limit of a request), has (the live picture it shows or loads: { id, url,
          * arrived } as in show() and decoded, the width it is decoded at; null for none).
          */

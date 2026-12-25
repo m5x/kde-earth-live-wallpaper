@@ -105,6 +105,9 @@ is active when it is in `live` mode and not paused; a view showing another body 
    (start-up, a size wanted for the first time, a resume into an unchecked window);
 3. otherwise: at the offset into the window after the last checked one.
 
+A picture counts as held here also while the view goes on showing [a newer one of the smaller file](#sharing-between-views) in its place, so
+that wait causes no request and moves none.
+
 While its picture is held, a successful check of the `8192x4096` file counts as one of the `4096x2048` file too, also after a failure
 of the latter, whose count stays.
 
@@ -117,7 +120,7 @@ without it when there is none. What the answer means:
 
 | Answer | Outcome | Checked | Shown |
 |---|---|---|---|
-| `304`, or `200` with the `ETag` of the version held | unchanged | yes, a success | nothing changes, no update |
+| `304`, or `200` with the `ETag` of the version held | unchanged | yes, a success | nothing changes, no update, except in a view that [waits for this file](#sharing-between-views): it shows the version held |
 | `200` without an `ETag` whose picture equals the one held | unchanged | yes, a success | the same |
 | `200` with a new version that can be shown | a new picture | yes, a success | by every view that is served from the URL, one update each |
 | `200` with a new version that is unusable; its `ETag` is remembered | unusable | yes, without a success time | what was shown stays |
@@ -139,10 +142,12 @@ A checked window resets the failure count. `liveCloudsLastCheckMs` is the time o
 The hub holds one picture per URL as the text of a `data:` URL, in main memory only. A live view that can be served from the URL shows it at once and without a
 request when the URL's last check lies in the current window or the one before: after Off, Built-in or another body, after another
 size, or when a second view is created. The bundled map does not come between. An older picture is shown only once a check has
-confirmed or replaced it.
+confirmed or replaced it. The exception is a view that shows a picture of the `4096x2048` file and comes to want the `8192x4096` one: it may keep
+[the newer smaller picture](#sharing-between-views) for a while.
 
 At any evaluation the hub drops a picture that no live view is served from or would be (a paused view counts here) and whose last check lies before the previous
-window, with its `ETag`. When the last cloud layer that ever showed live clouds is destroyed, all pictures go, and the windows of their
+window, with its `ETag`. A larger picture in whose place a view keeps a newer smaller one stays held with it, also when the view has turned to the
+smaller file again, until a picture of that file with a recent check serves the view. When the last cloud layer that ever showed live clouds is destroyed, all pictures go, and the windows of their
 URLs count as unchecked, so that a view created later asks again, like a restart.
 
 A packed `8192x4096` map takes about 5.7 million characters. Main memory and times are measured in [renderer.md](renderer.md#textures).
@@ -180,7 +185,18 @@ A packed `8192x4096` map takes about 5.7 million characters. Main memory and tim
 - **One file for all screens:** while at least one active view wants the `8192x4096` file, it is the only one requested. A view up to
   zoom 1, on another screen for example, makes no request; it shows the same picture decoded at half its width and height
   ([renderer.md](renderer.md#textures)). A map that cannot be packed is decoded at 4096×2048 texels for both, so both share one
-  decoded picture. A smaller picture never serves a view above zoom 1.
+  decoded picture.
+- **A newer smaller picture stays in a view that comes to want the larger file,** by a change of the view or of
+  [the switch](#the-switch-of-the-finest-map), while the last successful check of the larger file lies in an earlier window than the one in which the
+  picture shown arrived. Otherwise the clouds would jump back to an older state, because the two files are checked at different times within a
+  window. The wait ends with the next successful check of the larger file, at its own due time: its new version is shown, or the held one when the
+  answer is that it is unchanged. A failure or an unusable version leaves the smaller picture on screen, and the rules for them go on as always.
+  The cost is less detail in the close view, for up to most of a window. A success of the larger file in the current window always ends the wait, also when
+  the clock was moved back to before the smaller picture arrived.
+- **No wait** when the larger file's last successful check lies in the window in which the smaller picture shown arrived, or in a later one, or when the
+  view shows no live picture: the larger picture held is shown at once.
+- **A view above zoom 1 takes no new picture of the smaller file.** It starts with none, and one that waits keeps the picture it came with, also when
+  another view loads a newer one of the smaller file.
 - **The larger picture held** also serves a view up to zoom 1 when no view needs the larger file: back from Close-up to Whole Earth
   the same picture is shown at half its size, with no request. The smaller file is due again at its offset in the window after the
   later one of the two files' checks.
@@ -209,7 +225,8 @@ nothing is requested or drawn until the resume. The clouds shown stay until the 
 - **Switched off** with the `8192x4096` picture shown: the same picture is shown at half its size, with no request in that window. The next
   window's check asks for the `4096x2048` file only. A transfer of the larger file on its way runs to its end and serves the view at half its size.
 - **Switched on** in a close view: the larger file is requested by [the ordinary rules](#when-a-map-is-checked), at once when no picture of it is held.
-  One held from a check in the current window or the one before is shown at once, and the file is asked for with its next check.
+  One held from a check in the current window or the one before is shown at once, and the file is asked for with its next check. When the smaller picture shown is
+  [the newer one](#sharing-between-views), it stays until that check.
 - **With several screens** each view has its own switch. A view with the switch off never causes the larger download; while another
   view needs the larger file, it shows that file's picture at half its size.
 
@@ -226,7 +243,7 @@ start-up and again after each return from another body, whose switch cleared the
 frame draws the Earth without clouds. The exception is a change from `off` to another mode while
 the Earth is shown: the globe stays shown, and its
 clouds appear once their map is loaded. The picture shown wanted at its other size, full or half, is loaded and committed like a
-new map, with one update. An unchanged version, a failure, a timer firing or a
+new map, with one update; so is the larger picture held, shown at the end of [a wait](#sharing-between-views). Otherwise an unchanged version, a failure, a timer firing or a
 change of the size without a new map causes no redraw.
 
 **Two steps.** The picture's text is copied on the GUI thread twice: when the worker's message arrives and when it becomes an `Image`'s source. The
@@ -242,7 +259,7 @@ show the bundled one.
 
 - **Entering, leaving and changing between them** releases no map and drops no transfer or load, so the Earth always has its clouds.
   From Close-up, Horizon or Side View the same picture stays, with no request. From Whole Earth the map shown stays until the
-  `8192x4096` one replaces it.
+  `8192x4096` one replaces it: a new one, or one held that [is not older](#sharing-between-views).
 - **The station's model** does not wait for the clouds ([renderer.md](renderer.md#the-space-stations-model)); together they stay within the
   memory budget ([renderer.md](renderer.md#textures)).
 - **Back from another body into an ISS view** that still waits for the station's orbit, the map of a close view is wanted at once.
@@ -288,16 +305,17 @@ Per process, per live map URL, over any 24 hours:
 In 30 days, a new map every window is 348265920 bytes (0.35 GB) of `4096x2048` maps or 1200636240 bytes (1.20 GB) of `8192x4096` ones. With
 [the switch](#the-switch-of-the-finest-map) off on every screen only the first row applies, in every view.
 A near and a far view in one process download the `8192x4096` file alone, 40021208 bytes (40.0 MB) a day. One view that changes between
-near and far every few minutes downloads 41.5 to 45.8 MB a day in the simulation, because in some windows the smaller file comes
-due first. Nine windows are touched when a start-up
+near and far every few minutes downloads 41.5 to 53.1 MB a day in the simulation, because in some windows the smaller file comes
+due first; the most when that file is checked early in the window and the larger one late. Nine windows are touched when a start-up
 request falls into the first one. A request carries well under a kilobyte.
 
 `tests/node/clouds.test.mjs` simulates 24 hours against adversarial servers: always failing, every transfer cut off, failing or cutting off k times and then
 succeeding in every window for k = 1 … 8, a new map every window and every time, always the same unusable map and a new one every time; each once
-honouring the condition and once ignoring it, at several start times and latencies, for single views, two views of different sizes, and views that change
-their size and mode every few minutes or every minute. It checks the counts per URL against this bound, which it derives from the policy
+honouring the condition and once ignoring it, at several start times and latencies, for single views, two views of different sizes, two close views of which one changes
+its switch every five minutes, and views that change their size and mode every few minutes or every minute. Each runs with three pairs of check offsets: both files at
+the same time, the smaller one early in the window and the larger one late (10 and 170 minutes), and the reverse. It checks the counts per URL against this bound, which it derives from the policy
 constants, at most one abort per request of the larger file, and no request of the smaller one beside a view that stays near while the server
-works. The largest simulated totals for one URL were 57 requests and 57 transfers; for a process with two views 361410504 bytes.
+works. The largest simulated totals for one URL were 69 requests and 69 transfers; for a process with two views 387265051 bytes.
 
 ## Tests
 
@@ -305,7 +323,8 @@ works. The largest simulated totals for one URL were 57 requests and 57 transfer
   simulated clock; `tests/node/cloud-worker.test.mjs` the worker with a fake `XMLHttpRequest` and generated maps.
 - `tools/clouds-test.sh` (gate step (i)) runs `tests/clouds/tst_liveclouds.qml` against a loopback
   HTTP server (`tests/clouds/server.mjs`, bound to 127.0.0.1); see
-  [development.md](development.md#live-cloud-tests). No test contacts the real server.
+  [development.md](development.md#live-cloud-tests). Among its cases are the ways into a view that wants the larger file while a newer smaller picture is
+  shown, with every answer that can end the wait. No test contacts the real server.
 - `tests/clouds/tst_cloudswallpaper.qml`, in the same run, checks the `FineClouds` entry of the assembled wallpaper: off, only `4096x2048` is
   requested, in every view; on without the entry; changed while a close view is shown and while it is paused.
 - `tests/pacing/tst_iss.qml` (gate step (h)) checks the ISS views against the same server: one request, for `8192x4096`, from a start in

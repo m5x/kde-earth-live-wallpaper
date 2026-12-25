@@ -1180,7 +1180,8 @@ Switch it on, or choose an ISS view, only where a step says so, and keep the 2 h
    most extra detail, then over central Europe (50° N 14° E), where little gain is expected.
    1. In Side View, Close-up, Horizon and the ISS views compare **Finest live clouds in close views** on and off (**Apply** after each change). After
       switching it off the clouds are those of the larger map at half its size, and from the next three-hour window on those of the smaller map; both should
-      look alike. Expected with the switch on: finer edges and small clouds over the tropics. Record per view whether the difference shows.
+      look alike. Switched on again after the smaller map has been renewed, the clouds can become finer only with the larger map's next check, up to most of a window later: compare
+      within one three-hour window, or wait for it. Expected with the switch on: finer edges and small clouds over the tropics. Record per view whether the difference shows.
    2. **The soft filter:** the clouds show no grid, no square facets and no steps, least of all in Horizon and the ISS views, where a texel
       covers the most pixels. Is the softness right, or are the clouds too soft? The filter costs some of the finest detail.
    3. **Where the filter begins:** it fades in where the map reaches 1 pixel per texel and has its full share from 2 pixels per texel on. That border runs
@@ -1223,6 +1224,7 @@ Switch it on, or choose an ISS view, only where a step says so, and keep the 2 h
    minutes of the window mean one QML engine per screen, each with its own requests: record which.
 8. **The switch:** in the set-up of scenario 16e switch **Finest live clouds in close views** off on both screens and apply. Expected: no download at once; both screens keep their clouds,
    also during the change; in the next window one download of about 1.5 MB. Switched on again on the screen in Close-up: one download of about 5 MB, at once or, when the wallpaper still holds
-   the larger map, with that map's next check, and the clouds stay until it is shown.
+   the larger map, with that map's next check. The clouds stay until it is shown and never go back to an older state: a larger map still held shows at once only when it is
+   not older than the clouds on screen.
 
 Record the outcome next to each item, per screen and GPU.

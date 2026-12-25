@@ -2827,10 +2827,11 @@ computed in the test from `camera.mjs`, the map's texels and the filters' weight
 
 - **Packed equals whole**, for a map of waves and one of hard-edged squares: no pixel differs in any of the three bands, at
   both band borders, around 67.5° north and south and across ±180°, nor in any view on the rows with data where the clouds are
-  seen at less than 70° from above and at a level of detail up to 3. In the fade and at the limb a few pixels differ, because
-  the shader fades a sample where the map fades each texel: by up to 4 of 255 at the poles, 7 in Whole Earth, 8 in Far Out and
-  3 in Close-up and Horizon. The same holds with the shadow, the city lights and the glint drawn (8 in Whole Earth, none in a
-  close view).
+  seen at less than 70° from above and at a level of detail up to 3. In the fade pixels differ, because the shader fades a
+  sample where the map fades each texel. At the limb a few differ on the rows with data too, because above level 3 the texels
+  of a packed map average other rows than those of the whole one. The difference is up to 4 of 255 at the poles, 7 in Whole
+  Earth, on the rows with data, 8 in Far Out and 3 in Close-up and Horizon. The same holds with the shadow, the city lights
+  and the glint drawn (8 in Whole Earth, none in a close view).
 - **Packed equals whole at half size:** the same patterns in maps of 2048×1024, both decoded at half their size, in the same places and
   views: no pixel differs in any place that shows the rows with data, and in the views up to a level of detail of 2, because the
   bands share 12 rows instead of 24. The limits are those above, but 16 in Whole Earth and 25 in Far Out, where this map is seen at coarser

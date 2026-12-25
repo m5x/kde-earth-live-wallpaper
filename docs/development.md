@@ -19,7 +19,9 @@ nix develop
 The shell provides Qt 6 (`qml`, `qmllint`, `qmltestrunner`), `qsb` from Qt Shader Tools,
 `kpackagetool6`, the Plasma, Kirigami, KI18n, KCMUtils, KSvg and Plasma5Support QML modules, Mesa
 (llvmpipe), Xvfb (`xvfb-run`), `glxinfo`, ImageMagick (`magick`), GNU gettext (`xgettext`,
-`msginit`, `msgen`, `msgfilter`, `msgfmt`) and Node.js. It also sets the environment the gate relies
+`msginit`, `msgen`, `msgfilter`, `msgfmt`) and Node.js. The real Plasma hosts, plasmashell and the lock screen's
+greeter, are not on `PATH`: `EARTHLIVE_PLASMA_HOST` names a directory with them, from which `tools/plasma-host.sh` starts
+them ([Plasma hosts](#plasma-hosts)). The shell also sets the environment the gate relies
 on: `QML_IMPORT_PATH` and `QT_PLUGIN_PATH` for those modules, the Mesa/glvnd variables that select
 llvmpipe, `QSG_RHI_BACKEND=opengl`, `LANG=C.UTF-8`, `FONTCONFIG_FILE` (DejaVu fonts only, with fixed
 rules and none of the host's fonts or `/etc/fonts`, so text renders the same everywhere), `EARTHLIVE_KI18N_QML_LIBRARY` (KI18n's QML library, preloaded by the
@@ -87,25 +89,28 @@ Every change must pass the gate. Its steps:
   installs it with `kpackagetool6` into a scratch data directory, checks that it is found, survives
   a reinstallation of the wallpaper and is gone after its removal, and runs the wallpaper with the pack in each of its states
   ([The detail pack](#the-detail-pack)).
+- **(m) Plasma hosts:** `tools/plasma-host-test.sh` runs the installed package in plasmashell on two screens and in the
+  lock screen's greeter, and fails when it does not run on every screen or a message names one of its files
+  ([Plasma hosts](#plasma-hosts)).
 
 Step (a) runs first; when it fails, the gate stops, because most other steps read `build/package`.
 Step (g) then runs alone: `tests/qml/tst_places.qml` measures the CPU time of city searches against a per-keystroke
 budget ([place.md](place.md#search)), and the caches of a CPU shared with the other steps would still enter it. The test
 reads that time from `/proc/self/stat` with `XMLHttpRequest`, for which the step sets `QML_XHR_ALLOW_FILE_READ=1`. Steps (b) to (f) and (h) to
-(l) then run concurrently: none of them writes anything another one reads, each headless step starts
+(m) then run concurrently: none of them writes anything another one reads, each headless step starts
 its own X server and uses its own scratch `HOME` and XDG directories under `build/scratch/`. The
 waits for frames, simulated minutes and settling flights that make up most of the headless steps'
 time therefore overlap; the longest steps, (e), (h) and (i), set the gate's duration. Each step's output goes to
 `build/gate/<step>.log` (for example `build/gate/h.log`). The gate prints the steps in order (a) to
-(l): for each, the header `==> (<step>) …`, the step's full output and a status line,
+(m): for each, the header `==> (<step>) …`, the step's full output and a status line,
 `(<step>) PASS (<seconds>s)` or `(<step>) FAIL (status <n>, <seconds>s)`. Every step runs to the
 end even when another one fails; the gate then exits non-zero with
 `gate: FAIL: failed steps: (<step>) … (<seconds>s)`, naming every failed step. When all pass it ends
 with `gate: PASS (<seconds>s)`. An interrupt or termination of the gate stops every running step
 together with everything it started (X servers, test runners, the loopback server): each step runs
 in its own process group, and the gate signals the groups. On this project's 16-CPU development host,
-with other work running on it, the gate measured 464 s; the render step (e) takes nearly all of it, and
-steps (h) and (i) 193 s and 249 s.
+with other work running on it, the gate measured 682 s; the render step (e) takes nearly all of it, and
+steps (h), (i) and (m) 192 s, 418 s and 67 s.
 
 A single step runs alone with its own command in the dev shell (for (b) to (d), the commands in the
 list above); every step but (c), (f) and (g) needs `build/package` from `tools/build.sh` first:
@@ -120,6 +125,7 @@ nix develop --command bash -c 'tools/build.sh && tools/clouds-test.sh'      # (i
 nix develop --command bash -c 'tools/build.sh && tools/settings-test.sh'    # (j)
 nix develop --command bash -c 'tools/build.sh && tools/readme-pictures.sh'  # (k)
 nix develop --command bash -c 'tools/build.sh && tools/detail-pack-test.sh' # (l)
+nix develop --command bash -c 'tools/build.sh && tools/plasma-host-test.sh' # (m)
 ```
 
 The gate reads the working tree directly, including files not yet tracked by git, writes only below
@@ -149,6 +155,10 @@ use the refused port `http://127.0.0.1:9/…`, `tests/clouds/tst_isswallpaper.qm
 (`tests/clouds/tst_iss.qml`, cases of `tests/pacing/tst_iss.qml`) or on a refused loopback port, mostly with
 `issElementsOverride` in place of a request (`tests/render/tst_iss.qml`, `tests/render/tst_issviews.qml`,
 `tests/pacing/tst_issmarker.qml`, `tests/pacing/tst_iss.qml`, `tst_detailtiles.qml` in both directories).
+The wallpapers of step (m) run in real hosts, which know only the package's settings: `tools/plasma-host.sh` writes
+`Clouds=bundled`, `SunLiveImage=false`, `Auroras=false` and `Iss=false` before the wallpaper is selected, so it sends no
+request to any of the four servers. A package that fails to read its settings falls back to the defaults, which do ask
+them; for that case the script gives the hosts a proxy at the refused port `http://127.0.0.1:9`.
 
 A detail pack installed on the host changes no test: `earthlive_scratch_env` (`tools/scratch-env.sh`), which every script
 that shows a `WallpaperView` or the settings page calls first, points `XDG_DATA_HOME` into a new scratch directory and
@@ -2745,6 +2755,49 @@ picture and no message; incomplete, that picture and one warning, repeated only 
 it is shown (by the loopback server), the window stays and the next one shows the 8K maps.
 `tests/node/detailtiles.test.mjs` tests the cutting and encoding on a generated map.
 
+## Plasma hosts
+
+`main.qml` is loaded only by a real host of the wallpaper. Gate step (m), `tools/plasma-host-test.sh`, therefore installs
+`build/package` with `kpackagetool6` into scratch data directories and runs it in both hosts, without a display:
+plasmashell with two screens, `A` and `B`, and the lock screen's greeter (`kscreenlocker_greet --testing`). It passes when
+
+- every screen has logged a line of the [frame counter](pacing.md#frame-counter), which shows that the wallpaper
+  runs there. A greeter whose wallpaper does not load crashes without a message;
+- no other message in a host's log names a file of the package: no QML error, no failing binding, no warning;
+- neither host ended by itself or had to be killed.
+
+Messages of the hosts about services that are not there (KWin, the portal, the global shortcuts, KIO) are ignored. The
+counter writes its first line after a minute, so the check takes a little more than that; a host whose wallpaper does not
+run is given up after 240 s.
+
+```sh
+nix develop --command bash -c 'tools/build.sh && tools/plasma-host-test.sh'         # the check
+nix develop --command bash -c 'tools/build.sh && tools/plasma-host.sh desktop 30'   # one host, for 30 s
+nix develop --command bash -c 'tools/build.sh && tools/plasma-host.sh lockscreen 30'
+```
+
+Each host writes its log to `build/plasma-host/<host>.log` and, at the end, a picture of its display to
+`build/plasma-host/<host>.png`, with `desktop` or `lockscreen` for `<host>`. The greeter's window does not fill the
+display, because no window manager enlarges it.
+
+`tools/plasma-host.sh` runs the wallpaper with the default settings except for the frame counter, which is on, and the
+four that would ask remote servers (`Clouds=bundled`, `SunLiveImage=false`, `Auroras=false`, `Iss=false`). A proxy that
+refuses every connection keeps a package offline that does not read them. Further arguments `<Entry>=<value>`, named as in
+`contents/config/main.xml`, set other entries and override these, for example
+`tools/plasma-host.sh desktop 30 Body=moon`. With any such argument the hosts run without that proxy, so a run
+that switches a live source on or selects an ISS view sends requests to the real servers.
+
+The hosts, a session bus and `xrandr` come from `flake.nix`, which also builds the shim
+`tools/plasma-host/output-order.cpp`, preloaded into plasmashell. It replaces the class `OutputOrderWatcher` of
+libkworkspace, which learns the order of the screens from KWin through Wayland; plasmashell shows no desktop until that
+order names every screen, and the shim gives the order in which Qt lists them. The shim is
+compiled against the header of the pinned plasma-workspace, so when `flake.lock` is updated it must follow changes of
+that class: a changed interface fails the build, and a shim that plasmashell does not use fails the check with
+"plasmashell did not show two desktops".
+
+What the hosts do not show, and what stays with the [checks on real hardware](hardware-checklist.md): a Wayland session,
+KWin, a real lock that a password opens, real graphics drivers, and the default settings with their live data.
+
 ## Continuous integration
 
 GitHub Actions runs two workflows. Neither contains project logic: both call the flake.
@@ -2852,8 +2905,10 @@ when the tag is annotated, otherwise the tag's own line.
 - `build/release-stage/`: the files `tools/release-tarball.sh` packs into the tarball.
 - `build/detail-pack/`: the small detail pack of gate step (l), the generated tiles it is made of, and the logs of the
   wallpaper with it (`wallpaper/`).
+- `build/plasma-host/`: the logs and pictures of the Plasma hosts (`desktop.log`, `desktop.png`, `lockscreen.log`,
+  `lockscreen.png`) and, from gate step (m), the output of the script that ran each (`<host>.run.log`).
 - `build/scratch/`: `HOME` and the XDG directories used by the gate and its steps, the render,
-  pacing (one per test file), live-cloud and settings tests, the README pictures, the release tarball check and the detail pack check, so Qt caches and the `kpackagetool6` test installs stay inside the
+  pacing (one per test file), live-cloud and settings tests, the README pictures, the release tarball check, the detail pack check and the Plasma hosts (`plasma-host-desktop/`, `plasma-host-lockscreen/`), so Qt caches and the `kpackagetool6` test installs stay inside the
   repository, the fixture trees of `tests/node/measure.test.mjs`, the sample modules
   `tests/node/geonames.test.mjs` writes and the translation template `tests/node/sky.labels.test.mjs`
   writes (`node-sky/`).

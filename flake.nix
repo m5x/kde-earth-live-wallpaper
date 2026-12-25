@@ -46,6 +46,51 @@
             # for the default place (package/contents/ui/TimeZoneSource.qml, docs/place.md).
             kde.plasma5support
           ];
+          # The real hosts of the wallpaper for tools/plasma-host.sh: plasmashell and the lock screen's greeter
+          # with what they need to start, and the shim that stands in for KWin's screen order
+          # (tools/plasma-host/output-order.cpp), built against the pinned plasma-workspace.
+          plasmaHost = pkgs.stdenv.mkDerivation {
+            name = "earthlive-plasma-host";
+            src = ./tools/plasma-host;
+            nativeBuildInputs = [ pkgs.pkg-config ];
+            buildInputs = [
+              kde.qtbase
+              kde.plasma-workspace
+            ];
+            dontWrapQtApps = true;
+            buildPhase = ''
+              $CXX -std=c++20 -O1 -fPIC -shared -Wall -Werror output-order.cpp -o liboutput-order.so \
+                $(pkg-config --cflags Qt6Gui) -I${lib.getDev kde.plasma-workspace}/include/kworkspace6 \
+                -Wl,--no-as-needed -L${lib.getLib kde.plasma-workspace}/lib -l:libkworkspace6.so.6 -Wl,-rpath,${lib.getLib kde.plasma-workspace}/lib \
+                $(pkg-config --libs Qt6Gui) -Wl,--allow-shlib-undefined
+            '';
+            installPhase = ''
+              mkdir -p $out/bin $out/lib
+              cp liboutput-order.so $out/lib/
+              ln -s ${kde.plasma-workspace}/bin/plasmashell ${kde.kscreenlocker}/libexec/kscreenlocker_greet \
+                ${pkgs.dbus}/bin/dbus-run-session ${pkgs.dbus}/bin/dbus-send ${pkgs.dbus}/bin/dbus-daemon \
+                ${pkgs.xrandr}/bin/xrandr $out/bin/
+              ln -s ${pkgs.dbus}/share/dbus-1/session.conf $out/session.conf
+              cat > $out/env.sh <<EOF
+              export NIXPKGS_QT6_QML_IMPORT_PATH=${
+                lib.makeSearchPath "lib/qt-6/qml" [
+                  kde.plasma-desktop
+                  kde.plasma-workspace
+                  kde.kscreenlocker
+                ]
+              }
+              export XDG_DATA_DIRS=${
+                lib.makeSearchPath "share" [
+                  kde.plasma-workspace
+                  kde.plasma-desktop
+                  kde.kactivitymanagerd
+                  kde.breeze-icons
+                ]
+              }
+              export QT_PLUGIN_PATH=${kde.plasma5support}/lib/qt-6/plugins
+              EOF
+            '';
+          };
         in
         {
           tools = qtModules ++ [
@@ -98,6 +143,8 @@
                 <alias><family>monospace</family><prefer><family>DejaVu Sans Mono</family></prefer></alias>
               </fontconfig>
             ''}";
+            # The hosts for tools/plasma-host.sh (docs/development.md "Plasma hosts").
+            EARTHLIVE_PLASMA_HOST = "${plasmaHost}";
             # KI18n's QML library, preloaded by the UI test scripts so it starts on the main thread as
             # in plasmashell and kscreenlocker_greet, which link it (docs/development.md "Settings page").
             EARTHLIVE_KI18N_QML_LIBRARY = "${kde.ki18n}/lib/libKF6I18nQml.so.6";
@@ -180,7 +227,8 @@
               pkgs.gnused
               pkgs.diffutils
             ];
-            env = gate.env;
+            # The tarball check starts no desktop.
+            env = removeAttrs gate.env [ "EARTHLIVE_PLASMA_HOST" ];
             dontWrapQtApps = true;
             dontConfigure = true;
             buildPhase = ''

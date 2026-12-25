@@ -11,8 +11,8 @@
 # Step (a) assembles build/package first; every other step reads only build/package and
 # the working tree and writes only its own output and scratch directories. Step (g), which
 # measures city searches against a per-keystroke budget, then runs alone; the other steps run
-# concurrently with each other. The output of each of (b) to (l) goes to build/gate/<step>.log;
-# the gate prints the steps in order (a) to (l), each with its header, its full output and
+# concurrently with each other. The output of each of (b) to (m) goes to build/gate/<step>.log;
+# the gate prints the steps in order (a) to (m), each with its header, its full output and
 # its status and duration. Every step runs to completion; the gate then fails naming every
 # failed step, or ends with "gate: PASS (<seconds>s)". An interrupt or termination stops
 # every running step with everything it started.
@@ -136,9 +136,13 @@ step_l() {
     tools/detail-pack-test.sh
 }
 
-steps=(b c d e f g h i j k l)
+step_m() {
+    tools/plasma-host-test.sh
+}
+
+steps=(b c d e f g h i j k l m)
 alone_steps=(g)
-concurrent_steps=(b c d e f h i j k l)
+concurrent_steps=(b c d e f h i j k l m)
 declare -A titles=(
     [a]="compile shaders with qsb and assemble build/package"
     [b]="every shipped texture and data file is named in CREDITS.md"
@@ -152,6 +156,7 @@ declare -A titles=(
     [j]="headless settings page and translation tests"
     [k]="README pictures regenerate byte-identically"
     [l]="the detail pack installs and is removed, and the wallpaper finds it and draws its tiles"
+    [m]="the installed package loads in plasmashell on two screens and in the lock screen's greeter"
 )
 
 rm -rf "$gate_dir"

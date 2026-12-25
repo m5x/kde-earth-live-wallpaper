@@ -222,6 +222,10 @@ Item {
     property bool issPath: true
     // The elements' URL (CelesTrak's by default; tests point it at a loopback server).
     property string issUrl: OrbitAgent.ORBIT_URL
+    // Where the last answer's record outlives the process (IssStore.qml, or any object with load() and
+    // save(text)); null, the default, for nowhere. It is read only while the orbit is wanted and written only
+    // while the view is not paused; neither asks for an update or a frame.
+    property var issStore: null
     // Test inputs: elements used instead of a request (sgp4.mjs parseCsv's fields; null for none), the
     // offset of the request within each window in ms (NaN = random) and the request time limit in real
     // ms (NaN = the default). The wallpaper leaves them at their defaults.
@@ -1314,6 +1318,7 @@ Item {
         elementsOverride: root.issElementsOverride
         checkOffsetMs: root.issCheckOffsetMs
         requestTimeoutMs: root.issRequestTimeoutMs
+        store: root.issStore
 
         onShownChanged: scheduler.boost(0)
         onFailedChanged: if (root.issView !== "") scheduler.boost(0)

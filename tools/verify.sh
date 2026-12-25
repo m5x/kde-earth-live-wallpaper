@@ -74,7 +74,7 @@ step_d() {
         contents/ui/settings/DisplaySection.qml contents/ui/settings/AboutSection.qml contents/ui/settings/BodySection.qml contents/ui/settingslogic.mjs \
         contents/ui/infoline.mjs contents/ui/InfoLine.qml contents/ui/SkyNames.qml \
         contents/ui/NightSky.qml contents/ui/StarField.qml contents/ui/MilkyWay.qml contents/ui/SkyLabels.qml \
-        contents/ui/skylayout.mjs contents/ui/shadow.mjs contents/ui/earthmoon.mjs contents/ui/sgp4.mjs contents/ui/iss.mjs contents/ui/isspasses.mjs contents/ui/issorbit.mjs contents/ui/IssOrbit.qml contents/ui/IssLayer.qml contents/ui/IssModel.qml contents/ui/SkyBodies.qml contents/ui/skybodies.mjs contents/ui/SkyBodyNames.qml contents/ui/bodylook.mjs contents/ui/BodyNames.qml \
+        contents/ui/skylayout.mjs contents/ui/shadow.mjs contents/ui/earthmoon.mjs contents/ui/sgp4.mjs contents/ui/iss.mjs contents/ui/isspasses.mjs contents/ui/issorbit.mjs contents/ui/IssOrbit.qml contents/ui/IssStore.qml contents/ui/IssLayer.qml contents/ui/IssModel.qml contents/ui/SkyBodies.qml contents/ui/skybodies.mjs contents/ui/SkyBodyNames.qml contents/ui/bodylook.mjs contents/ui/BodyNames.qml \
         contents/data/cities.mjs contents/data/default-places.mjs contents/data/sky-labels.mjs \
         contents/data/sky-tables.mjs contents/data/moon-series.mjs contents/data/iss-model.mjs contents/textures/day.ktx contents/textures/night-linear.ktx \
         contents/textures/normal-specular.png contents/textures/clouds.jpg contents/textures/star-table.png \

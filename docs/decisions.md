@@ -99,7 +99,7 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 - Where its map is enlarged in both directions, the cloud layer is drawn through a cubic B-spline filter that fades in between
   1 and 2 pixels per texel, for the live and the bundled clouds alike. The cloud shadow and the cover over the lights and the
   glint keep the bilinear filter.
-- There is no disk cache across plasmashell restarts.
+- There is no disk cache across plasmashell restarts, except for the orbit of the ISS ([ISS](#iss)).
 - A second host, NASA's Solar Dynamics Observatory (`sdo.gsfc.nasa.gov`), serves the Sun's live
   image. It follows these rules except where [Planets and Moon](#planets-and-moon) sets its own: its own check interval, no `WorkerScript`, and no picture kept
   while the Sun is not shown.
@@ -362,8 +362,13 @@ The decisions of the ISS milestone. Upstream is Earth Now.
   success; no HEAD and no conditional headers, because the server offers no validators; a 30 s time
   limit. Without a connection and on a time-out the next attempt follows after 1, 2, 4 … 60 minutes.
   After any other status than 200, a changed `responseURL` or an unusable text there is no request for
-  24 hours, and after a second refusal in a row none until the process restarts, with one
-  `console.warn`. No disk cache.
+  24 hours, and after a second refusal in a row none in this process, with one `console.warn`; a process
+  started later asks again 7 days after that refusal at the earliest, once. The orbit outlives a restart: its
+  nine numbers, the address, the last success and the last refusal with its count are kept in one small file in
+  the state directory (`$XDG_STATE_HOME/io.github.m5x.earthlive/iss.ini`), written with `QtCore`'s `Settings`
+  and never while the wallpaper is paused ([iss-data.md](iss-data.md#the-record)). The lock screen reads the same
+  file and shows the station from it. There is no setting for it, and the file stays when the station is switched
+  off or the wallpaper is removed.
 - **Marker and path:** the marker moves in steps of 4 logical pixels (4 · `devicePixelRatio` device
   pixels) and enters the pacing only while it is shown; while it is hidden, the next base interval is
   searched in 8 steps for its appearance. Its ring stands still: no animation.

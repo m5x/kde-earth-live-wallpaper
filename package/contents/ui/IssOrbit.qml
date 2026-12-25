@@ -11,7 +11,9 @@
 // destruction) is aborted. Failures and time-outs are silent; the agent warns once when CelesTrak
 // refused twice and it asks no more. `failed` tells a view that needs an orbit that none is to be waited
 // for: its owner asks for an update when it changes. Elements set by hand (elementsOverride, a test input) replace the
-// agent. Time comes only from the scheduler's now(). See docs/iss-data.md.
+// agent. With a `store` the agent reads its record of the last answer there and writes it after a new one, so
+// that a start soon after sends no request; without one every start begins with nothing. Time comes only from
+// the scheduler's now(). See docs/iss-data.md.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -38,6 +40,9 @@ Item {
     // time limit, real ms (NaN = issorbit.mjs REQUEST_TIMEOUT_MS). Tests set them.
     property real checkOffsetMs: NaN
     property real requestTimeoutMs: NaN
+    // Where the agent's record is kept (IssStore.qml, or any object with load() and save(text)); null for
+    // nowhere. The agent decides when it is read and written, and writes only through an active view.
+    property var store: null
 
     // --- Outputs ------------------------------------------------------------------------
 
@@ -101,7 +106,12 @@ Item {
             armRequestTimer: (seq, ms) => root.armRequestTimer(seq, ms),
             stopRequestTimer: () => requestTimer.stop(),
             armCheckTimer: deadline => root.armCheckTimer(deadline),
-            changed: () => root.refreshState()
+            changed: () => root.refreshState(),
+            load: () => root.store !== null ? root.store.load() : "",
+            save: (url, text) => {
+                if (root.store !== null)
+                    root.store.save(text);
+            }
         })
 
     // --- Functions ----------------------------------------------------------------------

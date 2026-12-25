@@ -61,8 +61,8 @@ renderer produces them byte for byte
 - **The space station:** a small marker with the label "ISS" shows where the International Space
   Station is right now, with its path 45 minutes back and 95 minutes ahead, computed on your computer
   from its current orbit. On by default, with one switch for the station and its path and one for the
-  path alone; shown on the Earth only, and not on the lock screen or without a network. Two views fly
-  with the station (below).
+  path alone; shown on the Earth only. On the lock screen and without a network it is shown from the last
+  orbit loaded, for up to 14 days. Two views fly with the station (below).
 - **The night sky:** 9096 stars of the Yale Bright Star Catalogue around the Earth, at their true
   places for the date and each in its colour; few show by day and all of them by night, and they
   glide smoothly as the sky turns with the real sky. In deep night the Milky Way shows behind them.
@@ -138,7 +138,7 @@ renderer produces them byte for byte
   | QML module | Provided by | Why a Plasma desktop has it |
   |---|---|---|
   | `QtQml`, `QtQuick`, `QtQuick.Window`, `QtQuick.Layouts`, `QtQuick.Controls` | Qt Declarative | Plasma's desktop settings dialogs import them |
-  | `QtCore` (finding the detail pack) | Qt Declarative | Plasma's settings dialogs import it (`AboutPlugin.qml`) |
+  | `QtCore` (finding the detail pack, keeping the space station's orbit) | Qt Declarative | Plasma's settings dialogs import it (`AboutPlugin.qml`) |
   | `QtQuick.Shapes` (the constellation figures and object marks) | Qt Declarative | Kirigami's own scrollable pages import it (`PullDownIndicator.qml`), and so does Plasma's Users settings module |
   | `org.kde.kirigami` | Kirigami (KDE Frameworks) | the same dialogs import it |
   | `org.kde.ki18n` | KI18n (KDE Frameworks, built with its QML support) | Plasma's lock screen and desktop views import it |
@@ -280,7 +280,9 @@ A running Plasma keeps the version it loaded: select the wallpaper again or rest
 kpackagetool6 --type Plasma/Wallpaper --remove io.github.m5x.earthlive
 ```
 
-Choose another wallpaper for the desktop and the lock screen first.
+Choose another wallpaper for the desktop and the lock screen first. The small file with the space station's last
+orbit stays; [Network and privacy](#network-and-privacy) says under "The orbit of the ISS" where it is and how to
+delete it.
 
 With Nix installed, `nix build github:m5x/kde-earth-live-wallpaper/v<Version>#release` builds the
 tarball of a release into `result/`; the archive is assembled reproducibly, so its SHA-256 matches the
@@ -329,8 +331,8 @@ The close views then show the 8K maps again.
 **Lock screen:** **System Settings → Screen Locking → Configure Appearance…** → Wallpaper type
 **Earth Live**, then **Apply**. The lock screen keeps its own settings. Its process refuses network
 requests to other machines, so live clouds cannot load there and the built-in clouds are shown, and
-no auroras and no marker of the space station are shown; the two ISS views fly a typical orbit there, not
-the station's live position.
+no auroras are shown. The space station is shown from the orbit the desktop loaded last, for up to 14 days;
+without one there is no marker, and the two ISS views fly a typical orbit, not the station's live position.
 
 These paths and the lock screen's network block are taken from the Plasma 6.8 sources
 (plasma-desktop, kscreenlocker); they are not yet confirmed on a real desktop.
@@ -504,14 +506,20 @@ servers without any action of yours: those of the live clouds, the auroras and t
   IP address and the time of the request.
 - **When:** while the Earth is the body shown and **Show the ISS** is on, its default, or an ISS view is
   chosen: a new install asks without any action of yours. Never while the Moon, a planet or the Sun is
-  shown, and never while the wallpaper is paused. On the lock screen the request is refused.
-- **How often:** once at each start of Plasma with the Earth shown (or when the orbit is first needed after
-  that) and then once in every 12 hours, at a random time into each 12-hour window chosen once per
-  process: usually 2 requests a day, at most 3 answered ones in 24 hours of one process. Without a
-  connection the retries wait 1, 2, 4 … up to 60 minutes. If CelesTrak refuses a request, Earth Live
-  asks nothing for 24 hours, and if it refuses twice in a row, no more until the wallpaper's process is
-  started again. The counts cover all screens together when Plasma runs their wallpapers in one QML engine,
-  otherwise each screen. Nothing is stored on disk. Details: [docs/iss-data.md](docs/iss-data.md).
+  shown, and never while the wallpaper is paused. On the lock screen the request is refused, and the station
+  is shown from the stored orbit.
+- **How often:** once when the orbit is first needed, and then once in every 12 hours, at a random time
+  into each 12-hour window chosen once per process: usually 2 requests a day, at most 3 answered ones in 24
+  hours, however often you restart Plasma. A start within 2 hours of the last answer sends none. Without a
+  connection the retries wait 1, 2, 4 … up to 60 minutes. If CelesTrak refuses a request, Earth Live asks
+  nothing for 24 hours; if it refuses twice in a row, nothing until Plasma is started again at least 7 days
+  later. The counts cover all screens together when Plasma runs their wallpapers in one QML engine, otherwise
+  each screen. Details: [docs/iss-data.md](docs/iss-data.md).
+- **What is stored:** the last orbit (nine numbers), CelesTrak's address, and the times of the last answer and
+  the last refusal, in the file `~/.local/state/io.github.m5x.earthlive/iss.ini` (under `$XDG_STATE_HOME` if
+  that is set), less than 1 kB. It holds nothing about you or your place. The lock screen reads the same file
+  and shows the station from it without a request. The file stays when you switch the station off or remove the
+  wallpaper; delete it with `rm -r ~/.local/state/io.github.m5x.earthlive`.
 - **To stop these requests:** in the settings, **Display → Show the ISS** off **and** no ISS view chosen (ISS
   Chase and Above the ISS need the orbit whatever the switch says), or show another body.
 

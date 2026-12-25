@@ -1,6 +1,7 @@
 # Sourced helper: point HOME and the XDG base directories into a fresh scratch
 # directory, so tools (Qt's pipeline cache, kpackagetool6, fontconfig) write only
-# inside the build directory. XDG_DATA_DIRS keeps every directory (the default list when it is
+# inside the build directory, and no run reads or writes the user's own state
+# directory, where the installed wallpaper keeps the orbit of the ISS. XDG_DATA_DIRS keeps every directory (the default list when it is
 # unset) but those that hold a detail pack, so that a pack installed on this system changes no
 # test. A script that wants further data directories adds them after the call. Bash builtins and
 # coreutils only: the release derivation uses this file too.
@@ -11,12 +12,13 @@ earthlive_scratch_env() {
     local dir
     dir="$(pwd)/$1"
     rm -rf "$dir"
-    mkdir -p "$dir/home" "$dir/data" "$dir/config" "$dir/cache" "$dir/runtime" "$dir/no-data"
+    mkdir -p "$dir/home" "$dir/data" "$dir/config" "$dir/cache" "$dir/state" "$dir/runtime" "$dir/no-data"
     chmod 700 "$dir/runtime"
     export HOME="$dir/home"
     export XDG_DATA_HOME="$dir/data"
     export XDG_CONFIG_HOME="$dir/config"
     export XDG_CACHE_HOME="$dir/cache"
+    export XDG_STATE_HOME="$dir/state"
     export XDG_RUNTIME_DIR="$dir/runtime"
 
     local entry kept="" entries

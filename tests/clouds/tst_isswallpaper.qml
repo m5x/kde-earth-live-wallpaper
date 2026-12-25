@@ -7,7 +7,8 @@
 // wallpaper's orbit URL test input points at the case's prefix, so each case's URL (and the agent's state
 // for it) is its own. The server serves an element set of the day before the test's instant, at which
 // each view's clock is stopped (timeScale 0) before it is shown: then the marker is in front of the globe
-// in Whole Earth, and the elements' age does not depend on the host's date. Cases:
+// in Whole Earth, and the elements' age does not depend on the host's date. No view names a file for the orbit
+// (issStoreFile), so nothing is stored and every case starts without an orbit. Cases:
 // - no Iss and no IssPath entry (the default, both on): nothing while hidden (paused); shown, exactly one
 //   GET of CelesTrak's path and query, and the marker, its label and the path are drawn;
 // - IssPath off: the marker without the path; IssPath back at its default, the path without a further
@@ -121,6 +122,7 @@ Item {
             view.timeScale = 0;
             view.clockStart = t0;
             compare(view.issUrl, orbitUrl(prefix));
+            compare(view.issStore, null, "nothing is stored without a file");
             const r = { holder: holder, wallpaper: wallpaper, view: view };
             if (shown)
                 show(r);

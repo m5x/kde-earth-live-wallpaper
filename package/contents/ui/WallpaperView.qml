@@ -16,7 +16,8 @@
 // Earth is shown (docs/aurora-data.md), as it loads NASA's live picture of the Sun while the Sun is
 // shown (docs/sun-image.md). With the Iss entry on (its default), and in the two ISS views whatever it
 // says, the view loads the orbit of the International Space Station from CelesTrak while the Earth is
-// shown (docs/iss-data.md); IssPath (on by default) is the station's path. With the Iss entry on, the info
+// shown (docs/iss-data.md), and keeps the last one in issStoreFile when that is set; IssPath (on by default) is
+// the station's path. With the Iss entry on, the info
 // line also tells the station's next visible pass over the place (EarthView issPass). With the DetailTiles
 // entry on (its default) an installed detail pack (DetailPack.qml) gives the Earth's close views their tiles. It is
 // looked for once at start-up and each time the entry is switched on, never while it is off.
@@ -45,6 +46,10 @@ Item {
     // Test input: the URL of the ISS's orbit ("" = EarthView's default, CelesTrak's server). Tests point
     // it at 127.0.0.1; the wallpaper leaves it empty.
     property string issUrl: ""
+    // The file that keeps the last orbit between two starts and for the lock screen (IssStore.qml); empty, the
+    // default, for none: nothing is read or written then. main.qml sets it, so only the installed wallpaper
+    // stores anything. Set it when the wallpaper is created and do not change it.
+    property url issStoreFile
 
     // The validated settings (config.mjs settingsFromValues).
     readonly property var settings: {
@@ -130,6 +135,12 @@ Item {
         id: detailPack
     }
 
+    // Opens its file only when the ISS's orbit is wanted (EarthView issStore).
+    IssStore {
+        id: orbitStore
+        file: root.issStoreFile
+    }
+
     // Active only while the Earth is shown and no place is chosen. Synchronous: DefaultPlace resolves
     // while it is created (no asynchronous source).
     Loader {
@@ -210,6 +221,7 @@ Item {
             iss: root.settings.iss
             issPath: root.settings.issPath
             issUrl: root.issUrl !== "" ? root.issUrl : OrbitAgent.ORBIT_URL
+            issStore: root.issStoreFile.toString() !== "" ? orbitStore : null
             detailTiles: root.detailTiles
             detailTileBase: root.detailTileBase
             debugFrameCounter: root.configuration ? root.configuration.DebugFrameCounter === true : false

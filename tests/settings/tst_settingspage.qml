@@ -647,8 +647,13 @@ Item {
             const radio = find(host, data.radio);
             verify(radio.visible && radio.checked);
             compare(radio.text, data.text);
-            for (const name of ["viewIssChaseHelp", "viewIssAboveHelp"])
-                verify(find(host, name).visible && find(host, name).height > 0, name);
+            for (const name of ["viewIssChaseHelp", "viewIssAboveHelp"]) {
+                const help = find(host, name);
+                verify(help.visible && help.height > 0, name);
+                verify(help.text.endsWith(" Without an orbit from the last 14 days the station flies a typical orbit, not its live position."),
+                    help.text);
+                compare(help.text.indexOf("lock screen"), -1, "the lock screen has the live orbit too: " + help.text);
+            }
             verify(find(host, "viewIssChaseHelp").text.indexOf("The station is shown enlarged.") >= 0);
 
             for (const name of sliders)
@@ -1419,7 +1424,8 @@ Item {
         }
 
         // The switches and their help with the Earth: by default the station and its path are on and both
-        // switches usable, and the help names CelesTrak's server and when it is contacted. One click on the
+        // switches usable, and the help names CelesTrak's server, when it is contacted, and what is shown without a
+        // network and on the lock screen. One click on the
         // station's switch writes only its entry and disables the path's switch, still on; a click on the path's
         // switch writes its own entry. Another body hides both, the help and the form label and keeps the stored
         // values without writing them; back with the Earth they show the stored choices.
@@ -1432,6 +1438,9 @@ Item {
                 "the help names the server and when it is contacted: " + help.text);
             compare(help.text.indexOf("Switched on, or"), -1, help.text);
             verify(help.text.indexOf("With the info line on, it also tells when the station can next be seen from your place.") >= 0, help.text);
+            verify(help.text.endsWith(" Without a network and on the lock screen it is shown from the last orbit loaded, for up to 14 days."),
+                help.text);
+            compare(help.text.indexOf("not shown"), -1, help.text);
             click(host, "issSwitch");
             compare(cfg(host, "Iss"), false);
             compare(cfg(host, "IssPath"), true, "the station's switch writes only its entry");

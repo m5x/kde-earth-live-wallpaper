@@ -18,12 +18,12 @@ tools/dev-install.sh
 systemctl --user restart plasma-plasmashell
 ```
 
-The space station is on by default. While it is on and the Earth is shown, or an ISS view is chosen, every start of
-plasmashell sends CelesTrak one request, and so does the first **Apply** of Earth Live in a plasmashell that holds no
-orbit; CelesTrak asks for at most one every 2 hours. So the station stays off between the sections below:
-[section 1](#1-the-page-in-desktop-and-wallpaper) checks it on, sees that one request, and leaves it off, the desktop
-script of [measurement.md](measurement.md#configure-the-desktop) switches it off too, and it is on only where a section
-says so. After such a section switch it off again and leave the two ISS views before anything restarts plasmashell.
+The space station is on by default. While it is on and the Earth is shown, or an ISS view is chosen, the wallpaper asks
+CelesTrak for its orbit when a request is due: at once while no orbit is stored, never within 2 hours of the last answer,
+restarts of plasmashell included ([iss-data.md](iss-data.md#the-record)). The station stays off between the sections
+below, because their figures are for the station off: [section 1](#1-the-page-in-desktop-and-wallpaper) checks it on and
+leaves it off, the desktop script of [measurement.md](measurement.md#configure-the-desktop) switches it off too, and it
+is on only where a section says so. After such a section switch it off again and leave the two ISS views.
 
 ## 1. The page in "Desktop and Wallpaper"
 
@@ -54,13 +54,13 @@ says so. After such a section switch it off again and leave the two ISS views be
    ISS (live position)** with **Show its orbit** below it. On a desktop where Earth Live was not set up before, all
    three are on. Select Whole Earth and apply: the path is there without a click on these switches, and marker and
    label with it where the station is in view. Switch the station off: **Show its orbit** greys out and keeps its tick;
-   apply: marker, label and path disappear. Switch it on again and apply: they are back at once, without a new request,
-   because plasmashell holds the orbit. Switch it off once more and apply. With the station off, select **ISS Chase**
-   or **Above the ISS** in the View section: the fine-tuning sliders and the Motion section's controls grey out, and
-   **Show its orbit** can be used ([settings.md](settings.md#space-station)); select Whole Earth again before you
-   apply. Earth Live has sent CelesTrak one request since plasmashell started, so
-   [section 32](#32-iss-the-one-real-request-to-celestrak) has to be at least 2 hours away from this section. Leave the
-   station off, so that a restart of plasmashell in another section sends none.
+   apply: marker, label and path disappear. Switch it on again and apply: they are back at once, without a new request
+   within 2 hours of the last one, because plasmashell holds the orbit. Switch it off once more and apply. With the
+   station off, select **ISS Chase** or **Above the ISS** in the View section: the fine-tuning sliders and the Motion
+   section's controls grey out, and **Show its orbit** can be used ([settings.md](settings.md#space-station)); select
+   Whole Earth again before you apply. Where no orbit was stored, Earth Live has sent CelesTrak one request, so
+   [section 32](#32-iss-the-one-real-request-to-celestrak), which deletes the stored orbit, has to be at least 2 hours
+   away from this section. Leave the station off: the figures of the other sections are for the station off.
 10. Below the station, with the Earth selected, Display shows **Map detail: Show full-resolution maps in close views**, on.
     Without the detail pack its help says that the pack is not installed, with the button **Open the Releases Page** below
     it; with the pack it says that the pack is installed, and there is no button ([settings.md](settings.md#map-detail)).
@@ -115,9 +115,8 @@ says so. After such a section switch it off again and leave the two ISS views be
    rates](pacing.md#rates-with-the-marker)). The first row needs the night sky off also by day: with it on, the Moon in
    view by day raises the rate to between 13.69 and 20.15, 18.20 in portrait
    ([pacing.md](pacing.md#the-moons-day-term)). A minute in which a new aurora forecast or a new live cloud map arrives
-   can count one redraw more for each. The rows with **Show the ISS** on need the station's orbit: run them in the
-   plasmashell of [section 1](#1-the-page-in-desktop-and-wallpaper), which holds it, or at least 2 hours after the
-   last request to CelesTrak, and switch the station off again afterwards.
+   can count one redraw more for each. The rows with **Show the ISS** on need the station's orbit, which is stored after
+   [section 1](#1-the-page-in-desktop-and-wallpaper); switch the station off again afterwards.
 
 ## 4. The info line on the lock screen
 
@@ -131,9 +130,9 @@ says so. After such a section switch it off again and leave the two ISS views be
 
 2. Lock with `loginctl lock-session`.
 3. Expected: the line appears as on the desktop, without "Live clouds" and without a visible pass of the space
-   station: the greeter blocks network access, so the built-in clouds are shown with `Clouds` set to `live`; the
-   script switches the station off, and with it on its orbit is not known there ([section
-   31](#31-iss-the-lock-screen)). It changes on the minute.
+   station: the greeter blocks network access, so the built-in clouds are shown with `Clouds` set to `live`, and the
+   script switches the station off. It changes on the minute. With the station on in the lock screen's settings and a
+   stored orbit the line can name the next pass ([section 31](#31-iss-the-lock-screen)).
 
 ## 5. Translations in each host
 
@@ -719,8 +718,9 @@ references `tests/render/reference/iss-model-*.png`, `iss-chase-*.png` and `iss-
 of the two views show what to expect. Left to real hardware: the layer's depth buffer and antialiasing on real
 drivers.
 
-Do this check with the network disconnected: the station then flies the [fallback
-orbit](iss.md#fallback-orbit), which is all the check needs, and the restarts send CelesTrak no request.
+Do this check with the network disconnected, so that nothing loaded meanwhile changes the picture. The station then flies
+the stored orbit while that is at most 14 days old, else the [fallback orbit](iss.md#fallback-orbit); either serves this
+check.
 
 1. Disconnect the network (`nmcli networking off`). Write the set-up of the [ISS scenarios](measurement.md#iss-scenarios)
    with `view = "issChase"` and `nightSky = true`, and restart plasmashell.
@@ -815,43 +815,55 @@ allocate for the layer and its 4 samples.
 
 ## 31. ISS: the lock screen
 
-The lock screen's greeter refuses non-local requests, so no orbit arrives there: no marker, path or pass text in the
-Earth's views, and the ISS views fly the [fallback orbit](iss.md#fallback-orbit)
-([iss-data.md](iss-data.md#the-lock-screen-and-no-network)). `tests/clouds/tst_iss.qml` and `tests/pacing/tst_iss.qml`
-measure the same after a refused connection. Left to real hardware: that in `kscreenlocker_greet` the station's 3D model
-is drawn and no request leaves the machine.
+The lock screen's greeter refuses non-local requests. It shows the station from the orbit the desktop stored last, for up
+to 14 days; without one the Earth's views have no marker, path or pass text and the ISS views fly the [fallback
+orbit](iss.md#fallback-orbit) ([iss-data.md](iss-data.md#the-lock-screen-and-no-network)). `tests/clouds/tst_issstore.qml`
+checks the stored orbit, `tests/clouds/tst_iss.qml` and `tests/pacing/tst_iss.qml` a refused connection. Left to real
+hardware: that the greeter, which KWin starts, finds the same file (it has to see the same `XDG_STATE_HOME`), that the
+station's 3D model is drawn in `kscreenlocker_greet`, and that no request leaves the machine.
 
 1. The desktop with the set-up of the [ISS scenarios](measurement.md#iss-scenarios) as printed (`iss = false`, Whole
    Earth), so that any connection to CelesTrak would be the greeter's.
-2. The lock screen with the `kwriteconfig6` loop of the same section (`View` `wholeEarth`, `Iss` and `InfoLine` true).
+2. The lock screen with the `kwriteconfig6` loop of the same section (`View` `wholeEarth`, `Iss` and `InfoLine` true). The
+   orbit is stored, for example by [section 32](#32-iss-the-one-real-request-to-celestrak): the file
+   `~/.local/state/io.github.m5x.earthlive/iss.ini` (under `$XDG_STATE_HOME` if that is set) is there, and `date -r` with
+   it shows a time less than 14 days ago.
 3. Start tcpdump as described there and `while sleep 1; do date +%T; ss -tnp | grep kscreenlocker; done`, then lock the
    session: `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-iss 600 > locked-iss.md`. Ten
-   minutes hold the first attempt and the repeated ones 1, 2 and 4 minutes after one another.
-4. Expected: Whole Earth without marker, label and path; the info line without a word about the ISS; 3 redraws a minute
-   on each 4K screen by day or with the night sky off (2.92 and the info line's minute tick).
-5. Repeat with `View` `issChase`. Expected: the station and the ground moving below it; the info line contains
-   "ISS: not the live position"; the frame counter as in [section 27](#27-iss-the-views-frame-counters).
-6. Expected in both runs: no packet to `celestrak.org` in the tcpdump log, no connection of `kscreenlocker` in the `ss`
+   minutes hold a first attempt that is due, and the repeated ones 1, 2 and 4 minutes after one another.
+4. Expected with the file: Whole Earth with the path from the first picture on, and the marker with its label where the
+   station is in view; the info line names the next visible pass when one starts within 3 days. The redraws change from
+   minute to minute: 3 on each 4K screen by day or with the night sky off while the marker is hidden (2.92 and the info
+   line's minute tick), at most about 14 while it is shown; the command under "Expected rates, Whole Earth" in the [ISS
+   scenarios](measurement.md#iss-scenarios) prints the rates without the info line for the place.
+5. Repeat with `View` `issChase`. Expected: the station with the ground moving below it, on its live orbit, so without
+   "ISS: not the live position" in the info line; the frame counter as in [section 27](#27-iss-the-views-frame-counters).
+6. Move the file away, in its folder: `mv iss.ini iss.ini.away`. The desktop's station is off (step 1), so plasmashell
+   writes no new one. Repeat step 3 for both views. Expected: Whole Earth without marker, label and path, the info line
+   without a word about the ISS and 3 redraws a minute; in ISS Chase the station and the ground moving below it on the
+   fallback orbit, and "ISS: not the live position" in the info line. Put the file back: `mv iss.ini.away iss.ini`.
+7. Expected in every run: no packet to `celestrak.org` in the tcpdump log, no connection of `kscreenlocker` in the `ss`
    loop, no error text on the screen.
 
 ## 32. ISS: the one real request to CelesTrak
 
 No test, tool or gate step of this repository contacts CelesTrak, so this is the only check against the real server.
 The fetch policy ([iss-data.md](iss-data.md#fetch-policy)) is measured against a loopback stand-in
-(`tests/clouds/tst_iss.qml`, `tests/clouds/tst_isswallpaper.qml`) and simulated over 30 days
-(`tests/node/issorbit.test.mjs`). CelesTrak asks for one download per update, every 2 hours: do this check **once**, and
-neither restart plasmashell with the station on nor switch it on after a restart again within 2 hours. The start of
-scenario 14i can serve as this check.
+(`tests/clouds/tst_iss.qml`, `tests/clouds/tst_isswallpaper.qml`, `tests/clouds/tst_issstore.qml`) and simulated over 30
+days (`tests/node/issorbit.test.mjs`). CelesTrak asks for one download per update, every 2 hours, and the stored orbit is
+what keeps restarts to that. So do step 1, which deletes it, **once**, and at least 2 hours after the last request, for
+example that of [section 1](#1-the-page-in-desktop-and-wallpaper).
 
-1. Both screens on Earth Live, the set-up of the [ISS scenarios](measurement.md#iss-scenarios) as printed (`iss = false`);
-   restart plasmashell, so that no orbit is held. Start that section's traffic log (tcpdump and the `ss` loop), then write
-   the set-up with `iss = true`, at least 2 hours after the last request before it, for example that of [section
-   1](#1-the-page-in-desktop-and-wallpaper). (The other way round, writing it and then restarting, sends two
-   requests.)
+1. Both screens on Earth Live, the set-up of the [ISS scenarios](measurement.md#iss-scenarios) as printed (`iss = false`).
+   Begin without an orbit: run the commands of that section's "Few requests", which show the time of the last answer and
+   delete the file while plasmashell is stopped. Start the section's traffic log (tcpdump and the `ss` loop), then write
+   the set-up with `iss = true`.
 2. Expected: one burst to `celestrak.org:443` in total, not one per screen, within seconds; the marker with its label and
    path on both screens, as soon as the station is in view (the path shows at once); no message about the orbit in
    `journalctl --user -b | grep -i earthlive`. TLS hides the answer's status; the path on the screen proves a usable
    answer.
+   The file `~/.local/state/io.github.m5x.earthlive/iss.ini` (under `$XDG_STATE_HOME` if that is set) is there, one for
+   both screens, and `date -r` with it shows the time of the burst. On a distribution other than NixOS too: record it.
 3. Two bursts at once mean that plasmashell gives each screen its own QML engine, and twice the requests a day
    (the same question as in [section 22](#22-auroras-two-screens-one-engine-one-request)): record which.
 4. Without a restart, a minute apart: `view = "issChase"`, `"issAbove"`, `"wholeEarth"`, then `Body` `mars`
@@ -859,11 +871,16 @@ scenario 14i can serve as this check.
    back at once each time, at its live position (with the info line on, no "ISS: not the live position").
 5. Leave it running for a day with the traffic log. Expected: one burst per 12-hour window (00:00 to 12:00 and 12:00 to
    24:00 UTC) at the same time into each window, none sooner than 2 hours after the last one, so 2 in most periods of
-   24 hours and at most 3 ([iss-data.md](iss-data.md#requests-a-day)). A login, which starts plasmashell with the station
-   on, sends one burst as well, for both screens together.
-6. If no path appears although a burst was seen, CelesTrak has refused the request or sent something else: do not
-   restart to try again. The wallpaper itself asks again after 24 hours, and after a second refusal stops with one
-   warning in the journal, which names the reason. Record it.
+   24 hours and at most 3 ([iss-data.md](iss-data.md#requests-a-day)). Restarts and logins in between add none of their
+   own.
+6. Within 2 hours of a burst, with the station on, restart plasmashell: `systemctl --user restart plasma-plasmashell`.
+   Expected: no burst; the path, and the marker where the station is in view, are there with the first picture.
+7. Within 2 hours of a burst, log out and in. Expected: no burst, and the station as in step 6.
+8. If no path appears although a burst was seen, CelesTrak has refused the request or sent something else. The wallpaper
+   itself asks again after 24 hours, and after a second refusal in a row stops with one warning in the journal, which
+   names the reason. A restart asks no sooner: the file holds the refusals and the time of the last one, and after two in a
+   row the next request comes from a plasmashell started at least 7 days later. Do not delete the file to try again.
+   Record it.
 
 ## 33. ISS: a visible pass
 
@@ -873,8 +890,7 @@ these ends ([iss.md](iss.md#visible-passes)); the search is compared headless wi
 the real sky:
 
 1. Choose your own place in the settings page, choose Whole Earth, and switch **Show the info line** and **Show the
-   ISS** on, in a plasmashell that holds the orbit already (for example after [section
-   32](#32-iss-the-one-real-request-to-celestrak)) or at least 2 hours after the last request. Expected: the line
+   ISS** on. Any plasmashell serves: it has the stored orbit, or asks for one when that is due. Expected: the line
    contains, for example, `ISS visible from Prague: Wed 04:54, up to 66° high`, and in the last hour "in 5 min"; no
    such text when no pass comes in the next 3 days: wait for one, and prefer a pass above 40°.
 2. Before the start go outside with a free view of the sky. Expected: within a minute of the time given the station can
@@ -891,8 +907,7 @@ the real sky:
 llvmpipe show that leaving frees the model's layer and mesh ([renderer.md](renderer.md#textures)). Left to real hardware:
 the same with a real driver, and a suspended machine.
 
-1. Write the set-up of the [ISS scenarios](measurement.md#iss-scenarios) with `iss = true`, in a plasmashell that holds the
-   orbit already, for example after [section 32](#32-iss-the-one-real-request-to-celestrak); its clouds are the built-in
+1. Write the set-up of the [ISS scenarios](measurement.md#iss-scenarios) with `iss = true`; its clouds are the built-in
    map, so Close-up asks no server either. Set `view` to `issChase`, to `issAbove`
    and back to `wholeEarth` once, wait a minute, and record the memory: `tools/measure.sh iss-changes-before 60`.
 2. Start the traffic log, then change the view 30 times, 10 s apart:
@@ -927,9 +942,8 @@ the same with a real driver, and a suspended machine.
 
 The design follows Earth Now's cameras, sizes and colours ([decisions.md](decisions.md#iss)). The headless references are
 small and rendered by llvmpipe; the look on the real screens decides. View ISS Chase, Above the ISS and the Earth's views
-on the 3840×2160 and the 2160×3840 screen, with live data and with the night sky on, in a plasmashell that holds the
-orbit already or at least 2 hours after the last request to CelesTrak. For each item, confirm it or note
-the change wanted:
+on the 3840×2160 and the 2160×3840 screen, with live data and with the night sky on; any plasmashell with the stored
+orbit serves. For each item, confirm it or note the change wanted:
 
 1. **The station's size** in ISS Chase and in Above the ISS (4300 and 3800 times its true size,
    [iss.md](iss.md#cameras)), and its place in the picture: below the horizon in ISS Chase, in the middle in Above the ISS.
@@ -1123,8 +1137,8 @@ The flake output `detail-pack` puts the pack at `share/kpackage/generic/io.githu
 ([README](../README.md#install-on-nixos)). Headless, the wallpaper finds a pack in a directory of `XDG_DATA_DIRS`. Left to a
 real NixOS desktop: that the profiles hold the folder and that plasmashell, the lock screen and System Settings find it.
 
-1. Switch **Show the ISS** off: on a new install it is on, and then each login and restart of this section would send
-   CelesTrak a request. Add the output to `environment.systemPackages`, rebuild, and log out and in. Expected:
+1. Switch **Show the ISS** off: on a new install it is on, and then a login or restart of this section sends CelesTrak a
+   request when one is due. Add the output to `environment.systemPackages`, rebuild, and log out and in. Expected:
    `ls /run/current-system/sw/share/kpackage/generic/io.github.m5x.earthlive.detail/contents/tiles-1/ | wc -l` prints 36.
 2. Expected: Close-up shows the tiles on the desktop and on the lock screen, and the settings page says in both dialogs that
    the pack is installed.
@@ -1161,7 +1175,7 @@ Switch it on, or choose an ISS view, only where a step says so, and keep the 2 h
 ([measurement.md](measurement.md#iss-scenarios), "Few requests").
 
 1. **The look,** by day on the 3840×2160 and on the 2160×3840 screen, a minute after the live map has arrived (the info line then says
-   "Live clouds"): Whole Earth, Far Out, Earth & Moon, Side View, Close-up, Horizon, and at the end both ISS views, ISS Chase and Above the ISS, with one
+   "Live clouds"): Whole Earth, Far Out, Earth & Moon, Side View, Close-up, Horizon, and at the end both ISS views, ISS Chase and Above the ISS, with at most one
    request to CelesTrak for the two. Judge first with the place in the tropics, between 15° S and 15° N (for example 0° N 20° E), where the larger map has
    most extra detail, then over central Europe (50° N 14° E), where little gain is expected.
    1. In Side View, Close-up, Horizon and the ISS views compare **Finest live clouds in close views** on and off (**Apply** after each change). After

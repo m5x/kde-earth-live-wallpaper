@@ -129,7 +129,7 @@ Kirigami.FormLayout {
         wrapMode: Text.WordWrap
         font: Kirigami.Theme.smallFont
         text: tr.i18nc("@info",
-            "The camera flies behind the space station along its real orbit, the horizon ahead. The station is shown enlarged. The ground moves all the time, so this view redraws up to about 11 times a second on a landscape and 18 times on a portrait 4K screen. Without a network and on the lock screen the station flies a typical orbit, not its live position.")
+            "The camera flies behind the space station along its real orbit, the horizon ahead. The station is shown enlarged. The ground moves all the time, so this view redraws up to about 11 times a second on a landscape and 18 times on a portrait 4K screen. Without an orbit from the last 14 days the station flies a typical orbit, not its live position.")
     }
 
     QQC2.RadioButton {
@@ -149,7 +149,7 @@ Kirigami.FormLayout {
         wrapMode: Text.WordWrap
         font: Kirigami.Theme.smallFont
         text: tr.i18nc("@info",
-            "The camera floats high above the space station and follows it around the Earth. The station is shown enlarged. This view redraws about 7 times a second on a 4K screen. Without a network and on the lock screen the station flies a typical orbit, not its live position.")
+            "The camera floats high above the space station and follows it around the Earth. The station is shown enlarged. This view redraws about 7 times a second on a 4K screen. Without an orbit from the last 14 days the station flies a typical orbit, not its live position.")
     }
 
     QQC2.RadioButton {

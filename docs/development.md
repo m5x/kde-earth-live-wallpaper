@@ -56,7 +56,7 @@ Every change must pass the gate. Its steps:
   the installed package lists the plugin and contains the metadata, the configuration schema
   (`contents/config/main.xml`), the QML files (`main.qml`, `WallpaperView.qml`, `EarthView.qml`,
   `RedrawScheduler.qml`, `CloudLayer.qml`, `SunImageLayer.qml`, `DetailTiles.qml`, `DetailFolder.qml`, `DetailPack.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
-  `IssOrbit.qml`, `IssLayer.qml`, `IssModel.qml`, `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
+  `IssOrbit.qml`, `IssStore.qml`, `IssLayer.qml`, `IssModel.qml`, `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
   `SkyLabels.qml`, `SkyBodies.qml`, `SkyBodyNames.qml`), the settings page (`config.qml` and the six
   section files in `contents/ui/settings/`), the astronomy, sky, sky-layout, sky-bodies, shadow,
   Earth & Moon, ISS (`sgp4.mjs`, `iss.mjs`, `isspasses.mjs`, `issorbit.mjs`), body-look, camera, pacing, clouds, cloud-packer, cloud-worker,
@@ -152,7 +152,9 @@ use the refused port `http://127.0.0.1:9/…`, `tests/clouds/tst_isswallpaper.qm
 
 A detail pack installed on the host changes no test: `earthlive_scratch_env` (`tools/scratch-env.sh`), which every script
 that shows a `WallpaperView` or the settings page calls first, points `XDG_DATA_HOME` into a new scratch directory and
-drops every directory with a pack from `XDG_DATA_DIRS`. The tests with a pack add their own directories after that.
+drops every directory with a pack from `XDG_DATA_DIRS`. The tests with a pack add their own directories after that. It
+points `XDG_STATE_HOME` into the scratch directory too, so that no test or tool reads or writes the user's own state
+directory, where the installed wallpaper keeps the orbit of the ISS ([iss-data.md](iss-data.md#the-record)).
 
 `nix flake check` runs the same `tools/verify.sh` in the Nix build sandbox (`checks.gate`, whose
 output holds the gate log) and also builds the package (`checks.package`). Unlike the dev shell
@@ -802,7 +804,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   in an ISS view) fetch the ISS's elements from CelesTrak while the Earth is shown; `issUrl` (CelesTrak's URL by
   default), `issCheckOffsetMs` and `issRequestTimeoutMs` (NaN: the agent's random offset and its 30 s limit) are the
   request's test inputs, and `issElementsOverride` (default `null`) gives the view elements, an object with the fields
-  of `parseCsv`, in place of a request. The read-only `issElements` changes only with the scheduler's updates
+  of `parseCsv`, in place of a request. `issStore` (default `null`) is where the last orbit is kept between two starts;
+  only `main.qml` names the user's file (`WallpaperView.issStoreFile`), so a test stores nothing and starts without an
+  orbit unless it gives a view a store or a file. The read-only `issElements` changes only with the scheduler's updates
   ([iss-data.md](iss-data.md#tests)). Every test view that turns `iss` or `issWanted` on or has the `view` `issChase`
   or `issAbove` points `issUrl` at 127.0.0.1 or sets `issElementsOverride`. The configuration helpers named above that
   pin `Auroras: false` pin `Iss: false` too, and so do `config()` of `tests/clouds/tst_aurorawallpaper.qml` and the
@@ -990,6 +994,8 @@ server as the live-cloud and Sun image tests:
 The orbit's request policy and its commit are described in [iss-data.md](iss-data.md).
 `tests/node/issorbit.test.mjs` tests the agent (`package/contents/ui/issorbit.mjs`) in Node (gate step (f))
 with fake views on a simulated clock and logs the largest numbers of requests of its 30-day simulations.
+`package/contents/ui/IssOrbit.qml` performs the agent's requests, and `package/contents/ui/IssStore.qml` keeps its record
+in a file.
 `tools/clouds-test.sh` (gate step (i)) also runs `tests/clouds/tst_iss.qml`, in the same `qmltestrunner`
 process and against the same loopback server as the live-cloud, Sun image and aurora tests. Its views
 draw the station from the elements they receive ([renderer.md](renderer.md#the-space-stations-marker-label-and-path)):
@@ -1023,6 +1029,24 @@ draw the station from the elements they receive ([renderer.md](renderer.md#the-s
   label and path only when `Iss` is not off. The checks of the ISS views are made once the globe is shown (`ready`):
   the model exists before the globe's maps are loaded, while the marker, the label and the path are decided by the
   first update that finds them.
+
+- `tests/clouds/tst_issstore.qml` tests the file that keeps the orbit between two starts
+  ([iss-data.md](iss-data.md#the-record)) with `EarthView.issStore` and `WallpaperView.issStoreFile`, at the instant and
+  with the element set of `tst_isswallpaper.qml`. Each case has its own prefix and its own file in
+  `build/clouds/iss-store/`. The agent keeps an address's state as long as the QML engine lives, so a start with a record
+  is an address it has not seen and a record written before the view exists. The records are literal text. The first look
+  at a record compares it with the clock, so a `WallpaperView` begins hidden and with the station off until its clock is
+  set. The cases: without a file one GET, and the file then holds the address, the instant and the nine numbers; a
+  success an hour ago, in Whole Earth and in ISS Chase with `Iss` off, no GET and the live orbit in every ready frame; one
+  25 hours ago, the stored set until the one GET is answered; with the station off or Mars neither read nor written;
+  paused during the request, after its answer and with the clock moved back, written only after the resume; the same set
+  again, written without an update or a frame; a folder with a space, `#`, `%` and `?` in its name; two wallpapers on one
+  file; none without `issStoreFile`.
+  The script puts the damaged and the unwritable files into the folder: an empty, a truncated and a random file, a section
+  header without its end, a file of mode 444, and an empty folder of mode 555, which `rm -rf` can still remove. Each costs one
+  GET, the station is shown, and where writing is possible the file then holds a valid record. Only the broken header makes
+  Qt print a warning. The test reads the files' bytes with `XMLHttpRequest`, for which the script sets
+  `QML_XHR_ALLOW_FILE_READ=1`.
 
 ## Aurora data tests
 
@@ -1355,7 +1379,8 @@ extension points, the textures and their GPU memory, and the render cases.
 
 ## Configuration, flights and place
 
-`main.qml` is a thin `WallpaperItem` that hands its configuration map to `WallpaperView.qml`.
+`main.qml` is a thin `WallpaperItem` that hands its configuration map to `WallpaperView.qml`, and with it the file in the
+user's state directory that keeps the orbit of the ISS (`issStoreFile`, [iss-data.md](iss-data.md#the-record)).
 `WallpaperView` has no Plasma imports, so the headless tests load it directly with a plain
 JavaScript object as `configuration`; it validates the entries with `config.mjs`, loads
 `DefaultPlace.qml` while no place is chosen and creates the `EarthView`. Views, fine-tuning,

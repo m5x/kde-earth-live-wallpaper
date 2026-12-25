@@ -4,18 +4,21 @@ The International Space Station's place is computed from an element set, a few n
 orbit and age within days ([iss.md](iss.md#age-of-the-element-set)). The current set comes from CelesTrak
 ([decisions.md](decisions.md#iss)). This document covers the file, the policy by which it is fetched,
 and how a new set reaches the view. The policy is part of the product: CelesTrak is a free service that
-blocks clients that ask too often or go on after an error, and every install must stay polite to it.
+blocks clients that ask too often or go on after an error, and every install must stay polite to it. For the same
+reason the last orbit outlives the process, in a small file on the user's disk ([The record](#the-record)).
 
-Two files implement it:
+Three files implement it:
 
 - `package/contents/ui/issorbit.mjs`: the file's URL, the fetch policy and the agent, a state machine
   that decides every request for all views of one QML engine (`sharedAgent`). It reads no clock and does
   no I/O. The answer is parsed by `sgp4.mjs` `parseCsv`. The agent can start from a [record](#the-record) of
-  what it knew and hand one out; the wallpaper gives it no place to keep one yet.
+  what it knew and hand one out; it stores nothing itself.
 - `package/contents/ui/IssOrbit.qml`: the view's side, a child of `EarthView`: it reports what the view
   wants to the agent, performs the request with one `XMLHttpRequest`, runs the agent's timers, and holds
   the elements that the scheduler's updates commit ([Commit and redraw](#commit-and-redraw)). The
-  request runs without a worker: the answer is one row of text.
+  request runs without a worker: the answer is one row of text. Its `store` serves the agent's `load` and `save`.
+- `package/contents/ui/IssStore.qml`: the file that keeps the record between two starts and for the lock screen
+  ([The record](#the-record)).
 
 A view takes part while the Earth is the body shown, in every view of it, and `EarthView`'s `iss` or `issWanted` is
 on. Both are inputs of the component: `EarthView.iss` is off unless its user sets it; `issWanted` is on in the two
@@ -32,7 +35,8 @@ marker, label and path from the elements ([renderer.md](renderer.md#the-space-st
 `config.mjs` reads `Iss` as off only for `false`; any other value, a missing one included, keeps the station on
 ([settings.md](settings.md#space-station)). It is read whatever the body and kept while another body is shown.
 `WallpaperView.qml` passes it to `EarthView.iss`, and forwards a non-empty `WallpaperView.issUrl` (a test input,
-default `""`) to `EarthView.issUrl`, whose default is CelesTrak's URL ([The file](#the-file)).
+default `""`) to `EarthView.issUrl`, whose default is CelesTrak's URL ([The file](#the-file)). There is no setting for
+the [record](#the-record).
 
 So the installed wallpaper asks CelesTrak by default, while the Earth is shown and the wallpaper is not paused: `Iss` is
 on, or an ISS view is chosen (`View` `issChase` or `issAbove`). The requests stop with `Iss` off **and** no ISS view
@@ -74,9 +78,12 @@ one fraction f uniform in [0, 1) (`Math.random()`) when the orbit is first wante
 
 ### When a request is due
 
+The first time the orbit is wanted, the process reads the [record](#the-record). A valid one restores the elements, the
+last success and the refusals; the rules below then go on as if the process had not ended.
+
 For the file's URL, while at least one active view wants it (`dueTime`):
 
-1. after two refusals in a row: never again in this process ([The stop](#the-stop));
+1. after two refusals in a row in this process: never again in it ([The stop](#the-stop));
 2. after a failure or a refusal: when its pause has passed ([An answer](#an-answer));
 3. while no elements are held: at once;
 4. otherwise: at the offset into the window after the one of the last success, but not sooner than
@@ -107,15 +114,14 @@ The elements held stay through failures and refusals; how long a set can be used
 
 ### The stop
 
-After the second refusal in a row (`MAX_REFUSALS`) the process requests nothing more, and one
+After the second refusal in a row (`MAX_REFUSALS`) this process requests nothing more, and one
 `console.warn` names the address, says that a process started later asks again 7 days from then at the
 earliest, and gives the reason (the status, the changed address, or no usable orbit). A first refusal, a
 failure and a time-out log nothing.
 
-A [record](#the-record) carries the stop over to a process started later as a pause of 7 days after the second
-refusal (`STOP_PAUSE_MS`). That process then sends one request: a set brings the usual rhythm back, another
-refusal stops it in the same way, with its own warning. Without a record a process started later knows of no
-refusal and asks at once, and that is what the wallpaper does as long as it stores none.
+The stop is [recorded](#the-record): a process started later requests nothing until 7 days after the second refusal
+(`STOP_PAUSE_MS`), then once. A set brings the usual rhythm back; another refusal stops that process too, with its own
+warning. A record for another address does not count. To ask sooner, delete the file and restart plasmashell.
 
 ### Requests in flight, pause and abort
 
@@ -136,6 +142,9 @@ several screens one QML engine is the same question as for the auroras
 ([hardware-checklist.md section 22](hardware-checklist.md#22-auroras-two-screens-one-engine-one-request)); one request for
 two screens is checked against the real server in
 [section 32](hardware-checklist.md#32-iss-the-one-real-request-to-celestrak).
+
+The lock screen's greeter is a process of its own with an agent of its own. It shares the record with the desktop, not
+the requests: [its own are refused](#the-lock-screen-and-no-network).
 
 When the last view leaves, the elements, the last success, the failures and the refusals stay for the
 life of the process, so leaving and returning, however often, adds no request.
@@ -158,23 +167,42 @@ only while `orbitInAge` is true, the limit of 14 days ([iss.md](iss.md#age-of-th
 
 ### The lock screen and no network
 
-The lock screen's greeter refuses every non-local request of the engine. There, as without a network,
-each attempt ends with status 0 and is repeated silently after the pauses above; no elements are held. An ISS
-view flies the [fallback orbit](iss.md#fallback-orbit) there. That no request leaves the lock screen is checked on real
-hardware in [hardware-checklist.md section 31](hardware-checklist.md#31-iss-the-lock-screen).
-
-### No disk cache
-
-Nothing is written to disk. A start of plasmashell makes one request while the orbit is wanted (`Iss` on or an ISS
-view chosen, with the Earth), and none otherwise: in a default install every start with the Earth shown makes one.
-The agent is ready to go on from what an earlier process knew ([The record](#the-record)).
+The lock screen's greeter refuses every non-local request of the engine. It reads the [record](#the-record), so it
+shows the station from the elements loaded last while they are in age (14 days). Its own attempts end with status 0,
+are repeated silently after the pauses above and are not recorded. Without a record no elements are held, and an ISS
+view flies the [fallback orbit](iss.md#fallback-orbit). A desktop without a network behaves in the same way. That the
+station is shown there and no request leaves the lock screen is checked on real hardware in
+[hardware-checklist.md section 31](hardware-checklist.md#31-iss-the-lock-screen).
 
 ### The record
 
-What is worth keeping of the agent's state for an address is one line of JSON. `IssOrbit.qml` passes the agent
-neither of the two callbacks that read and write it, so the wallpaper does not store a record yet and each start
-begins without one. For CelesTrak's address and the set the tests' loopback server sends, it is 295 bytes long, 304
-with a refusal.
+What the agent knows of the last answers outlives the process as one line of JSON in one file. So a start within 2 hours
+of a success, and usually one until the next window's offset, sends no request and shows the station with the first
+picture.
+
+**The file** is `io.github.m5x.earthlive/iss.ini` in the user's state directory: `$XDG_STATE_HOME`, else
+`~/.local/state`. Only `main.qml` names it (`WallpaperView.issStoreFile`); without a state directory, and in every
+`WallpaperView` or `EarthView` that is given no file, nothing is stored. The desktop's screens and the lock screen share
+it. It is an ini file with the one key `record` in the group `General`: 348 bytes with CelesTrak's address and the set the
+tests serve, 296 of them the record.
+
+`IssStore.qml` reads and writes it with `QtCore`'s `Settings`: missing folders are made, a write goes under a lock file
+and replaces the file in one step, so no reader sees half a record. One `Settings` object is made at the first use and
+kept, and it declares no property: Qt writes a declared one from a timer of its own, also while the wallpaper is paused.
+A write takes about 12 ms on the GUI thread (median; at most 29 ms of 600), a read at most 1 ms (measured on the
+development host's ext4 disk); neither asks for an update or a frame.
+
+Nothing is read or written while the orbit is not wanted, and nothing is written while the wallpaper is paused. The file
+stays when the station is switched off or the wallpaper is removed, and there is no setting for it. It holds nothing about
+the user or the place. Deleted while plasmashell is not running, it is made anew by the next answer; a running process
+goes on from its memory.
+
+A file that is empty, damaged or unreadable counts as no record; the next answer repairs it, and Qt prints one warning
+only for a broken section header. A file or folder that cannot be written is left as it is. That changes nothing for the
+running process, which holds everything in memory; the next start then knows what the file last said, or nothing, and
+asks when that makes a request due.
+
+The record's fields:
 
 | Field | Meaning | Valid |
 |---|---|---|
@@ -187,13 +215,14 @@ with a refusal.
 
 `ok` or `refused` is a number. The record is read as a whole or not at all (`stateOfRecord`): a text longer than 4096
 characters, damaged JSON, a missing or invalid field, another version and another address count as nothing stored. The
-agent then sends its request as without a record, and the next answer replaces the text by a record of its own format.
+agent then sends its request as without a record, and the next answer replaces the text by a record of its own format:
+after a change to an older version of the wallpaper, a newer version's record costs one request.
 
 Failures are not recorded, because nobody answered: a process started without a connection begins again at one minute.
 Nor is the offset, which every process draws anew.
 
 A view may give the agent two callbacks, `load(url)`, which returns the text or `""`, and `save(url, text)`. Both are
-optional and synchronous.
+optional and synchronous. `IssOrbit.qml` passes them on to its `store` (`EarthView.issStore`, `null` for none).
 
 - **Read** when a joined view first names an address, also while it is paused, and again before each request, through an
   active view. This later look takes over a later answer that another process got meanwhile (`newerState`): its set is
@@ -250,10 +279,11 @@ and two views (two make the requests of one). The largest numbers in any 24 hour
 The usual number is 2 a day. In the last row a success starts the pauses again at one minute, so the quick
 first retries come more than once a day; they reach nobody.
 
-**With a record and restarts.** The same file simulates the policy as it is with a stored [record](#the-record), which
-the wallpaper does not have yet: 30 days of processes that follow one another on one text, restarted every 5 minutes,
-hourly, every 3 hours, daily and at random (every 4 hours on average), with a clock that is right, 10 years ahead for the
-first hour, or moved back by 6 hours on day 10. The largest numbers over all of these, in real time:
+**With restarts.** With its [record](#the-record) the installed wallpaper keeps these numbers across restarts, and a
+start within 2 hours of a success sends nothing. The same file simulates that: 30 days of processes that follow one
+another on one text, restarted every 5 minutes, hourly, every 3 hours, daily and at random (every 4 hours on average),
+with a clock that is right, 10 years ahead for the first hour, or moved back by 6 hours on day 10. The largest numbers
+over all of these, in real time:
 
 | Server | Answered in 24 hours | Attempts in 24 hours |
 |---|---|---|
@@ -286,6 +316,10 @@ set, the longest time without a success is 22.5 hours with the clock right, 30.7
   request handed over when its view is destroyed, the stop after two refusals, redirects, a refused
   connection, a hung request, no request with `iss` off or another body, release and return, the check
   timer; every request goes to 127.0.0.1.
+- `tests/clouds/tst_issstore.qml` (gate step (i), against the same loopback server): the file the record is kept in, for
+  the assembled `EarthView` and `WallpaperView`: written with the first answer, starts on a record of 1 and of 25 hours,
+  not touched while the station is not wanted or the wallpaper is paused, no update and no frame for a write, damaged and
+  unwritable files, two wallpapers on one file, and no file without `issStoreFile`.
 - `tests/pacing/tst_iss.qml` (gate step (h), against the pacing run's loopback server): the ISS views request the
   orbit with `iss` off, release it on leaving, and fly the fallback orbit after a failure, without an answer and with
   too old elements.
@@ -296,6 +330,6 @@ set, the longest time without a success is 22.5 hours with the clock right, 30.7
 - `tests/pacing/tst_wallpaperview.qml` (gate step (h)): `Iss` and `IssPath` (each off only for `false`) reach the
   view; CelesTrak's URL; one request to a refused loopback port with the default configuration, with the station on
   or an ISS view chosen, none with `Iss` off or with Mars.
-- `EarthView`'s inputs for tests: `issUrl` (the file's URL), `issElementsOverride` (elements used instead
-  of a request), `issCheckOffsetMs` (the offset within each window, NaN for the random one) and
-  `issRequestTimeoutMs` (the time limit, NaN for 30 s).
+- `EarthView`'s inputs for tests: `issUrl` (the file's URL), `issElementsOverride` (elements used instead of a request),
+  `issStore` (any object with `load()` and `save(text)`), `issCheckOffsetMs` (the offset within each window, NaN for the
+  random one) and `issRequestTimeoutMs` (the time limit, NaN for 30 s).

@@ -41,8 +41,9 @@ APIs, the request, the lock screen and two screens are checked in [section
 ## Install the build under test
 
 Where Earth Live is the wallpaper already, run the [desktop script](#configure-the-desktop) first: it switches the space
-station off. With the station on, its default, and the Earth shown, every start of plasmashell sends CelesTrak one
-request, and CelesTrak asks for at most one every 2 hours ([ISS scenarios](#iss-scenarios), "Few requests").
+station off, which the figures below are for. With the station on, its default, and the Earth shown, a start of
+plasmashell sends CelesTrak a request only when one is due by the stored orbit, never within 2 hours of the last answer
+([ISS scenarios](#iss-scenarios), "Few requests").
 
 From the repository on the desktop to be measured:
 
@@ -531,14 +532,23 @@ for (var i = 0; i < all.length; i++) {
 The info line is off because its minute tick adds redraws ([pacing.md](pacing.md#info-line)).
 
 **Few requests.** CelesTrak updates its files every 2 hours and asks for one download per update
-([iss-data.md](iss-data.md#the-file)). Nothing is kept on disk, so every start of plasmashell with the station on, its
-default, or an ISS view chosen sends one request at once ([iss-data.md](iss-data.md#no-disk-cache)). Switching the
-station, the views or the body within one plasmashell sends none while the orbit is held. So restart plasmashell only
-where the table says so, before 14h, and with the station off: writing the set-up with the station on and then
-restarting would send two requests. Leave at least 2 hours between two requests, here between an earlier one (for
-example of the first start of a new install or of the settings page's check, [hardware-checklist.md section
-1](hardware-checklist.md#1-the-page-in-desktop-and-wallpaper)) and 14b, and between the last one of 14b to 14g and the
-start of 14i.
+([iss-data.md](iss-data.md#the-file)). The wallpaper keeps to that by itself: the last orbit is in the file
+`${XDG_STATE_HOME:-$HOME/.local/state}/io.github.m5x.earthlive/iss.ini` ([iss-data.md](iss-data.md#the-record)), a start
+of plasmashell within 2 hours of the last answer sends no request and shows the station at once, and a later one sends
+one only when it is due. Switching the station, the views or the body within one plasmashell sends none while the orbit
+is held. So 14b to 14i can be run at any time after one another.
+
+To force a request, delete the file while plasmashell is stopped, and only when the last request was at least 2 hours
+ago, for the file is what keeps this distance. The first line says when the last answer came; with the station on or an
+ISS view chosen the start asks at once:
+
+```sh
+f=${XDG_STATE_HOME:-$HOME/.local/state}/io.github.m5x.earthlive/iss.ini
+date -r "$f"
+systemctl --user stop plasma-plasmashell
+rm "$f"
+systemctl --user start plasma-plasmashell
+```
 
 **Expected rates, Whole Earth.** This steps the pacing model through the 24 hours from now, by day or with the night
 sky off, for the place `LAT`, `LON` and the screen scale `SCALE` (2 for 200 %) (`pacing.mjs`, `iss.mjs`). It uses the
@@ -592,7 +602,7 @@ default lengths are 600 s, ten periods of the frame counter.
 | 14f | ISS Chase, portrait screen | as 14e (`iss = true`) with `screens = "portrait"` | `tools/measure.sh iss-chase-portrait 600 > iss-chase-portrait.md` | 1085 updates a minute (1060 to 1102) and about 22 frames for new poses: about 1107 on the portrait screen |
 | 14g | Above the ISS, both screens | as 14e (`iss = true`) with `view = "issAbove"`, `screens = "both"` | `tools/measure.sh iss-above 600 > iss-above.md` | 427 / 427 updates a minute (422 to 431) and about 13 frames for new poses: about 440 / 440 |
 | 14h | The reference for memory and power: Whole Earth in `orbit`, ISS off, with everything else that is held | the script with `iss = false`, `motion = "orbit"`, `nightSky = true`, `skyLabels = true`, `clouds = "live"`; then restart plasmashell (no request to CelesTrak: the station is off) and wait 20 minutes, one full orbit and the live map | `tools/measure.sh iss-memory-reference 900 > iss-memory-reference.md` (one orbit) | 280.48 by day and near 1800 over the dark side; 972.53 / 972.71 over an orbit that is dark for 45.6 % of its way (8f), more in winter and less in summer. GPU memory: below |
-| 14i | ISS Chase on both screens, otherwise as 14h | in the same plasmashell, at least 2 hours after the last request to CelesTrak, the script as in 14h with `view = "issChase"`, `iss = true` (one request, because the restart of 14h has dropped the orbit); wait a minute, and until the larger cloud map has arrived and is shown (the clouds get finer; it is requested at once) | `tools/measure.sh iss-memory 900 > iss-memory.md` | about 660 / 1107, as 14e and 14f. GPU memory: below. The GPU busy and power rows against 14h price the view; no figure for the power is known |
+| 14i | ISS Chase on both screens, otherwise as 14h | in the same plasmashell the script as in 14h with `view = "issChase"`, `iss = true` (a request only when one is due: the orbit is read from its file); wait a minute, and until the larger cloud map has arrived and is shown (the clouds get finer; it is requested at once) | `tools/measure.sh iss-memory 900 > iss-memory.md` | about 660 / 1107, as 14e and 14f. GPU memory: below. The GPU busy and power rows against 14h price the view; no figure for the power is known |
 
 **GPU memory in 14h and 14i.** [renderer.md](renderer.md#textures) counts per screen, in MB of 10⁶ bytes;
 `tools/measure.sh` prints MiB of 2²⁰ bytes, for the process and so for both screens together:
@@ -614,7 +624,8 @@ body (0.13 MB). When a new live cloud map replaces the last one, every three hou
 11.53 MB per screen more in 14h and 45.44 MB in 14i; `tools/measure.sh` reads the memory once, at the end of the run, and practically never meets it.
 
 The lock screen's own entries, for [hardware-checklist.md section 31](hardware-checklist.md#31-iss-the-lock-screen)
-(see [Configure the lock screen](#configure-the-lock-screen)); the second run has `View=issChase`:
+(see [Configure the lock screen](#configure-the-lock-screen)); the runs in ISS Chase have `View=issChase`. The lock screen
+sends no request; it shows the station from the orbit the desktop loaded last, whatever the desktop's own switch says:
 
 ```sh
 for kv in Body=earth View=wholeEarth FineTuned=false Motion=fixed NightSky=false SkyLabels=false Clouds=bundled PlaceChosen=true PlaceLatitude=50.09 PlaceLongitude=14.40 Auroras=false Iss=true IssPath=true InfoLine=true DebugFrameCounter=true; do
@@ -642,16 +653,17 @@ while sleep 1; do date +%T; ss -tnp | grep plasmashell; done
 One check is one burst of packets to `…:443`: the TCP and the TLS handshake (a few kilobytes, mostly the server's
 certificate), one request, and an answer whose body is one row of text, 269 bytes with gzip
 ([iss-data.md](iss-data.md#the-file)). There is no answer "nothing changed": every check loads the row. Expect one
-burst at once when the station or an ISS view is first shown, and then one per 12-hour window aligned to UTC (00:00 and
+burst at once when the station or an ISS view is first shown without a stored orbit, none at a start within 2 hours of
+the last answer, and else one per 12-hour window aligned to UTC (00:00 and
 12:00), at the same time into each window (the process's offset), but none sooner than 2 hours after the last
-answer ([iss-data.md](iss-data.md#when-a-request-is-due)): usually 2 a day, at most 3 in 24 hours
+answer ([iss-data.md](iss-data.md#when-a-request-is-due)): usually 2 a day, at most 3 in 24 hours, restarts included
 ([iss-data.md](iss-data.md#requests-a-day)). Two bursts at once mean one QML engine per screen
 ([hardware-checklist.md section 32](hardware-checklist.md#32-iss-the-one-real-request-to-celestrak)).
 
 Before other scenarios, run the script above once more with `view = "wholeEarth"` and `iss = false`: their figures are for
-the station off, a restart with the station on or an ISS view chosen sends a request, and the
-[base script](#configure-the-desktop) does not write `View`. Like the other procedures in this document, these scripts
-and commands are untested on real hardware; the `node` commands were run on the development host.
+the station off, and the [base script](#configure-the-desktop) does not write `View`. Like the other procedures in this
+document, these scripts and commands are untested on real hardware. Run on the development host were the `node` commands
+and, on a copy of the file, the ones of "Few requests" without the two `systemctl`.
 
 ### Detail scenarios
 

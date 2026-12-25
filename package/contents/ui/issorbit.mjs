@@ -5,8 +5,8 @@
 // clock, does no I/O and uses no QML globals: IssOrbit.qml passes the scheduler's instant into every
 // call and performs the requests the agent asks for through the callbacks it registered. The answer is
 // parsed by sgp4.mjs parseCsv. The agent can start from a record of a URL's state and hands one out
-// after every change worth keeping, through callbacks a view may leave out; it stores nothing itself.
-// See docs/iss-data.md.
+// after every change worth keeping, through callbacks a view may leave out; it stores nothing itself: the
+// wallpaper keeps the record in a file (IssStore.qml). See docs/iss-data.md.
 //
 // The elements are published by CelesTrak (https://celestrak.org). Its usage policy
 // (https://celestrak.org/usage-policy.php) asks for one download per update, says that software shall

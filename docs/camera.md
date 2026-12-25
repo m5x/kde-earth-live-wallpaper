@@ -15,7 +15,8 @@ Files:
   Pure; Node tests it.
 - `package/contents/ui/iss.mjs`: the cameras of [the ISS views](#the-iss-views). Pure; Node tests it.
 - `package/contents/ui/WallpaperView.qml`: reads every entry, passes them through `config.mjs` and
-  binds the result to the `EarthView`. `main.qml` only hands it the wallpaper's configuration map.
+  binds the result to the `EarthView`. `main.qml` hands it the wallpaper's configuration map and the file
+  that keeps the orbit of the ISS ([iss-data.md](iss-data.md#the-record)), nothing else.
 - `package/contents/ui/RedrawScheduler.qml`: makes the inputs safe and flies the camera.
 
 ## Configuration entries
@@ -390,7 +391,9 @@ update shows the view without the station, and one more creates it as soon as a 
 every change.
 
 **Which orbit.** Both views need the station's orbit, also with `iss` off: `issWanted` is on while one of them
-is chosen, and the elements are fetched ([iss-data.md](iss-data.md)). The update that shows the view takes, by
+is chosen, and the elements are read from the [record](iss-data.md#the-record) and fetched when a request is due
+([iss-data.md](iss-data.md)); with a record a start shows the live orbit in its first picture, on the lock screen too.
+The update that shows the view takes, by
 `iss.mjs` `viewOrbit`:
 
 - the **live orbit** while there are elements at most 14 days from the instant. `EarthView.issLive` is true;

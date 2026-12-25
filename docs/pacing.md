@@ -67,6 +67,7 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `iss`, `issWanted` | false, `issView !== ""` | The orbit of the ISS ([iss-data.md](iss-data.md)): with the Earth shown and either of them on, the station's elements are fetched from CelesTrak and committed by the scheduler's updates. `iss` is the station in the Earth's views: its marker with the label "ISS" ([renderer.md](renderer.md#the-space-stations-marker-label-and-path)), whose motion enters the redraw interval ([below](#the-iss-markers-term)). `issWanted` is a view that needs its orbit whatever `iss` says, by default an ISS view; alone it draws nothing and adds no term. A new set costs one update. The wallpaper passes its `Iss` entry (on by default) as `iss` and leaves `issWanted` at its default. |
 | `issPath` | true | The station's path, drawn with the marker while `iss` is on, and in the view `issAbove` whatever `iss` says; never in `issChase`. It adds no term to the redraw interval. The wallpaper passes its `IssPath` entry (on by default). |
 | `issUrl` | CelesTrak's URL | The elements' URL; tests point it at 127.0.0.1 (`WallpaperView.issUrl` forwards one), the wallpaper leaves it at its default. |
+| `issStore` | null | Where the last orbit is kept between two starts ([iss-data.md](iss-data.md#the-record)): an object with `load()` and `save(text)`, `null` for nowhere. It is read only while the orbit is wanted and written only while the view is not paused; neither asks for an update or a frame. The wallpaper passes its `IssStore` when `WallpaperView.issStoreFile` names a file. |
 | `issElementsOverride`, `issCheckOffsetMs`, `issRequestTimeoutMs` | null, NaN, NaN | Test inputs: elements used instead of a request, the offset of the request within each 12-hour window and the request time limit ([iss-data.md](iss-data.md#tests)); the wallpaper leaves them at their defaults. |
 | `issElements` | — | Read-only, changed only by the scheduler's updates: the station's elements, `null` while none are held, with another body and with `iss` and `issWanted` off. |
 | `issLive` | — | Read-only, changed only by the scheduler's updates: whether the ISS view drawn flies the live elements; false on the fallback orbit, while the view waits for an orbit and outside the ISS views ([camera.md](camera.md#the-iss-views)). |
@@ -83,7 +84,8 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 `auroraUrl`, `auroraGridImage`, `auroraCheckOffsetMs`, `auroraRequestTimeoutMs`, `issUrl`,
 `issElementsOverride`, `issCheckOffsetMs`, `issRequestTimeoutMs` and `debugLogPeriodMs` exist
 for tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
-configuration (`contents/config/main.xml`, group `General`) to `WallpaperView.qml`, which sets the
+configuration (`contents/config/main.xml`, group `General`) and the file that keeps the orbit of the ISS to
+`WallpaperView.qml`, which sets the
 body (with `Body`), the view, the camera parameters, the place (for another body its place of
 `BodyPlaces`, else its first place), `motion`, `bandAnimation` (with `BandAnimation`), `orbitSpeed`,
 `cloudMode` (with `Clouds`), `fineClouds` (with `FineClouds`), `maxFps` (60 with `MaximumQuality`, otherwise 30), `minuteTicks` (with `InfoLine`),
@@ -1044,7 +1046,8 @@ file at its two sizes. The picture shown at its other size, full or half, costs 
 finds no new map, a failure, a cloud timer firing or a Milky Way map ending in `Image.Error` causes no
 redraw; nor does an aurora check answered 304, an aurora failure while no grid is shown or one that
 keeps the grid shown, or an aurora timer firing; nor does an ISS orbit answer with the same or an older
-epoch, a failure or a refusal outside the ISS views or with elements held, or a timer of `IssOrbit` firing; nor does a
+epoch, a failure or a refusal outside the ISS views or with elements held, a timer of `IssOrbit` firing, or the
+orbit's record being read or written ([iss-data.md](iss-data.md#the-record)); nor does a
 single detail tile arriving, or a folder of tiles that cannot be used while no tile is drawn.
 
 A change of the camera's target (the place, a view parameter, `motion`, `sunOffset`) on a running,
@@ -1399,6 +1402,8 @@ with the update's frame, and the second, requested at least 50 ms after the paus
   set of the ISS's elements, none for the same or an older epoch or an unusable answer, zero updates and
   frames while paused (a request in flight aborted), and elements that arrive while paused committed by the
   resume's single update ([iss-data.md](iss-data.md#tests)).
+- `tests/clouds/tst_issstore.qml`: an answer that is written to the file and brings no new set, with zero updates
+  and frames; nothing is written while paused.
 - `tests/pacing/tst_aurora.qml`: the rates of [Auroras](#auroras): every view of `Camera.VIEWS` in
   every motion mode and the Earth & Moon view at 3840×2160 and 2160×3840, each created with the clock
   standing still and the strong grid committed (`auroraGridImage`, the term on), drained, then warped

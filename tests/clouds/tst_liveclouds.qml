@@ -17,7 +17,7 @@
 // - several views, one request and one download; a view left during a download, whose picture is kept;
 // - a near and a far view: one completed download, of the 8192x4096 map, in either order; the far view shows it decoded at
 //   half its size; the near view gone, the 4096x2048 map only in the next window; one view between the sizes; a map
-//   that cannot be packed; the 8192x4096 map failing;
+//   that cannot be packed; the 8192x4096 map failing; two near views, one with the finest map switched off;
 // - mode switching: off holds no cloud texture, bundled makes no request; back to live mode, from another body and
 //   to a map shown before: the picture held, with no request and without the bundled map between; back to live before
 //   the bundled map has loaded: the live map kept; during a backoff, nothing until the retry time;
@@ -739,6 +739,23 @@ Item {
             tryVerify(() => showsVersion(far, "\"c\"", path4k), 5000, "the smaller map");
             compare(completed(p), "8192x4096 200, 8192x4096 200, 4096x2048 200");
             compare(far.layer.front.implicitWidth, 1024, "at its own size");
+            pair.parent = null;
+        }
+
+        // Two close views, one with the finest map switched off: one download, of the 8192x4096 map; that view shows it at
+        // half its size.
+        function test_nearWithoutTheFinestMap() {
+            const p = "mixedoff";
+            control(p, { etag: "\"a\"" });
+            pair.parent = root;
+            const on = create(p, t0 + 5 * minute, { view: "closeUp" }, left);
+            const off = create(p, t0 + 5 * minute, { view: "closeUp", fineClouds: false }, right);
+            tryVerify(() => showsLarge(on, "\"a\"", false) && showsLarge(off, "\"a\"", true), 15000, "both show the one file");
+            compare(on.layer.front.implicitWidth, 2 * off.layer.front.implicitWidth);
+            compare(on.layer.front.implicitHeight, 2 * off.layer.front.implicitHeight);
+            wait(250);
+            compare(completed(p), "8192x4096 200", "one download");
+            verify(on.view.ready && off.view.ready);
             pair.parent = null;
         }
 

@@ -82,6 +82,12 @@ Item {
                     untranslated.push(t.text);
             }
             compare(untranslated.join(" | "), "", "every visible text comes from the catalog");
+            // The finest live clouds: the switch, its form label and its help, with every body.
+            compare(findChild(host.page, "fineCloudsSwitch").text, "⟦Finest live clouds in close views⟧");
+            verify(texts.some(t => t.text === "⟦Cloud detail:⟧"), "the form label Cloud detail: is translated");
+            verify(findChild(host.page, "fineCloudsHelp").visible);
+            compare(findChild(host.page, "fineCloudsHelp").text,
+                "⟦Downloads a larger cloud map (about 5 MB, up to eight times a day) while a close view is shown. Switched off, close views use the same map as the other views (about 1.5 MB).⟧");
             compare(findChild(host.page, "body_saturn").text, "⟦Saturn⟧");
             compare(findChild(host.page, "body_sun").text, "⟦Sun⟧");
             const active = findChild(host.page, "activePlace").text;

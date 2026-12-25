@@ -4,7 +4,8 @@
 // contact are always shown, whichever mode is selected (CREDITS.md, docs/clouds.md). The link
 // opens the browser only when clicked; the page itself makes no request. With another body shown
 // (Body section) the radios are disabled, keep showing the stored choice, and a note says that
-// clouds are shown on the Earth only. See docs/settings.md.
+// clouds are shown on the Earth only. The switch of the finest live clouds can be used with live clouds
+// on the Earth; it stays visible otherwise, disabled, with its stored choice. See docs/settings.md.
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
@@ -78,6 +79,25 @@ Kirigami.FormLayout {
         Layout.maximumWidth: section.textWidth
         wrapMode: Text.WordWrap
         text: tr.i18nc("@info", "Clouds are shown on the Earth only.")
+    }
+
+    QQC2.Switch {
+        objectName: "fineCloudsSwitch"
+        Kirigami.FormData.label: tr.i18nc("@label:chooser how detailed the live clouds are", "Cloud detail:")
+        text: tr.i18nc("@option:check load the larger live cloud map in views near the Earth", "Finest live clouds in close views")
+        enabled: Logic.fineCloudsAvailable(section.values)
+        checked: Logic.fineCloudsOn(section.values)
+        onToggled: section.writeRequested({ FineClouds: checked })
+    }
+
+    QQC2.Label {
+        objectName: "fineCloudsHelp"
+        Layout.fillWidth: true
+        Layout.maximumWidth: section.textWidth
+        wrapMode: Text.WordWrap
+        font: Kirigami.Theme.smallFont
+        text: tr.i18nc("@info",
+            "Downloads a larger cloud map (about 5 MB, up to eight times a day) while a close view is shown. Switched off, close views use the same map as the other views (about 1.5 MB).")
     }
 
     QQC2.Label {

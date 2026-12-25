@@ -33,7 +33,10 @@ memory, the lock screen, the request to CelesTrak, a visible pass and the look a
 [detail tiles](renderer.md#the-detail-window) of the optional detail pack are [below](#detail-scenarios); their look, GPU
 memory and loading, the lock screen, NixOS and the button on the settings page are checked in sections
 [40](hardware-checklist.md#40-detail-tiles-the-look-on-the-4k-screens) to
-[45](hardware-checklist.md#45-detail-tiles-the-releases-button) of the checklist.
+[45](hardware-checklist.md#45-detail-tiles-the-releases-button) of the checklist. The scenarios that price the larger
+[live cloud map](clouds.md#live-map) of views above zoom 1 are [below](#cloud-scenarios); its look, GPU memory and stalls, both graphics
+APIs, the request, the lock screen and two screens are checked in [section
+46](hardware-checklist.md#46-sharper-live-clouds) of the checklist.
 
 ## Install the build under test
 
@@ -63,7 +66,8 @@ Plasma's desktop scripting sets the wallpaper of every desktop (one per screen).
 three are on by default. The scenarios below price the Earth without NOAA's aurora forecast and without the station's
 marker, whose costs are in [settings.md](settings.md#costs-at-a-glance), and the station off sends CelesTrak no
 request at a restart. The scenarios' figures for close views assume the 8K maps alone: without this entry a machine
-with the detail pack installed would hold and draw tiles in Close-up and Horizon.
+with the detail pack installed would hold and draw tiles in Close-up and Horizon. They also assume the finest live clouds, which are on by
+default; the script writes their entry `FineClouds` too, because the [cloud scenarios](#cloud-scenarios) switch it off.
 
 ```sh
 busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
@@ -77,6 +81,7 @@ for (var i = 0; i < all.length; i++) {
     d.writeConfig("Auroras", false);
     d.writeConfig("Iss", false);
     d.writeConfig("DetailTiles", false);
+    d.writeConfig("FineClouds", true);
 }'
 ```
 
@@ -511,6 +516,7 @@ for (var i = 0; i < all.length; i++) {
     d.writeConfig("NightSky", nightSky);
     d.writeConfig("SkyLabels", skyLabels);
     d.writeConfig("Clouds", clouds);
+    d.writeConfig("FineClouds", true);
     d.writeConfig("Auroras", false);
     d.writeConfig("InfoLine", false);
     d.writeConfig("Iss", iss);
@@ -730,6 +736,96 @@ done
 
 Like the other procedures in this document, these scripts and commands are untested on real hardware; the `node` command
 was run on the development host.
+
+### Cloud scenarios
+
+These scenarios price the live cloud map of 8192×4096 texels, which views above zoom 1 show, against the one of 4096×2048, which they
+show with **Finest live clouds in close views** off ([clouds.md](clouds.md#the-switch-of-the-finest-map)): its GPU memory, the redraws, a new map during an orbit,
+and the downloads. The detail tiles, the auroras, the space station and the night sky are off, so the live clouds' server is the only one Earth Live connects to. The lines before the
+loop hold what differs between the scenarios: the view of the landscape and of the portrait screen, `fine` for the entry `FineClouds`, and the motion:
+
+```sh
+busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
+var landscape = "closeUp", portrait = "closeUp", fine = false, motion = "fixed";
+var all = desktops();
+for (var i = 0; i < all.length; i++) {
+    var d = all[i];
+    var g = screenGeometry(d.screen);
+    d.wallpaperPlugin = "io.github.m5x.earthlive";
+    d.currentConfigGroup = ["Wallpaper", "io.github.m5x.earthlive", "General"];
+    d.writeConfig("Body", "earth");
+    d.writeConfig("View", g.width > g.height ? landscape : portrait);
+    d.writeConfig("SideViewLeft", false);
+    d.writeConfig("FineTuned", false);
+    d.writeConfig("Motion", motion);
+    d.writeConfig("OrbitSpeed", 0.4);
+    d.writeConfig("Clouds", "live");
+    d.writeConfig("FineClouds", fine);
+    d.writeConfig("DetailTiles", false);
+    d.writeConfig("Auroras", false);
+    d.writeConfig("Iss", false);
+    d.writeConfig("NightSky", false);
+    d.writeConfig("InfoLine", false);
+    d.writeConfig("MaximumQuality", false);
+    d.writeConfig("PlaceChosen", true);
+    d.writeConfig("PlaceLatitude", 50.09);
+    d.writeConfig("PlaceLongitude", 14.40);
+    d.writeConfig("DebugFrameCounter", true);
+}'
+```
+
+The expected frames per minute (`pacing.mjs`, `camera.mjs`; the size of the cloud map adds no term to it):
+
+```sh
+nix develop --command node --input-type=module -e 'import { redrawIntervalMs, framesPerMinute } from "./package/contents/ui/pacing.mjs"; import { VIEWS } from "./package/contents/ui/camera.mjs"; const lim = { maxFps: 30, maxIntervalMs: 60000 }; for (const [motion, v] of [["fixed", "closeUp"], ["fixed", "sideView"], ["fixed", "wholeEarth"], ["orbit", "closeUp"]]) { const cam = VIEWS[v]; console.log(motion + ", " + v + ": expected fpm " + [[3840, 2160], [2160, 3840]].map(([w, h]) => framesPerMinute(redrawIntervalMs(Object.assign({ motion, speed: 0.4, zoom: cam.zoom, pitch: cam.pitch, pixelWidth: w, pixelHeight: h }, lim))).toFixed(2)).join(" / ") + " (3840x2160 / 2160x3840)"); }'
+```
+
+It prints 17.46 / 17.46 for `fixed, closeUp`, 5.89 / 5.89 for `fixed, sideView`, 2.92 / 2.92 for `fixed, wholeEarth` and 1676.05 / 1676.05 for `orbit, closeUp`. A minute in
+which a new map is shown counts one redraw more.
+
+**Few requests.** Every start of plasmashell downloads the map again, because nothing is kept on disk ([clouds.md](clouds.md#no-disk-cache)). So restart it only where the table says so. Before 16a,
+16b and 16c write the set-up, restart plasmashell (`systemctl --user restart plasma-plasmashell`), so that no memory of the run before is counted, and wait two minutes, until the live map is shown.
+
+| # | Scenario | Set-up | Command | Expected (landscape / portrait) | Result |
+|---|---|---|---|---|---|
+| 16a | Close-up, the switch off | the script as printed; plasmashell restarted | `tools/measure.sh clouds-closeup-small 300 > clouds-closeup-small.md` | `frames per minute` 17.46 / 17.46. GPU memory for the maps and the clouds 73.1 MB (69.7 MiB) per screen ([renderer.md](renderer.md#textures)), next to the window's own buffers | |
+| 16b | Close-up, the switch on | as 16a with `fine = true`; plasmashell restarted | `tools/measure.sh clouds-closeup 300 > clouds-closeup.md` | `frames per minute` as 16a. GPU memory 107.0 MB (102.1 MiB) per screen: against 16a 33.9 MB (32.3 MiB) more, 64.7 MiB for the process with both screens. The GPU busy and power rows against 16a price the larger map; no figure for them is known | |
+| 16c | Side View, the switch on | as 16b with `landscape = "sideView"`, `portrait = "sideView"`; plasmashell restarted | `tools/measure.sh clouds-sideview 300 > clouds-sideview.md` | `frames per minute` 5.89 / 5.89. GPU memory as 16b | |
+| 16d | Close-up in an orbit, across a check | as 16b with `motion = "orbit"`, with no restart; the traffic log below and the once-a-second loop for the GPU memory of the [Sun scenarios](#sun-scenarios) running; started 5 minutes before the check, whose time the log of an earlier window tells | `tools/measure.sh clouds-orbit 900 > clouds-orbit.md` (15 minutes, one orbit) | `frames per minute` at most 1676.05 / 1676.05; every update's own duration keeps the real rate below it ([pacing.md](pacing.md#scheduling)). One burst in the traffic log, of about 5 MB when the map is new. For one redraw interval, 36 ms, at most 45.4 MB (43.3 MiB) per screen more GPU memory, which a loop with one sample a second rarely meets, then 16b's figure again. The motion is judged in [hardware-checklist.md section 46](hardware-checklist.md#46-sharper-live-clouds) | |
+| 16e | Two screens, one far and one near | as 16b with `landscape = "wholeEarth"`; plasmashell restarted; the traffic log below from before the restart for at least two windows (more than 6 hours) | `tools/measure.sh clouds-two-screens 300 > clouds-two-screens.md` | `frames per minute` 2.92 / 17.46. One download per window for both screens, of the larger map, about 5 MB. At the start the smaller map may be requested too, because the screen in Whole Earth can start first; its transfer is then cut short or, if it was quicker, complete. Two bursts at two different minutes of a window mean one QML engine per screen. GPU memory of the landscape screen's clouds 11.4 MB, the larger map at half its size, or 11.5 MB | |
+| 16f | The lock screen in Close-up | desktop as 16a with `Clouds` `bundled` (`d.writeConfig("Clouds", "bundled");`), so that any connection to the server would come from the greeter; the lock screen as written below; the traffic log running | `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-clouds 300 > locked-clouds.md` | the built-in clouds; the greeter's `frames per minute` 18 / 18 with the info line on, 17.46 / 17.46 without it; no burst in the traffic log | |
+
+Before a scenario of another section that does not write `View`, run this script with `landscape = "wholeEarth"`, `portrait = "wholeEarth"` and `fine = true`.
+
+The lock screen's own entries for 16f (see [Configure the lock screen](#configure-the-lock-screen)); `InfoLine=true` shows that the line does not say "Live clouds", and adds a redraw at
+the start of every minute ([pacing.md](pacing.md#info-line)):
+
+```sh
+for kv in Body=earth View=closeUp FineTuned=false Motion=fixed NightSky=false Clouds=live FineClouds=true PlaceChosen=true PlaceLatitude=50.09 PlaceLongitude=14.40 Auroras=false Iss=false DetailTiles=false InfoLine=true DebugFrameCounter=true; do
+    kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive \
+        --group General --key "${kv%%=*}" "${kv#*=}"
+done
+```
+
+Reading the cloud traffic: the live clouds' server is `clouds.matteason.co.uk`. In a second terminal, from before the set-up is written:
+
+```sh
+sudo tcpdump -n -i any host clouds.matteason.co.uk
+```
+
+tcpdump resolves the host name once, when it starts, so a connection to an address handed out later is missed. Cross-check with the connections sampled once a second, of plasmashell and, for
+16f, of the greeter; with this section's script Earth Live connects to no other server (another widget on the desktop can open its own; tell them apart by the time):
+
+```sh
+while sleep 1; do date +%T; ss -tnp | grep -E "plasmashell|kscreenlocker"; done
+```
+
+One check is one burst of packets to `…:443`: the TCP and the TLS handshake (a few kilobytes), one request, and then either a short answer (`304`, the map is unchanged) or the new map, about 1.5 MB of
+4096×2048 or 5 MB of 8192×4096 texels. TLS hides which file is asked for; its size tells it. Count the bursts per three-hour window aligned to UTC (00:00, 03:00, … 21:00): one at once when a map is first wanted
+(after a restart of plasmashell too), then one per window, at the same offset into each (drawn once per process for each of the two maps), and nothing between
+([clouds.md](clouds.md#live-cloud-fetch-policy)). A server that ignores the condition starts to send the map at every check, and the wallpaper ends that transfer early.
+
+Like the other procedures in this document, these scripts and commands are untested on real hardware; the `node` command was run on the development host.
 
 ## The table
 

@@ -11,7 +11,8 @@
 // of the Earth (Body), the camera stands over that body's place (config.mjs bodyPlace: its last place
 // in BodyPlaces, else its first place; the Sun's single place (0, 0)), no default place is resolved,
 // and a change of the body is a cut; the Earth's place stays in its own entries for when the Earth is
-// shown again. With the Auroras entry on (its default) the view loads NOAA's aurora forecast while the
+// shown again. With live clouds, the FineClouds entry (on by default) lets the views above zoom 1 load the larger
+// cloud map (docs/clouds.md). With the Auroras entry on (its default) the view loads NOAA's aurora forecast while the
 // Earth is shown (docs/aurora-data.md), as it loads NASA's live picture of the Sun while the Sun is
 // shown (docs/sun-image.md). With the Iss entry on (its default), and in the two ISS views whatever it
 // says, the view loads the orbit of the International Space Station from CelesTrak while the Earth is
@@ -67,6 +68,7 @@ Item {
             PlaceLongitude: c.PlaceLongitude,
             OrbitSpeed: c.OrbitSpeed,
             Motion: c.Motion,
+            FineClouds: c.FineClouds,
             MaximumQuality: c.MaximumQuality,
             InfoLine: c.InfoLine,
             NightSky: c.NightSky,
@@ -199,6 +201,7 @@ Item {
             nightSky: root.settings.nightSky
             skyLabels: root.settings.skyLabels
             cloudMode: root.configuration && root.configuration.Clouds ? root.configuration.Clouds : "live"
+            fineClouds: root.settings.fineClouds
             sunLiveImage: root.settings.sunLiveImage
             sunCheckIntervalMin: root.settings.sunCheckIntervalMin
             sunImageUrl: root.sunImageUrl !== "" ? root.sunImageUrl : SunImage.IMAGE_URL

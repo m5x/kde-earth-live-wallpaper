@@ -42,6 +42,7 @@ Files:
 | `BodyPlaces` | String | empty | the last place per body other than the Earth, as JSON ([place.md](place.md#places-on-other-bodies)); written by the settings page |
 | `BandAnimation` | Bool | false | `true` lets the cloud bands of Jupiter and Saturn flow ([settings.md](settings.md#band-animation)); no effect with any other body |
 | `Clouds` | String | `live` | `live`, `bundled`, `off` ([clouds.md](clouds.md)) |
+| `FineClouds` | Bool | true | only `false` keeps every view to the smaller live cloud map (4096×2048); any other value lets the views above zoom 1 load the larger one; read whatever the body and the cloud mode, acts only with live clouds on the Earth ([settings.md](settings.md#clouds)) |
 | `MaximumQuality` | Bool | false | `true` sets the frame-rate cap to 60 instead of 30 ([settings.md](settings.md#maximum-quality)) |
 | `InfoLine` | Bool | false | `true` shows the info line ([settings.md](settings.md#info-line)) |
 | `NightSky` | Bool | true | only `false` switches the night sky off; any other value keeps it on ([renderer.md](renderer.md#night-sky)) |
@@ -98,6 +99,7 @@ number in it is finite.
   `infoLine` is `InfoLine === true`.
 - **The space station:** `iss` and `issPath` are false only for `Iss === false` and `IssPath === false`,
   each for itself and whatever the body and the view. An ISS view requests the orbit whatever `iss` says.
+- **The finest live clouds:** `fineClouds` is false only for `FineClouds === false`, whatever the body and the cloud mode.
 - **The detail tiles:** `detailTiles` is false only for `DetailTiles === false`, whatever the body and the view.
 
 Numbers are accepted by `toFiniteNumber`: finite numbers and trimmed, non-empty numeric strings.
@@ -421,7 +423,7 @@ The redraw interval is in [pacing.md](pacing.md#the-iss-views), the cloud map in
   `Body`: the default, the ten values, rejected values (wrong case such as `Sun` and `SUN`, numbers,
   `null`), `earthMoon` and the ISS views acting as Whole Earth with another body and the Sun, and every other field
   unchanged by it; the ISS views never fine-tuned; `Iss` and `IssPath` off only for `false`, for every body and view;
-  `DetailTiles` off only for `false`, for every body; `fromEarth` per body and with the Earth, `sun` and `fromEarth`
+  `DetailTiles` off only for `false`, for every body; `FineClouds` off only for `false`, for every body and cloud mode; `fromEarth` per body and with the Earth, `sun` and `fromEarth`
   acting as `fixed` with the Sun, the Sun's place (0, 0), `BandAnimation` per body, every `BodyPlaces` state and
   `bodyPlacesWith`.
 - `tests/node/bodylook.test.mjs`: each body's look against upstream's `planets.js` `BODIES`, the

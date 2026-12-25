@@ -49,6 +49,7 @@ ColumnLayout {
     property real cfg_PlaceLongitude: 14.40
     property real cfg_OrbitSpeed: 0.4
     property string cfg_Clouds: "live"
+    property bool cfg_FineClouds: true
     property bool cfg_MaximumQuality: false
     property bool cfg_InfoLine: false
     property bool cfg_NightSky: true
@@ -83,6 +84,7 @@ ColumnLayout {
             PlaceLongitude: page.cfg_PlaceLongitude,
             OrbitSpeed: page.cfg_OrbitSpeed,
             Clouds: page.cfg_Clouds,
+            FineClouds: page.cfg_FineClouds,
             MaximumQuality: page.cfg_MaximumQuality,
             InfoLine: page.cfg_InfoLine,
             NightSky: page.cfg_NightSky,

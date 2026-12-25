@@ -405,6 +405,24 @@ test("the path's switch: usable with the Earth while the station is on or an ISS
     assert.equal(logic.issPathAvailable({}), true, "the defaults: the station on");
 });
 
+// --- The finest live clouds -------------------------------------------------------------------------
+
+test("the finest live clouds' switch: usable with live clouds on the Earth; on unless exactly false, kept while disabled", () => {
+    for (const body of [undefined, ...CONFIG_BODIES])
+        for (const [mode, live] of [["live", true], [undefined, true], ["", true], ["drift", true], ["bundled", false], ["off", false]]) {
+            const values = { Body: body, Clouds: mode }, what = body + " " + mode;
+            assert.equal(logic.fineCloudsAvailable(values), live && (body === undefined || body === "earth"), what);
+            for (const stored of [true, false])
+                assert.equal(logic.fineCloudsOn(Object.assign({ FineClouds: stored }, values)), stored, what + " " + stored);
+        }
+    for (const values of [{}, null, undefined]) {
+        assert.equal(logic.fineCloudsAvailable(values), true, "the defaults: live clouds on the Earth");
+        assert.equal(logic.fineCloudsOn(values), true);
+    }
+    for (const kept of ["false", 0, null, "", 1])
+        assert.equal(logic.fineCloudsOn({ FineClouds: kept }), true, JSON.stringify(kept));
+});
+
 // --- The detail tiles -------------------------------------------------------------------------------
 
 test("the detail tiles' switch: shown only for the Earth; on unless exactly false, kept while hidden", () => {

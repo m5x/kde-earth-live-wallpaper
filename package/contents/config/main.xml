@@ -82,6 +82,10 @@
       <label>Clouds: live (the live cloud map, which contains modified EUMETSAT data; the bundled map stands in until one is loaded), bundled (the bundled map, standing still) or off.</label>
       <default>live</default>
     </entry>
+    <entry name="FineClouds" type="Bool">
+      <label>With live clouds on the Earth, load the larger cloud map (8192x4096) in views above zoom 1; off, every view loads the smaller one (docs/settings.md).</label>
+      <default>true</default>
+    </entry>
     <entry name="MaximumQuality" type="Bool">
       <label>Maximum quality: up to 60 frames per second during camera motion instead of 30 (docs/settings.md).</label>
       <default>false</default>

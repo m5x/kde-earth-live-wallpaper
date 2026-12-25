@@ -57,10 +57,10 @@ Read-only state for the user interface:
 
   | Views | Map | Shown as |
   |---|---|---|
-  | zoom above 1 (`CLOUD_FINE_ZOOM`): Side View, Close-up, Horizon and [the ISS views](#the-iss-views) | `8192x4096` | packed, 8192×1040 texels |
-  | zoom up to 1: Whole Earth, Far Out, and the Earth & Moon view, whatever the stored fine-tuning says | `4096x2048`, or `8192x4096` when that file is held or another view needs it ([Sharing between views](#sharing-between-views)) | packed, 4096×528 texels, or the larger file's picture at half its size, 4096×520 |
+  | zoom above 1 (`CLOUD_FINE_ZOOM`): Side View, Close-up, Horizon and [the ISS views](#the-iss-views), with [the switch](#the-switch-of-the-finest-map) on (the default) | `8192x4096` | packed, 8192×1040 texels |
+  | zoom up to 1: Whole Earth, Far Out, and the Earth & Moon view, whatever the stored fine-tuning says; with the switch off every view | `4096x2048`, or `8192x4096` when that file is held or another view needs it ([Sharing between views](#sharing-between-views)) | packed, 4096×528 texels, or the larger file's picture at half its size, 4096×520 |
 
-  The zoom is that of the camera the view is at or flies to, and it is read together with the view, once per scheduler update. So a
+  The zoom is that of the camera the view is at or flies to, and it is read together with the view and the switch, once per scheduler update. So a
   change of the view asks only for the map it ends on. Before the first update no map is wanted.
 - **Size:** one saved pair of files has 1451108 (`4096x2048`) and 5002651 bytes (`8192x4096`). The sizes change with the clouds; the figures below use these.
 - **Versions:** the server sends a strong quoted `ETag` that differs per resolution and
@@ -199,6 +199,20 @@ A packed `8192x4096` map takes about 5.7 million characters. Main memory and tim
   `greeter/noaccessnetworkaccessmanagerfactory.cpp`), so live clouds fail there and its views show
   the bundled map; to be confirmed on real hardware.
 
+### The switch of the finest map
+
+`EarthView.fineClouds`, set by the wallpaper from the configuration entry `FineClouds` (default `true`; only `false` is off), is an input of
+`liveResolution()`: `false` gives `4096x2048` at every zoom. For the hub a close view with the switch off is a view that wants the smaller
+map, so every rule above for a view up to zoom 1 holds for it. A change asks for one scheduler update, which reads it; while the view is paused
+nothing is requested or drawn until the resume. The clouds shown stay until the picture of the other size is ready.
+
+- **Switched off** with the `8192x4096` picture shown: the same picture is shown at half its size, with no request in that window. The next
+  window's check asks for the `4096x2048` file only. A transfer of the larger file on its way runs to its end and serves the view at half its size.
+- **Switched on** in a close view: the larger file is requested by [the ordinary rules](#when-a-map-is-checked), at once when no picture of it is held.
+  One held from a check in the current window or the one before is shown at once, and the file is asked for with its next check.
+- **With several screens** each view has its own switch. A view with the switch off never causes the larger download; while another
+  view needs the larger file, it shows that file's picture at half its size.
+
 ### Swap and redraw
 
 A new map, live or bundled, loads into an `Image` outside the window. When it is `Image.Ready` the layer asks for one scheduler
@@ -223,7 +237,7 @@ the event loop; a pause lets a waiting step run. No timer is involved.
 ### The ISS views
 
 The two [ISS views](camera.md#the-iss-views) follow the ordinary rule: their cameras' zoom is about 3.05 (ISS Chase) and 2.59 (Above
-the ISS), so they show the `8192x4096` map. With Built-in clouds, without a network and until the first live map they
+the ISS), so they show the `8192x4096` map, or the `4096x2048` one with [the switch](#the-switch-of-the-finest-map) off. With Built-in clouds, without a network and until the first live map they
 show the bundled one.
 
 - **Entering, leaving and changing between them** releases no map and drops no transfer or load, so the Earth always has its clouds.
@@ -231,7 +245,7 @@ show the bundled one.
   `8192x4096` one replaces it.
 - **The station's model** does not wait for the clouds ([renderer.md](renderer.md#the-space-stations-model)); together they stay within the
   memory budget ([renderer.md](renderer.md#textures)).
-- **Back from another body into an ISS view** that still waits for the station's orbit, the `8192x4096` map is wanted at once.
+- **Back from another body into an ISS view** that still waits for the station's orbit, the map of a close view is wanted at once.
 
 ### Clock rules
 
@@ -271,6 +285,8 @@ Per process, per live map URL, over any 24 hours:
 | `4096x2048` | 104479776 (104.5 MB) | 11608864 (11.6 MB) | 13059972 (13.1 MB) |
 | `8192x4096` | 360190872 (360.2 MB) | 40021208 (40.0 MB) | 45023859 (45.0 MB) |
 
+In 30 days, a new map every window is 348265920 bytes (0.35 GB) of `4096x2048` maps or 1200636240 bytes (1.20 GB) of `8192x4096` ones. With
+[the switch](#the-switch-of-the-finest-map) off on every screen only the first row applies, in every view.
 A near and a far view in one process download the `8192x4096` file alone, 40021208 bytes (40.0 MB) a day. One view that changes between
 near and far every few minutes downloads 41.5 to 45.8 MB a day in the simulation, because in some windows the smaller file comes
 due first. Nine windows are touched when a start-up
@@ -290,6 +306,8 @@ works. The largest simulated totals for one URL were 57 requests and 57 transfer
 - `tools/clouds-test.sh` (gate step (i)) runs `tests/clouds/tst_liveclouds.qml` against a loopback
   HTTP server (`tests/clouds/server.mjs`, bound to 127.0.0.1); see
   [development.md](development.md#live-cloud-tests). No test contacts the real server.
+- `tests/clouds/tst_cloudswallpaper.qml`, in the same run, checks the `FineClouds` entry of the assembled wallpaper: off, only `4096x2048` is
+  requested, in every view; on without the entry; changed while a close view is shown and while it is paused.
 - `tests/pacing/tst_iss.qml` (gate step (h)) checks the ISS views against the same server: one request, for `8192x4096`, from a start in
   such a view; from Close-up the same picture in every update, also between the two views and back, with no request; from Whole Earth its map
   until the larger one is shown; a map on its way when the view is entered is shown there; nothing while paused; and never a moment without

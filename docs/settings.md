@@ -41,10 +41,10 @@ side with the night sky on ([pacing.md](pacing.md#the-earth--moon-view)). Settin
 | Setting | Effect on the cost |
 |---|---|
 | View | Closer views move faster across the screen and redraw more often (on 3840×2160 standing still, by day or with the night sky off: Close-up 17.46 per minute, Horizon 55.95; while dark: Close-up 21.98, Horizon unchanged). Earth & Moon redraws 1.22 to 1.39 times a minute on 3840×2160 and once on 2160×3840 (7.93 to 9.61 and 4.56 to 5.42 while its camera is over the night side with the night sky on), and holds the Moon's map and a small placeholder texture, 2.86 MB of graphics memory ([renderer.md](renderer.md#textures)). |
-| ISS Chase, Above the ISS (View) | The ground moves through the picture all the time, so these views redraw many times a second, day and night, with no cap of their own. Computed, ISS Chase redraws 10.2 to 10.9 times a second on 3840×2160, 17.7 to 18.4 on 2160×3840 and 5.1 to 5.5 on 1920×1080; Above the ISS 7.0 to 7.2 on both 4K orientations and 3.5 to 3.6 on 1920×1080 ([pacing.md](pacing.md#the-iss-views)). The night sky adds no redraws there, and "Maximum quality" changes nothing. The station's model holds 23.2 MB of graphics memory in ISS Chase and 9.3 MB in Above the ISS on a 4K screen; the live cloud map is the 8192×4096 one, as in Close-up ([renderer.md](renderer.md#textures)). They request the station's orbit whether its switch is on or off ([below](#space-station)). |
+| ISS Chase, Above the ISS (View) | The ground moves through the picture all the time, so these views redraw many times a second, day and night, with no cap of their own. Computed, ISS Chase redraws 10.2 to 10.9 times a second on 3840×2160, 17.7 to 18.4 on 2160×3840 and 5.1 to 5.5 on 1920×1080; Above the ISS 7.0 to 7.2 on both 4K orientations and 3.5 to 3.6 on 1920×1080 ([pacing.md](pacing.md#the-iss-views)). The night sky adds no redraws there, and "Maximum quality" changes nothing. The station's model holds 23.2 MB of graphics memory in ISS Chase and 9.3 MB in Above the ISS on a 4K screen; the live cloud map is the 8192×4096 one, as in Close-up, unless its switch is off ([renderer.md](renderer.md#textures)). They request the station's orbit whether its switch is on or off ([below](#space-station)). |
 | Motion | Orbit redraws far more often than the other two (Whole Earth on 3840×2160: 280.48 per minute by day or with the night sky off, up to the cap of 30 per second while dark). Follow the Sun redraws as often with the night sky as without it: against a camera that follows the Sun the sky barely moves. |
 | Orbit speed | Proportional to the speed until the frame-rate cap is reached. |
-| Clouds | Live clouds download a map every three hours, about 12 MB a day in views up to zoom 1 and 40 MB a day in Side View, Close-up, Horizon and the two ISS views ([clouds.md](clouds.md#requests-and-bytes-per-day)); when several screens show the Earth, one of these views on any of them makes it 40 MB for all together. They keep it in main memory; one redraw per new map. |
+| Clouds | Live clouds download a map up to eight times a day: about 11.6 MB a day in views up to zoom 1, and 40.0 MB a day in views above it (Side View, Close-up, Horizon, the two ISS views and a fine-tuned zoom above 1), or 11.6 MB there too with **Finest live clouds in close views** off ([clouds.md](clouds.md#requests-and-bytes-per-day)). When several screens show the Earth, one that shows the larger map makes it 40.0 MB for all together. The map holds 11.5 MB of graphics memory per screen, the larger one 45.4 MB, so the switch off saves 33.9 MB per screen in a view above zoom 1; a new map needs as much again until the next redraw ([renderer.md](renderer.md#textures)). One redraw per new map, none for a check that finds nothing new. Each new map is prepared beside the display, in 0.2 s for the smaller and 0.8 s for the larger one on the development computer, and kept in main memory. Built-in clouds download nothing and hold 11.2 MB of graphics memory. |
 | Info line | At most one extra redraw per minute ([below](#info-line)). The next visible pass of the ISS adds none: it is searched on your computer in a redraw that is made anyway, 1.4 ms of processor time at the median and at most 5.4 ms (measured on the development computer), 3.3 times a day in Prague ([pacing.md](pacing.md#info-line)). |
 | Night sky | On by default. While the view is dark, the turning stars make the default view redraw 9.30 instead of 1.46 times a minute on 1920×1080 and 18.60 instead of 2.92 on 3840×2160; over a day at Prague Castle that averages 4.92 and 9.83. An orbit in Whole Earth redraws at most 30 times per second (computed: 1799.62 per minute on 3840×2160, just under the cap of 1800) while the camera is over the dark side, so a full orbit on 3840×2160 averages at most 972.53 instead of 280.48 per minute; the time each redraw takes to prepare keeps the real rate somewhat lower ([pacing.md](pacing.md#scheduling)). Follow the Sun and Horizon are unchanged. In deep night the Milky Way adds one more pass over the visible sky to each redraw; the graphics memory of the stars and the Milky Way is listed in [renderer.md](renderer.md#textures). By day, while the Moon is in view, its motion sets the pace instead: the default view redraws 13.69 to 20.15 instead of 2.92 times a minute on 3840×2160 (15.79 at 2026-01-06 14:20 UTC over 0° N 0° E), for 2.2 to 4.6 % of the time in January 2026 at 0° N 0° E and Sydney, which adds 0.30 and 0.57 redraws a minute on average; Horizon is unchanged and an orbit by day redraws at most 1564.27 instead of 280.48 times a minute while the Moon is in view. The Moon's map and a small placeholder texture add 2.86 MB of graphics memory once the Moon has been in view. Switched off, the wallpaper redraws as without it ([below](#night-sky)). |
 | Auroras | On by default, only while the Earth is shown. No extra redraws of their own: they stand still and change only with a new forecast, one redraw per new forecast (at most 48 a day) and one when a forecast older than half an hour past its time is removed ([pacing.md](pacing.md#auroras)). One request per 30-minute window to NOAA's server: NOAA publishes a new forecast every few minutes, so typically each check downloads about 0.15 MB, 48 requests and 7.39 MB a day; with a failing server at most 245 requests a day plus 5 per return to the Earth, and the largest simulated day 7.54 MB ([aurora-data.md](aurora-data.md#requests-and-bytes-per-day)). The grid picture holds 0.31 MB of graphics memory per screen, 0.62 MB from the commit of a new forecast to the view's next redraw ([renderer.md](renderer.md#textures)). The download, parsing and encoding (about 0.15 s per new forecast on the development computer) run off the GUI thread ([aurora-data.md](aurora-data.md#costs)). |
@@ -253,6 +253,7 @@ their own camera: the motion does not move it."
 | Control | Entry | Default |
 |---|---|---|
 | Clouds: Live, Built-in, Off | `Clouds` | Live |
+| Cloud detail: Finest live clouds in close views | `FineClouds` | on |
 
 - **Live:** today's clouds from [matteason/live-cloud-maps](https://github.com/matteason/live-cloud-maps)
   (CC0 1.0), made from EUMETSAT satellite data. Live clouds contact `clouds.matteason.co.uk` once in
@@ -261,12 +262,26 @@ their own camera: the motion does not move it."
 - **Built-in:** a fixed cloud map shipped with the wallpaper; no network.
 - **Off:** no clouds.
 
+**Finest live clouds in close views:** the live clouds come as a map of 4096×2048 and one of 8192×4096 texels. Switched on, the views
+above zoom 1 (Side View, Close-up, Horizon, the two ISS views, and every view fine-tuned to a zoom above 1) download and show
+the larger one, about 5 MB instead of 1.5 MB for each new map, and the other views the smaller one. Switched off, every view shows
+the smaller one. After a change the clouds shown stay until the next picture is ready: switched off, the wallpaper shows the larger map it
+holds at half its size and downloads the smaller one with its next check; switched on in such a view, it asks for
+the larger one at once, unless it still holds it from an earlier check ([clouds.md](clouds.md#the-switch-of-the-finest-map)).
+
+The switch can be used only with **Live** and while the Earth is selected in the [Body](#body) section. Otherwise it is greyed out and keeps
+showing the stored choice. With several screens each has its own switch. A screen with the switch off never causes the larger
+download; while another screen needs the larger map, only that one is downloaded, and the screen with the switch off shows it at half its size. The
+lock screen has the switch too, but always shows the built-in clouds (below), so it changes nothing there.
+
 The section always shows the notice the live maps require, **Contains modified EUMETSAT data**, with
 their source credit, whichever mode is selected. Clouds are drawn on the Earth only: with another
-body (the [Body](#body) section) the three radios are disabled and keep showing the stored choice,
+body (the [Body](#body) section) the three radios and the switch are disabled and keep showing the stored choice,
 the note "Clouds are shown on the Earth only." appears, and the notice and the credit stay. The lock screen blocks network access for the
 wallpaper (kscreenlocker's greeter refuses every network request), so there the live mode shows the
-built-in clouds.
+built-in clouds. What the larger map costs on real hardware is measured by the [cloud scenarios](measurement.md#cloud-scenarios) of measurement.md;
+its look, graphics memory and stalls, the request, the lock screen and two screens are checked in
+[section 46](hardware-checklist.md#46-sharper-live-clouds) of the hardware checklist.
 
 ## Display
 

@@ -480,6 +480,24 @@ test("Auroras: on unless exactly false, read whatever the body", () => {
     assert.equal(config.settingsFromValues({ Body: "mars", Auroras: false }).auroras, false, "kept with another body");
 });
 
+test("FineClouds: on unless exactly false, read whatever the body and the cloud mode", () => {
+    for (const values of [{}, undefined, null])
+        assert.equal(config.settingsFromValues(values).fineClouds, true, String(values));
+    assert.equal(config.settingsFromValues({ FineClouds: false }).fineClouds, false);
+    for (const kept of [undefined, null, true, "false", 0, 1, "", {}])
+        assert.equal(config.settingsFromValues({ FineClouds: kept }).fineClouds, true, JSON.stringify(kept));
+
+    // The same with every body and cloud mode, and no other setting changes.
+    for (const body of config.CONFIG_BODIES)
+        for (const mode of ["live", "bundled", "off"]) {
+            const plain = config.settingsFromValues({ Body: body, Clouds: mode });
+            assert.equal(plain.fineClouds, true, body + " " + mode);
+            const off = config.settingsFromValues({ Body: body, Clouds: mode, FineClouds: false });
+            assert.equal(off.fineClouds, false, body + " " + mode);
+            assert.deepEqual(Object.assign({}, off, { fineClouds: true }), plain, body + " " + mode);
+        }
+});
+
 test("DetailTiles: on unless exactly false, read whatever the body", () => {
     for (const values of [{}, undefined, null])
         assert.equal(config.settingsFromValues(values).detailTiles, true, String(values));

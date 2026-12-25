@@ -23,6 +23,7 @@ import { ISS_VIEW_IDS, placesOwnCamera } from "./camera.mjs";
 import { motionsFor } from "./pacing.mjs";
 import { SUN, bodyLook, bodyPlace } from "./bodylook.mjs";
 import { CHECK_INTERVALS_MIN } from "./sunimage.mjs";
+import { effectiveCloudMode } from "./clouds.mjs";
 
 /** The orbit speed slider's magnitude range, degrees per second (upstream's 0.02 … 3). */
 export const SPEED_RANGE = Object.freeze([0.02, 3]);
@@ -130,6 +131,22 @@ export function bandAnimationOn(values) {
 /** Whether the Clouds section's choice applies: clouds are drawn on the Earth only. */
 export function cloudsApply(values) {
     return earthShown(values);
+}
+
+/**
+ * Whether the switch of the finest live clouds can be used: with the Earth, while live clouds are chosen (a
+ * missing or unknown mode acts as live). It shows its stored choice either way.
+ */
+export function fineCloudsAvailable(values) {
+    return cloudsApply(values) && effectiveCloudMode(values ? values.Clouds : undefined) === "live";
+}
+
+/**
+ * Whether the switch of the finest live clouds shows on: the wallpaper's own rule (config.mjs), so only
+ * FineClouds false is off and a missing or other value keeps them on.
+ */
+export function fineCloudsOn(values) {
+    return settingsFromValues(values).fineClouds;
 }
 
 // --- View and fine-tuning --------------------------------------------------------------------

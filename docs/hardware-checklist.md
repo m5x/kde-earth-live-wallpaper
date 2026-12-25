@@ -1,11 +1,11 @@
-# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies, the Sun and its live image, city lights at small globe sizes, the auroras, the space station (ISS), the 8K maps, the detail tiles and their pack
+# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies, the Sun and its live image, city lights at small globe sizes, the auroras, the space station (ISS), the 8K maps, the detail tiles and their pack, the sharper live clouds
 
 The settings page, the info line, the "maximum quality" setting, the translations, the night sky
 (its switches, the star image, the Milky Way map and the constellation labels), the solar eclipse
 (the shadow's look and its notice), the Moon and the planets in the night sky (their look, the
 Moon's day rate and their names), the Earth & Moon view with the lunar eclipse, the other bodies,
-the Sun with its live image, the city lights at small globe sizes, the auroras, the space station (ISS), the 8K maps, and
-the detail tiles with the optional detail pack are tested
+the Sun with its live image, the city lights at small globe sizes, the auroras, the space station (ISS), the 8K maps,
+the detail tiles with the optional detail pack, and the sharper live clouds are tested
 headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
 `tools/render-test.sh`, `tools/clouds-test.sh`, `tools/detail-pack-test.sh`; [development.md](development.md)). The development host has no Plasma session
 and renders with Mesa llvmpipe only, so the items below have not been exercised in Plasma's own hosts
@@ -66,6 +66,10 @@ says so. After such a section switch it off again and leave the two ISS views be
     it; with the pack it says that the pack is installed, and there is no button ([settings.md](settings.md#map-detail)).
     The tiles, the pack and the button are checked in sections [40](#40-detail-tiles-the-look-on-the-4k-screens) to
     [45](#45-detail-tiles-the-releases-button).
+11. The Clouds section shows **Cloud detail: Finest live clouds in close views**, on, below the three cloud modes, with its help
+    below it. With **Live** and the Earth selected it can be used. Select **Built-in**, then **Off**, then with **Live** another
+    body: each time the switch greys out, keeps its tick and does not react to a click. Select **Live** and the Earth again: it can be used
+    ([settings.md](settings.md#clouds)). What it changes in the picture is checked in [section 46](#46-sharper-live-clouds).
 
 ## 2. The page in System Settings → Screen Locking → Configure Appearance…
 
@@ -76,11 +80,11 @@ says so. After such a section switch it off again and leave the two ISS views be
    available after each, and the constellations switch greys out, still ticked, when the night sky
    goes off.
 4. Press **Defaults**, then **Apply**: the page shows Whole Earth, the default place line, Stay above
-   your place, Live clouds, info line off, night sky on, constellations off (and available), **Auroras** on,
+   your place, Live clouds, **Finest live clouds in close views** on, info line off, night sky on, constellations off (and available), **Auroras** on,
    **Show the ISS (live position)** on, **Show its orbit** on and not greyed out, **Show full-resolution maps in
    close views** on, maximum quality off and frame counter off, and
    `kreadconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group io.github.m5x.earthlive --group General --key View`
-   prints `wholeEarth` (or nothing, which means the default); the same command with `--key NightSky`,
+   prints `wholeEarth` (or nothing, which means the default); the same command with `--key FineClouds`, `--key NightSky`,
    `--key Auroras`, `--key Iss`, `--key IssPath` and `--key DetailTiles` prints `true` and with
    `--key SkyLabels` prints `false` (or nothing for any of them).
 5. Expected: the page loads without errors (`journalctl --user -b | grep -i earthlive` shows no QML
@@ -984,7 +988,7 @@ AMD GPU (the `… GPU memory MiB (AMD)` row) and on an Nvidia GPU (`… GPU memo
 1. Whole Earth with the night sky off and live clouds (scenario 2b) against the plain-colour wallpaper (scenario 1), each
    after a restart of plasmashell: about 73.1 MB (69.7 MiB) per screen for the maps and the clouds, next to the window's
    own buffers.
-2. Close-up and Horizon with live clouds, `DetailTiles` false as in the set-ups there: about 33.9 MB (32.3 MiB) per screen more, the packed 8192×4096 cloud map in place of the
+2. Close-up and Horizon with live clouds, `DetailTiles` false and `FineClouds` true as in the set-ups there: about 33.9 MB (32.3 MiB) per screen more, the packed 8192×4096 cloud map in place of the
    packed 4096×2048 one.
 3. **A driver that unpacks BC1** would hold each map as 8192×6144 pixels of 4 bytes, 201.3 MB (192 MiB), so the
    process would hold about 350 MB per screen more than step 1 says. Record any figure near that.
@@ -1143,3 +1147,68 @@ with the Earth selected:
 4. Delete one file from `~/.local/share/kpackage/generic/io.github.m5x.earthlive.detail/contents/tiles-1/` and return to the
    dialog. Expected: "The detail pack is incomplete (35 of 36 files). Remove it and install it again."
 5. Remove the pack in the terminal and return: the first help and the button are back.
+
+## 46. Sharper live clouds
+
+Views above zoom 1 show the live cloud map of 8192×4096 texels, the others the one of 4096×2048
+([clouds.md](clouds.md#live-map)); with **Finest live clouds in close views** off all of them show the smaller one
+([clouds.md](clouds.md#the-switch-of-the-finest-map)). Both maps are packed into a quarter of their size, and where a map is
+enlarged a soft filter hides its texels ([renderer.md](renderer.md#filtering), "Packed cloud maps" and "Soft clouds"). The headless
+tests check the requests, the packing, the band borders and the filter with generated maps under llvmpipe, and the cost was computed. The
+look of real maps, real drivers and the real server are left for here. The set-ups and scenarios are those of
+[measurement.md](measurement.md#cloud-scenarios); its script switches **Show the ISS** off, so that a restart sends CelesTrak no request.
+Switch it on, or choose an ISS view, only where a step says so, and keep the 2 hours between two requests
+([measurement.md](measurement.md#iss-scenarios), "Few requests").
+
+1. **The look,** by day on the 3840×2160 and on the 2160×3840 screen, a minute after the live map has arrived (the info line then says
+   "Live clouds"): Whole Earth, Far Out, Earth & Moon, Side View, Close-up, Horizon, and at the end both ISS views, ISS Chase and Above the ISS, with one
+   request to CelesTrak for the two. Judge first with the place in the tropics, between 15° S and 15° N (for example 0° N 20° E), where the larger map has
+   most extra detail, then over central Europe (50° N 14° E), where little gain is expected.
+   1. In Side View, Close-up, Horizon and the ISS views compare **Finest live clouds in close views** on and off (**Apply** after each change). After
+      switching it off the clouds are those of the larger map at half its size, and from the next three-hour window on those of the smaller map; both should
+      look alike. Expected with the switch on: finer edges and small clouds over the tropics. Record per view whether the difference shows.
+   2. **The soft filter:** the clouds show no grid, no square facets and no steps, least of all in Horizon and the ISS views, where a texel
+      covers the most pixels. Is the softness right, or are the clouds too soft? The filter costs some of the finest detail.
+   3. **Where the filter begins:** it fades in where the map reaches 1 pixel per texel and has its full share from 2 pixels per texel on. That border runs
+      through the middle of Close-up and Side View over central Europe, and through Whole Earth with the smaller map. Expected: no
+      line, and no visible change from crisp to soft clouds along it, also while the globe turns in an orbit.
+   4. Whole Earth, Far Out and Earth & Moon look the same with the switch on and off.
+2. **Graphics memory,** on an AMD GPU (the `… GPU memory MiB (AMD)` row) and on an Nvidia GPU (`… GPU memory (NVIDIA)`): scenarios 16a to 16c.
+   1. Steady, per screen, for the maps and the clouds: 73.1 MB (69.7 MiB) with the switch off, 107.0 MB (102.1 MiB) with it on, in Side View as in Close-up. The
+      difference is 33.9 MB (32.3 MiB) per screen, 64.7 MiB for the process with both screens ([renderer.md](renderer.md#textures)). Whole Earth has the figure of the switch off.
+   2. While a new map arrives (scenario 16d, with the once-a-second loops for the GPU memory of [measurement.md](measurement.md#sun-scenarios)): for one redraw
+      interval at most 45.4 MB (43.3 MiB) per screen more with the larger map and 11.5 MB (11.0 MiB) with the smaller one. With everything a view can hold that is up to 162.0 MB in Side
+      View and Close-up, 198.2 MB with detail tiles and 185.2 MB in ISS Chase; [decisions.md](decisions.md#8kultra-detail) accepts these peaks above the budgets of
+      125 and 155 MB.
+   3. After it the memory returns to the steady figure. Memory that stays higher over later redraws means that the driver keeps freed textures: record it.
+3. **Stalls:** scenario 16d, Close-up in an orbit at 0.4 °/s while a new larger map arrives, on one and then on both screens. The
+   traffic log tells the moment: the scheduled check comes at the same offset into every three-hour window (00:00, 03:00, … 21:00 UTC), so read the time of the
+   check in one window and watch the screen three hours later, from the burst of packets until about ten seconds after it. Expected: the clouds change at once and the orbit goes on without a
+   visible hitch. On the development computer the longest pauses were 28 to 63 ms for each of the two steps that hand the picture over and 81 to 98 ms for the upload
+   ([renderer.md](renderer.md#textures)). Record whether the camera, the panel or the pointer stands still, and for how long.
+4. **OpenGL and Vulkan** (the environment switch of [section 9](#9-the-milky-way-map)), on both GPUs, in Close-up and Horizon with the switch on and off: no line, step
+   or colour fringe
+   1. at 22.5° and at 67.5° latitude, north and south, where the packed bands meet and end: places at 22.5° N, 22.5° S, 67.5° N and 67.5° S;
+   2. along the ±180° meridian: places at 0° N 180° E and 50° N 180° E;
+   3. at the poles: places at 85° N and 85° S. The clouds fade there to an even grey between 76.5° and 87°.
+5. **One conditional request by hand.** Does the server answer that a map is unchanged? Run both requests within a few minutes, not across the start of a three-hour
+   window, and only once:
+
+   ```sh
+   dir=$(mktemp -d) && url=https://clouds.matteason.co.uk/images/4096x2048/clouds.jpg
+   curl -sS --etag-save "$dir/etag" -o "$dir/first.jpg" -w '%{http_code} %{size_download}\n' "$url"
+   curl -sS --etag-compare "$dir/etag" -o "$dir/second.jpg" -w '%{http_code} %{size_download}\n' "$url"
+   ```
+
+   Expected: `200` with about 1450000 bytes, then `304 0`. If the second answer is `200`, the server ignores the condition, unless a new map was published in between
+   (then `cmp "$dir/first.jpg" "$dir/second.jpg"` finds a difference). With such a server every check starts to send the map, and the wallpaper has to cut the
+   transfer short ([clouds.md](clouds.md#a-request)): record it. The pair of commands was run against a loopback server, which answered `200 1451108` and `304 0`, not against the real one.
+6. **The lock screen** in Close-up with live clouds and the switch on: scenario 16f. Expected: the built-in clouds, no error text, no "Live clouds" in the info line, and
+   no request from the greeter: no connection of `kscreenlocker_greet` in the `ss` loop.
+7. **Two screens,** one in Whole Earth and one in Close-up: scenario 16e. Expected from the second three-hour window on: one download per window for both screens, of about 5 MB. Two bursts at two different
+   minutes of the window mean one QML engine per screen, each with its own requests: record which.
+8. **The switch:** in the set-up of scenario 16e switch **Finest live clouds in close views** off on both screens and apply. Expected: no download at once; both screens keep their clouds,
+   also during the change; in the next window one download of about 1.5 MB. Switched on again on the screen in Close-up: one download of about 5 MB, at once or, when the wallpaper still holds
+   the larger map, with that map's next check, and the clouds stay until it is shown.
+
+Record the outcome next to each item, per screen and GPU.

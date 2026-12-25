@@ -124,8 +124,8 @@ nix develop --command bash -c 'tools/build.sh && tools/detail-pack-test.sh' # (l
 
 The gate reads the working tree directly, including files not yet tracked by git, writes only below
 `build/`, and needs no network access once the dev shell is realised: the live-cloud and live Sun
-image tests talk only to a server on 127.0.0.1 that the gate starts itself, the settings test's one
-view in `live` mode starts paused and points its live maps at 127.0.0.1 before it runs, the cloud cases of
+image tests talk only to a server on 127.0.0.1 that the gate starts itself, the settings test's views in `live` mode and
+the wallpapers of `tests/clouds/tst_cloudswallpaper.qml` start paused and have their live maps at 127.0.0.1 before they run, the cloud cases of
 `tests/pacing/tst_iss.qml` use the pacing run's loopback server, and every
 other view in the tests has its cloud mode set to `off` or `bundled`, so no test can reach the real
 cloud server. A bare `EarthView` has the Sun's live image off; every test that creates a
@@ -861,7 +861,7 @@ tests:
   `CloudLayer.shownPicture` (its ETag, URL and id), because its image's `source` is the picture itself.
   - **Requests:** the condition and the status of every request; a change of the view and a flight; two, three and four views; a near and a
     far view, which share the `8192x4096` file, in both orders, over three windows, with a map that cannot be packed and with that file
-    failing (`failSize`); one view between near and far; a view destroyed or left
+    failing (`failSize`); two near views, one with `fineClouds` false, which share that file too; one view between near and far; a view destroyed or left
     during a transfer; a pause during one; the backoff, a time-out, a cut transfer and a closed port.
   - **What is shown:** the return from Off, Built-in, Mars and the Sun and to another size without a request, and without the bundled map or a
     frame without clouds between; whole maps; unusable files over three windows, transferred once.
@@ -890,6 +890,14 @@ tests:
     `test_modeChangeKeepsGlobe` switches the cloud mode `bundled` → `off` → `bundled` while the Earth is
     shown and asserts that the globe is never hidden and the clouds go off and on again: they stay off, also in a frame
     drawn meanwhile, until the case has the held map answered.
+
+  `tests/clouds/tst_cloudswallpaper.qml`, in the same run, tests the `FineClouds` entry of the assembled `WallpaperView`. The view is
+  created hidden and so paused; its live maps' base URL, check offset and standing clock are set before it is shown, and the other live
+  data are off with their URLs on a refused loopback port. With the entry `false` it checks the server's log for a start in Close-up and
+  for all eight views and a fine-tuned zoom of 4 in two windows: one GET a window, each of the `4096x2048` map, and live clouds in every
+  view. Without the entry, and with `"false"` and `0`, Close-up asks for the `8192x4096` map. Switched off in Close-up, the view shows the picture
+  held at half its size and requests nothing in that window and the smaller map in the next one; switched on again it makes one request for the larger
+  map; live clouds are shown throughout. A change while paused causes no request, no update and no frame until the resume.
 
   Logs are kept in `build/clouds/` (`clouds.log`, `server.log`, `xvfb.log`).
 
@@ -1147,6 +1155,10 @@ starts a browser. The passes:
    keeps its value while hidden, Defaults restores it on, Tab from the station's switches reaches it and then the
    button, Space toggles it, one click on the button opens exactly the Releases page's address and nothing else opens
    one, and a `WallpaperView` fed with the applied configuration has the tiles on by default and off after a click;
+   the switch of the finest live clouds and its help stand below the cloud modes for every body, the switch writes
+   `FineClouds` in both protocols, is disabled with Built-in or Off and with another body, where it shows the stored value
+   and a click on it writes nothing, Defaults restores it on, Tab from the cloud modes reaches it and Space toggles it, and a
+   `WallpaperView` fed with the applied configuration has the finest live clouds on by default and off after a click;
    the body radios, a body's place buttons and the band switch work through both protocols and from the keyboard (Tab,
    Space), selecting a body writes `Body` only, each body keeps its last place across switches, and a `WallpaperView`
    fed with an applied Jupiter configuration shows Jupiter over its sub-Earth point with the band animation and only
@@ -1154,7 +1166,8 @@ starts a browser. The passes:
    `build/screenshots/settings-{body,view,place,motion,clouds,display,about}.png`, and the sections that change with
    another body with Jupiter shown, `build/screenshots/settings-{place,motion,clouds,display}-jupiter.png`, and with
    the Sun shown, `build/screenshots/settings-{place,motion,display}-sun.png`, and with ISS Chase chosen,
-   `build/screenshots/settings-{view,place,motion}-iss.png`.
+   `build/screenshots/settings-{view,place,motion}-iss.png`, and the Clouds section with Built-in chosen, where the switch of the
+   finest live clouds is disabled, `build/screenshots/settings-clouds-builtin.png`.
 2. `tests/settings/tst_translation.qml`, see [Translations](#translations).
 3. `tests/settings/tst_detailpack.qml`, one function per pass, each with a data directory of its own that
    `tests/settings/detail-pack-states.mjs` writes to `build/settings/detail-pack/`: a complete pack, one with 35 of the 36

@@ -72,7 +72,7 @@
 // Each scheduler update first latches the body, then commits the elements, then chooses the orbit the
 // view flies (iss.mjs viewOrbit, onAboutToUpdate): the live one, or, after a failed request, with elements
 // too old, or after 2 s without any, the fallback orbit (issLive tells which). Until then the scheduler
-// waits and the picture before stays. The clouds follow the rule of all views, by the camera's zoom, and nothing of
+// waits and the picture before stays. The clouds follow the rule of all views, by the camera's zoom and fineClouds, and nothing of
 // them is released on entering. The update that shows the view creates the model, unless detail tiles released by it or
 // shortly before still have their textures: then the model comes with one more update, after the frame that gives them up
 // (docs/camera.md "The ISS views").
@@ -291,8 +291,12 @@ Item {
     // Clouds (clouds.mjs): "live" (the live cloud map, with the bundled map standing in until
     // one is held), "bundled" (the bundled map, standing still) or "off" (no cloud texture).
     // Any other value acts as "live". The live maps contain modified EUMETSAT data.
-    property string cloudMode: Clouds.DEFAULT_CLOUD_MODE
     // A change shows with the next scheduler update, which it asks for.
+    property string cloudMode: Clouds.DEFAULT_CLOUD_MODE
+    // Whether a view above zoom 1 shows the finest live map (clouds.mjs liveResolution); off, the map wanted is the
+    // smaller one at every zoom. A change is latched by the next scheduler update, which it asks for; the clouds shown
+    // stay until the picture of the other size is ready.
+    property bool fineClouds: true
     // Read-only live-cloud state: whether the clouds on screen are a live map, and the scheduler time (ms since
     // the Unix epoch) of the last successful check of the view's live map (NaN before).
     readonly property bool liveCloudsShown: cloudLayer.liveShown
@@ -492,10 +496,10 @@ Item {
         // lunarEclipse, auroras, view, iss and issPath inputs only here, so a change while paused draws
         // nothing until the next update.
         onFrameRequested: {
-            // The ISS view and the live map wanted, which follows the camera the view is at or flies to, so that a
-            // change of the view asks only for the map it ends on.
+            // The ISS view and the live map wanted, which follows fineClouds and the camera the view is at or flies to,
+            // so that a change of the view asks only for the map it ends on.
             priv.shownIssView = scheduler.shownIssView;
-            priv.cloudResolution = Clouds.liveResolution({ zoom: scheduler.targetCamera.zoom });
+            priv.cloudResolution = Clouds.liveResolution({ zoom: scheduler.targetCamera.zoom, fine: root.fineClouds });
             // The clouds before everything that asks whether the globe is shown: a new map ready is committed, one of a
             // mode left is released, only here.
             priv.committingClouds = true;
@@ -698,7 +702,7 @@ Item {
         // (onFrameRequested); the one of the body before must not be asked for meanwhile. The view's camera is not known
         // yet, but it is close in every orbit.
         if (scheduler.issView !== "")
-            priv.cloudResolution = Clouds.liveResolution({ zoom: Infinity });
+            priv.cloudResolution = Clouds.liveResolution({ zoom: Infinity, fine: root.fineClouds });
         if (priv.switchPending)
             return;
         cloudLayer.holdReady();
@@ -797,6 +801,7 @@ Item {
 
     onWidthChanged: scheduler.boost(0)
     onCloudModeChanged: scheduler.boost(0)
+    onFineCloudsChanged: scheduler.boost(0)
     onSkyLabelsChanged: scheduler.boost(0)
     onIssChanged: scheduler.boost(0)
     onIssPathChanged: scheduler.boost(0)

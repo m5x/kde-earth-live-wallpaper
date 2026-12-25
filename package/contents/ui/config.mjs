@@ -147,11 +147,11 @@ function parseBodyPlaces(raw) {
  * The validated settings of the raw configuration entries
  * { Body, BodyPlaces, View, SideViewLeft, FineTuned, Zoom, Pitch, Heading, Tilt, Fov, ShiftX,
  *   ShiftY, PlaceChosen, PlaceName, PlaceLatitude, PlaceLongitude, OrbitSpeed, Motion,
- *   MaximumQuality, InfoLine, NightSky, SkyLabels, BandAnimation, SunLiveImage, SunCheckInterval,
- *   Auroras, Iss, IssPath, DetailTiles }:
+ *   FineClouds, MaximumQuality, InfoLine, NightSky, SkyLabels, BandAnimation, SunLiveImage,
+ *   SunCheckInterval, Auroras, Iss, IssPath, DetailTiles }:
  * { body, bodyPlace, view, viewId, camera: { zoom, pitch, heading, tilt, fov, shiftX, shiftY },
- *   fineTuned, place: { chosen, name, lat, lon }, orbitSpeed, motion, maxFps, infoLine, nightSky,
- *   skyLabels, bandAnimation, sunLiveImage, sunCheckIntervalMin, auroras, iss, issPath,
+ *   fineTuned, place: { chosen, name, lat, lon }, orbitSpeed, motion, fineClouds, maxFps, infoLine,
+ *   nightSky, skyLabels, bandAnimation, sunLiveImage, sunCheckIntervalMin, auroras, iss, issPath,
  *   detailTiles }. Every number is finite.
  * An entry that does not apply to the body shown has no effect, and is kept for when it applies
  * again.
@@ -182,6 +182,9 @@ function parseBodyPlaces(raw) {
  *   "fixed" and "orbit" only for the Sun) → DEFAULT_MOTION, so a stored "fromEarth" acts as "fixed"
  *   with the Earth and the Sun, a stored "sun" acts as "fixed" with the Sun, and each returns with
  *   a body it applies to.
+ * - fineClouds (the larger live cloud map in views above zoom 1, docs/clouds.md) is false only for
+ *   FineClouds === false; any other value (missing included) keeps it on, its default. It is read whatever
+ *   the body and the cloud mode and acts only with live clouds on the Earth.
  * - maxFps is MAXIMUM_QUALITY_FPS (60) with MaximumQuality === true, otherwise DEFAULT_MAX_FPS
  *   (30); infoLine is InfoLine === true.
  * - nightSky is false only for NightSky === false; any other value (missing included) keeps
@@ -253,6 +256,7 @@ export function settingsFromValues(values) {
         place: place,
         orbitSpeed: speed === null ? DEFAULT_ORBIT_SPEED : clamp(speed, RANGES.orbitSpeed),
         motion: typeof rawMotion === "string" && motionsFor(body).indexOf(rawMotion) >= 0 ? rawMotion : DEFAULT_MOTION,
+        fineClouds: entry(values, "FineClouds") !== false,
         maxFps: entry(values, "MaximumQuality") === true ? MAXIMUM_QUALITY_FPS : DEFAULT_MAX_FPS,
         infoLine: entry(values, "InfoLine") === true,
         nightSky: entry(values, "NightSky") !== false,

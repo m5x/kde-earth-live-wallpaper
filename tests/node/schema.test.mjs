@@ -36,8 +36,8 @@ test("the schema lists exactly these entries, each with a type, a default and a 
         "Motion:String", "Body:String", "BodyPlaces:String", "View:String", "SideViewLeft:Bool", "FineTuned:Bool",
         "Zoom:Double", "Pitch:Double", "Heading:Double", "Tilt:Double", "Fov:Double", "ShiftX:Double", "ShiftY:Double",
         "PlaceChosen:Bool", "PlaceName:String", "PlaceLatitude:Double", "PlaceLongitude:Double",
-        "OrbitSpeed:Double", "Clouds:String", "MaximumQuality:Bool", "InfoLine:Bool", "NightSky:Bool", "SkyLabels:Bool",
-        "BandAnimation:Bool", "SunLiveImage:Bool", "SunCheckInterval:Int", "Auroras:Bool",
+        "OrbitSpeed:Double", "Clouds:String", "FineClouds:Bool", "MaximumQuality:Bool", "InfoLine:Bool", "NightSky:Bool",
+        "SkyLabels:Bool", "BandAnimation:Bool", "SunLiveImage:Bool", "SunCheckInterval:Int", "Auroras:Bool",
         "Iss:Bool", "IssPath:Bool", "DetailTiles:Bool", "DebugFrameCounter:Bool",
     ]);
     for (const e of ENTRIES) {
@@ -57,6 +57,7 @@ test("the defaults are those of docs/decisions.md \"Defaults\"", () => {
         assert.match(bodyLabel, new RegExp("\\b" + body + "\\b"), body);
     assert.equal(BY_NAME.PlaceChosen.default, "false", "the place is derived from the system");
     assert.equal(BY_NAME.Clouds.default, "live", "live clouds on");
+    assert.equal(BY_NAME.FineClouds.default, "true", "the finest live clouds on");
     assert.equal(BY_NAME.MaximumQuality.default, "false", "30 frames per second");
     assert.equal(BY_NAME.InfoLine.default, "false", "info line off");
     assert.equal(BY_NAME.NightSky.default, "true", "night sky on");

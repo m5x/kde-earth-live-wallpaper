@@ -34,6 +34,9 @@
 //   the button that opens the Releases page for the Earth only, their writes in both protocols, the stored
 //   choice kept while hidden, Defaults, the keyboard, the address that a click opens (tools/settings-test.sh puts
 //   a stand-in for xdg-open first in PATH, which notes it in a file), and the wallpaper's view honouring the switch;
+// - the finest live clouds: the switch below the cloud modes with its help, its writes in both protocols, usable only with
+//   live clouds on the Earth and its stored choice kept otherwise, Defaults, the keyboard, and the wallpaper's view
+//   honouring it;
 // - shipped copy: the EUMETSAT notice, the Earth Now credit, the sky data credit, the SDO credit,
 //   the aurora forecast credit, the credit of the ISS's orbit and model, the "not affiliated" statement of CREDITS.md and the live-cloud server, in every cloud mode;
 // - no horizontal overflow at the desktop dialog's minimum width;
@@ -274,6 +277,8 @@ Item {
                 { tag: "clouds built-in", click: "cloudsBundled", expect: { Clouds: "bundled" } },
                 { tag: "clouds off", click: "cloudsOff", expect: { Clouds: "off" } },
                 { tag: "clouds live", initial: { Clouds: "off" }, click: "cloudsLive", expect: { Clouds: "live" } },
+                { tag: "fine clouds off", click: "fineCloudsSwitch", expect: { FineClouds: false }, only: true },
+                { tag: "fine clouds on", initial: { FineClouds: false }, click: "fineCloudsSwitch", expect: { FineClouds: true }, only: true },
                 { tag: "info line", click: "infoLineSwitch", expect: { InfoLine: true } },
                 { tag: "maximum quality", click: "maximumQualitySwitch", expect: { MaximumQuality: true } },
                 { tag: "night sky off", click: "nightSkySwitch", expect: { NightSky: false } },
@@ -763,7 +768,7 @@ Item {
 
         function test_defaults() {
             const host = createHost("kcm", { Body: "jupiter", BandAnimation: true,
-                BodyPlaces: '{"jupiter":{"id":"equator","lat":0,"lon":0}}', View: "horizon", Motion: "sun", Clouds: "off", InfoLine: true, PlaceChosen: true,
+                BodyPlaces: '{"jupiter":{"id":"equator","lat":0,"lon":0}}', View: "horizon", Motion: "sun", Clouds: "off", FineClouds: false, InfoLine: true, PlaceChosen: true,
                 PlaceName: "Lima", PlaceLatitude: -12.04, PlaceLongitude: -77.03, NightSky: false, SkyLabels: true, Auroras: false,
                 Iss: false, IssPath: false, DetailTiles: false });
             slide(host, "pitchSlider", 0.3);
@@ -777,6 +782,7 @@ Item {
             compare(cfg(host, "Motion"), "fixed");
             compare(cfg(host, "PlaceChosen"), false);
             compare(cfg(host, "Clouds"), "live");
+            compare(cfg(host, "FineClouds"), true);
             compare(cfg(host, "MaximumQuality"), false);
             compare(cfg(host, "InfoLine"), false);
             compare(cfg(host, "NightSky"), true);
@@ -788,6 +794,7 @@ Item {
             verify(find(host, "viewWholeEarth").checked);
             verify(find(host, "motionFixed").checked);
             verify(find(host, "cloudsLive").checked);
+            verify(find(host, "fineCloudsSwitch").enabled && find(host, "fineCloudsSwitch").checked, "the finest clouds on and usable");
             const whole = Camera.VIEWS.wholeEarth;
             verify(Math.abs(find(host, "zoomSlider").value - Logic.sliderFromZoom(whole.zoom)) < 1e-9);
             compare(find(host, "pitchSlider").value, whole.pitch);
@@ -903,6 +910,11 @@ Item {
             verify(find(host, "cloudsLive").checked, "the stored choice stays shown");
             compare(find(host, "cloudsEarthOnly").visible, !earth);
             compare(has("Clouds are shown on the Earth only."), !earth);
+            const fine = find(host, "fineCloudsSwitch");
+            verify(fine.visible && fine.checked, "the finest clouds' switch stays, with its stored choice");
+            compare(fine.enabled, earth, "it can be used with the Earth only");
+            verify(find(host, "fineCloudsHelp").visible, "its help stays");
+            verify(has("Cloud detail:"), "its form label stays");
             verify(find(host, "eumetsatNotice").visible, "the notice stays");
 
             // Display.
@@ -1084,6 +1096,144 @@ Item {
             compare(host.map.value("SunLiveImage"), true);
             keyClick(Qt.Key_Tab);
             verify(find(host, "sunCheckIntervalCombo").activeFocus, "Tab reaches the interval");
+        }
+
+        // --- The finest live clouds --------------------------------------------------------------
+
+        // Clicks a disabled control: the click must reach nothing.
+        function clickDisabled(host, name) {
+            const item = find(host, name);
+            tryVerify(() => !isPolishScheduled(item.parent), 2000, name + "'s parent is laid out");
+            verify(item.visible && !item.enabled, name + " is visible and disabled");
+            const before = item.checked;
+            mouseClick(item);
+            compare(item.checked, before, name + " keeps its state");
+        }
+
+        function test_fineClouds_data() {
+            return [{ tag: "desktop" }, { tag: "kcm" }];
+        }
+
+        // The switch with its texts below the radio buttons and the note about other bodies, above the network text; a
+        // click writes FineClouds and nothing else. With Built-in or Off, and with another body, it stays visible,
+        // disabled and with its stored choice, and a click on it writes nothing; with live clouds on the Earth it can
+        // be used again.
+        function test_fineClouds(data) {
+            const host = createHost(data.tag);
+            const toggle = find(host, "fineCloudsSwitch"), help = find(host, "fineCloudsHelp");
+            verify(toggle.visible && toggle.enabled && toggle.checked, "on by default and usable");
+            compare(toggle.text, "Finest live clouds in close views");
+            verify(visibleTexts(host.page).some(t => t.text === "Cloud detail:"), "its form label");
+            compare(help.text, "Downloads a larger cloud map (about 5 MB, up to eight times a day) while a close view is shown. "
+                + "Switched off, close views use the same map as the other views (about 1.5 MB).");
+            const top = name => find(host, name).mapToItem(host.page, 0, 0).y;
+            verify(top("cloudsOff") < top("fineCloudsSwitch") && top("fineCloudsSwitch") < top("fineCloudsHelp")
+                && top("fineCloudsHelp") < top("liveCloudsNetwork"), "below the radio buttons, above the network text");
+            click(host, "fineCloudsSwitch");
+            compare(cfg(host, "FineClouds"), false);
+            verify(!toggle.checked);
+            if (data.tag === "kcm") {
+                compare(host.mapWrites.join(","), "FineClouds", "written at once, and nothing else");
+            } else {
+                compare(host.map.value("FineClouds"), true, "written only on Apply");
+                verify(host.unsavedChanges);
+                host.saveConfig();
+            }
+            compare(host.map.value("FineClouds"), false);
+            const expectOnly = keys => {
+                compare(cfg(host, "FineClouds"), false, "kept while disabled");
+                verify(!toggle.checked && help.visible);
+                if (data.tag === "kcm")
+                    compare(host.mapWrites.join(","), ["FineClouds"].concat(keys).join(","), "the entries written");
+            };
+            const written = [];
+            for (const radio of ["cloudsBundled", "cloudsOff"]) {
+                click(host, radio);
+                written.push("Clouds");
+                clickDisabled(host, "fineCloudsSwitch");
+                expectOnly(written);
+            }
+            click(host, "cloudsLive");
+            written.push("Clouds");
+            verify(toggle.enabled && !toggle.checked, "usable again with live clouds, off as stored");
+            for (const body of ["mars", "sun"]) {
+                click(host, "body_" + body);
+                written.push("Body");
+                clickDisabled(host, "fineCloudsSwitch");
+                expectOnly(written);
+                verify(top("cloudsEarthOnly") < top("fineCloudsSwitch"), "below the note about other bodies");
+            }
+            if (data.tag === "desktop")
+                host.saveConfig();
+            compare(host.map.value("FineClouds"), false, "kept in the configuration");
+            click(host, "body_earth");
+            click(host, "fineCloudsSwitch");
+            compare(cfg(host, "FineClouds"), true, "back with the Earth it can be used");
+        }
+
+        // A stored on is kept while the switch is disabled, too, and written by nothing.
+        function test_fineCloudsDisabledOn_data() {
+            const rows = [];
+            for (const protocol of ["desktop", "kcm"])
+                for (const values of [{ Clouds: "bundled" }, { Clouds: "off" }, { Body: "mars" }, { Body: "sun" }])
+                    rows.push({ tag: protocol + " " + JSON.stringify(values), protocol: protocol, values: values });
+            return rows;
+        }
+
+        function test_fineCloudsDisabledOn(data) {
+            const host = createHost(data.protocol, data.values);
+            verify(find(host, "fineCloudsSwitch").checked);
+            clickDisabled(host, "fineCloudsSwitch");
+            compare(cfg(host, "FineClouds"), true);
+            verify(!host.unsavedChanges);
+            compare(host.mapWrites.length, 0, "nothing written");
+        }
+
+        // Defaults in the lock-screen host switch the finest live clouds on.
+        function test_fineCloudsDefaults() {
+            const host = createHost("kcm", { FineClouds: false });
+            verify(!find(host, "fineCloudsSwitch").checked);
+            host.defaults(11);
+            compare(cfg(host, "FineClouds"), true);
+            verify(find(host, "fineCloudsSwitch").checked);
+        }
+
+        // The keyboard reaches the switch from the radio buttons; Space toggles it.
+        function test_keyboardFineClouds() {
+            const host = createHost("kcm");
+            const start = find(host, "cloudsLive"), toggle = find(host, "fineCloudsSwitch");
+            start.forceActiveFocus();
+            verify(start.activeFocus);
+            for (let i = 0; i < 3 && !toggle.activeFocus; ++i)
+                keyClick(Qt.Key_Tab);
+            verify(toggle.activeFocus, "Tab reaches the switch");
+            keyClick(Qt.Key_Space);
+            compare(host.map.value("FineClouds"), false);
+            keyClick(Qt.Key_Space);
+            compare(host.map.value("FineClouds"), true);
+            compare(host.mapWrites.join(","), "FineClouds,FineClouds", "Tab writes nothing");
+        }
+
+        function test_runtimeHonoursTheFineClouds_data() {
+            return [{ tag: "defaults", click: false }, { tag: "switched off", click: true }];
+        }
+
+        // The page's switch reaches the wallpaper's view (hidden, so paused: it requests nothing).
+        function test_runtimeHonoursTheFineClouds(data) {
+            const host = createHost("desktop", { View: "closeUp", Auroras: false, NightSky: false, Iss: false });
+            if (data.click)
+                click(host, "fineCloudsSwitch");
+            host.saveConfig();
+            const holder = createTemporaryQmlObject("import QtQuick; Item { visible: false; width: 192; height: 108 }", root, "holder");
+            const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/WallpaperView.qml"));
+            compare(component.status, Component.Ready, component.errorString());
+            const wallpaper = createTemporaryObject(component, holder, { width: 192, height: 108, configuration: host.values(),
+                sunImageUrl: "http://127.0.0.1:9/no-sdo", auroraUrl: "http://127.0.0.1:9/no-noaa", issUrl: "http://127.0.0.1:9/no-celestrak" });
+            const view = findChild(wallpaper, "earthView");
+            verify(view);
+            verify(view.paused);
+            view.liveCloudsBaseUrl = "http://127.0.0.1:9/no-clouds/";
+            compare(view.fineClouds, !data.click);
         }
 
         // --- The auroras ----------------------------------------------------------------------
@@ -1787,8 +1937,13 @@ Item {
                 const item = findChild(jupiter.page, s.objectName);
                 grabImage(item).save(localPath("../../build/screenshots/settings-" + s.file + "-jupiter.png"));
             }
-            // The sections that change with the Sun.
+            // The Clouds section with the built-in clouds, where the switch of the finest live clouds is disabled.
             jupiter.visible = false;
+            const builtInHost = createHost("desktop", { Clouds: "bundled" });
+            verify(!find(builtInHost, "fineCloudsSwitch").enabled);
+            grabImage(findChild(builtInHost.page, "cloudsSection")).save(localPath("../../build/screenshots/settings-clouds-builtin.png"));
+            // The sections that change with the Sun.
+            builtInHost.visible = false;
             const sunHost = createHost("desktop", { Body: "sun", Motion: "fixed" });
             for (const s of [{ objectName: "placeSection", file: "place" }, { objectName: "motionSection", file: "motion" },
                     { objectName: "displaySection", file: "display" }]) {

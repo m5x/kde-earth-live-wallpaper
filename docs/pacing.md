@@ -49,6 +49,7 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `boost(durationMs)` | — | Transition hook (below). |
 | `flying`, `flightDurationMs` | — | Read-only: whether a camera flight is in progress, and the duration of the current or last flight in real ms (0 before the first) ([camera.md](camera.md#camera-flights)). |
 | `cloudMode` | `"live"` | `live`, `bundled` or `off` ([clouds.md](clouds.md)). |
+| `fineClouds` | true | Whether a view above zoom 1 shows the finest live cloud map; `false` keeps every view to the smaller one ([clouds.md](clouds.md#the-switch-of-the-finest-map)). A change asks for one update. The wallpaper passes its `FineClouds` entry (on by default). |
 | `minuteTicks` | false | The info line's minute ticks: a redraw at least on every minute boundary of the clock ([below](#info-line)). |
 | `minuteMs` | — | Read-only: the start of the minute of the instant shown (ms since the Unix epoch), written by each update while `minuteTicks` is true; NaN otherwise. |
 | `nightSky` | true | The night sky ([renderer.md](renderer.md#night-sky)); while it is on and the view is dark, the stars' motion enters the redraw interval ([below](#the-schedulers-sky-term)), and while it is on and the view is not dark, the Moon's motion does while the Moon is in frame ([below](#the-moons-day-term)). Off, the view draws and redraws as without it. |
@@ -85,7 +86,7 @@ for tests; the wallpaper leaves them at their defaults. The wallpaper entry poin
 configuration (`contents/config/main.xml`, group `General`) to `WallpaperView.qml`, which sets the
 body (with `Body`), the view, the camera parameters, the place (for another body its place of
 `BodyPlaces`, else its first place), `motion`, `bandAnimation` (with `BandAnimation`), `orbitSpeed`,
-`cloudMode`, `maxFps` (60 with `MaximumQuality`, otherwise 30), `minuteTicks` (with `InfoLine`),
+`cloudMode` (with `Clouds`), `fineClouds` (with `FineClouds`), `maxFps` (60 with `MaximumQuality`, otherwise 30), `minuteTicks` (with `InfoLine`),
 `nightSky` (with `NightSky`), `skyLabels` (with `SkyLabels`), `sunLiveImage` and `sunCheckIntervalMin`
 (with `SunLiveImage` and `SunCheckInterval`), `auroras` (with `Auroras`), `detailTiles` and `detailTileBase` (with `DetailTiles`) and `debugFrameCounter` from it
 ([camera.md](camera.md#configuration-entries)); the settings page writes these entries
@@ -1023,7 +1024,7 @@ item's `width` or `height`, each of the three textures (day map, night map, norm
 reaching `Image.Ready` and all maps of the body drawn being complete (the update that shows the globe; the request
 coincides with the last map's own, except with maps from Qt's pixmap cache), each new cloud map reaching `Image.Ready`, live or bundled (committed by that update, `CloudLayer.commit()`; the update
 that commits the last map missing also shows the globe),
-each `cloudMode` change, each `nightSky` change, each `solarEclipse` change, the star table reaching `Image.Ready` (once per
+each `cloudMode` change, each `fineClouds` change, each `nightSky` change, each `solarEclipse` change, the star table reaching `Image.Ready` (once per
 `NightSky` item) and the Milky Way map reaching `Image.Ready` (once per `NightSky` item, after the
 first dark update requested it; [renderer.md](renderer.md#milky-way)), each `skyLabels` change and the
 constellations' line table reaching `Image.Ready` (once per `SkyLabels` item;

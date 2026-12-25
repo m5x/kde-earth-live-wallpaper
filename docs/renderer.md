@@ -2246,7 +2246,9 @@ and the Moon map counts toward them. With the Moon map loaded too the totals are
 the bundled map, 70.1 MB without clouds, 81.5 MB (81531052 bytes) with the packed 4096×2048 map and 115.4 MB (115434668 bytes)
 with the packed 8192×4096 one. The Earth's, the bodies' and the Sun's dummy textures, when held (above), add 65536 bytes
 (0.07 MB) each: at most 81.7 MB (81727660 bytes) up to zoom 1 and 115.6 MB (115631276 bytes) above it. Side View, with zoom 1.25,
-holds the 8192×4096 map within the 125 MB budget. The larger file at half its size takes 175104 bytes (0.2 MB) less than the packed
+holds the 8192×4096 map within the 125 MB budget. With the wallpaper's switch of the finest live clouds off
+([clouds.md](clouds.md#the-switch-of-the-finest-map)) a view above zoom 1 holds the packed 4096×2048 map, or the larger file's picture at half its size, so
+its totals are those of a view up to zoom 1, at least 33903616 bytes (33.9 MB) smaller. The larger file at half its size takes 175104 bytes (0.2 MB) less than the packed
 4096×2048 map, so the totals with that map are the larger ones. A view up to zoom 1 with a map that cannot be packed holds with
 everything at most 115839806 bytes (115.8 MB), Earth & Moon 115905342 (115.9 MB), within 125 MB by 9.1 MB. The largest totals, with everything a view can hold, are in the
 tables of the auroras and of the space station below.
@@ -2463,7 +2465,8 @@ same. With the station off nothing of this is allocated. The totals per screen w
 | Earth & Moon view, largest (above: 82679936) | 82700110 (82.7 MB) | 83011406 (83.0 MB) |
 
 The largest total of the close views is within the 155 MB budget by 38.5 MB, that of Side View
-within the 125 MB budget by 8.5 MB, the views up to zoom 1 by 42.4 MB and Earth & Moon by 42.3 MB. The cloud swap peaks above are 0.02 MB higher.
+within the 125 MB budget by 8.5 MB, the views up to zoom 1 by 42.4 MB and Earth & Moon by 42.3 MB. With the switch of the
+finest live clouds off, Side View, Close-up and Horizon hold at most the 82634574 bytes (82.6 MB) of a view up to zoom 1. The cloud swap peaks above are 0.02 MB higher.
 
 With a [detail window](#the-detail-window) shown, which only close views have, 36214400 bytes more:
 

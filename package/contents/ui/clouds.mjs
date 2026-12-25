@@ -35,7 +35,7 @@ export function effectiveCloudMode(mode) {
 
 /** Base URL of the live cloud maps; the image is <base><resolution>/clouds.jpg. */
 export const LIVE_BASE_URL = "https://clouds.matteason.co.uk/images/";
-/** The live map of the views above CLOUD_FINE_ZOOM. */
+/** The live map of the views above CLOUD_FINE_ZOOM, unless the user has switched it off. */
 export const RESOLUTION_FINE = "8192x4096";
 /** The live map of all other views. */
 export const RESOLUTION_DEFAULT = "4096x2048";
@@ -52,9 +52,12 @@ export function liveImageUrl(base, resolution) {
     return String(base) + resolution + "/clouds.jpg";
 }
 
-/** The live map for a view. view: { zoom }, the zoom of its target camera. */
+/**
+ * The live map for a view. view: { zoom, fine }: the zoom of its target camera, and whether it may show the finest map;
+ * only false keeps it to the smaller one at every zoom.
+ */
 export function liveResolution(view) {
-    return view.zoom > CLOUD_FINE_ZOOM ? RESOLUTION_FINE : RESOLUTION_DEFAULT;
+    return view.zoom > CLOUD_FINE_ZOOM && view.fine !== false ? RESOLUTION_FINE : RESOLUTION_DEFAULT;
 }
 
 /** The larger map whose picture also serves a view that wants the map of the given resolution, "" for none. */

@@ -125,12 +125,23 @@ test("which live map: 8K above zoom 1, 4K otherwise", () => {
         assert.equal(byView[v], "4096x2048", v);
 });
 
-test("both ISS views show the 8K map all day in landscape and portrait", () => {
+test("the finest map switched off: 4K at every zoom; only false switches it off", () => {
+    for (const zoom of [0.3, 1, 1 + 1e-9, 1.25, 2.2, 4.2, 8, Infinity]) {
+        assert.equal(clouds.liveResolution({ zoom: zoom, fine: false }), "4096x2048", "zoom " + zoom);
+        for (const fine of [true, undefined])
+            assert.equal(clouds.liveResolution({ zoom: zoom, fine: fine }), zoom > 1 ? "8192x4096" : "4096x2048", "zoom " + zoom + " " + fine);
+    }
+});
+
+test("both ISS views show the 8K map all day in landscape and portrait, and the 4K map with the finest map switched off", () => {
     const orbit = initOrbit(ELEMENT_SETS[0].elements), start = Date.UTC(2026, 11, 23);
     for (const view of Object.keys(ISS_VIEWS))
         for (const [w, h] of [[3840, 2160], [2160, 3840]])
-            for (let t = start; t < start + DAY; t += 10 * MIN)
-                assert.equal(clouds.liveResolution(issViewParams(view, stationShown(orbit, t), w, h)), "8192x4096", view + " " + w + "x" + h);
+            for (let t = start; t < start + DAY; t += 10 * MIN) {
+                const camera = issViewParams(view, stationShown(orbit, t), w, h);
+                assert.equal(clouds.liveResolution({ zoom: camera.zoom, fine: true }), "8192x4096", view + " " + w + "x" + h);
+                assert.equal(clouds.liveResolution({ zoom: camera.zoom, fine: false }), "4096x2048", view + " " + w + "x" + h);
+            }
 });
 
 test("the decoded size: a packed 8K picture at half its size for a view that wants 4K, a whole map 4096 texels wide at most", () => {
@@ -516,6 +527,48 @@ test("one view between the sizes in a window: one GET of the 8K map, the picture
     assert.deepEqual(pictures(a), ["eight 8192", "eight 4096", "eight 8192", "eight 4096", "eight 8192"]);
     assert.deepEqual(requests(hub), ["4K", "8K"]);
     assert.equal(a.aborted.length, 1);
+});
+
+// The map a Close-up view wants, with the finest map switched on and off.
+const closeUpUrl = fine => clouds.liveImageUrl(BASE, clouds.liveResolution({ zoom: VIEWS.closeUp.zoom, fine: fine }));
+
+test("the finest map switched off in a near view: the picture held at half its size, no request in that window, then only the 4K map; on again: one GET of the 8K map", () => {
+    const hub = clouds.createHub(), a = makeAgent(hub, "a");
+    want(hub, a, closeUpUrl(true), T0);
+    deliver(hub, a, E1, "eight", T0);
+    want(hub, a, closeUpUrl(false), T0 + HOUR);
+    assert.deepEqual(pictures(a), ["eight 8192", "eight 4096"]);
+    hub.evaluate(T0 + W + OFFSET - 1);
+    assert.deepEqual(requests(hub), ["8K"]);
+    for (const w of [1, 2]) {
+        hub.evaluate(T0 + w * W + OFFSET);
+        deliver(hub, a, "\"s" + w + "\"", "small " + w, T0 + w * W + OFFSET);
+    }
+    assert.deepEqual(requests(hub), ["8K", "4K", "4K \"s1\""]);
+    assert.deepEqual(pictures(a).slice(2), ["small 1 4096", "small 2 4096"]);
+    want(hub, a, closeUpUrl(true), T0 + 2 * W + HOUR);
+    assert.equal(requests(hub).length, 4);
+    assert.equal(a.get.url, URL8K);
+    deliver(hub, a, E2, "eight again", T0 + 2 * W + HOUR);
+    assert.equal(pictures(a).at(-1), "eight again 8192");
+});
+
+test("two near views, one with the finest map switched off: one GET of the 8K map per window, full in one and at half its size in the other", () => {
+    for (const offFirst of [false, true]) {
+        const hub = clouds.createHub(), on = makeAgent(hub, "on"), off = makeAgent(hub, "off");
+        for (const view of offFirst ? [off, on] : [on, off])
+            want(hub, view, closeUpUrl(view === on), T0);
+        if (offFirst)
+            aborted(hub, off, T0);
+        deliver(hub, on, E1, "eight", T0 + 1000);
+        assert.deepEqual(pictures(on), ["eight 8192"]);
+        assert.deepEqual(pictures(off), ["eight 4096"]);
+        hub.evaluate(T0 + W + OFFSET);
+        deliver(hub, on, E2, "next", T0 + W + OFFSET);
+        assert.deepEqual(pictures(on), ["eight 8192", "next 8192"]);
+        assert.deepEqual(pictures(off), ["eight 4096", "next 4096"]);
+        assert.deepEqual(requests(hub), offFirst ? ["4K", "8K", "8K " + E1] : ["8K", "8K " + E1]);
+    }
 });
 
 test("a map that is shown whole is decoded once for both sizes: a change of the size shows nothing anew", () => {

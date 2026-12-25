@@ -88,6 +88,8 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 - Failures back off from 1 to 60 minutes while the clouds shown stay, or the bundled clouds when there is no live map.
 - The server's JPEG is used: 8K above zoom 1 (Side View, Close-up, Horizon and the two ISS views), 4K in all other views. The 8K map is
   fetched only while a view needs it.
+- One switch, "Finest live clouds in close views", entry `FineClouds` (Bool, default `true`; only `false` is off): off, every view uses the 4K
+  map, so the wallpaper downloads 11.6 instead of 40.0 MB a day and holds 33.9 MB less graphics memory per screen above zoom 1.
 - One file for all screens of a process: while a view needs the 8K map, only that one is fetched, and the views up to zoom 1 show the
   same picture decoded at half its size. When the 8K map fails, they fetch their own. A paused view does not decide the file.
 - A version of a file that can be neither packed nor shown is downloaded once and not again.
@@ -210,6 +212,7 @@ A fresh install starts with:
 - Place: derived offline from the system's region or time zone, with no network and no location
   service. When neither can be read, the place is Prague Castle, Czechia (50.09° N, 14.40° E).
 - Clouds: live clouds on.
+- Finest live clouds in close views: on.
 - Maximum frame rate: 30 frames per second, with the "maximum quality" switch off.
 - Info line: off.
 - Night sky (stars, Milky Way, Moon and planets): on.

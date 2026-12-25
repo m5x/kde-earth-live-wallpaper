@@ -15,6 +15,9 @@
 // - failures (HTTP error, connection refused as on the lock screen or offline, the time limit, an
 //   undecodable body) back off 1, 2, 4 … minutes with the procedural Sun and no warning; a failure
 //   while an image is shown releases it; recovery is an unconditional GET;
+// - a transfer cut in the middle is such a failure, both as a connection that is closed and as an
+//   answer shorter than its Content-Length; the latter is there because a closed connection reaches
+//   QML as a complete 200 only now and then, and as status 0 otherwise;
 // - an image without a plausible disc: the procedural Sun, no retry within the window, the next
 //   check conditional;
 // - two views: one GET, both shown; a view joining later makes no request;
@@ -354,6 +357,38 @@ Item {
             tryVerify(() => failures(p) === 1, 5000, "an undecodable image is a failure");
             tryVerify(() => r.view.ready, 10000);
             verify(procedural(r));
+        }
+
+        function test_cutTransfer_data() {
+            return [
+                { tag: "connection cut", prefix: "sun-cut", on: { cut: true } },
+                { tag: "short answer", prefix: "sun-short", on: { sdoShort: true } }
+            ];
+        }
+
+        // Half of a new image arrives while one is shown: a failure, and nothing of the answer is kept.
+        function test_cutTransfer(data) {
+            const p = data.prefix;
+            const r = create(p, t0 + 2 * minute);
+            tryVerify(() => shown(r), 10000, "the first image");
+            control(p, Object.assign({ sdoBody: "sun2", sdoEtag: "\"sun2\"" }, data.on));
+            const due = t0 + 30 * minute + offset;
+            setTime(r, due);
+            tryVerify(() => failures(p) === 1, 5000, "the cut transfer is a failure");
+            compare(state(p).retryAt, due + minute);
+            compare(state(p).held, false, "neither image nor validators held");
+            tryVerify(() => procedural(r), 5000, "the procedural Sun");
+
+            control(p, { cut: false, sdoShort: false });
+            setTime(r, due + minute);
+            tryVerify(() => shown(r), 10000, "the retry brings the whole image");
+            verifyDisc(r);
+            compare(failures(p), 0);
+            compare(state(p).validators.etag, "\"sun2\"");
+            compare(state(p).validators.lastModified, lastModified1);
+            // The agent's own requests: Qt can send one of them again by itself when its connection closes.
+            const conditions = SunImage.sharedAgent.requestLog.filter(e => e.url === sunUrl(p)).map(e => e.headers["If-None-Match"] || "");
+            compare(conditions.join(), "," + etag1 + ",");
         }
 
         // An image without a plausible disc: a successful check that shows the procedural Sun.

@@ -3,7 +3,7 @@
 // a check is due, the conditional headers, the limb rule, the caption-safe sample limit, base64, the
 // texture's height and the JPEG completed to it, and the agent's fetch policy with fake views on a
 // simulated clock: one GET per window at the offset (conditional once validators are held), 304
-// handling, a new image, an implausible image, the backoff sequence and recovery, two views sharing one request, different intervals, pause and
+// handling, a new image, an implausible image, the backoff sequence and recovery, a body shorter than its Content-Length, two views sharing one request, different intervals, pause and
 // resume, aborts on leaving, the release and the return, backwards clock jumps, no clock read, and
 // the requests and bytes per day per interval under adversarial server behaviour. Expected values are
 // derived here from the policy constants.
@@ -69,6 +69,7 @@ function answer(agent, view, status, now, opts) {
     const o = opts || {};
     agent.getDone(seq, status, status === 200 ? {
         bytes: o.bytes || BYTES,
+        contentLength: o.contentLength,
         etag: o.etag === undefined ? ETAG : o.etag,
         lastModified: o.lastModified === undefined ? LAST_MODIFIED : o.lastModified
     } : null, now);
@@ -384,7 +385,8 @@ test("failures back off 1, 2, 4 … 60 minutes with the procedural Sun; recovery
         () => answer(agent, a, 404, now),
         () => answer(agent, a, 200, now, { bytes: new Uint8Array(0) }),
         () => answer(agent, a, 304, now),                      // 304 with nothing held
-        () => answer(agent, a, 500, now)
+        () => answer(agent, a, 500, now),
+        () => answer(agent, a, 200, now, { contentLength: String(2 * BYTES.length) }) // cut in the middle
     ];
     const delays = [];
     for (let k = 0; k < kinds.length; k++) {
@@ -399,13 +401,50 @@ test("failures back off 1, 2, 4 … 60 minutes with the procedural Sun; recovery
         now = a.deadline;
         agent.evaluate(now);
     }
-    assert.deepEqual(delays, [1, 2, 4, 8, 16, 32, 60, 60]);
+    assert.deepEqual(delays, [1, 2, 4, 8, 16, 32, 60, 60, 60]);
     assert.deepEqual(a.get.headers, {}, "the retry after a failure is unconditional");
     answer(agent, a, 200, now);
     assert.ok(a.shown);
     assert.equal(agent.state(URL).failures, 0);
     const next = a.deadline;
     assert.equal(next, sun.windowStart(sun.windowIndex(now, 30) + 1, 30) + OFFSET);
+});
+
+test("a body shorter than its Content-Length is a failure that is not decoded; without a length it is shown", () => {
+    const whole = [{ contentLength: String(BYTES.length) }, { contentLength: "" }, {}];
+    for (const holding of [false, true]) {
+        for (const opts of [{ contentLength: String(BYTES.length + 1) }, ...whole]) {
+            const label = JSON.stringify(opts) + (holding ? ", an image held" : ", the first check");
+            const agent = sun.createAgent({ random: () => 0.37 });
+            const a = makeView(agent, "a");
+            let now = T0;
+            join(agent, a, now);
+            if (holding) {
+                answer(agent, a, 200, now);
+                now = T0 + 30 * MIN + OFFSET;
+                agent.evaluate(now);
+            }
+            const before = a.shown;
+            answer(agent, a, 200, now, Object.assign({ etag: "\"new\"", disc: "pending" }, opts));
+            if (whole.includes(opts)) {
+                assert.ok(a.find, "decoded: " + label);
+                agent.loadDone(a.find.seq, true, PLAUSIBLE, now);
+                assert.ok(a.shown && a.shown !== before, "shown: " + label);
+                assert.equal(agent.state(URL).failures, 0, label);
+                assert.equal(agent.state(URL).validators.etag, "\"new\"", label);
+                continue;
+            }
+            assert.equal(a.find, null, "no decode: " + label);
+            assert.equal(a.requestTimer, null, label);
+            assert.equal(a.shown, null, "the procedural Sun: " + label);
+            assert.equal(agent.state(URL).failures, 1, label);
+            assert.equal(agent.state(URL).held, false, label);
+            assert.deepEqual(agent.state(URL).validators, { etag: "", lastModified: "" }, label);
+            assert.equal(a.deadline, now + MIN, label);
+            agent.evaluate(now + MIN);
+            assert.deepEqual(a.get.headers, {}, "an unconditional retry: " + label);
+        }
+    }
 });
 
 test("two views: one GET, both shown; a view joining later gets the held image without a request", () => {

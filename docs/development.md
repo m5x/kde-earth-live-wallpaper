@@ -922,8 +922,12 @@ The Sun's live image and its fetch policy are described in [sun-image.md](sun-im
   `Last-Modified`, `Cache-Control: no-cache, no-store, must-revalidate`) and 304 without a body when
   `If-None-Match` equals the `ETag` or, without it, `If-Modified-Since` equals the `Last-Modified`;
   `POST /_control/<prefix>` sets `sdoBody` (`sun1`, `sun2`, `nodisc` or `garbage`), `sdoEtag`,
-  `sdoLastModified`, `status`, `hang` and `delayMs`, and `GET /_log/<prefix>` lists each request with
-  its `If-None-Match`, `If-Modified-Since`, `User-Agent` and `Accept-Language`. The views show the Sun
+  `sdoLastModified`, `status`, `hang`, `delayMs`, `cut` (half of the picture, then the connection is
+  closed) and `sdoShort` (the whole picture's `Content-Length`, but a chunked body that ends after half
+  of it), and `GET /_log/<prefix>` lists each request with its `If-None-Match`, `If-Modified-Since`,
+  `User-Agent` and `Accept-Language`. `sdoShort` stands in for a cut connection that Qt reports as a
+  complete 200: `cut` gives that only now and then and status 0 otherwise, while `sdoShort` always
+  reaches QML as a 200 with half the body. The views show the Sun
   with `sunLiveImage: true` and `sunImageUrl` on their case's prefix, a fixed
   `sunImageCheckOffsetMs` and a short `sunImageRequestTimeoutMs`; their clocks stand still and the
   cases move them by setting `clockStart`. A refused connection (status 0, the lock screen's and the

@@ -408,6 +408,7 @@ Item {
                 const body = xhr.response;
                 response = {
                     bytes: body ? new Uint8Array(body) : null,
+                    contentLength: xhr.getResponseHeader("Content-Length") || "",
                     etag: xhr.getResponseHeader("ETag") || "",
                     lastModified: xhr.getResponseHeader("Last-Modified") || ""
                 };

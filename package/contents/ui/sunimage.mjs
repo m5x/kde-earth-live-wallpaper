@@ -694,8 +694,10 @@ export function createAgent(options) {
 
         /**
          * A GET finished: HTTP status (0 = network error or refused), and for 200 the response
-         * { bytes (Uint8Array), etag, lastModified }. 304 is a successful check that changes nothing
-         * shown; 200 with a body hands the image to the owner's decode; anything else is a failure.
+         * { bytes (Uint8Array), contentLength (the Content-Length header, "" or absent without one),
+         * etag, lastModified }. 304 is a successful check that changes nothing shown; 200 with a body
+         * hands the image to the owner's decode; anything else, also a body shorter than its
+         * contentLength, is a failure.
          */
         getDone(seq, status, response, now) {
             run(() => {
@@ -704,10 +706,13 @@ export function createAgent(options) {
                     return;
                 const s = stateOf(f.url);
                 const bytes = response && response.bytes ? response.bytes : null;
+                // At times Qt passes on what has arrived over a connection cut in the middle as a complete
+                // answer (cloud-worker.mjs finish()). Without a length the comparison is false.
+                const cut = bytes !== null && bytes.length < Number(response.contentLength);
                 if (status === 304 && held(s)) {
                     finish(seq, "get");
                     success(s, now);
-                } else if (status === 200 && bytes !== null && bytes.length > 0) {
+                } else if (status === 200 && bytes !== null && bytes.length > 0 && !cut) {
                     f.stage = "decode";
                     f.validators = {
                         etag: response.etag ? String(response.etag) : "",

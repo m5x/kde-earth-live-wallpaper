@@ -82,9 +82,13 @@ only when the server sent it.
   Sun; the validators are kept, so the next check is conditional, and nothing is retried before the
   next window.
 - **Failure:** any other status, a refused or failed connection (status 0), the time limit, an empty
-  body or a picture that does not decode. The failure count rises by one and rule 1 schedules the
-  retry: 1, 2, 4, 8, 16, 32, 60, 60 … minutes. The picture and its validators are released, so the
-  procedural Sun is shown and the next successful GET is unconditional.
+  body, a body shorter than its `Content-Length` or a picture that does not decode. The failure count
+  rises by one and rule 1 schedules the retry: 1, 2, 4, 8, 16, 32, 60, 60 … minutes. The picture and its
+  validators are released, so the procedural Sun is shown and the next successful GET is unconditional.
+
+  A connection cut in the middle ends with status 0 as a rule, but at times Qt passes on what has arrived
+  as a complete 200. The two lengths are therefore compared before the picture is decoded; an answer
+  without `Content-Length` is not checked.
 
 Nothing is logged for a failure, a time-out or a picture without a disc.
 
@@ -214,7 +218,8 @@ an undecodable or a disc-less picture, and fail k times per window before succee
 times and latencies, with and without a return to the Sun every 13 minutes, and checks every count
 against that bound. Without returns the largest simulated totals were 240, 144 and 56 GETs; the most
 bytes, 9.96 MB (30 minutes) and 5.89 MB (1 hour and 3 hours), come from a server whose every 200 is
-undecodable.
+undecodable. Qt's own repetitions are not counted: over HTTP/1.1 its network code can send a request
+again when the server closes the connection early.
 
 ## Costs
 

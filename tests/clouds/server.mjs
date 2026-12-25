@@ -31,10 +31,12 @@
 //            hang (true: never answer), delayMs (answer after this delay),
 //            body ("map1" | "map2" | "whole" | "large" | "truncated" | "garbage": the GET body, from the fixture
 //            directory, tests/clouds/cloud-fixtures.mjs), ignoreCondition (true: 200 with the map whatever
-//            If-None-Match says), cut (true: the connection is closed after half the map), slowMs (the
-//            map is sent in ten parts over this time), failSize (a resolution, e.g. "8192x4096", whose map is
+//            If-None-Match says), cut (true: the connection is closed after half the map or half the Sun's
+//            image), slowMs (the map is sent in ten parts over this time), failSize (a resolution, e.g. "8192x4096", whose map is
 //            answered 503; "" for none); for the Sun's image sdoBody ("sun1" | "sun2" | "nodisc" | "garbage"),
-//            sdoEtag and sdoLastModified ("" sends none); for the aurora forecast noaaFile
+//            sdoEtag and sdoLastModified ("" sends none), sdoShort (true: the image's whole
+//            Content-Length with a chunked body that ends after half the image, which Qt passes on as a
+//            complete 200, as it does only now and then with a connection that is cut); for the aurora forecast noaaFile
 //            ("ovation1" | "ovation2" | "garbage", the latter a truncated file), noaaEtag and
 //            noaaLastModified ("" sends none); for the ISS's elements issText (the body; by default
 //            a CSV answer of CelesTrak), issRedirect ("" for none, or the Location of a 301) and
@@ -133,6 +135,7 @@ const ISS_CSV = "OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATIO
 const DEFAULT_BEHAVIOUR = { etag: "\"map1\"", status: 200, hang: false, delayMs: 0, body: "map1",
     ignoreCondition: false, cut: false, slowMs: 0, failSize: "",
     sdoBody: "sun1", sdoEtag: "\"319ed-6629680d69b83\"", sdoLastModified: "Mon, 14 Dec 2026 11:40:06 GMT",
+    sdoShort: false,
     noaaFile: "ovation1", noaaEtag: "W/\"e089e-6632efcbfd897\"", noaaLastModified: "Tue, 22 Dec 2026 01:35:20 GMT",
     issText: ISS_CSV, issRedirect: "", hold: false, holdMap: false };
 const behaviours = new Map();
@@ -239,8 +242,21 @@ function answerSun(req, res, b) {
         answerMissing(req, res);
         return;
     }
-    res.writeHead(200, Object.assign({ "content-type": "image/jpeg", "content-length": String(body.length) }, validators, cacheControl));
-    res.end(req.method === "HEAD" ? undefined : body);
+    const headers = Object.assign({ "content-type": "image/jpeg", "content-length": String(body.length) }, validators, cacheControl);
+    const half = body.subarray(0, body.length >> 1);
+    if (req.method === "HEAD") {
+        res.writeHead(200, headers);
+        res.end();
+    } else if (b.cut) {
+        res.writeHead(200, headers);
+        res.write(half, () => res.destroy());
+    } else if (b.sdoShort) {
+        res.writeHead(200, Object.assign(headers, { "transfer-encoding": "chunked" }));
+        res.end(half);
+    } else {
+        res.writeHead(200, headers);
+        res.end(body);
+    }
 }
 
 // Answers the aurora forecast and records in entry.encoding what was served.

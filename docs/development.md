@@ -1193,10 +1193,10 @@ starts a browser. The passes:
    Globe, and Tab from Far Out reaches both; the place search finds
    Prague (Down, Return), `praha` chooses Prague (Return), `münchen` finds Munich, `lodz` and `łódź` find Łódź, a nonsense query says so, Escape clears; quick
    places and manual coordinates (`91`, `abc`, empty and `50,5` rejected); the EUMETSAT notice, the
-   Earth Now credit, the sky data credit, the SDO credit, the aurora forecast credit ("Aurora forecast:
+   Earth Now credit, the imagery and water credit (its whole text), the sky data credit, the SDO credit, the aurora forecast credit ("Aurora forecast:
    NOAA SWPC"), the credit of the ISS's orbit and model, the "not affiliated" paragraph of `CREDITS.md` and `clouds.matteason.co.uk` are
-   visible in every cloud mode; nothing extends beyond the page at 30 grid units (the desktop dialog's
-   minimum) and at 640 px; for each of the ten bodies at both widths the sections show what applies
+   visible in every cloud mode; in both protocols nothing extends beyond the page at 30 grid units (the desktop
+   dialog's minimum) and at 640 px, and each text of the About section wraps within its width and is shown whole; for each of the ten bodies at both widths the sections show what applies
    (no Earth-only item or form label left for another body, the body's places in upstream's order,
    "As seen from the Earth", the disabled clouds with their note, the band switch only for Jupiter
    and Saturn, "Whole Globe" and "Globe position:", for the Sun only the Place note and "Stay above
@@ -1378,7 +1378,7 @@ first in `XDG_DATA_DIRS` and `LOCALE_ARCHIVE` set to `EARTHLIVE_TEST_LOCALE_ARCH
 `de_DE.UTF-8` locale). It checks that every visible text of the page except bare numbers contains
 `⟦`, that the info line's separator, Sun and live-clouds parts are translated, that coordinates and
 the date use the German formats (`50,09° N`, `20.03.26 14:05`) and that the latitude field accepts
-`50,5`. With the Earth it checks the info line's help, the auroras switch, its form label `⟦Auroras:⟧`, its
+`50,5`. With every body it checks the exact text of the About section's imagery and water credit. With the Earth it checks the info line's help, the auroras switch, its form label `⟦Auroras:⟧`, its
 help, the detail tiles' switch, its form label `⟦Map detail:⟧`, its help without a pack and its button,
 and the About section's aurora credit, and in ISS Chase and Above the ISS too: there the exact texts of both radios and their
 help, the notes of Fine-tuning, Place and Motion, the station's two switches with their form label

@@ -52,7 +52,7 @@ Kirigami.FormLayout {
         Layout.maximumWidth: section.textWidth
         wrapMode: Text.WordWrap
         text: tr.i18nc("@info",
-            "Earth imagery: NASA Earth Observatory (Blue Marble: Next Generation, Reto Stöckli) and NASA Earth Observatory / Suomi NPP VIIRS (Black Marble 2016). Relief, ocean and built-in cloud maps: three.js example textures (MIT).")
+            "Earth imagery: NASA Earth Observatory (Blue Marble: Next Generation, Reto Stöckli) and NASA Earth Observatory / Suomi NPP VIIRS (Black Marble 2016). Water: MODIS/Terra Land Water Mask (MOD44W), 2004, NASA LP DAAC, through NASA's Global Imagery Browse Services (GIBS), modified. Relief and built-in cloud maps: three.js example textures (MIT).")
     }
 
     QQC2.Label {

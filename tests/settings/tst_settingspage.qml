@@ -37,9 +37,10 @@
 // - the finest live clouds: the switch below the cloud modes with its help, its writes in both protocols, usable only with
 //   live clouds on the Earth and its stored choice kept otherwise, Defaults, the keyboard, and the wallpaper's view
 //   honouring it;
-// - shipped copy: the EUMETSAT notice, the Earth Now credit, the sky data credit, the SDO credit,
+// - shipped copy: the EUMETSAT notice, the Earth Now credit, the imagery and water credit (its whole text), the sky data credit, the SDO credit,
 //   the aurora forecast credit, the credit of the ISS's orbit and model, the "not affiliated" statement of CREDITS.md and the live-cloud server, in every cloud mode;
-// - no horizontal overflow at the desktop dialog's minimum width;
+// - no horizontal overflow in both protocols at the desktop dialog's minimum width and at 640 px, the About section's
+//   texts wrapped within their width and shown whole;
 // - screenshots of each section in build/screenshots/.
 import QtQuick
 import QtQuick.Window
@@ -1877,6 +1878,11 @@ Item {
             const statement = notAffiliatedStatement();
             verify(all.indexOf(statement) >= 0, "the \"not affiliated\" statement of CREDITS.md is shown: " + statement);
             verify(all.indexOf("clouds.matteason.co.uk") >= 0, "the live-cloud server is named");
+            const imagery = find(host, "imageryCredit");
+            compare(imagery.text, "Earth imagery: NASA Earth Observatory (Blue Marble: Next Generation, Reto Stöckli) and NASA Earth Observatory / "
+                + "Suomi NPP VIIRS (Black Marble 2016). Water: MODIS/Terra Land Water Mask (MOD44W), 2004, NASA LP DAAC, through NASA's Global "
+                + "Imagery Browse Services (GIBS), modified. Relief and built-in cloud maps: three.js example textures (MIT).");
+            verify(imagery.visible && imagery.height > 0, "the imagery and water credit is visible in mode " + data.mode);
             const notice = find(host, "eumetsatNotice");
             compare(notice.text, "Contains modified EUMETSAT data");
             verify(notice.visible && notice.height > 0, "the notice is visible in mode " + data.mode);
@@ -1903,16 +1909,33 @@ Item {
         // --- Layout ---------------------------------------------------------------------------
 
         function test_noHorizontalOverflow_data() {
-            return [{ tag: "30 grid units", units: 30 }, { tag: "640 px", px: 640 }];
+            return [{ tag: "desktop 30 grid units", protocol: "desktop", units: 30 }, { tag: "desktop 640 px", protocol: "desktop", px: 640 },
+                { tag: "kcm 30 grid units", protocol: "kcm", units: 30 }, { tag: "kcm 640 px", protocol: "kcm", px: 640 }];
         }
 
         function test_noHorizontalOverflow(data) {
             const width = data.units ? data.units * Kirigami.Units.gridUnit : data.px;
-            const host = createHost("desktop", { View: "sideView", Motion: "orbit" }, width);
+            const host = createHost(data.protocol, { View: "sideView", Motion: "orbit" }, width);
             const page = host.page;
             compare(page.width, width);
-            console.log("settings: page " + width + " px wide, " + page.height.toFixed(0) + " px high");
+            console.log("settings: " + data.protocol + " page " + width + " px wide, " + page.height.toFixed(0) + " px high");
             compare(overflow(page), "", "nothing extends beyond the page at " + width + " px");
+            // The About section's texts wrap within the section and are shown whole.
+            const about = find(host, "aboutSection");
+            for (const name of ["earthNowCredit", "imageryCredit", "skyCredit", "citiesCredit", "moonCredit", "sdoCredit", "auroraCredit",
+                    "issCredit", "notAffiliated", "licence"]) {
+                const label = find(host, name);
+                const right = label.mapToItem(about, label.width, 0).x;
+                verify(right <= about.width + 0.5, name + " ends at " + right + " in a section " + about.width + " px wide");
+                verify(label.width <= about.textWidth + 0.5, name + " is " + label.width + " px wide, at most " + about.textWidth);
+                verify(label.contentWidth <= label.width + 0.5, name + "'s text is " + label.contentWidth + " px wide in " + label.width);
+                verify(!label.truncated, name + " is not truncated");
+                verify(label.height >= label.contentHeight - 0.5, name + "'s text is " + label.contentHeight + " px high in " + label.height);
+            }
+            const imagery = find(host, "imageryCredit");
+            verify(imagery.lineCount > 1, "the imagery and water credit wraps");
+            console.log("settings: the imagery and water credit has " + imagery.lineCount + " lines in " + imagery.width.toFixed(0) + "x"
+                + imagery.height.toFixed(0) + " px");
         }
 
         // --- Screenshots ----------------------------------------------------------------------

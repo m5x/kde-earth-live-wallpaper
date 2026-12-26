@@ -140,6 +140,10 @@ Item {
                     verify(visibleTexts(host.page).some(t => t.text === "⟦" + label + "⟧"), "the form label " + label + " is translated");
             }
             compare(findChild(host.page, "sdoCredit").text, "⟦Sun: Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams.⟧");
+            compare(findChild(host.page, "imageryCredit").text,
+                "⟦Earth imagery: NASA Earth Observatory (Blue Marble: Next Generation, Reto Stöckli) and NASA Earth Observatory / "
+                + "Suomi NPP VIIRS (Black Marble 2016). Water: MODIS/Terra Land Water Mask (MOD44W), 2004, NASA LP DAAC, through NASA's Global "
+                + "Imagery Browse Services (GIBS), modified. Relief and built-in cloud maps: three.js example textures (MIT).⟧");
             compare(findChild(host.page, "auroraCredit").text,
                 "⟦Aurora forecast: NOAA SWPC (NOAA Space Weather Prediction Center), public domain.⟧");
             if (data.tag === "jupiter") {

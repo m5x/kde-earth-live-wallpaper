@@ -1963,7 +1963,7 @@ loads `moon-sky.jpg` once it has been in view with the night sky on and while th
 view](#the-earth--moon-views-moon) is shown, and the
 [constellations](#constellations-and-deep-sky-objects) load `sky-lines.png` while they and the night
 sky are on. The day map, the night
-map and the normal-specular map are always loaded; `clouds.jpg`, the bundled cloud map, is loaded in
+map and the normal-specular map are always loaded; `relief-water.ktx` and `relief-water-coarse.ktx` are never loaded; `clouds.jpg`, the bundled cloud map, is loaded in
 the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](clouds.md)).
 
 | File | Bytes | Pixels | Channels | Source |
@@ -1971,6 +1971,8 @@ the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](c
 | `day.ktx` | 25165892 | 8192×6144: the packed pyramid of an 8192×4096 map | RGB, BC1 (sRGB) | NASA's *Blue Marble: Next Generation*, October 2004, 21600×10800, resized in linear light (Lanczos) |
 | `night-linear.ktx` | 25165892 | 8192×6144: the packed pyramid of an 8192×4096 map | RGB, BC1 (linear light) | NASA's *Black Marble 2016*, 13500×6750, converted to linear light and resized in it (Lanczos) |
 | `normal-specular.png` | 1717922 | 2048×1024 | R = normal x, G = normal y, B = ocean mask | Earth Now's `normal.jpg` (red, green) and `specular.jpg` (red), the ocean mask corrected from `day.ktx`, lossless PNG |
+| `relief-water.ktx` | 12582980 | 4096×3072: the packed pyramid of a 4096×2048 map | R = normal x, G = normal y, B = their mean (no data), alpha = water, BC3 (linear) | relief: Earth Now's `normal.jpg` (red, green), read bilinearly; water: the exact water map `tools/water/water-2004.png`, 21600×10800, fitted ([development.md](development.md#the-exact-water-map)) |
+| `relief-water-coarse.ktx` | 1769540 | 1536×1152: the packed pyramid of a 1536×768 map | as `relief-water.ktx` | as `relief-water.ktx`, the relief averaged by area |
 | `clouds.jpg` | 671893 | 2048×1024 | grey = cloud coverage | the alpha channel of Earth Now's `clouds.png`, greyscale JPEG quality 90 |
 | `moon-sky.jpg` | 160629 | 2048×256 | RGB (sRGB) | Solar System Scope's `8k_moon.jpg` (CC BY 4.0, not Earth Now's), 8192×4096, resized to 1024×512 in linear light (Lanczos), the northern and the southern half side by side, JPEG quality 86 |
 
@@ -1991,6 +1993,16 @@ Milky Way map, which takes a block's bounding box, reaches 36.7 and 42.3 dB at l
 |---|---|---|---|---|---|---|---|---|---|---|
 | `day.ktx` | 38.5 | 38.5 | 37.9 | 36.8 | 35.0 | 32.9 | 30.9 | 28.6 | 27.3 | 24.1 |
 | `night-linear.ktx` | 43.8 | 44.2 | 44.6 | 45.1 | 45.7 | 46.0 | 46.4 | 46.3 | 45.9 | 44.4 |
+
+**The relief-and-water pictures** `relief-water.ktx` and `relief-water-coarse.ktx` are files of the package that the wallpaper
+does not read: the relief and the Sun's reflection on water come from `normal-specular.png`. Both are packed pyramids like the
+day map's, in KTX 1.1 files of one BC3 image (`GL_COMPRESSED_RGBA_S3TC_DXT5_EXT`, 0x83F3): alpha has blocks of its own, with
+eight values for 4×4 texels. The last level of the fine picture is level 8, 16 texels wide, that of the coarse one level 6, 24
+texels wide. In the relief every level is the 2×2 average of the one above. The water is not a share but a value for the step
+`smoothstep(0.25, 0.75, alpha)`: in level 0 the values whose step, after the bilinear reading, comes closest to the exact map, so
+that a shore is sharper than a texel, and in every smaller level the value whose step is the share of water below the texel, 0
+where there is none. Both pictures come from `tools/build-textures.sh`, like `normal-specular.png` and `clouds.jpg`
+([development.md](development.md#textures)).
 
 **The ocean mask.** The mask of Earth Now's `specular.jpg` calls the Antarctic ice shelves, some other ice, dry lake beds
 and many islands sea. `tools/ocean-mask.mjs` corrects it from the shipped day map, so that the glint ends where the picture

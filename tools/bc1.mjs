@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: MIT
 // BC1 (DXT1) encoding of colour maps and the packed mip pyramid of the Earth's day and night maps
-// (tools/build-earth-maps.sh). Pure Node.js without dependencies and deterministic: the same pixels
+// (tools/build-earth-maps.sh), and the BC3 (DXT5) file that joins such colour blocks with alpha blocks
+// (tools/water-map.mjs). Pure Node.js without dependencies and deterministic: the same pixels
 // give the same bytes. The files are written with the KTX 1.1 writer of tools/sky/milkyway.mjs.
 //
 // Qt Quick uploads only level 0 of a compressed texture, so the maps carry their smaller levels
 // inside level 0: a packed pyramid (pyramidLayout), from which shaders/earth.frag picks the levels
 // itself. See docs/renderer.md "Filtering" and "Textures".
 
+import { ktx1 } from "./sky/milkyway.mjs";
+
 export { GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_RGB } from "./sky/milkyway.mjs";
 /** The KTX internal format of BC1 blocks that hold sRGB-encoded colour, which the GPU decodes. */
 export const GL_COMPRESSED_SRGB_S3TC_DXT1_EXT = 0x8c4c;
+/** The KTX internal format and base format of BC3 blocks: linear colour with an alpha channel. */
+export const GL_COMPRESSED_RGBA_S3TC_DXT5_EXT = 0x83f3, GL_RGBA = 0x1908;
 
 // --- BC1 blocks ---------------------------------------------------------------------------------
 
@@ -264,4 +269,23 @@ export function packPyramid(px, w, last, srgb) {
             level.copy(out, ((r.y + y) * layout.w + r.x) * 3, y * r.w * 3, (y + 1) * r.w * 3);
     });
     return { px: out, w: layout.w, h: layout.h, rects: layout.rects };
+}
+
+// --- BC3 files ----------------------------------------------------------------------------------
+
+/**
+ * The KTX 1.1 file of a BC3 picture of w × h texels: every block of 16 bytes is the alpha block of 8
+ * bytes, then the colour block, which has the form of BC1 and is always read in four-colour mode. colour
+ * holds the blocks of encodeBc1, alpha those of encodeAlpha (tools/water-map.mjs), both in the same order.
+ */
+export function bc3Ktx(w, h, colour, alpha) {
+    const bytes = w * h / 2;
+    if (colour.length !== bytes || alpha.length !== bytes)
+        throw new Error(`${colour.length} bytes of colour and ${alpha.length} of alpha blocks, expected ${bytes} each for ${w}×${h}`);
+    const blocks = Buffer.alloc(2 * bytes);
+    for (let o = 0; o < bytes; o += 8) {
+        alpha.copy(blocks, 2 * o, o, o + 8);
+        colour.copy(blocks, 2 * o + 8, o, o + 8);
+    }
+    return ktx1(w, h, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, GL_RGBA, blocks);
 }

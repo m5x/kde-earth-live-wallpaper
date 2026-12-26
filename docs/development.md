@@ -29,6 +29,10 @@ UI tests, see [Settings page](#settings-page)) and `EARTHLIVE_TEST_LOCALE_ARCHIV
 archive with `de_DE.UTF-8`, for the translation test). The dev shell and the gate check share one
 tool list and one environment in `flake.nix`.
 
+The flake has a second shell, `.#water-map`, with Python (numpy, SciPy, Pillow, GDAL, numba) and `curl`. Only
+`tools/build-water-map.sh`, which rebuilds the exact water map by hand, needs it ([Textures](#textures)); the dev shell, the
+gate and CI have no Python.
+
 Kirigami comes from the unwrapped package (`kdePackages.kirigami.unwrapped`): the wrapper has no QML
 directory of its own. It is listed before libplasma, because libplasma also installs a directory
 `org/kde/kirigami` (a Kirigami style) and Kirigami takes the first `QML_IMPORT_PATH` entry containing
@@ -67,7 +71,8 @@ Every change must pass the gate. Its steps:
   six data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
   `contents/data/sky-labels.mjs`, `contents/data/sky-tables.mjs`, `contents/data/moon-series.mjs`,
   `contents/data/iss-model.mjs`), the mesh of the station's model (`contents/textures/iss-model.png`), the
-  day map, the night map, the normal-specular map, the bundled cloud map, the night-sky textures
+  day map, the night map, the normal-specular map, the two relief-and-water pictures (`contents/textures/relief-water.ktx`,
+  `contents/textures/relief-water-coarse.ktx`), the bundled cloud map, the night-sky textures
   (`contents/textures/star-table.png`, `contents/textures/sky-lines.png`, `contents/textures/milkyway.ktx`), the Moon map
   (`contents/textures/moon-sky.jpg`), the maps of the other bodies (`contents/textures/planets/`:
   `moon.jpg`, `mercury.jpg`, `venus.jpg`, `mars.jpg`, `jupiter.jpg`, `saturn.jpg`, `uranus.jpg`,
@@ -1460,7 +1465,8 @@ kept in plain git, where every new version adds about 14 MB for good: commit a r
 `tools/bc1.mjs` is the encoder for colour maps: `encodeBc1(px, w, h)` takes RGB bytes and gives BC1 blocks, for each
 4×4 block the endpoints along the principal axis of its colours and three least-squares refinements, in four-colour
 mode only; `pyramidLayout(w, last)` gives the rectangles of a packed pyramid and `packPyramid(px, w, last, srgb)` builds
-one, with levels averaged in linear light (`srgb`: the bytes are sRGB). `tests/node/bc1.test.mjs` tests them, and
+one, with levels averaged in linear light (`srgb`: the bytes are sRGB). `bc3Ktx` writes the file of a picture with an alpha
+channel. `tests/node/bc1.test.mjs` tests them, and
 `tests/node/earthmaps.test.mjs` checks the shipped files: header, size, known places by day and by night, and every
 level against the one above.
 
@@ -1472,16 +1478,17 @@ before compression, for the shipped pyramid and for a map stored in sRGB; the ta
 nix develop --command node tools/night-lights-model.mjs [linear.png] [pyramid.ktx]
 ```
 
-The relief and ocean map `normal-specular.png` and the bundled cloud map `clouds.jpg` are produced from Earth Now's
-texture files at a pinned commit by:
+The relief and ocean map `normal-specular.png`, the two relief-and-water pictures `relief-water.ktx` and
+`relief-water-coarse.ktx` and the bundled cloud map `clouds.jpg` are produced from Earth Now's texture files at a pinned
+commit, the two pictures also from the [exact water map](#the-exact-water-map), by:
 
 ```sh
 nix develop --command tools/build-textures.sh
 ```
 
 This script needs network access too (git comes from the host). It downloads into the git-ignored
-`.scratch/textures/`, verifies the sources' SHA-256 values and writes the outputs; running it again
-must give byte-identical files. Commit the outputs, never the downloads. A new file in the texture
+`.scratch/textures/`, verifies the sources' SHA-256 values and writes the outputs; it sends no request to NASA. Running it
+again must give byte-identical files. Commit the outputs, never the downloads. A new file in the texture
 directory needs its row in `CREDITS.md`, or gate step (b) fails.
 
 Between combining the channels and writing `normal-specular.png` the script runs `tools/ocean-mask.mjs`, which corrects
@@ -1491,6 +1498,34 @@ places). So the order matters: after `tools/build-earth-maps.sh` has rebuilt `da
 again. `tests/node/oceanmask.test.mjs` checks the shipped mask at ice shelves, other ice, dry lake beds and islands and in
 the water beside them, in seas and lakes, and the correction on small synthetic maps, and fails when `normal-specular.png`
 is not corrected from the shipped `day.ktx`.
+
+The relief-and-water pictures come from `tools/water-map.mjs`, which the script runs with the red and green of `normal.jpg`
+and the committed `tools/water/water-2004.png`:
+
+- `readExactWater` decodes the exact map with ImageMagick;
+- `fitWater` finds the texels of a smaller map: read bilinearly and put through the smooth step from 0.25 to 0.75, they come
+  closest to the exact map. It starts from the average of the area and takes 24 steps of a gradient descent;
+- `waterPyramid` packs them with their smaller levels, which hold the value whose step is the share of water below;
+- `reliefPyramid` enlarges or reduces the relief and packs its levels;
+- `encodeAlpha` writes the alpha blocks, and `bc3Ktx` of `tools/bc1.mjs` joins them with the colour blocks of `encodeBc1` in one
+  BC3 file.
+
+Each picture takes 40 to 60 s on the development host, a run of the script about 100 s, and Node.js holds up to 0.8 GB of
+memory. Running it again gives the same bytes:
+
+| Output | Bytes | SHA-256 |
+|---|---|---|
+| `relief-water.ktx` | 12582980 | `2e7a984aa796201a158711deb1b3e907d97594250843171e06fbc43b30f047cc` |
+| `relief-water-coarse.ktx` | 1769540 | `527dbf5e8233a4f365a72d335a89cd4ee16ce919e45a77e500cc9eed96dbf1b1` |
+
+Another version of ImageMagick may decode the JPEG of the relief differently by a rounding step, which changes the bytes. The
+two files are kept in plain git, where every new version adds about 4 MB for good: commit them once, in their final form.
+`tests/node/watermap.test.mjs` checks the shipped pictures as a shader reads them, at open waters, on dry lake beds and ice, and
+their relief at three mountains, and the tools on small invented maps.
+
+**The order of the runs.** After `tools/build-earth-maps.sh` has rebuilt `day.ktx`, run `tools/build-textures.sh`, for the
+ocean mask. After [the detail pack](#the-detail-pack)'s day tiles have changed, write their SHA-256 values into
+`tools/water/sources.sha256`, then run `tools/build-water-map.sh`, then `tools/build-textures.sh`.
 
 The maps of the Moon and the planets come from Solar System Scope's textures (CC BY 4.0) by:
 
@@ -1519,6 +1554,73 @@ and prints each output's bytes, size and SHA-256; two runs print the same values
 included. To regenerate after changing a pin or a derivation, run it and commit the changed outputs
 with their `CREDITS.md` rows; the downloads stay in `.scratch/`. Each output needs its `CREDITS.md` row with the creator, the licence and the modification, and
 a CC BY 4.0 source its credit line in the README and on the settings page's About section.
+
+### The exact water map
+
+`tools/water/water-2004.png` holds the water of the whole Earth in 21600×10800 grey values, each the share of 1/60° that is
+water. It is in the repository, not in the package; `tools/build-textures.sh` makes the shipped pictures from it. It is made
+by:
+
+```sh
+nix develop .#water-map --command tools/build-water-map.sh
+```
+
+The script is run by hand with network access, never by the gate. It checks that it runs in that shell, whose Python and
+libraries come from the flake's pinned nixpkgs. `tools/water/sources.sha256` pins its sources, which it verifies on every run
+before it computes anything:
+
+| Source | Address | What it gives |
+|---|---|---|
+| NASA's land-water mask MOD44W of 2004, 32 pieces of 45°×45° | NASA GIBS, `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi`, layer `MODIS_Terra_L3_Land_Water_Mask`, time `2004-01-01`; the whole request is in `tools/water/fetch-gibs.sh` | water or not, at 1/240° |
+| Natural Earth 10m v5.1.2, `ne_10m_rivers_lake_centerlines.geojson` | `https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/` | the lines of the rivers |
+| The 18 day tiles of the flake output `detail-pack` | built by the script with `nix build .#detail-pack` | the picture of October 2004 that the user sees |
+
+`tools/water/fetch-gibs.sh` requests the pieces one after another and only those that are not in the cache
+`.scratch/water-map/sources/` with their pinned bytes. GIBS sometimes answers with an XML error in place of the picture; such an
+answer, and a picture with other bytes, is requested again, four times at most with a pause between them. A piece that does not
+come is named with the SHA-256 received, and the script stops; running it again goes on with the missing pieces. When NASA has
+changed a piece for good, the committed map stays what the shipped pictures are made from.
+
+Three Python scripts in `tools/water/` then make the map; what they share is in `lib.py`:
+
+1. `mod.py` joins the 32 pieces into one map of 86400×43200 texels.
+2. `rivers_keep.py` chooses the waters that count: connected waters of at least 50 km², and pieces of at least 3 km² that come
+   within 4 km of a river line, because a braided river falls apart into small pieces at 250 m. It gives their share of every
+   1/60°.
+3. `target.py` corrects them by the picture. Ground that is bright in the picture is not water. What is blue in the picture is
+   water where the mask has water close by. South of 60° S, where the mask counts the ice shelves as water, the picture alone
+   decides: blue is water north of 79° S, in patches of at least 10 km². In ten listed places the colour of the picture removes
+   the dry ground that is left, with the tests "any" and "dry" of [the ocean mask](renderer.md#textures):
+
+| Place | Latitude | Longitude | Land |
+|---|---|---|---|
+| Aral Sea | 43.3° N to 46.9° N | 58° E to 62° E | dry |
+| Lake Chad, northern pool | 13.55° N to 14.4° N | 13° E to 14.2° E | any |
+| Lake Chad, between the pools | 13.2° N to 13.5° N | 13° E to 13.88° E | any |
+| Rann of Kutch | 23.85° N to 24.8° N | 68.2° E to 71.5° E | dry |
+| Little Rann of Kutch | 23.15° N to 23.72° N | 70° E to 71.7° E | dry |
+| Salt lakes of Australia | 33.5° S to 20° S | 115.5° E to 141° E | dry |
+| Lake MacLeod | 24.9° S to 23.5° S | 113.4° E to 114.2° E | dry |
+| Southern Thule | 59.65° S to 59.35° S | 27.5° W to 26.9° W | any |
+| Visokoi Island | 56.8° S to 56.6° S | 27.4° W to 27° W | any |
+| Zavodovski Island | 56.4° S to 56.2° S | 27.7° W to 27.4° W | any |
+
+The salt ponds beside the Yellow River's delta, Lake Chad's open southern pool, Bahía Anegada's bay and the wetlands of
+Bangladesh are water.
+
+The script says whether the new map equals the committed one, or how many texels differ, and then replaces it. Running it
+again gives the same bytes: 2346851 bytes, SHA-256 `af6113d77f2cb36a295363b4c9092304fda14be7cd832281dc338cb068c84f23`.
+
+On the development host the download of the 32 pieces takes about 23 minutes, with some pieces requested twice or three times,
+and the rest of a run takes about 3 minutes. The largest amount of memory is held while the waters are labelled:
+
+| Step | Time | Memory |
+|---|---|---|
+| `mod.py` | 70 to 90 s | 6.1 GB |
+| `rivers_keep.py` | 56 s | 18.9 GB |
+| `target.py` | 22 to 34 s | 4.4 GB |
+
+So run it alone, and not beside a gate. The committed map is 2.3 MB, and every new version adds as much to git for good.
 
 ### Texture census
 
@@ -2952,6 +3054,8 @@ when the tag is annotated, otherwise the tag's own line.
   resized maps before compression.
 - `.scratch/detail-pack/`: the detail pack `tools/build-detail-pack.sh` builds.
 - `.scratch/textures/`: the texture sources `tools/build-textures.sh` downloads.
+- `.scratch/water-map/`: the sources `tools/build-water-map.sh` downloads (`sources/`), its link to the detail pack
+  (`detail-pack`) and its intermediate files (`intermediate/`), 4 GB together.
 - `.scratch/geonames/`: the GeoNames dump `tools/build-places.mjs` downloads.
 - `.scratch/sky/`: the night-sky sources `tools/build-sky.sh` and `tools/sky-reference.sh` download,
   the partial clones they read them from and their staging directories.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Readers for the shipped night-sky files, written for the tests independently of the
 // encoders in tools/sky/: a PNG reader (chunk list, CRC check, inflate, all five row
-// filters), the 24-bit texel decoders, a BC1 (DXT1) block decoder, a KTX 1.1 header reader,
+// filters), the 24-bit texel decoders, decoders for BC1 (DXT1) and BC3 (DXT5) blocks, a KTX 1.1 header reader,
 // upstream's stars.bin reader and the inverse of the proper-motion propagation; and the decoder of the
 // space station's mesh (contents/textures/iss-model.png), independent of tools/build-iss-model.mjs.
 import zlib from "node:zlib";
@@ -136,6 +136,39 @@ export function decodeBc1(data, w, h) {
 export function bc1Texel(data, w, x, y) {
     const o = ((y >> 2) * (w >> 2) + (x >> 2)) * 8;
     return decodeBc1(data.subarray(o, o + 8), 4, 4).subarray(((y & 3) * 4 + (x & 3)) * 3, ((y & 3) * 4 + (x & 3)) * 3 + 3);
+}
+
+/**
+ * Decodes BC4 blocks, the alpha blocks of BC3 (8 bytes per 4×4 block, rows of blocks from the top), into w·h
+ * float values in 0..255. stride is the distance of two blocks in bytes: 16 inside BC3, 8 alone.
+ */
+export function decodeAlpha(data, w, h, stride) {
+    const out = new Float32Array(w * h);
+    for (let block = 0; block < w * h / 16; block++) {
+        const bytes = data.subarray(block * stride, block * stride + 8), [a0, a1] = bytes;
+        const values = a0 > a1
+            ? [a0, a1, (6 * a0 + a1) / 7, (5 * a0 + 2 * a1) / 7, (4 * a0 + 3 * a1) / 7, (3 * a0 + 4 * a1) / 7, (2 * a0 + 5 * a1) / 7, (a0 + 6 * a1) / 7]
+            : [a0, a1, (4 * a0 + a1) / 5, (3 * a0 + 2 * a1) / 5, (2 * a0 + 3 * a1) / 5, (a0 + 4 * a1) / 5, 0, 255];
+        const left = block % (w / 4) * 4, top = Math.floor(block / (w / 4)) * 4;
+        for (let texel = 0; texel < 16; texel++) {
+            let index = 0;
+            for (let b = 0; b < 3; b++) {
+                const bit = 16 + 3 * texel + b;
+                index |= ((bytes[bit >> 3] >> (bit & 7)) & 1) << b;
+            }
+            out[(top + (texel >> 2)) * w + left + (texel & 3)] = values[index];
+        }
+    }
+    return out;
+}
+
+/** The RGB and alpha values (0..255) of the texel at x, y of BC3 blocks for a w-wide image: [r, g, b, a]. */
+export function bc3Texel(data, w, x, y) {
+    const o = ((y >> 2) * (w >> 2) + (x >> 2)) * 16, k = (y & 3) * 4 + (x & 3);
+    const p0 = rgb565(data[o + 8] | (data[o + 9] << 8)), p1 = rgb565(data[o + 10] | (data[o + 11] << 8));
+    // BC3 has the four-colour mode only, whichever end is larger.
+    const share = [1, 0, 2 / 3, 1 / 3][(data[o + 12 + (k >> 2)] >> (2 * (k & 3))) & 3];
+    return [...p0.map((v, c) => v * share + p1[c] * (1 - share)), decodeAlpha(data.subarray(o, o + 8), 4, 4, 8)[k]];
 }
 
 const DEG = Math.PI / 180;

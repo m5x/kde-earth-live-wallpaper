@@ -77,7 +77,8 @@ step_d() {
         contents/ui/skylayout.mjs contents/ui/shadow.mjs contents/ui/earthmoon.mjs contents/ui/sgp4.mjs contents/ui/iss.mjs contents/ui/isspasses.mjs contents/ui/issorbit.mjs contents/ui/IssOrbit.qml contents/ui/IssStore.qml contents/ui/IssLayer.qml contents/ui/IssModel.qml contents/ui/SkyBodies.qml contents/ui/skybodies.mjs contents/ui/SkyBodyNames.qml contents/ui/bodylook.mjs contents/ui/BodyNames.qml \
         contents/data/cities.mjs contents/data/default-places.mjs contents/data/sky-labels.mjs \
         contents/data/sky-tables.mjs contents/data/moon-series.mjs contents/data/iss-model.mjs contents/textures/day.ktx contents/textures/night-linear.ktx \
-        contents/textures/normal-specular.png contents/textures/clouds.jpg contents/textures/star-table.png \
+        contents/textures/normal-specular.png contents/textures/relief-water.ktx contents/textures/relief-water-coarse.ktx \
+        contents/textures/clouds.jpg contents/textures/star-table.png \
         contents/textures/sky-lines.png contents/textures/milkyway.ktx contents/textures/moon-sky.jpg \
         contents/textures/iss-model.png \
         contents/textures/planets/moon.jpg contents/textures/planets/mercury.jpg contents/textures/planets/venus.jpg \

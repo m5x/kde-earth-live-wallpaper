@@ -55,6 +55,10 @@ committed.
 A Nix dev shell from the repository's flake provides Qt, `qsb`, `kpackagetool6` and the test tools
 on the development VM. Nothing is installed with apt.
 
+A second shell of the flake, `.#water-map`, holds Python with numpy, SciPy, Pillow, GDAL and numba. It is only for rebuilding
+the exact water map by hand ([development.md](development.md#the-exact-water-map)). Everything made from that map is made by
+Node.js in the dev shell. The dev shell, the gate and CI have no Python.
+
 ## Upstream reference
 
 The text-only snapshot of Earth Now under [`reference/earth-now/`](../reference/earth-now/), described

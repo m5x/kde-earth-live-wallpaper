@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Produce the shipped relief and ocean map and the bundled cloud map in
-# package/contents/textures/ from Earth Now's texture files at a pinned commit (the day and night
-# maps come from tools/build-earth-maps.sh). Run it in the dev shell (ImageMagick, Node.js) with
-# network access; git comes from the host:
+# Produce the shipped relief and ocean map, the two relief-and-water pictures and the bundled cloud map
+# in package/contents/textures/ from Earth Now's texture files at a pinned commit and the exact water
+# map tools/water/water-2004.png (the day and night maps come from tools/build-earth-maps.sh). Run it in
+# the dev shell (ImageMagick, Node.js) with network access; git comes from the host:
 #
 #     nix develop --command tools/build-textures.sh
 #
@@ -10,6 +10,10 @@
 # ice shelves, ice off North Greenland and on the Lena delta, dry land at the Aral Sea, at Lake Chad and
 # in the Rann of Kutch, and many small islands are sea in the source. Run this script again whenever
 # tools/build-earth-maps.sh has rebuilt day.ktx.
+#
+# The relief-and-water pictures relief-water.ktx and relief-water-coarse.ktx hold the red and green of
+# normal.jpg and the water of the committed exact map (tools/water-map.mjs), which this script only
+# reads. Run it again whenever tools/build-water-map.sh has rebuilt the exact map.
 #
 # The sources are fetched into the git-ignored scratch directory .scratch/textures/
 # and verified against pinned SHA-256 values. The outputs are byte-identical on every
@@ -41,6 +45,8 @@ command -v magick >/dev/null || fail "magick (ImageMagick) not found; run in the
 command -v git >/dev/null || fail "git not found"
 command -v node >/dev/null || fail "node not found; run in the dev shell"
 [ -f "$out/day.ktx" ] || fail "$out/day.ktx, which the ocean mask is corrected from, is missing"
+[ -f tools/water/water-2004.png ] ||
+    fail "tools/water/water-2004.png, the exact water map, is missing; restore it from git or run tools/build-water-map.sh"
 
 # --- Fetch the pinned sources -------------------------------------------------------
 mkdir -p "$scratch/src"
@@ -86,13 +92,27 @@ magick -size 2048x1024 -depth 8 "rgb:$tmp/corrected.rgb" -set colorspace sRGB -t
     -define png:exclude-chunks=date,time -define png:compression-level=9 \
     "PNG24:$tmp/normal-specular.png"
 
+# Relief and water: R = normal R, G = normal G, alpha = the water of the exact map, a fine and a coarse
+# packed pyramid, BC3.
+node tools/water-map.mjs "$tmp/combined.rgb" "$tmp/relief-water.ktx" "$tmp/relief-water-coarse.ktx"
+declare -A ktx_bytes=([relief-water.ktx]=12582980 [relief-water-coarse.ktx]=1769540)
+for file in "${!ktx_bytes[@]}"; do
+    size=$(stat -c %s "$tmp/$file")
+    [ "$size" = "${ktx_bytes[$file]}" ] || fail "$file has $size bytes, expected ${ktx_bytes[$file]}"
+done
+
 # Static clouds: the grey value is clouds.png's alpha (coverage); greyscale JPEG q90.
 magick "$src/clouds.png" -alpha extract -colorspace Gray -type Grayscale -depth 8 -strip \
     -quality 90 "$tmp/clouds.jpg"
 
 for file in normal-specular.png clouds.jpg; do
     cp "$tmp/$file" "$out/$file"
-    printf 'build-textures: %-40s %10s bytes  %s\n' "$out/$file" "$(stat -c %s "$out/$file")" \
+    printf 'build-textures: %-52s %10s bytes  %s\n' "$out/$file" "$(stat -c %s "$out/$file")" \
         "$(magick identify -format '%wx%h %[channels]' "$out/$file")"
+done
+for file in relief-water.ktx relief-water-coarse.ktx; do
+    cp "$tmp/$file" "$out/$file"
+    printf 'build-textures: %-52s %10s bytes  %s\n' "$out/$file" "$(stat -c %s "$out/$file")" \
+        "$(sha256sum "$out/$file" | cut -d' ' -f1)"
 done
 echo "build-textures: done"

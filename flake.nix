@@ -307,11 +307,31 @@
         pkgs:
         let
           gate = gateFor pkgs;
+          # The tools of tools/build-water-map.sh, the only user of the shell water-map.
+          waterMapPython = pkgs.python3.withPackages (python: [
+            python.numpy
+            python.scipy
+            python.pillow
+            python.gdal
+            python.numba
+          ]);
         in
         {
           default = pkgs.mkShell {
             packages = gate.tools;
             env = gate.env;
+          };
+          # For rebuilding the exact water map by hand (docs/development.md "The exact water map"). The dev shell, the
+          # gate and CI have no Python.
+          water-map = pkgs.mkShellNoCC {
+            packages = [
+              waterMapPython
+              pkgs.curl
+            ];
+            env = {
+              LANG = "C.UTF-8";
+              EARTHLIVE_WATER_MAP_PYTHON = "${waterMapPython}";
+            };
           };
         }
       );

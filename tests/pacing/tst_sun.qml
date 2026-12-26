@@ -138,7 +138,7 @@ Item {
             window.frameSwapped.disconnect(onSwap);
         }
 
-        readonly property var mapImages: ["dayMapImage", "nightMapImage", "normalSpecularImage", "cloudMapImageA", "cloudMapImageB",
+        readonly property var mapImages: ["dayMapImage", "nightMapImage", "normalSpecularImage", "coarseReliefImage", "cloudMapImageA", "cloudMapImageB",
             "bodyMapImage", "ringMapImage", "sunImageA", "sunImageB"]
 
         function held(r) {

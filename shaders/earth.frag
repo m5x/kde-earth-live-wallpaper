@@ -5,9 +5,9 @@
 // and intersects the unit sphere. A globe pixel maps the hit point to the equirectangular
 // textures and shades it as upstream's Earth material does: the day map with sunlight and
 // relief from the relief picture, the cloud shadows, the sun glint on seas, lakes and rivers
-// (where the water map says water; suppressed under clouds), the day/night transition and the
-// twilight tint, the dark night side with the city lights from the night map (dimmed under
-// clouds), and the rim haze on the lit side. The cloud shell of radius CLOUD_RADIUS, as upstream's cloud material draws it, is
+// (where the water map or the tiles say water; suppressed under clouds), the day/night
+// transition and the twilight tint, the dark night side with the city lights from the night map
+// (dimmed under clouds), and the rim haze on the lit side. The cloud shell of radius CLOUD_RADIUS, as upstream's cloud material draws it, is
 // composited over the surface: white in sunlight, dark at night, warm at the terminator. A
 // ray that passes the Earth inside the shell of radius ATMOSPHERE_RADIUS gets the
 // atmosphere glow, as upstream's atmosphere material does; rays outside the shell are
@@ -17,9 +17,9 @@
 // outside one a uniform flag skips it. With an aurora forecast drawn, the auroras are added
 // to the composed picture: upstream's flat aurora on one shell of radius AURORA_RADIUS, from
 // NOAA's OVATION grid, on the night side around the geomagnetic poles; without one a uniform
-// flag skips it. While a detail window is shown, the ground inside it comes from tiles of the
-// full-resolution day and night maps instead of the 8K maps; without one a uniform flag skips
-// every read of them.
+// flag skips it. While a detail window is shown, the ground, the lights and the water inside it come
+// from tiles of the full-resolution day and night maps instead of the 8K maps and the relief and water
+// map; without one a uniform flag skips every read of them.
 // See docs/renderer.md.
 //
 // Ported from Earth Now (https://github.com/Hensobo/earth-now, commit
@@ -105,7 +105,7 @@ layout(binding = 4) uniform sampler2D cloudMap;           // linear: grey = clou
 layout(binding = 5) uniform sampler2D auroraMap;
 // The detail window's tiles, one texture each, without smaller levels: sampler (column mod 2) + 2 (row mod 2)
 // holds the tile of that column and row (detail.mjs tilesOf). The GPU decodes the day tiles from sRGB; the night
-// tiles are linear light.
+// tiles are linear light with the water in alpha, the same kind of value as the relief and water map's.
 layout(binding = 6) uniform sampler2D dayTile0;
 layout(binding = 7) uniform sampler2D dayTile1;
 layout(binding = 8) uniform sampler2D dayTile2;
@@ -378,32 +378,33 @@ float detailLevelWeight(float texels)
     return 1.0 - smoothstep(0.25, 1.0, log2(max(texels, 1e-6)));
 }
 
-// Tile slot 0 to 3 of the day tiles (first 0) or of the night tiles (first 4) at st. first is a constant at every
-// call, so the compiler, which repeats this for every tap of both callers, drops the other map's four fetches.
-vec3 tileTexel(int first, int slot, vec2 st)
+// Tile slot 0 to 3 of the day tiles (first 0) or of the night tiles (first 4, water in alpha) at st. first is a
+// constant at every call, so the compiler, which repeats this for every tap of both callers, drops the other map's
+// four fetches.
+vec4 tileTexel(int first, int slot, vec2 st)
 {
     if (first == 0) {
-        if (slot == 0) return textureLod(dayTile0, st, 0.0).rgb;
-        if (slot == 1) return textureLod(dayTile1, st, 0.0).rgb;
-        if (slot == 2) return textureLod(dayTile2, st, 0.0).rgb;
-        return textureLod(dayTile3, st, 0.0).rgb;
+        if (slot == 0) return textureLod(dayTile0, st, 0.0);
+        if (slot == 1) return textureLod(dayTile1, st, 0.0);
+        if (slot == 2) return textureLod(dayTile2, st, 0.0);
+        return textureLod(dayTile3, st, 0.0);
     }
-    if (slot == 0) return textureLod(nightTile0, st, 0.0).rgb;
-    if (slot == 1) return textureLod(nightTile1, st, 0.0).rgb;
-    if (slot == 2) return textureLod(nightTile2, st, 0.0).rgb;
-    return textureLod(nightTile3, st, 0.0).rgb;
+    if (slot == 0) return textureLod(nightTile0, st, 0.0);
+    if (slot == 1) return textureLod(nightTile1, st, 0.0);
+    if (slot == 2) return textureLod(nightTile2, st, 0.0);
+    return textureLod(nightTile3, st, 0.0);
 }
 
-// The day tiles (first 0) or the night tiles (first 4) at uv in linear light, with the taps of footprintTaps(). Every
-// tap reads the tile that holds uv: wherever the tiles have a weight, the taps with their bilinear neighbours
-// reach less than 3.5 texels beyond it, which lies in the day tiles' gutter of 4; past the night tiles' gutter of
-// 3, where the weight is almost 0, the sampler repeats its last texel.
-vec3 sampleTile(int first, float core, float gutter, vec2 uv, int n, vec2 majorAxisUV)
+// The day tiles (first 0) or the night tiles (first 4, water in alpha) at uv in linear light, with the taps of
+// footprintTaps(). Every tap reads the tile that holds uv: wherever the tiles have a weight, the taps with their
+// bilinear neighbours reach less than 3.5 texels beyond it, which lies in the day tiles' gutter of 4; past the night
+// tiles' gutter of 3, where the weight is almost 0, the sampler repeats its last texel.
+vec4 sampleTile(int first, float core, float gutter, vec2 uv, int n, vec2 majorAxisUV)
 {
     vec2 at = vec2(fract(uv.x), uv.y) * TILES;
     vec2 cell = vec2(floor(at.x), clamp(floor(at.y), 0.0, TILES.y - 1.0));
     int slot = int(mod(cell.x, 2.0) + 2.0 * mod(cell.y, 2.0) + 0.5);
-    vec3 sum = vec3(0.0);
+    vec4 sum = vec4(0.0);
     for (int i = 0; i < MAX_TAPS; ++i) {
         if (i >= n)
             break;
@@ -413,7 +414,7 @@ vec3 sampleTile(int first, float core, float gutter, vec2 uv, int n, vec2 majorA
     return sum / float(n);
 }
 
-// The water map's value from which a point begins to be water and from which it is water in full. The map is made for
+// The water's value from which a point begins to be water and from which it is water in full. The water map is made for
 // this step (tools/water-map.mjs), which narrows the bilinear ramp between two texels to about half a texel. Values
 // closer together make the banks harder and show the map's texels in them; values further apart blur them.
 const float WATER_FROM = 0.25;
@@ -436,12 +437,12 @@ const float WATER_HUE_FLOOR = 0.006;
 const float WATER_RED_FROM = 0.06;
 const float WATER_RED_NONE = 0.1;
 
-// How much of a point is water, from the water map's value there (mask) and the colour of the ground drawn there in
-// linear light, be it from the 8K map, the tiles or a mix of both. The map decides, except on ground too bright for
-// water. Only beside water of the map (from an eighth on in full) a blue colour is water too, so that a blue coast is as
-// sharp as the picture. That holds while the 8K map is enlarged (enlarged: 1 up to one of its texels a pixel, 0 from two
-// on): in a smaller view the colour of a pixel that holds an island and its sea is blue as a whole, while the map knows
-// the share.
+// How much of a point is water, from the water's value there (mask: the water map's, the night tiles' or a mix of both)
+// and the colour of the ground drawn there in linear light, be it from the 8K map, the tiles or a mix of both. The mask
+// decides, except on ground too bright for water. Only beside water of the mask (from an eighth on in full) a blue
+// colour is water too, so that a blue coast is as sharp as the picture. That holds while the 8K map is enlarged
+// (enlarged: 1 up to one of its texels a pixel, 0 from two on): in a smaller view the colour of a pixel that holds an
+// island and its sea is blue as a whole, while the mask knows the share.
 float waterOfColour(vec3 colour, float mask, float enlarged)
 {
     float dark = 1.0 - smoothstep(WATER_BRIGHT_FROM, WATER_BRIGHT_NONE, dot(colour, vec3(0.3, 0.5, 0.2)));
@@ -834,7 +835,9 @@ void main()
         // lights, so it is sampled only where one of them is non-zero.
         //
         // Inside a detail window its tiles take the place of the 8K maps, by the window's weight times the
-        // weight of the tile's resolution. Where that is 1 the 8K map is not sampled, where it is 0 no tile.
+        // weight of the tile's resolution. Where that is 1 the 8K map is not sampled, where it is 0 no tile. The
+        // night tile's water takes the place of the water map's by the night tiles' weight; the relief is always the
+        // map's.
         float dayDetail = 0.0, nightDetail = 0.0;
         int taps;
         vec2 tapAxisUV;
@@ -847,13 +850,16 @@ void main()
         }
         vec3 dayLinear = dayDetail < 1.0 ? sampleMap(dayMap, dayTexSize, dayLast, true, uv, taps, tapAxisUV, width).rgb : vec3(0.0);
         if (dayDetail > 0.0)
-            dayLinear = mix(dayLinear, sampleTile(0, detailTile.x, detailTile.y, uv, taps, tapAxisUV), dayDetail);
+            dayLinear = mix(dayLinear, sampleTile(0, detailTile.x, detailTile.y, uv, taps, tapAxisUV).rgb, dayDetail);
+        // The night tile gives the water where the Sun shines and the lights where it is dark. At dusk both need it, so
+        // it is read here once for both.
+        vec4 nightTexel = nightDetail > 0.0 ? sampleTile(4, detailTile.z, detailTile.w, uv, taps, tapAxisUV) : vec4(0.0);
         vec3 Nb = N;
         float ocean = 0.0;
         if (dayAmt > 0.0) {
             vec4 ns = sampleMap(normalSpecularMap, normalTexSize, normalLast, false, uv, taps, tapAxisUV, width);
             Nb = reliefNormal(N, ns.xy, 1.0 - DETAIL_RELIEF_CUT * dayDetail);
-            float mask = normalLast < 0.0 ? ns.z : ns.w;
+            float mask = mix(normalLast < 0.0 ? ns.z : ns.w, nightTexel.a, nightDetail);
             ocean = waterOfColour(dayLinear, mask, 1.0 - smoothstep(1.0, 2.0, width * dayTexSize.x));
         }
         vec3 night = vec3(0.0);
@@ -861,7 +867,7 @@ void main()
             if (nightDetail < 1.0)
                 night = sampleMap(nightMap, nightTexSize, nightLast, false, uv, taps, tapAxisUV, width).rgb;
             if (nightDetail > 0.0)
-                night = mix(night, sampleTile(4, detailTile.z, detailTile.w, uv, taps, tapAxisUV), nightDetail);
+                night = mix(night, nightTexel.rgb, nightDetail);
         }
 
         float lit = dot(Nb, sunDir);

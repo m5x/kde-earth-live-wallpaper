@@ -89,8 +89,13 @@ Item {
             return grabImage(r.view);
         }
 
-        // Points spread over dry ground, the view's middle included. Further east lies a lake of the water map, which adds the
-        // Sun's glint to the tile's colour.
+        // Waits until the globe is drawn with the fine relief picture, which comes back once the tiles are gone.
+        function waitFinePicture(r) {
+            const fine = findChild(r.view, "normalSpecularImage"), effect = findChild(r.view, "earthEffect");
+            tryVerify(() => r.view.ready && fine.status === Image.Ready && effect.normalSpecularMap === fine, 30000, "the fine relief picture is drawn");
+        }
+
+        // Points spread over dry ground, the view's middle included.
         function points() {
             const list = [];
             for (let y = 30; y < 180; y += 30)
@@ -123,6 +128,7 @@ Item {
             configure(r, { DetailTiles: false });
             tryVerify(() => !r.view.detailShown, 5000, "switched off");
             compare(base(r), "");
+            waitFinePicture(r);
             const plain = grab(r);
             verify(!showsTile(plain), "the ground of the 8K maps");
             const other = create({ DetailTiles: false });
@@ -148,6 +154,7 @@ Item {
 
         // The picture with the entry on is the one with it off, and no file is requested.
         function verifyPlain(r) {
+            waitFinePicture(r);
             const on = grab(r);
             verify(!r.view.detailShown);
             compare(r.view.detailWindow, none);

@@ -67,11 +67,10 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 ## Textures in v1
 
 - 8K day map, 8K night lights ([8K/Ultra detail](#8kultra-detail)), relief and water at 4096 texels round the globe in one
-  texture, 2K bundled clouds.
+  texture, or at 1536 beside detail tiles, 2K bundled clouds.
 - Stored in plain git.
 - Budget: at most 125 MB of GPU memory per screen in views up to zoom 1.5, and at most 155 MB per
-  screen in close views (zoom above 1.5), for what a view holds steadily, with one exception
-  ([8K/Ultra detail](#8kultra-detail)). The night sky with the Milky Way map loaded counts toward them. The live cloud maps fit in because they are packed.
+  screen in close views (zoom above 1.5), for what a view holds steadily. The night sky with the Milky Way map loaded counts toward them. The live cloud maps fit in because they are packed.
 - The day map, the night lights and the Milky Way map are BC1-compressed textures, the relief and water map is a BC3-compressed
   one (KTX 1.1 files, uploaded without mipmaps); the other textures are uncompressed.
 - Live cloud maps reach the graphics card whole and packed: the rows within 67.5° of latitude, where the server's map has
@@ -79,7 +78,7 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
   fades the rest as the server's map does. A file without the server's form is not packed but shown whole, decoded at
   4096×2048 at most ([renderer.md](renderer.md#textures)).
 - The Sun is reflected where the water map says water: NASA's MODIS land-water mask of 2004 corrected by the day map, waters from
-  50 km², rivers wherever the map holds them, 4096 texels round the globe together with the relief. Ice, salt and dry ground do
+  50 km², rivers wherever the map holds them, 4096 texels round the globe together with the relief, and 13500 in the detail pack. Ice, salt and dry ground do
   not reflect. A wrong place is corrected in the build of the map, never in the shader ([renderer.md](renderer.md#the-water-map)).
 - The aurora texture counts toward both budgets.
 
@@ -417,13 +416,12 @@ The decisions of the 8K/Ultra detail milestone. Upstream is Earth Now.
 - **GPU memory:** the budgets of [Textures in v1](#textures-in-v1) stay 125 and 155 MB per screen, for what a view
   holds steadily. Replacing tiles releases the old ones first, so it adds no peak. The peak of a swap of two live cloud maps, from the
   frame that uploads the new map to the next one, is not counted. With everything held it lies above the budget
-  ([renderer.md](renderer.md#textures)). One steady total is an exception: a close view with a detail window and everything held
-  takes 164.3 MB, 9.3 MB above the 155 MB. The swaps:
+  ([renderer.md](renderer.md#textures)). The largest steady total of a close view with a detail window is 153.5 MB, 1.5 MB below the 155 MB. The swaps:
 
   | Swap | Side View (125 MB) | Close views (155 MB) | Close views with a detail window (155 MB) | ISS Chase (155 MB) | Above the ISS (155 MB) |
   |---|---|---|---|---|---|
-  | 4K to 8K map | 129.5 MB, 4.5 MB above | 129.5 MB, within | 175.8 MB, 20.8 MB above | 152.7 MB, within | 138.7 MB, within |
-  | 8K to 8K map | 163.4 MB, 38.4 MB above | 163.4 MB, 8.4 MB above | 209.7 MB, 54.7 MB above | 186.6 MB, 31.6 MB above | 172.6 MB, 17.6 MB above |
+  | 4K to 8K map | 129.5 MB, 4.5 MB above | 129.5 MB, within | 165.0 MB, 10.0 MB above | 152.7 MB, within | 138.7 MB, within |
+  | 8K to 8K map | 163.4 MB, 38.4 MB above | 163.4 MB, 8.4 MB above | 198.9 MB, 43.9 MB above | 186.6 MB, 31.6 MB above | 172.6 MB, 17.6 MB above |
 
   Back in a view up to zoom 1 the swap from the 8K map to the same at half its size has 129.3 MB, 4.3 MB above 125 MB, and one to a
   newer 4K map the first row's 129.5 MB.
@@ -440,12 +438,18 @@ The decisions of the 8K/Ultra detail milestone. Upstream is Earth Now.
   is more than 8° beyond the midline of the next one. It blends into the 8K maps over 4.8° at its edge, has full weight up to
   2^0.25 texels a pixel and none from 2 texels on. Under the tiles the relief is reduced by 85 %. The rows stay on
   the map at the poles, the columns wrap at ±180°. A camera flight loads only the window it ends on.
-- **Water under the tiles:** the package's water map decides what mirrors the Sun, by the same rule as over the 8K maps, once for
+- **Water under the tiles:** the tiles bring it. The pack holds the exact water map 13500 texels round the globe, in the alpha of its
+  night tiles, and where they are drawn it decides what mirrors the Sun; where no tile decides, the package's water map does, and at the
+  window's edge both by the tiles' weight. The rule is the same as over the 8K maps, once for
   each lit pixel on the ground colour drawn there. The colour only takes the glint from ground as bright as ice, salt and sand, and
-  adds it where the picture is blue beside water of the map, so that a blue coast is as sharp as the picture. Brown river mouths
-  and dark green lakes reflect as the sea does. The banks are soft, because the map has 4096 texels round the globe.
+  adds it where the picture is blue beside water, so that a blue coast is as sharp as the picture. Brown river mouths
+  and dark green lakes reflect as the sea does.
+- **The small relief picture:** beside tiles a view holds the relief and water map at 1536 texels round the globe in place of the one at
+  4096, which keeps it within the budget. The two change places in 3 redraws when tiles come and 3 when they go, none of them while paused, and the
+  larger one and tiles are never held together. The larger one is not given up before the tiles' folder has been found complete. Without
+  a readable small picture no tiles are shown.
 - **Replacing a window:** the redraw that notices the move releases the old tiles and shows the 8K maps there; one
-  further redraw shows the new tiles once they are loaded. Nothing is drawn while paused.
+  further redraw shows the new tiles once they are loaded. The small relief picture stays. Nothing is drawn while paused.
 - **Tiles while orbiting:** only while the orbit speed is at most 1° a second. The other motions have no limit.
 - **The detail pack:** a KPackage of its own, type `KPackage/Generic`, id `io.github.m5x.earthlive.detail`, with the tiles
   in `contents/tiles-1/`; the folder's number is the format's version, so a pack of another format is not found. It is

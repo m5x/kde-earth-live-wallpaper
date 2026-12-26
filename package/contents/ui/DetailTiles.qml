@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: MIT
 // The detail window of one EarthView: the 2×2 tiles of NASA's full-resolution day and night maps around the
-// ground that a close view shows largest (detail.mjs decides which), loaded from a folder of 36 BC1 files and
-// held in eight hidden Images, one per sampler of shaders/earth.frag. What the shader samples changes only
-// in commit(), which the view calls in each scheduler update: it releases tiles that are no longer wanted,
-// notices that the window has moved, and shows a window whose tiles are all loaded. The layer asks for one
-// update when a window is loaded (shownChanged); that is the only redraw a new window costs.
-// Replacing a window never holds the tiles of two: the update that notices the move releases the tiles that
-// leave, and the new files are requested only after a frame synchronised after that update has been swapped,
-// when the scene graph has given the old textures up (they are deleted as the next frame begins). When the
-// window moves by one column, the column that both windows share stays shown meanwhile; in every other case
-// the 8K maps show until the new window is complete. That holds for every request that follows a release of
-// drawn tiles.
-// Before the files of a window are requested, DetailFolder.qml looks whether the folder holds all 36. A
-// missing folder is silent; an incomplete one, one that cannot be listed, a file that does not load and tiles
+// ground that a close view shows largest (detail.mjs decides which), loaded from a folder of 36 files, BC1 by
+// day and BC3 with the water in alpha by night, and held in eight hidden Images, one per sampler of
+// shaders/earth.frag. What the shader samples changes only in commit(), which the view calls in each scheduler
+// update: it releases tiles that are no longer wanted, notices that the window has moved, and shows a window
+// whose tiles are all loaded. The layer asks for one update when a window is loaded (shownChanged).
+// The order of a coming window: DetailFolder.qml looks whether the folder holds all 36 files (folderFound), the
+// view makes room by replacing its fine relief picture with the small one (room, ReliefMap.qml), and only then
+// the files are requested.
+// Neither the tiles of two windows nor tiles and the fine picture are ever held together: the update that
+// releases tiles, or the fine picture, is followed by a wait for a frame synchronised after that update to be
+// swapped. The scene graph has then given the old textures up (they are deleted as the next frame begins), and
+// the layer goes on. When the window moves by one column, the column that both windows share stays shown
+// meanwhile; in every other case the 8K maps show until the new window is complete.
+// A missing folder is silent; an incomplete one, one that cannot be listed, a file that does not load and tiles
 // of unequal size give one warning. After any of them the 8K maps are shown and nothing is requested until
 // inputChanged(). A window already loaded does not depend on its folder any more.
 // See docs/renderer.md "The detail window" and docs/pacing.md "The detail window".
@@ -24,6 +25,10 @@ import "detail.mjs" as Detail
 
 Item {
     id: root
+
+    // The fine relief picture is not held, so tiles may be: while this is false no file is requested. The view
+    // sets it. When it turns true, the layer first waits for the frame that gives that picture's texture up.
+    property bool room: true
 
     // --- Outputs, changed only by commit() ------------------------------------------------
 
@@ -53,14 +58,18 @@ Item {
     readonly property bool loaded: priv.loaded
     // The folder could not be used: nothing is requested until inputChanged().
     readonly property bool failed: priv.failed
-    // Tiles released by commit() still have their textures: true until the frame that gives them up has been swapped.
+    // The folder of the coming window holds all its files, which are requested as soon as there is room; stays
+    // true until the window moves or goes.
+    readonly property bool folderFound: priv.folderFound
+    // Tiles released by commit(), or the fine picture that made room for them, still have their textures: true
+    // until the frame that gives them up has been swapped.
     readonly property bool releasing: priv.releaseStage > 0
     // Files requested and windows shown since the start.
     readonly property int filesRequested: priv.filesRequested
     readonly property int windowsShown: priv.windowsShown
 
-    // What is drawn is to change (a window is loaded, or tiles drawn must go because the next ones cannot be
-    // used): the view asks for one update, which calls commit().
+    // What is drawn is to change (a window is loaded, or the tiles cannot be used, so that those drawn must go and
+    // the fine picture must come back): the view asks for one update, which calls commit().
     signal shownChanged()
 
     // --- Images ---------------------------------------------------------------------------
@@ -122,13 +131,16 @@ Item {
         property bool failed: false
         // The inputs have changed: the next commit() tries a folder that failed again.
         property bool retry: false
-        // How far the frame that gives released tiles up has got: 0 = none awaited, 1 = requested, 2 = its
+        // How far the frame that gives released textures up has got: 0 = none awaited, 1 = requested, 2 = its
         // synchronisation started (afterAnimating), 3 = synchronised (afterSynchronizing); the swap after 3
         // ends it. Nothing is loading or loaded but not drawn while it is not 0.
         property int releaseStage: 0
         // The look into the folder in progress (a DetailFolder), or null; and its component, made on first use.
         property var folder: null
         property Component folderComponent: null
+        // The coming window's folder is complete; and the files of the window win have been requested.
+        property bool folderFound: false
+        property bool requested: false
         property int filesRequested: 0
         property int windowsShown: 0
     }
@@ -181,8 +193,18 @@ Item {
         priv.win = win;
         priv.base = base;
         root.releaseDrawn(kept);
-        if (priv.releaseStage === 0)
+        root.proceed();
+    }
+
+    // Takes the next step towards the window wanted, if nothing is awaited: the look into the folder, then,
+    // with room, the files.
+    function proceed() {
+        if (priv.win === null || priv.failed || priv.requested || priv.folder !== null || priv.releaseStage !== 0)
+            return;
+        if (!priv.folderFound)
             root.lookIntoFolder();
+        else if (root.room)
+            root.requestTiles();
     }
 
     // The column of the window win whose two tiles are drawn, -1 for none.
@@ -194,18 +216,25 @@ Item {
     }
 
     // Releases the tiles drawn but those of the column kept (-1 for all) and, if any went, waits for the
-    // frame that gives them up. The window is asked for it, because the globe's effect may be hidden.
+    // frame that gives them up.
     function releaseDrawn(kept: int) {
         const leaving = root.slots().filter(s => s.drawn && s.col !== kept);
         leaving.forEach(s => root.release(s));
         priv.complete = false;
         priv.shownWindow = kept >= 0 ? Qt.vector4d(kept, 1, priv.win.row, 1) : Qt.vector4d(0, 0, 0, 0);
-        if (leaving.length === 0)
-            return;
+        if (leaving.length > 0)
+            root.awaitFrame();
+    }
+
+    // Waits for a frame that sees what has just been released. The window is asked for it, because the globe's
+    // effect may be hidden.
+    function awaitFrame() {
         priv.releaseStage = 1;
         if (root.Window.window)
             root.Window.window.update();
     }
+
+    onRoomChanged: if (root.room && priv.win !== null) root.awaitFrame()
 
     function show() {
         for (const s of root.slots()) {
@@ -232,7 +261,7 @@ Item {
         s.night.parent = null;
     }
 
-    // The frame that gives released tiles up, in the same steps as EarthView.qml's body change, connected only
+    // The frame that gives released textures up, in the same steps as EarthView.qml's body change, connected only
     // while it is awaited. afterAnimating is emitted on the GUI thread right before the frame's synchronisation,
     // which therefore sees the release; the other two come from the render thread, queued in their order. A
     // synchronisation or a swap of an earlier frame is delivered before this frame's afterAnimating and not taken.
@@ -250,8 +279,7 @@ Item {
             if (priv.releaseStage !== 3)
                 return;
             priv.releaseStage = 0;
-            if (priv.win !== null)
-                root.lookIntoFolder();
+            root.proceed();
         }
     }
 
@@ -282,9 +310,11 @@ Item {
         priv.folder = null;
         const state = folder.state, present = folder.present;
         folder.destroy();
-        if (state === "complete")
-            root.requestTiles();
-        else if (state === "unreadable")
+        if (state === "complete") {
+            // The view may make room at once: a fine picture that has not been drawn needs no update.
+            priv.folderFound = true;
+            root.proceed();
+        } else if (state === "unreadable")
             root.fail("the tiles' folder " + priv.base + " cannot be listed");
         else
             root.fail(state === "missing" ? "" : "only " + present + " of the " + Detail.folderFiles().length + " tiles are in " + priv.base);
@@ -292,6 +322,7 @@ Item {
 
     // Requests the tiles of the window that are not drawn already.
     function requestTiles() {
+        priv.requested = true;
         for (const tile of Detail.tilesOf(priv.win)) {
             const s = root.slots()[tile.slot];
             if (s.drawn)
@@ -337,17 +368,19 @@ Item {
         if (folder !== null)
             folder.destroy();
         priv.loaded = false;
+        priv.folderFound = false;
+        priv.requested = false;
         root.slots().filter(s => s.col >= 0 && !s.drawn).forEach(s => root.release(s));
     }
 
-    // The folder cannot be used: one warning (none for a missing folder, reason ""), and an update only if
-    // tiles are still drawn, which that update releases.
+    // The folder cannot be used: one warning (none for a missing folder, reason ""), and an update only if the
+    // fine picture is not held, which that update asks for once no tile is drawn any more.
     function fail(reason: string) {
         priv.failed = true;
         root.dropLoads();
         if (reason !== "")
             console.warn("DetailTiles: " + reason + "; the 8K maps are shown instead");
-        if (root.slots().some(s => s.drawn))
+        if (root.room)
             root.shownChanged();
     }
 }

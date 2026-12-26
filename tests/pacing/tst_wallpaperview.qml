@@ -476,7 +476,7 @@ Item {
             flyingSpy.target = r.scheduler;
             flyingSpy.clear();
             // Every map image's source changes: no event with an Earth map and a body map both held.
-            const earthNames = ["dayMapImage", "nightMapImage", "normalSpecularImage", "cloudMapImageA", "cloudMapImageB"];
+            const earthNames = ["dayMapImage", "nightMapImage", "normalSpecularImage", "coarseReliefImage", "cloudMapImageA", "cloudMapImageB"];
             const bodyNames = ["bodyMapImage", "ringMapImage"];
             const holds = name => String(findChild(r.view, name).source) !== "";
             let both = 0;

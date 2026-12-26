@@ -31,14 +31,19 @@ body on its own item ([Other bodies](#other-bodies)).
 `EarthView` is an `Item` with these children:
 
 - a black opaque `Rectangle` filling the item (the background);
-- three invisible `Image`s, the texture sources, each with `asynchronous: true`:
-  `objectName: "dayMapImage"` (`contents/textures/day.ktx`), `"nightMapImage"`
-  (`contents/textures/night-linear.ktx`) and `"normalSpecularImage"` (the relief and water map
-  `contents/textures/relief-water.ktx`), all `mipmap: false`, because a [packed pyramid](#textures) carries its
+- two invisible `Image`s, texture sources, each with `asynchronous: true`:
+  `objectName: "dayMapImage"` (`contents/textures/day.ktx`) and `"nightMapImage"`
+  (`contents/textures/night-linear.ktx`), both `mipmap: false`, because a [packed pyramid](#textures) carries its
   levels itself. A map whose file does not end in `.ktx` is an ordinary picture of the map with `mipmap: true` (the tests'
   fixtures); the ending of the `Image`'s own `source` decides. The globe is shown by the first scheduler update
   that finds all maps loaded, so a map that arrives while the view is paused shows with the resume's update
   ([pacing.md](pacing.md#pause));
+- `ReliefMap`, the relief and water map in two sizes, with two invisible `Image`s (`asynchronous: true`, `cache: false`, `mipmap` as
+  above): `"normalSpecularImage"`, the fine picture `contents/textures/relief-water.ktx`, and `"coarseReliefImage"`, the small one
+  `contents/textures/relief-water-coarse.ktx`, which is held in place of the fine one beside detail tiles
+  ([The detail window](#the-detail-window)). One of them is the sampler's source. A never-loaded `Image` takes it while neither is
+  held, because an `Image` without a window cannot be a texture, and a picture that loads while the other is drawn is outside
+  the window until an update draws it;
 - `CloudLayer { objectName: "cloudLayer" }` ([clouds.md](clouds.md)), with two invisible cloud
   `Image`s, `"cloudMapImageA"` and `"cloudMapImageB"` (`mipmap: true`, `asynchronous: true`), outside the window
   until an update commits one, and the never-loaded `"cloudMapImageNone"`: the committed map, or that one while there is
@@ -269,8 +274,8 @@ instant `t` (the neutral values of `eclipseUniforms(null)` with the `solarEclips
 | `planePerPixel` | `1 / (f · devicePixelRatio)`, the tangent-plane size of one device pixel |
 | `sunDir` | unit direction to the Sun |
 | `dayTexSize`, `nightTexSize` | the day and the night map's size in texels (from the loaded image); a pyramid's is that of its level 0, the picture's width and two thirds of its height |
-| `normalTexSize` | the same of the relief and water map |
-| `dayLast`, `nightLast`, `normalLast` | the last level of the day, the night, and the relief and water map's pyramid, `log2(width) − 4` (9, 9 and 8 for the shipped maps), or −1 for an ordinary picture |
+| `normalTexSize` | the same of the relief and water map drawn, the fine or the small one |
+| `dayLast`, `nightLast`, `normalLast` | the last level of the day, the night, and the relief and water map's pyramid, `floor(log2(width)) − 4` (9 and 9, and 8 for the fine and 6 for the small relief and water map), or −1 for an ordinary picture |
 | `cloudsOn` | 1 while the cloud layer has a committed map, else 0; it changes only with the scheduler's updates |
 | `cloudTexSize` | the whole cloud map's size in texels (from the front cloud image; 1×1 when none); of a [packed map](#textures) the size of the map it was made from, the picture's width and half of it |
 | `cloudPack` | where the texture holds the map's rows, from `cloudpack.mjs`: of a packed map its first row held, its rows, the rows from one band to the next, and 1, which is (512, 1040, 1016, 1) for a map of 8192 texels; of an ordinary map (0, its rows, its rows, 0). `EarthView` tells a packed map, at its own size or decoded at half of it, by the picture's decoded size (`pictureBands()`); the half of that map has (256, 520, 508, 1) |
@@ -444,7 +449,9 @@ pixels for the day map, computed from the shader's footprint at 3840×2160 and, 
 | Horizon | 1.81 (1.74) | 1.95 (1.79) |
 
 Inside a [detail window](#the-detail-window) a pixel samples the tile alone where its weight is 1, the 8K map alone where
-it is 0 and both in between, for the day and for the night map by the weight of each. A tile takes `n` calls. Averages for
+it is 0 and both in between, for the day and for the night map by the weight of each. A tile takes `n` calls. The night tile
+holds the water too, so it is read on the lit side as well: a pixel under it takes `n` calls more by day than without tiles. It is
+read once a pixel, also in the transition band, where the lights and the water both need it. Averages for
 the day map, computed in the same way with NASA's tile sizes, and the share of the globe's pixels in each case:
 
 | View | `textureLod` calls | Tile only | Both | 8K map only |
@@ -575,7 +582,7 @@ the horizon); the twilight tint peaks at the terminator. The night side keeps 1.
 
 - **Relief** bends only the lighting normal `lit`; `sunN`, the transition, the glint and the haze use
   the geometric `N`, as upstream does.
-- **Detail tiles** change `dayLinear`, `night` and the relief's 0.35 inside a [detail window](#the-detail-window), and `ocean`
+- **Detail tiles** change `dayLinear`, `night`, the water and the relief's 0.35 inside a [detail window](#the-detail-window), and `ocean`
   through the colour in `dayLinear`; nothing else.
 - **Sun glint:** a Blinn-Phong highlight with exponent 60, only where the [water map](#the-water-map) and the ground's colour
   make water (`waterOfColour()`, [The detail window](#the-detail-window)), with and without tiles, fading out with `dayAmt`.
@@ -593,11 +600,12 @@ the horizon); the twilight tint peaks at the terminator. The night side keeps 1.
 ## The detail window
 
 With `EarthView.detailTiles` on and `detailTileBase` naming a folder of tiles, a close view of the Earth draws the ground
-in view from NASA's full-resolution day and night maps, cut into tiles, over the 8K maps. Both inputs are off by default;
+in view from NASA's full-resolution day and night maps, cut into tiles, over the 8K maps, and takes the water from them too. Both inputs are off by default;
 the wallpaper sets them from its `DetailTiles` entry and the installed detail pack
 ([settings.md](settings.md#map-detail)). `DetailPack.qml` looks for the pack with `StandardPaths.locate`, and only
 when `WallpaperView.qml` starts or the entry is switched on, so another entry's change does not try a folder again. The 2×2 tiles drawn are the detail window. `package/contents/ui/detail.mjs` decides which
-window belongs to a view, `DetailTiles.qml` loads and holds it, `shaders/earth.frag` samples it. When it loads and what
+window belongs to a view, `DetailTiles.qml` loads and holds it, `ReliefMap.qml` holds the small relief picture beside it,
+`shaders/earth.frag` samples them. When it loads and what
 that costs is in [pacing.md](pacing.md#the-detail-window).
 
 **The tiles.** 6 columns × 3 rows of 60° × 60°. Column 0 begins at 180° W and the columns count eastward, row 0 begins at
@@ -615,8 +623,7 @@ renderer takes the side from the file (all day tiles of a window alike, and all 
 
 The alpha of a night tile holds the water of the exact map ([development.md](development.md#the-exact-water-map)) at the 13500
 texels of the night map round the globe, with the gutter of its colours. Its values mean what those of
-[the water map](#the-water-map) do: read bilinearly, the smooth step from 0.25 to 0.75 gives the share of water. The shader does
-not read it: with and without tiles the water comes from the water map.
+[the water map](#the-water-map) do: read bilinearly, the smooth step from 0.25 to 0.75 gives the share of water.
 
 **When a window is shown** (`windowWanted()`): the tiles are switched on and have a folder, the Earth is drawn and its maps
 are held, the view is neither Earth & Moon nor an ISS view, the zoom of the target camera is above 1.5 (`CLOSE_ZOOM`), and the motion is not an orbit faster than 1 °/s in either direction (`MAX_ORBIT_SPEED`).
@@ -641,13 +648,23 @@ are held, the view is neither Earth & Moon nor an ISS view, the zoom of the targ
   each have their own.
 
 With `w` the day map's weight, the coarse relief under the tiles is `0.35 · (1 − 0.85 w)`, because the map shows the terrain
-itself. That rule is upstream's.
+itself. That rule is upstream's. The relief comes from the relief and water map everywhere.
+
+**Which relief picture is held.** Without tiles it is the fine one, `relief-water.ktx`. While tiles are wanted and their folder can be
+used it is the small one, `relief-water-coarse.ktx`, 1536 texels wide, because graphics memory has no room for the fine one and
+tiles ([Textures](#textures)). Under the tiles neither its coarser relief, of which 15 % is left, nor its coarser water shows. Around
+the window and where the tiles have no weight, beyond 2 texels a pixel, the ground keeps the 8K maps' colours with this picture's
+softer relief and banks. The two are never both held for longer than a change takes, and the fine one never together with a tile
+([pacing.md](pacing.md#the-detail-window)). A picture that cannot be read gives one warning, and the other one stays or is
+loaded in its place; without a readable small picture no tile is requested.
 
 **Water.** How much of a point is water, and so reflects the Sun, is decided once for every lit pixel, with and without tiles, from
-the [water map](#the-water-map)'s value `m` and the colour `c` in linear light of the ground drawn there: the 8K map, the tiles or
-their mix (`waterOfColour()`):
+the water's value `m` there and the colour `c` in linear light of the ground drawn there: the 8K map, the tiles or
+their mix (`waterOfColour()`). With `w_n` the night tiles' weight, `m` is `(1 − w_n)` of the
+[water map](#the-water-map)'s value and `w_n` of the night tile's alpha:
 
 ```
+m     = mix(water map, night tile's alpha, w_n)
 dark  = 1 − smoothstep(0.2, 0.35, dot(c, (0.3, 0.5, 0.2)))
 hue   = (c.b − c.r + 0.006 · min(1, 2 m)) / (c.b + c.r + 0.006)
 sea   = smoothstep(0.4, 0.7, hue) · (1 − smoothstep(0.06, 0.1, c.r))
@@ -655,24 +672,35 @@ water = max(smoothstep(0.25, 0.75, m) · dark, sea · min(1, 8 m) · enlarged)
 enlarged = 1 − smoothstep(1, 2, texels of the 8K day map per pixel after the taps)
 ```
 
-- **The map decides,** not the colour: brown river water has the colour of bare soil, and dark green lakes that of forest. The
-  step from 0.25 to 0.75 is the one that the map's values are fitted to. It narrows the bilinear ramp between two texels to about
-  half a texel, so a bank is soft over about 0.05°. Half a value is half the glint.
-- **Bright ground is no water,** whatever the map says: snow, ice, salt and sand. Muddy river mouths are darker: the
-  tiles' water off the Amazon, in the Río de la Plata and off the Yangtze stays below a brightness of 0.14. Bluish snow in shade is dark enough to count as water where the map
-  calls it water, and blue ice there would keep about a quarter of the glint; the shipped map is dry on the ice shelves.
-- **Blue ground beside water of the map is water,** from an eighth of the map's range on in full, so a blue coast is as sharp
+- **`m` decides,** not the colour: brown river water has the colour of bare soil, and dark green lakes that of forest. The
+  step from 0.25 to 0.75 is the one that the values of the map and of the tiles are fitted to. It narrows the bilinear ramp between
+  two texels to about half a texel, so a bank is soft over about 0.05° by the fine water map and 0.013° by the tiles. Half a value is
+  half the glint.
+- **Bright ground is no water,** whatever `m` says: snow, ice, salt and sand. Muddy river mouths are darker: the
+  tiles' water off the Amazon, in the Río de la Plata and off the Yangtze stays below a brightness of 0.14. Bluish snow in shade is dark enough to count as water where `m`
+  calls it water, and blue ice there would keep about a quarter of the glint; the map and the tiles are dry on the ice shelves.
+- **Blue ground beside water is water,** from an eighth of the range of `m` on in full, so a blue coast is as sharp
   as the picture draws it. The hue is a ratio, because deep ocean is almost black in NASA's day map, yet much bluer than dark
-  land. Where the ground is almost black, `c.b + c.r` not much above 0.006, the map takes the hue's place. The limit on red keeps
-  blue ice out, whose hue is that of shallow sea but whose red is 0.1 and more, where shallow sea has about 0.01. This
-  part adds 316000 km² of reflection, 260000 of them on water of the exact map, most along steep coasts and around islands.
+  land. Where the ground is almost black, `c.b + c.r` not much above 0.006, `m` takes the hue's place. The limit on red keeps
+  blue ice out, whose hue is that of shallow sea but whose red is 0.1 and more, where shallow sea has about 0.01. With the
+  fine water map this part adds 316000 km² of reflection, 260000 of them on water of the exact map, most along steep coasts and
+  around islands.
 - **Only while the 8K map is enlarged:** in a smaller view one pixel holds an island and the sea around it, and its colour is
   blue as a whole, while the map's smaller levels know the share of water.
 
-Over the real day tiles and the shipped water map the reflecting area is 363.1 million km², that of the exact map 362.9 million:
-660000 km² too much and 478000 km² too little, along banks. Up to 66° latitude the mean of `water` is 0.9995 where the exact map is
-all water, with 0.02 % of that area below one half, and 0.003 where it has none, with 0.08 % above one half. Means over boxes, with
-those of the water map alone (its step) and of the exact map:
+Over the real tiles, with the water of the night tiles and with that of the fine water map in its place:
+
+| Figure | Night tiles | Water map | Exact map |
+|---|---|---|---|
+| Reflecting area, million km² | 363.0 | 363.1 | 362.9 |
+| Too much, km² | 215000 | 657000 | – |
+| Too little, km² | 129000 | 480000 | – |
+| Mean of `water` where the exact map is all water, up to 66° latitude | 0.9999 | 0.9995 | 1 |
+| Part of that area below one half | none | 0.02 % | – |
+| Mean of `water` where the exact map has none, up to 66° latitude | 0.0004 | 0.003 | 0 |
+| Part of that area above one half | 0.01 % | 0.08 % | – |
+
+Means over boxes, with those of the fine water map alone (its step) and of the exact map:
 
 | Place | Latitude | Longitude | Tiles | Water map | Exact map |
 |---|---|---|---|---|---|
@@ -680,10 +708,10 @@ those of the water map alone (its step) and of the exact map:
 | Lake Superior | 47.4° N to 48.2° N | 88.5° W to 86.5° W | 0.98 | 0.98 | 0.98 |
 | Lake Erie | 41.8° N to 42.4° N | 82° W to 80° W | 0.82 | 0.82 | 0.82 |
 | Lake Albert | 1.2° N to 2° N | 30.6° E to 31.2° E | 0.55 | 0.55 | 0.55 |
-| Lake Edward | 0.6° S to 0.1° S | 29.3° E to 29.8° E | 0.63 | 0.63 | 0.62 |
-| Lake Kyoga, whose picture is dark green | 1.2° N to 1.7° N | 32.6° E to 33.3° E | 0.40 | 0.40 | 0.41 |
+| Lake Edward | 0.6° S to 0.1° S | 29.3° E to 29.8° E | 0.62 | 0.63 | 0.62 |
+| Lake Kyoga, whose picture is dark green | 1.2° N to 1.7° N | 32.6° E to 33.3° E | 0.41 | 0.40 | 0.41 |
 | Great Slave Lake, partly dark green, partly brown | 61° N to 62° N | 115° W to 113° W | 0.82 | 0.82 | 0.82 |
-| South coast of Cuba | 19.8° N to 20.05° N | 77.5° W to 76° W | 0.55 | 0.52 | 0.52 |
+| South coast of Cuba | 19.8° N to 20.05° N | 77.5° W to 76° W | 0.54 | 0.52 | 0.52 |
 | Río de la Plata, whose water is brown | 35.5° S to 34.5° S | 58° W to 56° W | 0.66 | 0.66 | 0.66 |
 | Mouth of the Amazon, whose water is brown | 0° to 1° N | 50° W to 49° W | 0.87 | 0.87 | 0.87 |
 | Mouth of the Yangtze, whose water is brown | 30° N to 32° N | 121.5° E to 123° E | 0.85 | 0.85 | 0.85 |
@@ -693,18 +721,24 @@ those of the water map alone (its step) and of the exact map:
 
 What the rule gets wrong:
 
-- **Under the tiles the banks are as soft as without them,** because the water map has 4096 texels round the globe and the tiles'
-  picture 21600. At the coast of Mar del Plata, which is not blue, the glint fades over 7.8 pixels at zoom 5 and 13.8 at zoom 7
-  (3840×2160, from 10 to 90 %), where the picture's own edge is 4.0 and 7.2 pixels wide.
-- **Narrow rivers are paler and wider than in the picture.** Between 12° S and 8° N in South America, rivers up to 2 texels of the
-  tiles wide reflect as much light as their area asks for, but spread over their banks: on the river itself it is 0.43 of the full
-  glint. For rivers of 3 to 4 texels it is 0.72.
-- **What the map holds wrongly** ([the water map](#the-water-map)) shows, because the ground's colour can only take the glint from
-  bright ground.
+- **Where the water map decides, banks are soft and narrow rivers pale:** without tiles, outside the window, and where a pixel has 2
+  texels of a night tile and more; from 2^0.25 texels on it begins to take over. The map has 4096 texels round the globe, the
+  small one beside tiles 1536, the night tiles 13500. With the fine map and with the tiles:
+
+  | | Water map | Night tiles | The picture's own edge, the exact map |
+  |---|---|---|---|
+  | Coast of Mar del Plata, not blue: glint from 10 to 90 %, zoom 5 at 3840×2160 | 7.5 pixels | 4.3 pixels | 4.0 pixels |
+  | The same at zoom 7 | 14.0 pixels | 8.0 pixels | 7.2 pixels |
+  | Rivers up to 2 texels of the day tiles wide, between 12° S and 8° N in South America: glint on the river itself | 0.42 | 0.88 | 1 |
+  | The same of 3 to 4 texels | 0.71 | 0.99 | 1 |
+  | Light of the narrower and the wider ones, summed within 8 texels | 0.98 and 0.89 | 1.02 and 1.01 | 1 |
+
+- **What the exact map holds wrongly** ([the water map](#the-water-map)) shows with and without tiles, because the ground's colour can
+  only take the glint from bright ground.
 - **Along ice and snow** a line up to one texel of the 8K map wide stays without a glint, because a texel that the picture mixes from
   snow and water is too bright for water.
-- **Along steep coasts** a shore that the picture draws dark blue or almost black glints where the map still has an eighth of its
-  range, less than one of its texels inland.
+- **Along steep coasts** a shore that the picture draws dark blue or almost black glints where `m` still has an eighth of its
+  range, less than one texel of the water map or of the night tiles inland.
 
 **Uniforms.** `detailWindow` is the west column, the width in columns, the north row and 1, or 0 without a window; the width is
 1 while only the column is drawn that the last window and the coming one share. `detailTile` is the side without the gutter
@@ -734,6 +768,8 @@ and `%` before two hexadecimal digits is decoded. It would then list nothing, wi
 `DetailFolder.qml` gives it the address with its percent signs encoded once more wherever that one leads to a folder. An
 address without a percent sign is listed once, another one up to twice.
 
+After each of these the fine relief picture is held; as long as files are missing it is never given up.
+
 | Folder | Picture | Log | Afterwards |
 |---|---|---|---|
 | none given, or it does not exist | 8K maps | nothing | not asked again until `detailTiles` or `detailTileBase` changes or the view is created anew |
@@ -742,7 +778,8 @@ address without a percent sign is listed once, another one up to twice.
 | all are there, but one of the window cannot be read or has another size | 8K maps; the other loads are given up | one warning, and Qt's own lines about a file it cannot read | the same |
 | removed after a window was loaded | the window stays, the next one falls back to the 8K maps | nothing | the same |
 
-Until every tile of a window is loaded, the 8K maps show in its place, so there is never a gap.
+Until every tile of a window is loaded, the 8K maps show in its place, with the small relief picture once that is loaded, so there is
+never a gap.
 
 ## Solar eclipse
 
@@ -1544,7 +1581,7 @@ costs 3.1 s: the frame is held that long, and on a loaded host many times longer
 `issModelLoader` creates the item with the update that shows such a view, whatever clouds it holds, and destroys it on leaving. One
 exception keeps the model and a [detail window](#the-detail-window) from being held together: while released tiles still have
 their textures (`DetailTiles.releasing`, until the frame that gives them up has been swapped), an update creates no model. The end of
-that state asks for one update, which creates it, also when the clock stands still. How NASA's file becomes the mesh is in
+that state asks for one update, which creates it and requests the fine relief picture, also when the clock stands still. How NASA's file becomes the mesh is in
 [development.md](development.md#the-stations-model), what the model shows in [iss.md](iss.md#the-model).
 
 **The table.** The triangles are in a picture, `contents/textures/iss-model.png`: 2048 texels wide, 170 triangles
@@ -1733,7 +1770,7 @@ no night-sky Moon and planets (`NightSky.bodiesOn` false: `SkyBodies.qml` is not
 
 **The switch.** Only the shown body's maps are held. A change of the body is latched by a scheduler
 update, like the night-sky inputs, and works in two phases. Phase 1, in that update: every map source
-is cleared (the Earth's day, night, and relief and water maps and its cloud map, or the body's map and
+is cleared (the Earth's day and night maps, its relief and water map in either size and its cloud map, or the body's map and
 ring strip), both globe items hide, and a frame of the window is requested. Phase 2 starts only after
 that frame without a globe has been synchronised and swapped: the view waits for the window's
 `afterAnimating` (emitted on the GUI thread just before it hands the frame to the render thread, so
@@ -1746,7 +1783,8 @@ larger of the two sets, not their sum ([Textures](#textures)); the same holds on
 Earth. Phase 1 also holds the cloud layer's readiness latch, and phase 2 releases it on the way back to
 the Earth only after the Earth's sources, the cloud map of the cloud mode among them, are set: the Earth
 is shown only once its three maps are loaded and the clouds of the cloud mode are shown, as at start-up,
-however the loads finish. With the cloud mode `off` it waits for the three maps only. A further change
+however the loads finish. Of the two relief and water pictures phase 2 requests only the one the view needs, by the inputs of that
+moment: the small one for a close view with detail tiles, else the fine one. With the cloud mode `off` it waits for the three maps only. A further change
 while a switch is pending only changes the body drawn. While paused nothing happens; the resume update
 makes the switch. The camera does not fly: the switch is a cut
 ([camera.md](camera.md#when-there-is-no-flight)).
@@ -1893,8 +1931,8 @@ reason a point has one footprint for all its maps, `sampleMap()` reads pyramids 
 fetch (`levelTexel()`), `main()` calls `waterOfColour()` once, for tiles and 8K maps alike, and
 `cloudSoftAt()` has the footprint's taps and the B-spline's fetches in one loop. A loop bound
 too large to be written out would shorten the compilation further but makes every later frame dearer on llvmpipe: by 24 to
-28 % in Close-up with a detail window at 3840×2160 when all tap loops have it. A later frame there costs 0.87 to 0.94 s of CPU time
-with NASA's tiles and without clouds. `tests/pacing/tst_globecost.qml` keeps the compile cost from growing.
+28 % in Close-up with a detail window at 3840×2160 when all tap loops have it. A later frame there costs 1.03 to 1.10 s of CPU time by
+day and 1.03 s with the day-night line through the picture, with NASA's tiles and without clouds. `tests/pacing/tst_globecost.qml` keeps the compile cost from growing.
 
 On a real GPU the driver compiles the shader once and keeps the result on disk, as does Qt (the OpenGL program binaries or
 the Vulkan pipeline cache), until the shader, the driver or Qt changes; the upload of the maps (25, 25 and 13 MB) comes with every
@@ -1938,7 +1976,7 @@ variant.
 `body.frag.qsb` is `highp` too: its GLSL 100 es variant declares `precision highp float` and `precision highp int` for
 the whole shader, so the lunar-eclipse term, the ray–sphere and the ray–plane intersections all run at full precision;
 it carries `GL_EXT_shader_texture_lod` (`texture2DLodEXT` for the body map and the ring strip), and its GLSL 120
-variant `GL_ARB_shader_texture_lod`. The compiled file is 13920 bytes. `earth.frag.qsb` is 46965 bytes, 174174
+variant `GL_ARB_shader_texture_lod`. The compiled file is 13920 bytes. `earth.frag.qsb` is 47113 bytes, 174826
 unpacked: a `.qsb` file is compressed with a window of 32 KiB, and every GLSL variant of this shader is longer than
 that (about 36 KB), so the variants, almost equal, do not compress against each other. A shader that crosses that
 length changes its file by far more than its content. `sun.frag.qsb` (5209 bytes) is `highp` in the same way: its GLSL
@@ -1968,7 +2006,8 @@ loads `moon-sky.jpg` once it has been in view with the night sky on and while th
 view](#the-earth--moon-views-moon) is shown, and the
 [constellations](#constellations-and-deep-sky-objects) load `sky-lines.png` while they and the night
 sky are on. The day map, the night
-map and the relief and water map `relief-water.ktx` are always loaded; `relief-water-coarse.ktx` is never loaded; `clouds.jpg`, the bundled cloud map, is loaded in
+map and one of the relief and water maps are always loaded while the Earth is shown: `relief-water.ktx`, or beside
+[detail tiles](#the-detail-window) `relief-water-coarse.ktx`; `clouds.jpg`, the bundled cloud map, is loaded in
 the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](clouds.md)).
 
 | File | Bytes | Pixels | Channels | Source |
@@ -1983,8 +2022,8 @@ the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](c
 **The packed pyramid.** Qt Quick uploads only level 0 of a compressed texture and never builds mip levels for
 one, so the day map, the night map and the relief and water map carry their smaller levels in the same picture, and the shader picks the level
 ([Filtering](#filtering)). In the pyramid of a map of `W` × `W/2` texels level 0 lies at (0, 0) and level `l` ≥ 1, of
-`W/2^l` × `W/2^(l+1)` texels, at `x = W (1 − 2^(1−l))`, `y = W/2`; the rest is black. The last level is the one 16 texels
-wide, level 9 of an 8192-texel map. Every level of the day and the night map is the 2×2 average of the one above in linear
+`W/2^l` × `W/2^(l+1)` texels, at `x = W (1 − 2^(1−l))`, `y = W/2`; the rest is black. The last level is `floor(log2 W) − 4`, 16 to
+31 texels wide: level 9 of an 8192-texel map, 16 texels wide. Every level of the day and the night map is the 2×2 average of the one above in linear
 light. Their files are KTX 1.1 files of one BC1 image: the day map as `GL_COMPRESSED_SRGB_S3TC_DXT1_EXT` (0x8C4C), which the GPU decodes to
 linear light, the night map as `GL_COMPRESSED_RGB_S3TC_DXT1_EXT` (0x83F0). A GPU whose largest texture side is below
 8192 pixels cannot hold them: Qt then reports the map as loaded and, under OpenGL, draws it black. There is no
@@ -2000,8 +2039,8 @@ Milky Way map, which takes a block's bounding box, reaches 36.7 and 42.3 dB at l
 
 **The relief-and-water pictures** `relief-water.ktx` and `relief-water-coarse.ktx` are packed pyramids too, in KTX 1.1 files
 of one BC3 image (`GL_COMPRESSED_RGBA_S3TC_DXT5_EXT`, 0x83F3): red and green hold the relief, and alpha, which has blocks of
-its own with eight values for 4×4 texels, holds the water. The wallpaper reads `relief-water.ktx`; `relief-water-coarse.ktx` is
-a file of the package that it does not read. The last level of the fine picture is level 8, 16 texels wide, that of the coarse
+its own with eight values for 4×4 texels, holds the water. The wallpaper holds one of them: the fine `relief-water.ktx` without
+[detail tiles](#the-detail-window), the small `relief-water-coarse.ktx` with them, whose texels are 0.23° wide. The last level of the fine picture is level 8, 16 texels wide, that of the coarse
 one level 6, 24 texels wide. In the relief every level is the 2×2 average of the one above. The water is not a share but a value
 for the step `smoothstep(0.25, 0.75, alpha)`: in level 0 the values whose step, after the bilinear reading, comes closest to the
 exact map, so that a shore is sharper than a texel, and in every smaller level the value whose step is the share of water below
@@ -2010,9 +2049,11 @@ the texel, 0 where there is none. Both pictures come from `tools/build-textures.
 
 ### The water map
 
-Where the Sun is reflected, the alpha of `relief-water.ktx` says; what the shader makes of it is in
-[the detail window](#the-detail-window). It is the exact water map `tools/water/water-2004.png` at 4096 texels of 0.088°
-([development.md](development.md#the-exact-water-map)).
+Where the Sun is reflected, the alpha of the relief and water map says, and under [detail tiles](#the-detail-window) that of the
+night tiles, by their weight; what the shader makes of it is in [the detail window](#the-detail-window). All of them hold the exact
+water map `tools/water/water-2004.png` ([development.md](development.md#the-exact-water-map)): `relief-water.ktx` at 4096 texels
+of 0.088°, the night tiles at 13500 of 0.027°, and `relief-water-coarse.ktx`, which stands beside tiles where they have no weight,
+at 1536 of 0.23°.
 
 **The source** is NASA's MODIS land-water mask MOD44W of 2004 at 1/240° (about 460 m at the equator), corrected by the picture of
 October 2004 that the day map and the tiles show.
@@ -2049,14 +2090,15 @@ is above one half.
 `tools/water/target.py`, then `tools/build-water-map.sh` and `tools/build-textures.sh`. `tests/node/watermap.test.mjs` checks the
 shipped picture at such places and at the water beside them.
 
-**What stays wrong in the map:**
+**What stays wrong,** in the tiles as in the map unless it is said otherwise:
 
 - **It is the water of 2004.** The eastern basin of the Aral Sea, dry today and green water in the picture, reflects (13272 km²),
   and so do the shallow north-east of the Caspian Sea, the flooded wetlands of Bangladesh and Mar Chiquita in Argentina at their
   extent of that year.
 - **Lakes below 50 km² and small rivers** are missing, and a river of the map breaks off where NASA's mask loses it. So are
   islands and channels narrower than about 1/240°.
-- **A texel is 0.088° wide,** 9.8 km at the equator, so narrow rivers and small islands keep only their share of it.
+- **A texel of `relief-water.ktx` is 0.088° wide,** 9.8 km at the equator, so narrow rivers and small islands keep only their share of
+  it where no tile is drawn.
   Niue, 18 km across, keeps a quarter of the glint, all of it along its shore.
 
 The maps of [the bodies shown instead of the Earth](#other-bodies) are in
@@ -2130,6 +2172,7 @@ cost 4 bytes per texel on the GPU too. Each screen's view holds its own copy:
 | `night-linear.ktx` | 8192×6144 | BC1, 1 level | 25165824 (24.0 MiB) |
 | `relief-water.ktx` | 4096×3072 | BC3, 1 level | 12582912 (12.0 MiB) |
 | The three maps, per screen | | | 62914560 (60.0 MiB, 62.9 MB) |
+| Beside a detail window `relief-water-coarse.ktx` in place of `relief-water.ktx` | 1536×1152 | BC3, 1 level | 1769472 (1.7 MiB) |
 
 A compressed texture is uploaded in its own format, BC1 with 8 bytes per 4×4 block, BC3 with 16, and only its level 0
 (qtdeclarative `src/quick/scenegraph/compressedtexture/qsgcompressedtexture.cpp`); its size equals the KTX header's
@@ -2146,12 +2189,21 @@ A [detail window](#the-detail-window) adds, while it is shown, eight compressed 
 | Day tile | 3608×3608 | sRGB BC1, 1 level | 6508832 (6.5 MB) |
 | Night tile | 2256×2256 | BC3, 1 level | 5089536 (5.1 MB) |
 | A window, four of each, per screen | | | 46393472 (44.2 MiB, 46.4 MB) |
+| The small relief picture in place of the fine one | | | −10813440 (−10.8 MB) |
+| What a window adds to a view, per screen | | | 35580032 (33.9 MiB, 35.6 MB) |
 
-Measured with apitrace traces of Close-up and Horizon on llvmpipe at 3840×2160 and 2160×3840, with tiles of these sides: the eight
-textures are `glCompressedTexImage2D` uploads of the sizes above, and none enters an atlas. Replacing a window by one column,
-by one without a common tile, and leaving a close view and entering it again before a frame was drawn: the frame that uploads the new
-tiles begins by deleting the old ones, so the tiles held never exceed one window. Tiles that are wanted no more are deleted with the
-frame after the update that releases them.
+Measured with apitrace traces of Close-up and Horizon on llvmpipe at 3840×2160 and 2160×3840, with the tiles of the detail pack: the
+eight tiles and the small relief picture are `glCompressedTexImage2D` uploads of the sizes above, and none enters an atlas. Replacing a
+window by one column, by one without a common tile, and leaving a close view and entering it again before a frame was drawn: the frame
+that uploads the new tiles begins by deleting the old ones, or comes later, so the tiles held never exceed one window. Tiles that are
+wanted no more are deleted with the frame after the update that releases them.
+
+**The change of the relief picture** in the same traces. Tiles coming: one frame uploads the small picture, the next one begins by
+deleting the fine one, and this frame or a later one uploads the eight tiles after that. Tiles going: a frame begins by deleting the
+tiles, this frame or a later one uploads the fine picture after that, and the next one deletes the small picture. So no OpenGL call
+finds the fine picture and a tile together. The view asks for files only when the scene graph has given the textures of the other
+kind up and that frame has been swapped; the driver's texture goes with the first calls of the next frame, before the first new
+upload. For one frame of each change both relief pictures are held, 1769472 bytes (1.8 MB) more than without a window.
 
 The night sky adds, while it is on, the star table (loaded without mipmaps) and the two star meshes,
 and, once the view has been dark, the Milky Way map. A `GridMesh` of resolution `(w, h)` holds
@@ -2194,7 +2246,7 @@ The Earth's `ShaderEffect` (`earthEffect`) has ten samplers that can be without 
 sampler, bound to a cloud `Image` without a source in the cloud mode `off`, the aurora sampler,
 bound to the never-loaded `auroraImageNone` while no aurora grid is committed (always with the
 auroras off, [Auroras](#auroras)), and the eight tile samplers, bound to the never-loaded `detailTileNone` while no
-[detail window](#the-detail-window) is shown (always in the wallpaper). Qt gives all of them the material's one 128×128
+[detail window](#the-detail-window) is shown. Qt gives all of them the material's one 128×128
 dummy texture, one level of RGBA8, 65536 bytes (0.07 MB). Measured with apitrace traces of 3840×2160 views on
 llvmpipe: with the auroras off, in the cloud mode `off` the view uploads the three maps and one
 128×128 texture with its first globe frame, in `bundled` the three maps, the cloud map and one 128×128 texture, and in
@@ -2449,26 +2501,26 @@ Without a detail window the largest total of the close views is within the 155 M
 within the 125 MB budget by 7.1 MB, the views up to zoom 1 by 41.0 MB and Earth & Moon by 40.9 MB. With the switch of the
 finest live clouds off, Side View, Close-up and Horizon hold at most the 84032674 bytes (84.0 MB) of a view up to zoom 1. The cloud swap peaks above are 0.02 MB higher.
 
-With a [detail window](#the-detail-window) shown, which only close views have, 46393472 bytes more:
+With a [detail window](#the-detail-window) shown, which only close views have, 35580032 bytes more:
 
 | Case, close views | Without a window | With a window | Against 155 MB |
 |---|---|---|---|
-| Largest total | 117936290 | 164329762 (164.3 MB) | above by 9.3 MB |
-| From an aurora commit to the next frame | 118247586 | 164641058 (164.6 MB) | above by 9.6 MB |
-| Cloud swap, 4096×2048 to 8192×4096 (everything held, without the station) | 129450128 | 175843600 (175.8 MB) | above by 20.8 MB |
-| Cloud swap, 8192×4096 to 8192×4096 (the same) | 163353744 | 209747216 (209.7 MB) | above by 54.7 MB |
+| Largest total | 117936290 | 153516322 (153.5 MB) | within by 1.5 MB |
+| From an aurora commit to the next frame | 118247586 | 153827618 (153.8 MB) | within by 1.2 MB |
+| Cloud swap, 4096×2048 to 8192×4096 (everything held, without the station) | 129450128 | 165030160 (165.0 MB) | above by 10.0 MB |
+| Cloud swap, 8192×4096 to 8192×4096 (the same) | 163353744 | 198933776 (198.9 MB) | above by 43.9 MB |
 
-**A close view with a window is above the 155 MB budget** when it holds everything, by less than the 10179072 bytes
-(10.2 MB) that the water adds to the night tiles. [decisions.md](decisions.md#8kultra-detail) names this exception. With the
-packed 4096×2048 cloud map, and so with the switch of the finest live clouds off, the total is 130426146 bytes (130.4 MB),
-within the budget. A window replaced adds nothing to these, because the old tiles go before the new ones come. The two swaps
+A close view with a window is within the 155 MB budget with everything it can hold, because it holds the small relief picture: with the fine
+one it would take 164.3 MB. With the packed 4096×2048 cloud map, and so with the switch of the finest live clouds off, the total is
+119612706 bytes (119.6 MB). While a window comes or goes, a view holds both relief pictures and no tile for one frame, at most
+119705762 bytes (119.7 MB). A window replaced adds nothing to these, because the old tiles go before the new ones come. The two swaps
 last from the frame that uploads the new cloud map to the next one. They are peaks that
 [decisions.md](decisions.md#8kultra-detail) names as ones that may lie above the budget.
 
 Traced on llvmpipe with a live map from a loopback server and everything but the station switched on, in views that had shown
-Mars, the Sun and the night sky's Moon: Whole Earth, Side View, Close-up and Horizon at 3840×2160 and at 2160×3840, the last two without and with a
-detail window, and Earth & Moon at 3840×2160. The textures held in each are the ones of these tables, and their
-sizes, with this section's figures for the meshes, for the glyphs, for the station and for the dummy textures the traced path did not hold,
+Mars, the Sun and the night sky's Moon: Whole Earth, Side View, Close-up, Horizon and Earth & Moon at 3840×2160 and at 2160×3840, Close-up
+and Horizon without and with a detail window, and with one while a new aurora grid and each of the two cloud maps came. The textures
+held in each are the ones of these tables, and their sizes, with this section's figures for the meshes, for the glyphs, for the station and for the dummy textures the traced path did not hold,
 add up to exactly these totals.
 
 [The space station's model](#the-space-stations-model) adds, while its item exists, that is in the two [ISS
@@ -2519,9 +2571,10 @@ holds both layers for one frame, 148710792 bytes (148.7 MB) with everything held
 measured with [hardware-checklist.md section 30](hardware-checklist.md#30-iss-gpu-memory-of-the-views).
 
 Entering from Close-up or Horizon uploads no cloud map: the view keeps the one it shows. With a detail window, which would take the
-model's total to 187.5 MB, the two are never held together ([The space station's model](#the-space-stations-model)). Measured in both
-orientations: the frame after the update that enters deletes the eight tiles, and the model's layer, mesh and table are created after
-that, at the earliest in the same frame. Leaving frees the layer and the mesh with the next frame, before it uploads new tiles.
+model's total to 176.7 MB, the two are never held together ([The space station's model](#the-space-stations-model)). Measured in both
+orientations: the frame after the update that enters deletes the eight tiles, and the model's layer, mesh and table and the fine relief
+picture are created after that, at the earliest in the same frame. For one frame ISS Chase then holds both relief pictures with the
+model, at most 142914504 bytes (142.9 MB). Leaving frees the layer and the mesh with the next frame, before it uploads new tiles.
 
 **The texture atlas.** Qt Quick puts the picture of an `Image` into a texture atlas of the window when
 both of the picture's sides are below half the atlas's longer side, whether or not the `Image` has
@@ -2530,7 +2583,7 @@ mipmaps (qtdeclarative `src/quick/util/qquickpixmapcache.cpp` `QQuickDefaultText
 of the picture. The atlas is one RGBA8 texture whose sides are the window's rounded up to powers of
 two, at least 512: 4096×4096, 67108864 bytes (67.1 MB), for a 3840×2160 or 2160×3840 window. The first
 such picture allocates it, and it is kept until the window is destroyed. The wallpaper's pictures
-therefore have a side of at least 2048 pixels, half of a 4K window's atlas:
+therefore have a side of at least 2048 pixels, half of a 4K window's atlas, or are compressed:
 
 | Picture | Size | How it gets its long side |
 |---|---|---|
@@ -2539,7 +2592,7 @@ therefore have a side of at least 2048 pixels, half of a 4K window's atlas:
 | Mesh of the station's model | 2048×64 | 170 triangles a row, zero texels after them |
 | Moon map | 2048×256 | the map's halves side by side ([The Moon and the planets](#the-moon-and-the-planets)) |
 | SDO picture | 1024×2048 | empty rows below the picture ([sun-image.md](sun-image.md#the-texture)); a progressive JPEG or one with restart markers stays 1024×1024 and would enter the atlas |
-| The Earth's day and night maps, its relief and water map, the detail tiles, the Milky Way map | 8192×6144, 4096×3072, 3608×3608 and 2256×2256, 4096×2048 | compressed textures, which Qt keeps out of the atlas |
+| The Earth's day and night maps, its relief and water maps, the detail tiles, the Milky Way map | 8192×6144, 4096×3072 and 1536×1152, 3608×3608 and 2256×2256, 4096×2048 | compressed textures, which Qt keeps out of the atlas |
 | Packed live cloud maps | 4096×528, 8192×1040, and 4096×520 at half size | their own size |
 | All other maps | 2048 to 4096 wide | their own size |
 
@@ -2554,7 +2607,7 @@ Computed from the same sources, not measured: on a window more than 4096 pixels 
 has a side of 8192 (8192×4096 for 5120×2880, 134.2 MB; 8192×8192 for 7680×4320, 268.4 MB) and takes every
 picture whose sides are both below 4096. There the bundled cloud map, the 2048×1024 body
 maps, Saturn's ring strip, the Moon map and the SDO picture enter it, so the Earth allocates it with the bundled clouds and once
-the Moon map is loaded; the three compressed maps of the Earth, the star table, the line table, the aurora grid, the packed cloud maps and the 4096×2048 maps
+the Moon map is loaded; the compressed maps of the Earth, the star table, the line table, the aurora grid, the packed cloud maps and the 4096×2048 maps
 stay out of it.
 
 In the process's main memory, Qt Quick's pixmap cache keeps the decoded image of each map an `Image`
@@ -2565,10 +2618,13 @@ the same version: 2048 × 1024 × 4 = 8388608 bytes (8 MiB) for the bundled clou
 file, both decoded pictures are held and one text. Beside them the cloud hub holds each live map's picture as text ([clouds.md](clouds.md#the-picture-held)), two bytes a character:
 1696411 characters (3.2 MiB) and 5660291 characters (10.8 MiB) for the saved maps. For a KTX file it keeps the file's bytes
 as qtbase's KTX reader read them (`QKtxHandler::read`, `src/gui/util/qktxhandler.cpp`, held by
-qtdeclarative's `QSGCompressedTextureFactory`): 25165892 bytes (24.0 MiB) each for the day and the night map, 12582980
-bytes (12.0 MiB) for the relief and water map, 4194372 bytes (4.0 MiB) for the Milky Way map, once per process. For the Moon map it keeps the decoded colour JPEG as a 32-bit image: 2048 × 256 × 4 = 2097152
-bytes (2.0 MiB) once per process. A [detail window](#the-detail-window)'s tiles load without that cache: each view that shows
-one keeps the bytes of its own eight files, 46394016 bytes (44.2 MiB), and frees them with the tiles.
+qtdeclarative's `QSGCompressedTextureFactory`): 25165892 bytes (24.0 MiB) each for the day and the night map and 4194372 bytes
+(4.0 MiB) for the Milky Way map, once per process. For the Moon map it keeps the decoded colour JPEG as a 32-bit image: 2048 × 256 × 4 = 2097152
+bytes (2.0 MiB) once per process. The relief and water maps load without that cache, which would keep a released picture and its
+texture for up to 30 s: each view that shows the Earth keeps the bytes of its own, 12582980 bytes (12.0 MiB) for the fine one, also
+when two screens show the Earth in one process. The tiles of a [detail window](#the-detail-window) load in the same way: each
+view that shows one keeps the bytes of its own eight files, 46394016 bytes (44.2 MiB), and the 1769540 bytes (1.7 MiB) of the small relief
+picture in place of the fine one's, together 35580576 bytes (33.9 MiB) more than without a window, and frees them with the tiles.
 
 **A new live map, from its file to the screen,** measured on the 16-CPU development host with llvmpipe at load averages between 4 and 20, with one saved
 map of each size and a loopback server:
@@ -2799,10 +2855,11 @@ shading is affine in the map's light raised to 1.12:
 - **Weights:** the share of the tile along each open edge, none towards a pole, and by the texels per pixel, each pixel within
   4 of 255 of the formula.
 - **Relief:** with a steep normal map 15 % of the relief is left under the tiles.
-- **Water:** under the Sun, tiles of one colour give the pixel of a base map of that colour with the same water, within 2 of 255,
+- **Water:** under the Sun, tiles of one colour over a map with the same water give the pixel of a base map of that colour with that
+  map, within 2 of 255,
   and the share of the full glint that the rule gives, within 0.05 (none: within 2 of 255 of the colour without a glint):
 
-  | Colour | Map all water | One half | A little (0.19) | None |
+  | Colour | All water | One half | A little (0.19) | None |
   |---|---|---|---|---|
   | clear blue water | full | | full | none |
   | deep ocean, shallow sea, a dark green lake | full | | | |
@@ -2813,16 +2870,29 @@ shading is affine in the map's light raised to 1.12:
   | blue ice | 0.24 | | | none |
   | ice, snow in the Sun | none | | | |
 
-  Each part of the rule is needed by some row: without the factor `min(1, 8 m)` blue tiles glint where the map has no water; without
+  Each part of the rule is needed by some row: without the factor `min(1, 8 m)` blue tiles glint where there is no water; without
   `sea` they do not glint beside a little of it; without `dark` ice, blue ice and snow glint in full.
 - **Coast:** where the tiles' and the map's coast coincide, the blue sea glints in full up to one texel of the tiles from it, and the
   forest not at all beyond the map's ramp, 3 texels inland (at most 3 of 255 off; 1 measured). Over forest on both sides the
-  same ramp takes 19 of 255 from the glint beside the coast, and without `sea` the blue side loses as much.
-- **Glint at the window's edge:** across the east and west edges, also near ±180°, the picture is that of the base map within 2 of
-  255: over deep ocean, and over brown and blue ground under a map with a coast and a river that run obliquely through the edge.
-  With a rule of its own under the tiles, by their colour, it would be off by up to 192.
-- **Folders:** a missing one, one without a file, one with a damaged and one with a smaller tile leave the picture without
-  tiles, with no warning for the first and one of ours for each other.
+  same ramp takes 19 of 255 from the glint beside the coast, and without `sea` the blue side loses as much. With the water of the tiles
+  left out of the mask the sea is off by 195.
+- **Glint at the window's edge:** across the east and west edges, also near ±180°, with the same water in tiles and map, no pixel is
+  off by more than 2 % of full scale, 5 of 255: over deep ocean (1 measured, in the whole picture), and over brown (2) and blue ground
+  (5) with a coast and a river that run obliquely through the edge, in the pixels of at most one texel of the night tiles. With the
+  water map's share left out of the blend the three are off by 139, 113 and 139.
+- **Different water in tiles and map** at the same edges, on brown ground, which glints by the water alone: tiles that are all water over a
+  map without any, and dry tiles over a map that is all water. Outside the window the picture is the map's to the bit, at full
+  weight the tiles' (at most 2 of 255 off, 1 measured), and in the blend each pixel has the share of the glint that the rule gives for the
+  night tiles' weight there (at most 4 off, 1.2 measured). With the map's water alone the pixels at full weight are off by 143, with the
+  tiles' water taken in full wherever they have a weight those of the blend by 114.
+- **Dusk:** in Horizon towards a low Sun, with lights and a glint in the same pixels, tiles with both look like base maps with both
+  (at most 14 of 255 off, 10 measured; root-mean-square 4, 1.5 measured). With the lights left out of the night tile's read they are off
+  by 136, with the water left out by 40.
+- **The small relief picture** alone, at 1, 2 and 4 of its texels a pixel, against its own levels as ordinary pictures: at most 10 of
+  255 off (7 measured), and 51 to 95 with the fine picture's size. In a frame of 32×18 pixels, where a pixel takes 100 texels, it shows
+  its last level (at most 8 off, 4 measured; 26 with a level that the file does not have).
+- **Folders:** a missing one, one without a file, one with a damaged and one with a smaller tile end with the fine relief picture and the
+  picture without tiles, with no warning for the first and one of ours for each other.
 - **Elsewhere** no file is requested and the picture is the one without tiles: zoom 1.5, Mars, the Sun, Earth & Moon and both ISS
   views.
 - **Reference cases** at 960×540 and 540×960 over the shipped maps: `detail-horizon` (one colour a tile, Horizon, 2026-06-21
@@ -3227,7 +3297,7 @@ position is computed in the test from `camera.mjs` and the body's Sun (`astronom
   one view, no pixel of the disc (ray within 0.97 radii) or of the opaque rings (1.25 to 2.29 radii, in
   front of the disc or beside it) changes, while sky pixels around it gain light.
 - **Only the shown body's maps:** with a body (and the cloud mode `bundled`), the day, night,
-  relief and both cloud `Image`s have an empty source and `Image.Null`, and the ring strip
+  both relief and both cloud `Image`s have an empty source and `Image.Null`, and the ring strip
   only for Saturn; with the Earth, `bodyMapImage` and `ringMapImage` are empty and `bodyEffect` is
   hidden.
 - **As seen from the Earth:** the Moon in `fromEarth` at the January 2026 first quarter

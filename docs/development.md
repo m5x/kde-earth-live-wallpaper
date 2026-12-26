@@ -61,7 +61,7 @@ Every change must pass the gate. Its steps:
   `kpackagetool6` installs the built package into a scratch data directory and the gate checks that
   the installed package lists the plugin and contains the metadata, the configuration schema
   (`contents/config/main.xml`), the QML files (`main.qml`, `WallpaperView.qml`, `EarthView.qml`,
-  `RedrawScheduler.qml`, `CloudLayer.qml`, `SunImageLayer.qml`, `DetailTiles.qml`, `DetailFolder.qml`, `DetailPack.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
+  `RedrawScheduler.qml`, `CloudLayer.qml`, `SunImageLayer.qml`, `DetailTiles.qml`, `DetailFolder.qml`, `DetailPack.qml`, `ReliefMap.qml`, `DefaultPlace.qml`, `TimeZoneSource.qml`,
   `IssOrbit.qml`, `IssStore.qml`, `IssLayer.qml`, `IssModel.qml`, `PlaceReadings.qml`, `InfoLine.qml`, `NightSky.qml`, `StarField.qml`, `MilkyWay.qml`,
   `SkyLabels.qml`, `SkyBodies.qml`, `SkyBodyNames.qml`), the settings page (`config.qml` and the six
   section files in `contents/ui/settings/`), the astronomy, sky, sky-layout, sky-bodies, shadow,
@@ -271,10 +271,11 @@ are not compared with references, and only the PNGs directly in `build/render/` 
   exactly 63; `night-quarter.png`, uniform `#3F3F3F`, that average (`test_sparseLights`);
 - relief and water maps as ordinary pictures, whose blue the shader takes for the water: `flat.png` (normal x and y at 0.5, no
   water) and `ocean.png`, the same flat map all water. As packed pyramids, from
-  `node tests/render/water-fixtures.mjs <relief-water.ktx> <directory>`: `no-ocean.ktx` and `all-ocean.ktx`, the shipped map with
+  `node tests/render/water-fixtures.mjs <relief-water.ktx> <relief-water-coarse.ktx> <directory>`: `no-ocean.ktx` and `all-ocean.ktx`, the shipped map with
   empty and with full alpha blocks and otherwise the same to the bit; and maps made from invented water with the shipped maps' own
   tools (`tools/water-map.mjs`, `tools/bc1.mjs`): `dry.ktx`, `sea.ktx`, `river.ktx` and `island.ktx` with `island-day.png` for
-  `tests/render/tst_pyramid.qml`, `banks.ktx` for `tests/render/tst_detailtiles.qml`;
+  `tests/render/tst_pyramid.qml`, and `banks.ktx`, from which `tests/render/detail-fixtures.mjs` takes the water of tiles; and
+  `small-level-<n>.png`, the levels 0, 1, 2 and 6 of the shipped small map as ordinary pictures, for `tests/render/tst_detailtiles.qml`;
 - cloud maps: `clouds-none.png` (no cover), `clouds-full.png` (full cover) and `clouds-patch.png`
   (4096×2048, a white patch over longitude 10.02° to 14.06° east and latitude 2.02° south to 2.02°
   north on black).
@@ -357,16 +358,21 @@ view's `bundledCloudMap` and reads the fixtures' bytes with `XMLHttpRequest` (`Q
 It saves no reference case. The assertions are listed in [renderer.md](renderer.md#render-tests).
 
 `tests/render/tst_detailtiles.qml` asserts the [detail window](renderer.md#the-detail-window). No tile is stored in the
-repository: `node tests/render/detail-fixtures.mjs <directory>` writes folders of 36 tiles of 264×264 texels in generated colours,
-encoded with `tools/bc1.mjs`, and base maps to go with them; every run writes the same bytes. The night tiles are BC3 and hold no
-water, 0 in alpha everywhere, so a renderer that multiplied the city lights by it would draw a black night. The folders are `colours/` (one
-colour a tile), `grey/`, `pattern/`, one colour each for the water rule (`water/`, `land/`, `deep/`, `dark/`, `forest/`, `snow/`,
-`ice/`, `white/`, `shallow/`, `lake/`, `blueice/`, `brown/`, `redland/`; `half.png` and `little.png` are relief and water maps with
-one half and with 0.19 of water for them), `coast/` (half deep ocean, half forest, with the relief and water map `coast-mask.png`),
-`incomplete/`, `damaged/`, `sizes/` (one tile smaller than the others) and `bc1night/` (night tiles in BC1, which
+repository: `node tests/render/detail-fixtures.mjs <directory> [<banks.ktx>]` writes folders of 36 tiles of 264×264 texels in generated colours,
+encoded with `tools/bc1.mjs`, and base maps to go with them; every run writes the same bytes, and tiles that are equal are hard links to
+one file. The night tiles are BC3 with the water in alpha. In `colours/` (one colour a tile), `grey/` and `pattern/` it is 0 everywhere,
+so a renderer that multiplied the city lights by it would draw a black night. For the water rule there is a folder for each colour and
+water that a test row needs, `<colour>-<water>/`: `water`, `land`, `deep`, `dark`, `forest`, `snow`, `ice`, `white`, `shallow`, `lake`,
+`blueice`, `brown` and `redland`, with `sea` (all water), `land` (none), `half` or `little` (0.19); `half.png` and `little.png` are
+relief and water maps with the last two. `coast/` is half deep ocean, half forest, with the water of the relief and water map
+`coast-mask.png` at each texel's place. With `banks.ktx` given, which `tools/render-test.sh` does, `brown-banks/`, `water-banks/` and
+`dusk/` (brown by day, the pattern's lights by night) hold that map's coast and river, and `banks.png` is a relief and water map with
+exactly the values that the encoded tiles hold. Then there are `incomplete/`, `damaged/`, `sizes/` (one tile smaller than the others) and `bc1night/` (night tiles in BC1, which
 `tools/detail-pack-test.sh` needs for a pack to refuse); the script's header describes them. The render test
 takes them from `build/render/fixtures/detail/`. Its views are 320×180 and 180×320 pixels with `pixelWidth` and `pixelHeight` of a 4K
-screen, so they choose their window as one does, and a tile of 264 texels is magnified there as a real one is at 4K. A
+screen, so they choose their window as one does, and a tile of 264 texels is magnified there as a real one is at 4K. The test gives one relief
+and water map, which stands for both sizes, and `grab()` waits for the picture that the view should hold: `coarseReliefImage` with tiles
+shown, else `normalSpecularImage`. A
 JavaScript variable holding a value-type property such as `detailWindow` follows the property: copy it to compare it
 later.
 
@@ -717,7 +723,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
 - `tests/pacing/tst_detailtiles.qml` tests the detail tiles' redraws, their loading order and their folders
   ([pacing.md](pacing.md#tests)). Its inputs are `detailTiles` and `detailTileBase` (the URL of a
   folder of `build/pacing/fixtures/detail/`, or of one below `detail-paths/` there, whose directory names the test encodes
-  with `encodeURIComponent`). It records the window's frames with a QML `Connections` made before the view exists, so
+  with `encodeURIComponent`). `normalSpecularMap` is a small picture that stands for both relief pictures; where one of them has to arrive
+  at a chosen moment, `coarseReliefMap` or `normalSpecularMap` is a cloud map of the loopback server, which `holdMap` keeps back. The
+  pictures held are read from the `Image`s `normalSpecularImage` and `coarseReliefImage`. It records the window's frames with a QML `Connections` made before the view exists, so
   they are delivered in the order of the view's own. One case removes the folder in use: `POST /_remove/<folder>` has the
   loopback server delete a folder of its fixture directory, by a plain name only.
 - `tests/pacing/tst_issmodel.qml` tests when the station's model draws a new pose and how many frames that costs
@@ -1656,8 +1664,13 @@ For a [detail window](renderer.md#the-detail-window), take the tiles of a built 
 folder of 36 tiles in the real sizes, 3608×3608 in sRGB BC1 for the day and 2256×2256 in BC3 for the night, in single colours
 under `.scratch/`, as `flatTile` in `tests/render/detail-fixtures.mjs` does. Set
 `detailTileBase` and `detailTiles` on the view and wait for `detailShown`. The tiles are `glCompressedTexImage2D` calls of those
-sizes. To replace a window without a flight, let the view orbit with `timeScale: 0` and set `clockStart`. Replaying the
-uploads and the deletes in their order gives the tiles held at every moment.
+sizes, the fine relief and water map one of 4096×3072 and the small one one of 1536×1152. To replace a window without a flight, let the
+view orbit with `timeScale: 0` and set `clockStart`. Replaying the
+uploads and the deletes in their order gives the tiles and the relief pictures held at every moment: the change of the two pictures
+shows when `detailTiles` is switched on and off, as a small upload, a frame that begins by deleting the fine picture, and then the
+tiles, and the other way round. For the totals the clouds need maps of the real sizes in the live server's form
+(`tests/node/cloud-map-fixtures.mjs` makes them), served by `tests/clouds/server.mjs`; its `holdMap` lets the larger map come while a window
+is shown.
 
 ## The station's model
 
@@ -2876,7 +2889,7 @@ It then runs `tests/pack/tst_packwallpaper.qml`, a `WallpaperView` in the enviro
 [render tests](#headless-rendering), once per state of the pack, each in a process and a scratch data directory of its own, because QML can
 neither write nor delete files: installed for the user (in a folder named `d #?%41%é`, with characters that mean something
 in a URL) and in a system folder only, the ground has
-the tile's colour, and with `DetailTiles` false it is the picture of a wallpaper without tiles; not installed, or of another format, that
+the tile's colour, and with `DetailTiles` false it is, once the fine relief picture is back, the picture of a wallpaper without tiles; not installed, or of another format, that
 picture and no message; incomplete, that picture and one warning, repeated only by switching off and on; and removed while
 it is shown (by the loopback server), the window stays and the next one shows the 8K maps.
 `tests/node/detailtiles.test.mjs` tests the cutting and encoding on generated maps: the places of the pixels and of the

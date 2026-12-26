@@ -4,8 +4,8 @@
 // night maps belong to a view, and when a view shows tiles at all. The maps are cut into 6 columns
 // and 3 rows of 60° × 60°: column 0 begins at 180° W and the columns count eastward, row 0 begins at
 // 90° N and the rows count southward. Every function is pure: no clock, no I/O, no QML globals.
-// DetailTiles.qml loads and commits the tiles; shaders/earth.frag samples them. See docs/renderer.md
-// "The detail window".
+// DetailTiles.qml loads and commits the tiles, and EarthView.qml holds the small relief picture in place
+// of the fine one beside them; shaders/earth.frag samples both. See docs/renderer.md "The detail window".
 //
 // Deviations from Earth Now (https://github.com/Hensobo/earth-now), whose "Ultra" level shows a
 // window of 80° × 80°: the centre is the weighted mean of the ground in view, not the ground at the
@@ -57,7 +57,7 @@ export function folderFiles() {
 export const MAX_ORBIT_SPEED = 1;
 
 /**
- * Whether a view shows detail tiles. view = {
+ * Whether a view shows detail tiles, if their folder can be used. view = {
  *   tiles: the tiles are switched on, base: their folder's URL as a string ("" for none),
  *   body, mapsBody: the body drawn and the body whose maps are held,
  *   earthMoon: the Earth & Moon view is shown, issView: the ISS view shown ("" for none),

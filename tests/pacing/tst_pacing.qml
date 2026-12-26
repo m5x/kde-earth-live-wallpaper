@@ -680,8 +680,8 @@ Item {
             compare(r.scheduler.updateCount, updates + 1, "no further update");
         }
 
-        // Two views with the same maps: the second finds them in Qt's pixmap cache and shows its globe at once,
-        // not only with the next scheduled redraw.
+        // Two views with the same maps: the second finds the day and the night map in Qt's pixmap cache, loads its own
+        // relief picture and shows its globe at once, not only with the next scheduled redraw.
         function test_secondViewShowsCachedMaps() {
             const first = create({ view: "wholeEarth", motion: "fixed" });
             waitShown(first);

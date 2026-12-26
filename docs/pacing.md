@@ -75,6 +75,7 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 | `issPassSearchCount` | — | Read-only, for tests: how many searches for a pass have run. |
 | `effectiveBody`, `shownBody`, `bodySwitchPending` | — | Read-only: the body the input names (unknown → `earth`), the body drawn as of the last scheduler update, and whether a [body switch](renderer.md#other-bodies) is waiting for its frame without a globe. |
 | `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase` | the shipped files, `contents/textures/planets/` | Test inputs: the Earth's three maps and the directory of the body maps (ending in `/`); the wallpaper leaves them at their defaults. |
+| `coarseReliefMap` | the shipped small relief picture; `normalSpecularMap` when that is another file than the shipped one | Test input: the relief and water map held in place of `normalSpecularMap` beside detail tiles ([below](#the-detail-window)). A change of either URL releases both pictures and loads the one wanted. |
 | `detailTiles`, `detailTileBase` | false, `""` | The detail tiles of close views ([renderer.md](renderer.md#the-detail-window)): whether they are wanted, and their folder's URL, ending in `/`. Each change asks for one update, which takes it over and tries a folder that could not be used again ([below](#the-detail-window)). The wallpaper sets them with `DetailTiles` and the folder of the installed detail pack ([settings.md](settings.md#map-detail)). |
 | `detailShown`, `detailWindow` | — | Read-only, changed only by the scheduler's updates: whether a complete window is drawn, and the tiles drawn as west column, width in columns, north row and 1, or all 0. |
 | `skyLabels` | false | The constellation figures, names and deep-sky objects, drawn while the night sky is on ([renderer.md](renderer.md#constellations-and-deep-sky-objects)); laid out once per scheduler update, with no update of their own beyond the switch and their line table loading. Off, nothing of them exists. |
@@ -788,30 +789,53 @@ frame ([Tests](#tests)) with auroras and without them alike.
 
 The [detail window](renderer.md#the-detail-window) adds no term to the redraw interval. Each scheduler update asks
 `detail.mjs` which window belongs to the target camera; only updates release, move and show tiles
-(`DetailTiles.commit()`).
+(`DetailTiles.commit()`) and change the relief picture that the globe is drawn with (`ReliefMap.commit()`), the fine one without
+tiles, the small one with them.
 
-- **One more redraw per window.** The eight tiles of a first window, the four of the next column, load outside the Qt Quick
-  window, so their arrival draws nothing. When all are there, `DetailTiles` asks for `boost(0)`, and that update shows them.
-  Switching the tiles on costs two updates: the one that takes the inputs over and the one that shows the window.
-- **Replacing a window.** The update that notices the move, one that comes anyway, releases the tiles that leave and asks the
-  window for a frame. The new files are requested only after a frame synchronised after that update has been swapped,
-  observed as in a [body switch](renderer.md#other-bodies) (`afterAnimating`, `afterSynchronizing`, `frameSwapped`), so two
-  windows are never held. When the window moves by one column in its rows, the column both share stays drawn, with a
+- **Tiles coming, three updates.** The first one takes the switch, the folder or the camera over. The folder is looked into. Only when
+  it holds all files does the small relief picture load, and the second update draws it and releases the fine one. Once a frame
+  synchronised after that update has been swapped, the eight tiles are requested, without an update of their own. When all are there,
+  `DetailTiles` asks for `boost(0)`, and the third update shows them. The first two updates share a frame when the picture has
+  loaded before it is drawn. A close view that starts with its tiles wanted asks for the small picture and the tiles at once and never
+  for the fine one.
+- **Tiles going, three updates.** The first one releases the tiles. Once a frame synchronised after it has been swapped, the second one
+  requests the fine picture, and the third, which that picture asks for, draws it and releases the small one. The last two may share a frame.
+- **The fine picture and tiles are never held together.** Whichever goes, its files are given up in an update, and the other kind is
+  requested only after a frame synchronised after that update has been swapped, observed as in a
+  [body switch](renderer.md#other-bodies) (`afterAnimating`, `afterSynchronizing`, `frameSwapped`): the scene graph has then given the
+  textures up.
+- **Replacing a window, two updates.** The update that notices the move, one that comes anyway, releases the tiles that leave and asks the
+  window for a frame. The new files are requested only after that frame, so two windows are never held, and one more update shows them.
+  The small relief picture stays. When the window moves by one column in its rows, the column both share stays drawn, with a
   blended edge; otherwise the 8K maps show until the new window is complete. The wait holds for every request after a
   release of drawn tiles, also when they are wanted again before that frame was drawn. A move that comes with a loaded window
-  wins, and the loaded tiles are dropped.
+  wins, and the loaded tiles are dropped. A move, another folder or the end of the tiles while the small picture loads for a first
+  window gives that picture up, and what is wanted then starts from the look into the folder.
 - **Orbit.** Tiles are used at up to 1 °/s in either direction. One revolution in Close-up or Horizon shows 6 windows and loads
   24 files, 139.2 MB with NASA's tile sizes, mostly from the system's file cache: 24 windows and 556.7 MB an hour at the
   default 0.4 °/s, 60 windows and 1392 MB at 1 °/s. A speed raised above the limit releases the tiles with the update of that
   change. `sun` shows 6 windows a day, and `fixed` keeps its window; both have no limit, whatever the stored orbit speed.
 - **Flights.** The target camera decides from the flight's first update on, so a flight loads only the window it ends on, and one
-  that ends at zoom 1.5 or below releases the tiles with its first update.
-- **Pause.** Tiles that arrive, the look into the folder, a failure and a change of the inputs draw nothing while paused. The
-  frame of the update before the pause is still drawn, and tiles released by it are replaced in the background. The
-  resume's single update shows a window that has loaded.
-- **Failures.** A folder that cannot be used causes no update, except where a shared column is still drawn: then one update
-  releases it. Nothing is requested again until `detailTiles` or `detailTileBase` changes.
-- Each view has its own tiles and its own updates.
+  that ends at zoom 1.5 or below releases the tiles with its first update and brings the fine relief picture back on the way.
+- **Pause.** A relief picture or tiles that arrive, the look into the folder, a failure and a change of the inputs draw nothing while
+  paused. The frame of the update before the pause is still drawn, and what waits for that frame is requested in the background. The
+  resume's single update takes up what has loaded: it draws the relief picture, or shows the window. What needs a further step, the
+  tiles after the small picture or the fine picture after the tiles, follows with the updates above.
+- **Failures.** A folder that does not exist or lacks files, or cannot be listed, is found out before anything is given up: it
+  costs no update beyond the one that takes the inputs over. A tile that cannot be read or has another size is found only while the tiles load, when
+  the small picture is drawn. For a first window that makes four updates until the fine picture is back: the one asked for, the one
+  that draws the small picture, one that requests the fine one and one that draws it. For the next window it is four too: the one
+  that notices the move, one that releases the shared column, and those two. Nothing is requested again until `detailTiles` or
+  `detailTileBase` changes.
+- **A relief picture that cannot be read** gives one warning, and the other one stays drawn or, where none is drawn, is loaded. It is asked for
+  again when `detailTiles`, `detailTileBase` or its URL changes and on a return to the Earth. Without the small picture no tile is
+  requested, because the fine one and tiles together exceed the budget of graphics memory.
+- **How long it takes.** From the switch to the update that shows the window 51 to 105 ms with the detail pack's tiles in the system's file
+  cache, and 0.67 to 0.72 s for the first window of a process (five processes with six windows each on the development host with
+  llvmpipe, in a 960×540 window with the tiles of a 4K screen, looked at every 50 ms). The first one waits for the frame that draws the
+  small relief picture, which takes llvmpipe about as long there as compiling the globe's shader does. The longest pause of the GUI thread
+  was 11 to 21 ms, coming and going, once 100 ms.
+- Each view has its own tiles, its own relief pictures and its own updates.
 
 ## The ISS marker's term
 
@@ -1022,7 +1046,7 @@ the last update.
 Callers in the package pass 0: every change of `orbitSpeed`, `maxFps`, `maxIntervalMs`,
 `clockStart`, `timeScale`, `pixelWidth`, `pixelHeight` (and with them the device pixel ratio),
 `minuteTicks` becoming true, the
-item's `width` or `height`, each of the three textures (day map, night map, relief and water map)
+item's `width` or `height`, each of the three textures (day map, night map, relief and water map, the fine or the small one)
 reaching `Image.Ready` and all maps of the body drawn being complete (the update that shows the globe; the request
 coincides with the last map's own, except with maps from Qt's pixmap cache), each new cloud map reaching `Image.Ready`, live or bundled (committed by that update, `CloudLayer.commit()`; the update
 that commits the last map missing also shows the globe),
@@ -1036,11 +1060,11 @@ staleness or its release ([aurora-data.md](aurora-data.md#swap-and-redraw)), and
 ISS's elements and their release (committed by that update, `IssOrbit.commit()`,
 [iss-data.md](iss-data.md#commit-and-redraw)), each `iss` and `issPath` change, and in the [ISS
 views](#the-iss-views) the table of the station's model reaching `Image.Ready` (once per `IssModel` item), the end of the
-release of a detail window on entering one (this update creates the model,
+release of a detail window (this update requests the fine relief picture, and on entering an ISS view creates the model,
 [renderer.md](renderer.md#the-space-stations-model)), a
 failed orbit request while no elements are held, and the end of the wait for an orbit, each `detailTiles` and
 `detailTileBase` change, a [detail window](#the-detail-window) whose tiles are all loaded, and a detail tile or folder that
-cannot be used while tiles are still drawn. Measured on llvmpipe with the live server's saved maps, a new `4096x2048` and a new `8192x4096` cloud
+cannot be used while the fine relief picture is not held. Measured on llvmpipe with the live server's saved maps, a new `4096x2048` and a new `8192x4096` cloud
 map cost one update and one frame each, in a 384×216 and in a 3840×2160 window, and for each of two views that show the larger
 file at its two sizes. The picture shown at its other size, full or half, costs one update too, and so does the larger picture held that a check has confirmed for a view
 that [kept a newer smaller one](clouds.md#sharing-between-views). Any other live-cloud check that finds no new map, a failure, a cloud timer firing or a Milky Way map ending in `Image.Error` causes no
@@ -1048,7 +1072,8 @@ redraw; nor does an aurora check answered 304, an aurora failure while no grid i
 keeps the grid shown, or an aurora timer firing; nor does an ISS orbit answer with the same or an older
 epoch, a failure or a refusal outside the ISS views or with elements held, a timer of `IssOrbit` firing, or the
 orbit's record being read or written ([iss-data.md](iss-data.md#the-record)); nor does a
-single detail tile arriving, or a folder of tiles that cannot be used while no tile is drawn.
+single detail tile arriving, a folder of tiles that cannot be used while the fine relief picture is held, or a relief picture that
+cannot be read while the other one is drawn.
 
 A change of the camera's target (the place, a view parameter, `motion`, `sunOffset`) on a running,
 unpaused view starts a camera flight ([camera.md](camera.md#camera-flights)). It posts an update like
@@ -1202,12 +1227,14 @@ a hidden one's. While paused that frame repeats the picture shown, without an up
 an update: the resume's update shows it. Which maps cost that frame depends
 on where they load:
 
-- **In the window, one frame each:** the Earth's day, night, and relief and water maps, another body's map and Saturn's ring
+- **In the window, one frame each:** the Earth's day and night maps and, while neither relief picture is drawn, its relief and
+  water map, another body's map and Saturn's ring
   strip, the Moon map of the Earth & Moon view and that of the night sky, the Milky Way map, the star table, the
   constellations' line table and the table of the space station's model.
 - **Outside the window, no frame:** the cloud maps ([clouds.md](clouds.md#swap-and-redraw)), the auroras' grid
   ([aurora-data.md](aurora-data.md#swap-and-redraw)), the Sun's picture
-  ([sun-image.md](sun-image.md)) and the [detail tiles](#the-detail-window). Such an `Image` has no visual parent until an
+  ([sun-image.md](sun-image.md)), the [detail tiles](#the-detail-window) and a relief picture that takes the place of the one drawn.
+  Such an `Image` has no visual parent until an
   update commits it.
 
 **The clouds.** Nothing about them changes on screen while paused. A bundled map that was loading at the pause, a live map whose file had
@@ -1424,19 +1451,31 @@ with the update's frame, and the second, requested at least 50 ms after the paus
 - `tests/node/detail.test.mjs`: the [detail window](#the-detail-window)'s module. The window of every place in steps of 5°, the
   move rule on both sides of its limit and across ±180°, no flip back, one revolution in Close-up and Horizon in both
   directions, the centre, and when tiles are wanted.
-- `tests/pacing/tst_detailtiles.qml`: the redraws, the order of releases and requests, and the files of a detail window, on
-  generated tiles. The clock stands still; an orbit is moved by setting it, one update without a flight. Counted: the first
-  window (two updates, at most two frames, eight files, then nothing) and six replacements (a column east, west and over ±180°, a
-  jump, other rows, another folder), each with exactly two updates and two frames, its events in the order release, update,
+- `tests/pacing/tst_detailtiles.qml`: the redraws, the order of releases and requests, the files of a detail window and the relief
+  picture held, on generated tiles. The clock stands still; an orbit is moved by setting it, one update without a flight. In every
+  recorded case, after every event: the fine relief picture is not held while a tile is, and between the release of the one and the
+  request of the other lies a frame synchronised and swapped. Counted: the first
+  window (three updates, two or three frames, eight files, then nothing), the tiles switched off or the orbit made too fast (three
+  updates, two or three frames, the fine picture alone at the end), and six replacements (a column east, west and over ±180°, a
+  jump, other rows, another folder), each with exactly two updates and two frames, no change of the relief picture, its events in the
+  order release, update,
   frame synchronised, frame swapped, request, and never more than eight files held; tiles switched off and on, and a close
-  view left and entered, by two updates without a frame in between; a move back while the next tiles load; tiles that arrive in a
-  paused view (no frame), a pause during the load and one right after the release, each shown by the resume's single update; an
+  view left and entered, by two updates without a frame in between; a move back while the next tiles load. The first request:
+  a view that starts in Horizon asks for the small picture and tiles only, one in ISS Chase, Earth & Moon, Whole Earth or a fast orbit for the
+  fine one only, also when it is created paused; so does the return from Mars. While the loopback server keeps the small picture back: a
+  move, another folder, a missing one, the switch, Earth & Moon, Mars and another URL, each ending with its window or without tiles
+  and with the right picture.
+  In a paused view, not one frame when the small picture, the tiles or the fine picture arrive after all frames have been drawn, and the
+  resume's update takes each up; a pause during the load and one right after the release; an
   input changed while the column shared with a window that failed is still drawn;
   a flight from Europe to Australia (one window) and to Whole Earth (none); a revolution in steps of 10°; the orbit limit on
-  both sides, and a speed changed on a running orbit; each folder that cannot be used, with its warnings, other windows and
-  the changes that try again; complete, incomplete and missing folders at paths with characters that mean something in a URL
+  both sides, and a speed changed on a running orbit; each folder that cannot be used, with its warnings, its updates (one where files are
+  missing, four where a tile is damaged or of another size), the fine picture at the end, other windows and
+  the changes that try again; a small, a fine and a first relief picture that cannot be read; complete, incomplete and missing folders at
+  paths with characters that mean something in a URL
   (`#`, `?`, `%`), a space and letters outside ASCII; a damaged tile in the next window; a folder deleted while its
-  window is shown; two views; and Mars, the Sun, Earth & Moon and the ISS views entered and left. With a window shown the update that
+  window is shown; two views, one with the small and one with the fine picture and then the other way round; and Mars, the Sun, Earth & Moon and
+  the ISS views entered and left. With a window shown the update that
   enters an ISS view creates no station's model, and exactly one more does, after a frame synchronised after the release has been
   swapped; without one the first update does. Every counted or zero-frame window starts after
   `drainFrames`. A pause may draw one frame itself.
@@ -1476,10 +1515,10 @@ with the update's frame, and the second, requested at least 50 ms after the paus
   the end of `drainFrames`. The median of the rounds' ratios of the Earth's CPU time to that of Mars is less than 2.35.
   Mars's shader is compiled on the same host in the same seconds, so the host's speed does not decide the result, and other
   work on the host, whose use of the CPU's caches lengthens single measurements by up to half, disturbs single rounds and not
-  the median. Measured 1.93 to 2.04, on average 1.98 with a standard deviation of 0.03, in 13 runs on the development host at load averages
-  between 4 and 29; 2.55 to 2.64 with `composite()`
+  the median. Measured 2.00 to 2.04, the median 2.03, in 5 runs on the development host at load averages
+  between 4 and 10; 2.41 to 2.48 with `composite()`
   and `auroraFlat()` called at two places each and all eight detail tiles looked at in every tap. One of these two faults
-  alone stays below the limit: 2.28 to 2.35 the first, 2.25 to 2.26 the second. No orbit and no
+  alone can stay below the limit: 2.32 to 2.41 the first, 2.14 to 2.15 the second. No orbit and no
   cloud map was requested.
 - `tests/pacing/tst_issmodel.qml`: the station's model ([renderer.md](renderer.md#the-space-stations-model)) over an
   `EarthView` that updates about 10 times a second. Over 10 s of the clock and more than 50 updates, however long
@@ -1603,8 +1642,8 @@ with the update's frame, and the second, requested at least 50 ms after the paus
     no update and does not show the globe when the maps arrive; once the frames requested up to then have been
     drained, no frame in 1000 ms. The resume makes one update, which shows the globe. The rows load
     `build/pacing/fixtures/day-pause.ktx` and `night-pause.ktx`, copies of the shipped maps.
-  - **Second view:** a view created next to one with the same maps finds them in Qt's pixmap cache and shows its globe
-    at once.
+  - **Second view:** a view created next to one with the same maps finds the day and the night map in Qt's pixmap cache, loads
+    its own relief picture and shows its globe.
 - `tests/pacing/tst_flight.qml` ([camera.md](camera.md#tests)): camera flights with a frozen clock:
   duration, scheduler updates within `[0.8 · expected − 1, 1.15 · expected + 2]` of
   `duration · maxFps`, the exact target at the end, the timer re-armed with `maxIntervalMs` and zero

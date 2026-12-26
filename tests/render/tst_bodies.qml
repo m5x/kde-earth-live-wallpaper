@@ -918,7 +918,7 @@ Item {
         function test_noEarthMapsWithABody() {
             const size = orientations[0];
             const r = render(fixtureProps("mars", "2026-01-15T06:00:00Z", 0, 0, { cloudMode: "bundled" }), size);
-            for (const name of ["dayMapImage", "nightMapImage", "normalSpecularImage", "cloudMapImageA", "cloudMapImageB"]) {
+            for (const name of ["dayMapImage", "nightMapImage", "normalSpecularImage", "coarseReliefImage", "cloudMapImageA", "cloudMapImageB"]) {
                 const image = findChild(r.view, name);
                 verify(image, name);
                 compare(String(image.source), "", name + " holds no source");

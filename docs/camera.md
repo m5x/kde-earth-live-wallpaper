@@ -387,8 +387,8 @@ Place that the place does not move the camera. A size or orientation change re-f
 with one update, which cancels a flight in progress or requested in the same event-loop turn; while paused, the
 update on resume makes it. Entering from another view costs one more update when the model's table is loaded, and from a view up to
 zoom 1 one when the larger cloud map has arrived. From a close view with a [detail window](renderer.md#the-detail-window) the first
-update shows the view without the station, and one more creates it as soon as a frame has given the tiles up. The clouds stay through
-every change.
+update shows the view without the station, one more creates it as soon as a frame has given the tiles up, and another one draws the
+[fine relief picture](pacing.md#the-detail-window) that comes back with it. The clouds stay through every change.
 
 **Which orbit.** Both views need the station's orbit, also with `iss` off: `issWanted` is on while one of them
 is chosen, and the elements are read from the [record](iss-data.md#the-record) and fetched when a request is due

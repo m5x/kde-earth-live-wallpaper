@@ -1,27 +1,38 @@
 // SPDX-License-Identifier: MIT
-// Headless pacing tests of the detail window's tiles in the assembled EarthView (build/package) under Mesa
-// llvmpipe on Xvfb: when a view requests the files of a window, in which order it releases and loads them and what
-// that costs in scheduler updates and frames (docs/pacing.md "The detail window"). The folders are generated
-// (tests/render/detail-fixtures.mjs, in build/pacing/fixtures/detail/):
-// - switching the tiles on costs two updates and at most two frames: the one asked for and the one that shows the
-//   window;
-// - replacing a window: the update that notices the move releases the tiles that leave, a frame
-//   synchronised after it is swapped, only then the new files are requested, and one more update shows them; the same
-//   for a jump, a change of rows, another folder, tiles switched off and on, and a close view left and entered
+// Headless pacing tests of the detail window's tiles and of the two relief pictures in the assembled EarthView
+// (build/package) under Mesa llvmpipe on Xvfb: when a view requests the files of a window, in which order it releases
+// and loads them and the pictures, and what that costs in scheduler updates and frames (docs/pacing.md "The detail
+// window"). The folders are generated (tests/render/detail-fixtures.mjs, in build/pacing/fixtures/detail/):
+// - switching the tiles on costs three updates: the one asked for, the one that draws the small relief picture in place
+//   of the fine one, and the one that shows the window; switching them off costs three: the one that releases the
+//   tiles, the one that requests the fine picture and the one that draws it in place of the small one. Two updates share
+//   a frame when what the second one waits for has loaded before the first one's frame is drawn;
+// - in every recorded case the fine picture is never held while a tile is, and a tile is requested after the fine
+//   picture's release, and the fine picture after the tiles' release, only once a frame synchronised after that
+//   release has been swapped;
+// - replacing a window leaves the small picture alone: the update that notices the move releases the tiles that leave,
+//   a frame synchronised after it is swapped, only then the new files are requested, and one more update shows them; the
+//   same for a jump, a change of rows, another folder, tiles switched off and on, and a close view left and entered
 //   again before a frame was drawn;
-// - nothing is drawn while paused, whatever arrives or changes; the resume's single update shows the window;
+// - a view that starts with tiles wanted never asks for the fine picture, one that starts or comes back to the Earth in
+//   a view without tiles never for the small one, also when it is created paused;
+// - nothing is drawn while paused, whatever arrives or changes; the resume's update takes up what has arrived;
+// - a move, another folder, the switch and another body while the small picture loads;
+// - a relief picture that cannot be read gives one warning and leaves the other one drawn; without the small one no tile
+//   is requested;
 // - a camera flight loads only the window it ends on;
 // - an orbit shows tiles up to 1 °/s, one revolution loads 24 files for 6 windows;
 // - a missing, an incomplete and a damaged folder are not asked again until an input changes; a folder removed
 //   while in use (by the loopback server tests/clouds/server.mjs, its address in build/pacing/server.mjs)
-//   leaves the window shown and lets the next one fall back;
+//   leaves the window shown and lets the next one fall back; after each the fine picture is back;
 // - a folder whose path has "#", "?", "%", a space or a letter like "ž" (fixtures/detail-paths/) shows its window at
 //   the same cost, and an incomplete or a missing one there falls back like any other;
-// - two views hold their own windows;
+// - two views hold their own windows and their own relief pictures;
 // - the update that enters another body, the Sun, the Earth & Moon view or an ISS view releases the tiles;
 // - the station's model comes with the update that enters an ISS view, or, when that update releases tiles, with one more
 //   update after a frame synchronised after the release has been swapped.
-// The clock stands still. An orbit is moved by setting the clock, which moves the camera without a flight and
+// The same small file stands for both relief pictures, except where the loopback server keeps one of them back until the
+// test lets it go. The clock stands still. An orbit is moved by setting the clock, which moves the camera without a flight and
 // costs one update. The small views choose their window like a 4K screen (pixelWidth, pixelHeight). The
 // night sky, the clouds and the eclipses are off. Every window of counted updates and frames starts after
 // drainFrames.
@@ -49,7 +60,8 @@ Item {
         readonly property var imageNames: ["detailDay0", "detailDay1", "detailDay2", "detailDay3", "detailNight0", "detailNight1", "detailNight2", "detailNight3"]
 
         // Frames swapped and, while log is an array, the order of events: "U" an update (with the window it left
-        // drawn), "sync" and "swap" a frame of the window, "+" and "-" a tile's file requested and released.
+        // drawn), "sync" and "swap" a frame of the window, "+" and "-" a tile's file requested and released, "fine+",
+        // "fine-", "small+" and "small-" the same for the two relief pictures.
         // The QML connections are made before the view's own, so they are delivered in the order of the events.
         property int frames: 0
         property var log: null
@@ -88,8 +100,16 @@ Item {
         }
 
         // A Horizon view over 20° N 13° E, which looks at the window of the columns 2 and 3 and the rows 0 and 1, in an
-        // orbit of 0.4 °/s whose clock stands still: { view, scheduler, layer, images }. Tiles only with props.
+        // orbit of 0.4 °/s whose clock stands still: { view, scheduler, layer, images, fine, small }. Tiles only with props.
         function create(props) {
+            const r = instantiate(props);
+            tryVerify(() => r.view.ready, 30000, "the view did not become ready");
+            drainFrames();
+            return r;
+        }
+
+        // The same, right after its creation: nothing has loaded and no event has been delivered.
+        function instantiate(props) {
             compare(GraphicsInfo.api, GraphicsInfo.OpenGL, "scene graph is not using the OpenGL RHI");
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/EarthView.qml"));
             compare(component.status, Component.Ready, "EarthView.qml failed to load: " + component.errorString());
@@ -98,13 +118,13 @@ Item {
                 solarEclipse: false, lunarEclipse: false, dayMap: fixture("grey.png"), nightMap: fixture("night-black.png"),
                 normalSpecularMap: fixture("flat.png") }, props));
             verify(view, "EarthView could not be instantiated");
-            const r = { view: view, scheduler: findChild(view, "redrawScheduler"), layer: findChild(view, "detailTiles"), images: {} };
+            const r = { view: view, scheduler: findChild(view, "redrawScheduler"), layer: findChild(view, "detailTiles"), images: {},
+                fine: findChild(view, "normalSpecularImage"), small: findChild(view, "coarseReliefImage") };
+            verify(r.fine && r.small, "the relief pictures were not found");
             for (const name of imageNames) {
                 r.images[name] = findChild(view, name);
                 verify(r.images[name], name + " not found");
             }
-            tryVerify(() => view.ready, 30000, "the view did not become ready");
-            drainFrames();
             return r;
         }
 
@@ -181,6 +201,18 @@ Item {
             return names.sort();
         }
 
+        // The relief pictures held: "fine", "small", "fine small" or "".
+        function pictures(r) {
+            return [[r.fine, "fine"], [r.small, "small"]].filter(p => p[0].source.toString() !== "").map(p => p[1]).join(" ");
+        }
+
+        // Waits until the globe is drawn with this relief picture alone.
+        function waitPicture(r, name) {
+            const image = r[name], effect = findChild(r.view, "earthEffect");
+            tryVerify(() => pictures(r) === name && image.status === Image.Ready && effect.normalSpecularMap === image && r.view.ready, 30000,
+                "drawn with the " + name + " picture alone");
+        }
+
         // Moves the orbit by degrees of longitude from where the view was created, in one update.
         function orbitTo(r, degrees) {
             r.view.clockStart = t0 + degrees / 0.4 * 1000;
@@ -188,14 +220,68 @@ Item {
 
         // Records the view's events from now on.
         function record(r) {
-            const events = [];
+            log = [];
+            if (r.watched)
+                return log;
+            r.watched = true;
             for (const name of imageNames) {
                 const image = r.images[name];
-                image.sourceChanged.connect(() => note({ kind: image.source.toString() !== "" ? "+" : "-", name: name, held: held(r).length }));
+                image.sourceChanged.connect(() => noteWith(r, { kind: image.source.toString() !== "" ? "+" : "-", name: name, held: held(r).length,
+                    drawn: image.parent !== null }));
             }
-            r.scheduler.updateCountChanged.connect(() => note({ kind: "U", window: drawn(r), shown: r.view.detailShown }));
-            log = events;
-            return events;
+            for (const name of ["fine", "small"])
+                r[name].sourceChanged.connect(() => noteWith(r, { kind: name + (r[name].source.toString() !== "" ? "+" : "-"), drawn: r[name].parent !== null }));
+            r.scheduler.updateCountChanged.connect(() => noteWith(r, { kind: "U", window: drawn(r), shown: r.view.detailShown }));
+            return log;
+        }
+
+        // Notes an event of a view with whether the fine picture and a tile are held together then.
+        function noteWith(r, event) {
+            event.both = r.fine.source.toString() !== "" && held(r).length > 0;
+            note(event);
+        }
+
+        // Ends the recording: the fine picture and tiles were never held together, and neither was requested before a frame
+        // synchronised after the release of the other had been swapped.
+        function finish(events, tag) {
+            log = null;
+            verify(events.every(e => !e.both), tag + ": the fine picture and a tile are held together");
+            verifyWait(events, "fine-", "+", tag + ": a tile requested before the fine picture's texture has been given up");
+            verifyWait(events, "-", "fine+", tag + ": the fine picture requested before the tiles' textures have been given up");
+        }
+
+        // Between the release of something drawn and the request there is a frame synchronised and swapped. A request made in
+        // the same turn as the release can be noted before it.
+        function verifyWait(events, release, request, message) {
+            let awaited = "", requested = false;
+            for (const e of events) {
+                requested = !["U", "sync", "swap"].includes(e.kind) && (requested || e.kind === request);
+                if (e.kind === release && e.drawn) {
+                    verify(!requested, message);
+                    awaited = "sync";
+                } else if (e.kind === awaited)
+                    awaited = awaited === "sync" ? "swap" : "";
+                else if (e.kind === request)
+                    compare(awaited, "", message);
+            }
+        }
+
+        // What was requested of the relief pictures and given up, in order.
+        function reliefEvents(events) {
+            return events.map(e => e.kind).filter(k => /^(fine|small)/.test(k)).join(" ");
+        }
+
+        // The loopback server's behaviour for a prefix, whose map is a picture that it can keep back (tests/clouds/server.mjs).
+        function control(prefix, behaviour) {
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", Server.BASE + "/_control/" + prefix);
+            xhr.send(JSON.stringify(behaviour));
+            tryVerify(() => xhr.readyState === XMLHttpRequest.DONE, 5000);
+            compare(xhr.status, 200, xhr.responseText);
+        }
+
+        function served(prefix) {
+            return Server.BASE + "/" + prefix + "/images/1024x512/clouds.jpg";
         }
 
         // The order of a replacement: the update that releases drawn tiles, then a frame synchronised and swapped after
@@ -221,12 +307,23 @@ Item {
             compare(actual.frames, framesExpected, message + ": frames");
         }
 
-        // A window that follows no release: the update asked for and the one that shows the window. They share a frame
-        // when the tiles have loaded before the first one's is drawn.
-        function compareFirst(actual, message) {
+        // The same where two updates may share a frame: from least frames to one for each update.
+        function compareRange(actual, updates, least, message) {
             console.log(message + ": " + actual.updates + " updates, " + actual.frames + " frames");
-            compare(actual.updates, 2, message + ": updates");
-            verify(actual.frames === 2 || actual.frames === 1, message + ": " + actual.frames + " frames");
+            compare(actual.updates, updates, message + ": updates");
+            verify(actual.frames >= least && actual.frames <= updates, message + ": " + actual.frames + " frames");
+        }
+
+        // A window where none was: the update asked for, the one that draws the small relief picture, a frame, and the one
+        // that shows the window. The first two share a frame when the picture has loaded before it is drawn.
+        function compareFirst(actual, message) {
+            compareRange(actual, 3, 2, message);
+        }
+
+        // The tiles go: the update that releases them, a frame, the one that requests the fine relief picture and the one that
+        // draws it, which may share a frame.
+        function compareGone(actual, message) {
+            compareRange(actual, 3, 2, message);
         }
 
         // --- The first window -----------------------------------------------------------
@@ -235,19 +332,28 @@ Item {
             const r = create({});
             compare(r.layer.filesRequested, 0);
             compare(findChild(r.view, "detailTileNone").status, Image.Null);
+            waitPicture(r, "fine");
+            const events = record(r);
             const c = cost(r, () => {
                 r.view.detailTileBase = folder("grey");
                 r.view.detailTiles = true;
             }, () => r.view.detailShown);
             compareFirst(c, "switched on");
+            finish(events, "switched on");
+            compare(reliefEvents(events), "small+ fine-");
+            waitPicture(r, "small");
             compare(r.view.detailWindow, Qt.vector4d(2, 2, 0, 1));
             compare(r.layer.filesRequested, 8);
             compare(held(r), filesOf(2, 0));
             verifyQuiet(r, "with the window shown");
 
             // Off: the update that is asked for releases the tiles.
-            const off = cost(r, () => { r.view.detailTiles = false; }, () => !r.view.detailShown);
-            compareCost(off, 1, 1, "switched off");
+            const back = record(r);
+            const off = cost(r, () => { r.view.detailTiles = false; }, () => pictures(r) === "fine");
+            compareGone(off, "switched off");
+            finish(back, "switched off");
+            compare(reliefEvents(back), "fine+ small-");
+            waitPicture(r, "fine");
             compare(held(r), []);
             compare(r.view.detailWindow, none);
             // On again without a folder: nothing is requested and nothing is wrong.
@@ -256,6 +362,199 @@ Item {
             wait(300);
             compare(r.layer.filesRequested, 8);
             verify(!r.layer.failed);
+            compare(pictures(r), "fine");
+        }
+
+        // --- The relief picture at the start and after another body ---------------------------
+
+        // Only what the view shows is asked for, from the first request on, which a view created paused makes too. The zoom is
+        // that of a close view everywhere but in Whole Earth.
+        function test_firstPicture_data() {
+            const chase = { zoom: 4.2, clockStart: Date.UTC(2026, 11, 23, 5, 8), issUrl: "http://127.0.0.1:9/iss-off",
+                issElementsOverride: Reference.ELEMENT_SETS.find(s => s.source === "celestrak-1.raw").elements };
+            const rows = [];
+            for (const paused of [false, true])
+                for (const c of [{ tag: "horizon", props: {}, tiles: true }, { tag: "iss-chase", props: Object.assign({ view: "issChase" }, chase) },
+                        { tag: "earth-moon", props: { view: "earthMoon", zoom: 4.2 } }, { tag: "whole-earth", props: { view: "wholeEarth" } },
+                        { tag: "fast-orbit", props: { orbitSpeed: 3 } }])
+                    rows.push({ tag: c.tag + (paused ? ", created paused" : ""), props: c.props, tiles: c.tiles === true, paused: paused });
+            return rows;
+        }
+
+        function test_firstPicture(data) {
+            const r = instantiate(Object.assign({ detailTiles: true, detailTileBase: folder("grey"), pauseRequested: data.paused }, data.props));
+            const wanted = data.tiles ? "small" : "fine", events = record(r);
+            compare(pictures(r), wanted, "the first request");
+            if (data.paused) {
+                tryVerify(() => r[wanted].status === Image.Ready, 30000, "a view created paused loads its maps");
+                wait(300);
+                compare(r.scheduler.updateCount, 0);
+                r.view.pauseRequested = false;
+            }
+            if (data.tiles)
+                waitWindow(r);
+            waitPicture(r, wanted);
+            wait(300);
+            finish(events, data.tag);
+            compare(reliefEvents(events), "", "no other request");
+            compare(r.layer.filesRequested, data.tiles ? 8 : 0);
+        }
+
+        // A close view that starts with a folder that cannot be used ends with the fine picture.
+        function test_firstFolderUnusable_data() {
+            return [{ tag: "nowhere" }, { tag: "incomplete" }, { tag: "damaged" }, { tag: "sizes" }];
+        }
+
+        function test_firstFolderUnusable(data) {
+            expectWarnings(data.tag);
+            const r = instantiate({ lon: 73, detailTiles: true, detailTileBase: folder(data.tag) }), events = record(r);
+            tryVerify(() => r.layer.failed, 30000, "refused");
+            waitPicture(r, "fine");
+            finish(events, data.tag);
+            compare(held(r), []);
+            verifyQuiet(r, "afterwards");
+        }
+
+        // Back from Mars, whose update has released both pictures, the Earth asks for the one it is seen with.
+        function test_pictureAfterMars_data() {
+            return [{ tag: "horizon", view: "horizon", picture: "small" }, { tag: "whole-earth", view: "wholeEarth", picture: "fine" },
+                { tag: "earth-moon", view: "earthMoon", picture: "fine" }];
+        }
+
+        function test_pictureAfterMars(data) {
+            const r = createShown("grey", { bodyMapBase: fixture("set-0/planets/") });
+            r.view.body = "mars";
+            tryVerify(() => r.view.ready && r.view.shownBody === "mars" && !r.view.bodySwitchPending, 30000);
+            compare(pictures(r), "");
+            compare(held(r), []);
+            r.view.view = data.view;
+            wait(100);
+            const events = record(r);
+            r.view.body = "earth";
+            waitPicture(r, data.picture);
+            if (data.picture === "small")
+                waitWindow(r);
+            wait(300);
+            finish(events, data.tag);
+            compare(reliefEvents(events), data.picture + "+", "the only request");
+        }
+
+        // --- While the small picture loads ---------------------------------------------------
+
+        // The server keeps the small picture back, and meanwhile something else happens: a window that is still wanted
+        // comes, with the files of the place it is wanted for, and otherwise the fine picture stays, or goes with the Earth.
+        function test_changedBeforeTheRoom_data() {
+            return [
+                { tag: "moved", change: r => orbitTo(r, 60), win: [3, 0] },
+                { tag: "another-folder", change: r => { r.view.detailTileBase = folder("colours"); }, win: [2, 0] },
+                { tag: "missing-folder", change: r => { r.view.detailTileBase = folder("nowhere"); }, picture: "fine" },
+                { tag: "switched-off", change: r => { r.view.detailTiles = false; }, picture: "fine" },
+                { tag: "switched-off-and-on", change: r => { r.view.detailTiles = false; r.scheduler.update(); r.view.detailTiles = true; }, win: [2, 0] },
+                { tag: "earth-moon", change: r => { r.view.view = "earthMoon"; }, picture: "fine" },
+                { tag: "mars", change: r => { r.view.body = "mars"; }, picture: "" },
+                { tag: "another-picture", change: r => { r.view.coarseReliefMap = fixture("flat.png"); }, win: [2, 0] }
+            ];
+        }
+
+        function test_changedBeforeTheRoom(data) {
+            const prefix = "relief-" + data.tag;
+            control(prefix, { holdMap: true });
+            const r = create({ coarseReliefMap: served(prefix), bodyMapBase: fixture("set-0/planets/") }), events = record(r);
+            r.view.detailTileBase = folder("grey");
+            r.view.detailTiles = true;
+            tryVerify(() => pictures(r) === "fine small", 30000, "the small picture is requested");
+            wait(100);
+            compare(r.layer.filesRequested, 0, "no tile before the small picture is drawn");
+            data.change(r);
+            wait(300);
+            control(prefix, { holdMap: false });
+            if (data.win) {
+                waitWindow(r);
+                compare(r.view.detailWindow, Qt.vector4d(data.win[0], 2, data.win[1], 1));
+                waitPicture(r, "small");
+            } else {
+                if (data.picture === "")
+                    tryVerify(() => r.view.ready && r.view.shownBody === "mars" && !r.view.bodySwitchPending, 30000);
+                else
+                    waitPicture(r, data.picture);
+                wait(300);
+                compare(pictures(r), data.picture);
+                compare(events.filter(e => e.kind === "fine-").length, data.picture === "" ? 1 : 0, "the fine picture's releases");
+            }
+            finish(events, data.tag);
+            compare(r.layer.filesRequested, data.win ? 8 : 0);
+            verifyQuiet(r, "afterwards");
+        }
+
+        // --- Relief pictures that cannot be read ----------------------------------------------
+
+        // Our warning, and Qt's own line.
+        function expectNoPicture() {
+            ignoreWarning(/ReliefMap: the picture .*no-such-picture\.png cannot be read/);
+            ignoreWarning(/QML \w+: Cannot open: .*no-such-picture\.png/);
+        }
+
+        // Without the small picture there are no tiles, because the fine one and tiles together exceed the budget.
+        function test_smallPictureUnreadable() {
+            const r = create({ coarseReliefMap: fixture("no-such-picture.png") }), events = record(r);
+            expectNoPicture();
+            const c = cost(r, () => {
+                r.view.detailTileBase = folder("grey");
+                r.view.detailTiles = true;
+            }, () => reliefEvents(events) === "small+ small-");
+            compareCost(c, 1, 1, "switched on without a small picture");
+            waitPicture(r, "fine");
+            for (const degrees of [60, 180])
+                compareCost(cost(r, () => orbitTo(r, degrees), () => r.scheduler.timeMs === r.view.clockStart), 1, 1, "moved by " + degrees + "°");
+            finish(events, "no small picture");
+            compare(reliefEvents(events), "small+ small-", "not asked for again");
+            compare(r.layer.filesRequested, 0);
+            verify(!r.view.detailShown);
+            // The switch asks again, and another URL brings the window.
+            expectNoPicture();
+            const again = record(r);
+            r.view.detailTiles = false;
+            r.scheduler.update();
+            r.view.detailTiles = true;
+            tryVerify(() => reliefEvents(again) === "small+ small-", 30000, "asked for again");
+            r.view.coarseReliefMap = fixture("flat.png");
+            waitWindow(r);
+            waitPicture(r, "small");
+            finish(again, "with a small picture");
+        }
+
+        // The tiles go, and the fine picture cannot be read: the small one stays drawn.
+        function test_finePictureUnreadable() {
+            const r = createShown("grey", { normalSpecularMap: fixture("no-such-picture.png"), coarseReliefMap: fixture("flat.png") }), events = record(r);
+            waitPicture(r, "small");
+            expectNoPicture();
+            const c = cost(r, () => { r.view.detailTiles = false; }, () => reliefEvents(events) === "fine+ fine-");
+            compareCost(c, 2, 2, "switched off without a fine picture");
+            waitPicture(r, "small");
+            compareCost(cost(r, () => orbitTo(r, 60), () => r.scheduler.timeMs === r.view.clockStart), 1, 1, "moved");
+            compare(reliefEvents(events), "fine+ fine-", "not asked for again");
+            // Tiles again, with the small picture already drawn.
+            const on = cost(r, () => { r.view.detailTiles = true; }, () => r.view.detailShown);
+            compareRange(on, 2, 1, "switched on");
+            finish(events, "no fine picture");
+        }
+
+        // The first picture wanted cannot be read: the globe is drawn with the other one, and in a close view without tiles.
+        function test_firstPictureUnreadable_data() {
+            return [{ tag: "fine", tiles: false, picture: "small" }, { tag: "small", tiles: true, picture: "fine" }];
+        }
+
+        function test_firstPictureUnreadable(data) {
+            expectNoPicture();
+            const missing = fixture("no-such-picture.png"), there = fixture("flat.png");
+            const r = instantiate({ detailTiles: data.tiles, detailTileBase: folder("grey"),
+                normalSpecularMap: data.tiles ? there : missing, coarseReliefMap: data.tiles ? missing : there }), events = record(r);
+            waitPicture(r, data.picture);
+            wait(300);
+            finish(events, data.tag);
+            compare(held(r), []);
+            verify(!r.view.detailShown);
+            verifyQuiet(r, "with the other picture");
         }
 
         // --- Replacing a window -----------------------------------------------------------
@@ -280,7 +579,8 @@ Item {
                 data.before(r);
             const events = record(r), requested = r.layer.filesRequested, shown = r.layer.windowsShown;
             const c = cost(r, () => data.change(r), () => r.layer.windowsShown === shown + 1);
-            log = null;
+            finish(events, data.tag);
+            compare(reliefEvents(events), "", "the small picture stays");
             const noticed = verifyOrder(events, data.tag);
             compare(noticed.window, data.shared, "drawn from the update that notices the move");
             verify(!noticed.shown);
@@ -310,7 +610,8 @@ Item {
             r.scheduler.update();
             compare(held(r), [], "no request before the release's frame");
             tryVerify(() => r.layer.windowsShown === shown + 1, 30000, "the window is shown again");
-            log = null;
+            finish(events, data.tag);
+            compare(reliefEvents(events), "", "the small picture stays");
             verifyOrder(events, data.tag);
             compare(r.view.detailWindow, Qt.vector4d(2, 2, 0, 1));
         }
@@ -327,7 +628,7 @@ Item {
             const events = record(r);
             orbitTo(r, 60);
             tryVerify(() => r.layer.windowsShown === shown + 1, 30000, "a window is shown");
-            log = null;
+            finish(events, "moved while loading");
             compare(r.view.detailWindow, Qt.vector4d(2, 2, 0, 1));
             compare(held(r), filesOf(2, 0));
             verify(events.every(e => e.kind !== "U" || e.shown || e.window.x === 3 && e.window.y === 1), "the shared column stays drawn");
@@ -336,31 +637,78 @@ Item {
 
         // --- Pause --------------------------------------------------------------------------
 
-        // The frames of an update after which the view was paused: the update's, and at most the one that Qt draws
-        // whenever a pause stops the scheduler's timer.
-        function verifyPauseFrames(count) {
-            verify(count === 1 || count === 2, count + " frames of the update before the pause");
+        // The frames of the updates before a pause: at most one each, and the one that Qt draws whenever a pause stops the
+        // scheduler's timer.
+        function verifyPauseFrames(count, updates) {
+            verify(count >= 1 && count <= updates + 1, count + " frames of the updates before the pause");
         }
 
-        // Tiles that arrive in a paused view whose frames have all been drawn: not one frame. The layer is told here
-        // what the resume's update will tell it, because no update runs while the view is paused.
-        function test_arrivalWhilePaused() {
-            const r = create({});
-            r.view.pauseRequested = true;
+        // Nothing is drawn from now, with all frames delivered, until arrives() has brought until() about and 600 ms after.
+        function verifyArrival(r, arrives, until, message) {
+            drainFrames();
+            verify(!until(), message + ": not yet");
+            const updates = r.scheduler.updateCount, before = frames;
+            arrives();
+            tryVerify(until, 30000, message);
+            wait(600);
+            compare(frames - before, 0, message + ": frames");
+            compare(r.scheduler.updateCount - updates, 0, message + ": updates");
+        }
+
+        // The small picture arrives in a paused view, which the server keeps back until all frames have been drawn. The
+        // resume's update draws it, and the tiles follow.
+        function test_smallPictureWhilePaused() {
+            control("paused-small", { holdMap: true });
+            const r = create({ coarseReliefMap: served("paused-small") }), pause = () => { r.view.pauseRequested = true; };
+            r.small.sourceChanged.connect(pause);
             r.view.detailTileBase = folder("grey");
             r.view.detailTiles = true;
-            wait(100);
-            drainFrames();
-            const updates = r.scheduler.updateCount, before = frames;
-            r.layer.commit(r.scheduler.targetCamera, r.view.pixelWidth, r.view.pixelHeight, folder("grey"));
-            tryVerify(() => r.layer.loaded, 30000, "the tiles load while paused");
-            wait(600);
-            compare(frames - before, 0, "frames");
-            compare(r.scheduler.updateCount - updates, 0, "updates");
+            tryVerify(() => r.view.pauseRequested, 30000, "the small picture is requested");
+            r.small.sourceChanged.disconnect(pause);
+            verifyArrival(r, () => control("paused-small", { holdMap: false }), () => r.small.status === Image.Ready, "the small picture arrives");
+            compare(pictures(r), "fine small", "nothing is released");
+            compare(r.layer.filesRequested, 0);
+            const events = record(r);
+            const c = cost(r, () => { r.view.pauseRequested = false; }, () => r.view.detailShown);
+            finish(events, "resumed");
+            compareCost(c, 2, 2, "the resume and the window");
+            compare(reliefEvents(events.slice(0, events.findIndex(e => e.kind === "U"))), "fine-", "the resume's update draws the small picture");
+        }
+
+        // The tiles arrive in a paused view that holds the small picture. They are given up and requested again once all
+        // frames have been drawn; the layer is told here what an update would tell it, because none runs while the view is paused.
+        function test_tilesWhilePaused() {
+            const r = create({}), pause = () => { r.view.pauseRequested = true; };
+            r.layer.filesRequestedChanged.connect(pause);
+            r.view.detailTileBase = folder("grey");
+            r.view.detailTiles = true;
+            tryVerify(() => r.view.pauseRequested, 30000, "the tiles are requested");
+            r.layer.filesRequestedChanged.disconnect(pause);
+            waitPicture(r, "small");
+            r.layer.commit(null, 0, 0, "");
+            compare(held(r), []);
+            verifyArrival(r, () => r.layer.commit(r.scheduler.targetCamera, r.view.pixelWidth, r.view.pixelHeight, folder("grey")),
+                () => r.layer.loaded, "the tiles arrive");
             compare(r.view.detailWindow, none);
             const c = cost(r, () => { r.view.pauseRequested = false; }, () => r.view.detailShown);
             compareCost(c, 1, 1, "the resume");
-            compare(r.layer.filesRequested, 8);
+            compare(r.layer.filesRequested, 16);
+        }
+
+        // The fine picture arrives in a view that was paused after its request.
+        function test_finePictureWhilePaused() {
+            const r = createShown("grey", { normalSpecularMap: served("paused-fine"), coarseReliefMap: fixture("flat.png") });
+            control("paused-fine", { holdMap: true });
+            const pause = () => { r.view.pauseRequested = true; };
+            r.fine.sourceChanged.connect(pause);
+            r.view.detailTiles = false;
+            tryVerify(() => r.view.pauseRequested, 30000, "the fine picture is requested");
+            r.fine.sourceChanged.disconnect(pause);
+            verifyArrival(r, () => control("paused-fine", { holdMap: false }), () => r.fine.status === Image.Ready, "the fine picture arrives");
+            compare(pictures(r), "fine small", "nothing is released");
+            const c = cost(r, () => { r.view.pauseRequested = false; }, () => pictures(r) === "fine");
+            compareCost(c, 1, 1, "the resume");
+            waitPicture(r, "fine");
         }
 
         function test_pausedDuringTheLoad() {
@@ -376,8 +724,8 @@ Item {
             for (const name of imageNames)
                 compare(r.images[name].status, Image.Ready, name);
             wait(600);
-            compare(r.scheduler.updateCount - updates, 1, "only the update that asked for the window");
-            verifyPauseFrames(frames - before);
+            compare(r.scheduler.updateCount - updates, 2, "only the update asked for and the one that draws the small picture");
+            verifyPauseFrames(frames - before, 2);
             verify(!r.view.detailShown);
             compare(r.view.detailWindow, none);
 
@@ -390,7 +738,7 @@ Item {
             r.view.detailTileBase = folder("grey");
             r.view.detailTiles = true;
             wait(600);
-            compare(r.scheduler.updateCount - updates, 1);
+            compare(r.scheduler.updateCount - updates, 2);
             compare(frames - drained, 0);
 
             const c = cost(r, () => { r.view.pauseRequested = false; }, () => r.view.detailShown);
@@ -399,7 +747,8 @@ Item {
         }
 
         // Paused in the update that releases tiles: its frame is still drawn, then the next tiles load, and the
-        // resume shows them. With a tile that cannot be read, the shared column stays drawn until the resume.
+        // resume shows them. With a tile that cannot be read, the shared column stays drawn until the resume, after which the
+        // fine picture comes back.
         function test_pausedAfterTheRelease_data() {
             return [{ tag: "loads", folder: "grey" }, { tag: "fails", folder: "damaged" }];
         }
@@ -417,10 +766,16 @@ Item {
             r.scheduler.updateCountChanged.disconnect(pause);
             wait(600);
             compare(r.scheduler.updateCount - updates, 1);
-            verifyPauseFrames(frames - before);
+            verifyPauseFrames(frames - before, 1);
             compare(r.view.detailWindow, Qt.vector4d(3, 1, 0, 1), "the shared column stays");
-            const c = cost(r, () => { r.view.pauseRequested = false; }, () => fails ? r.view.detailWindow.w === 0 : r.view.detailShown);
-            compareCost(c, 1, 1, "the resume");
+            const events = record(r);
+            const c = cost(r, () => { r.view.pauseRequested = false; }, () => fails ? pictures(r) === "fine" : r.view.detailShown);
+            finish(events, data.tag);
+            if (fails)
+                compareGone(c, "the resume");
+            else
+                compareCost(c, 1, 1, "the resume");
+            waitPicture(r, fails ? "fine" : "small");
             compare(held(r), fails ? [] : filesOf(3, 0));
         }
 
@@ -445,6 +800,7 @@ Item {
             tryVerify(() => r.layer.failed, 30000, "tried again");
             compare(r.layer.filesRequested, 20);
             compare(held(r), []);
+            waitPicture(r, "fine");
         }
 
         // --- Flights --------------------------------------------------------------------------
@@ -472,7 +828,9 @@ Item {
             r.view.view = "wholeEarth";
             tryVerify(() => r.view.flying, 5000);
             tryVerify(() => !r.view.flying, 30000);
-            log = null;
+            waitPicture(r, "fine");
+            finish(events, "to Whole Earth");
+            compare(reliefEvents(events), "fine+ small-");
             const first = events.findIndex(e => e.kind === "U");
             compare(events[first].window, none, "nothing drawn from the first update on");
             compare(events.slice(0, first).filter(e => e.kind === "-").length, 8, "released by the first update");
@@ -521,9 +879,10 @@ Item {
 
         function test_orbitSpeedChange() {
             const r = createShown("grey", {});
-            const up = cost(r, () => { r.view.orbitSpeed = 3; }, () => r.view.detailWindow.w === 0);
-            compareCost(up, 1, 1, "raised to 3 °/s");
+            const up = cost(r, () => { r.view.orbitSpeed = 3; }, () => pictures(r) === "fine");
+            compareGone(up, "raised to 3 °/s");
             compare(held(r), []);
+            compare(r.view.detailWindow, none);
             const down = cost(r, () => { r.view.orbitSpeed = 0.4; }, () => r.view.detailShown);
             compareFirst(down, "lowered to 0.4 °/s");
         }
@@ -545,19 +904,27 @@ Item {
                     : /DetailTiles: the tiles in .*sizes\/ are not all of one size; the 8K maps are shown instead/);
         }
 
-        // The view looks at the window of the columns 3 and 4, which has the tile that is damaged or of another size.
+        // The view looks at the window of the columns 3 and 4, which has the tile that is damaged or of another size. A folder
+        // that lacks files is found out before the fine picture is given up, a tile only once the small one is drawn: then
+        // one update draws the small picture, one requests the fine one and one draws that.
         function test_unusableFolder_data() {
             return [{ tag: "nowhere", files: 0 }, { tag: "incomplete", files: 0 }, { tag: "damaged", files: 8 }, { tag: "sizes", files: 8 }];
         }
 
         function test_unusableFolder(data) {
-            const r = create({ lon: 73 });
+            const r = create({ lon: 73 }), events = record(r);
             expectWarnings(data.tag);
             const c = cost(r, () => {
                 r.view.detailTileBase = folder(data.tag);
                 r.view.detailTiles = true;
-            }, () => r.layer.failed);
-            compareCost(c, 1, 1, "a folder that cannot be used costs the update asked for");
+            }, () => r.layer.failed && pictures(r) === "fine");
+            finish(events, data.tag);
+            if (data.files === 0)
+                compareCost(c, 1, 1, "a folder that lacks files costs the update asked for");
+            else
+                compareRange(c, 4, 2, "a tile that cannot be used");
+            compare(reliefEvents(events), data.files === 0 ? "" : "small+ fine- fine+ small-");
+            waitPicture(r, "fine");
             compare(r.layer.filesRequested, data.files);
             compare(held(r), []);
             compare(r.view.detailWindow, none);
@@ -576,9 +943,11 @@ Item {
             r.view.detailTiles = true;
             tryVerify(() => r.layer.failed, 30000, "tried again");
             compare(r.layer.filesRequested, 2 * data.files);
+            waitPicture(r, "fine");
             // Another folder: tried, and shown.
             r.view.detailTileBase = folder("grey");
             waitWindow(r);
+            waitPicture(r, "small");
             compare(r.view.detailWindow, Qt.vector4d(3, 2, 0, 1));
         }
 
@@ -625,15 +994,17 @@ Item {
             compare(r.layer.filesRequested, 20);
         }
 
-        // The next window has the damaged tile: the shared column goes with one update of its own.
+        // The next window has the damaged tile: the shared column goes with one update of its own, and two more bring the fine
+        // picture back.
         function test_damagedNextWindow() {
             const r = createShown("damaged", {}), events = record(r);
             expectDamage();
-            const c = cost(r, () => orbitTo(r, 60), () => r.layer.failed && r.view.detailWindow.w === 0);
-            log = null;
-            compareCost(c, 2, 2, "the move and the release of the shared column");
-            compare(events.filter(e => e.kind === "U").map(e => e.window.y), [1, 0]);
+            const c = cost(r, () => orbitTo(r, 60), () => r.layer.failed && pictures(r) === "fine");
+            finish(events, "the damaged next window");
+            compareRange(c, 4, 3, "the move, the release of the shared column and the fine picture");
+            compare(events.filter(e => e.kind === "U").map(e => e.window.y), [1, 0, 0, 0]);
             compare(held(r), []);
+            waitPicture(r, "fine");
             verifyQuiet(r, "after the failure");
         }
 
@@ -650,16 +1021,21 @@ Item {
             verify(r.view.detailShown, "the window stays");
             compare(cost(r, () => r.view.boost(0), () => true).updates, 1);
             compare(r.view.detailWindow, Qt.vector4d(2, 2, 0, 1), "also after another update");
-            const c = cost(r, () => orbitTo(r, 60), () => r.layer.failed && r.view.detailWindow.w === 0);
-            compareCost(c, 2, 2, "the next window falls back");
+            const events = record(r);
+            const c = cost(r, () => orbitTo(r, 60), () => r.layer.failed && pictures(r) === "fine");
+            finish(events, "the folder removed");
+            compareRange(c, 4, 3, "the next window falls back");
             compare(r.layer.filesRequested, 8);
             compare(held(r), []);
+            waitPicture(r, "fine");
         }
 
         // --- Two views ------------------------------------------------------------------------
 
         function test_twoViews() {
             const a = createShown("grey", {}), b = create({ x: 192, lon: 133 });
+            waitPicture(a, "small");
+            waitPicture(b, "fine");
             const updates = a.scheduler.updateCount;
             const first = cost(b, () => {
                 b.view.detailTileBase = folder("grey");
@@ -667,6 +1043,8 @@ Item {
             }, () => b.view.detailShown);
             compareFirst(first, "the second view's window");
             compare(a.scheduler.updateCount, updates, "no update of the first view");
+            waitPicture(a, "small");
+            waitPicture(b, "small");
             compare([a.layer.filesRequested, b.layer.filesRequested], [8, 8]);
             compare(a.view.detailWindow, Qt.vector4d(2, 2, 0, 1));
             compare(b.view.detailWindow, Qt.vector4d(4, 2, 0, 1));
@@ -677,6 +1055,15 @@ Item {
             compare(a.scheduler.updateCount, updates);
             compare(a.view.detailWindow, Qt.vector4d(2, 2, 0, 1));
             compare(held(a), filesOf(2, 0));
+            compare(held(b), filesOf(5, 0));
+            // The first one without tiles: each holds the picture that the other held at the start.
+            a.view.pauseRequested = false;
+            drainFrames();
+            const others = b.scheduler.updateCount;
+            compareGone(cost(a, () => { a.view.detailTiles = false; }, () => pictures(a) === "fine"), "the first view's tiles go");
+            compare(b.scheduler.updateCount, others, "no update of the second view");
+            waitPicture(a, "fine");
+            waitPicture(b, "small");
             compare(held(b), filesOf(5, 0));
         }
 
@@ -704,12 +1091,17 @@ Item {
             compare(events[first].window, none, "nothing drawn from the first update on");
             compare(events.slice(0, first).filter(e => e.kind === "-").length, 8, "released by the first update");
             tryVerify(() => r.view.ready && !r.view.bodySwitchPending, 30000);
+            if (data.input === "body")
+                compare(pictures(r), "", "another body holds no relief picture");
+            else
+                waitPicture(r, "fine");
             wait(300);
             compare(held(r), []);
             compare(r.layer.filesRequested, 8, "nothing is requested there");
-            log = null;
             r.view[data.input] = data.back;
             waitWindow(r);
+            waitPicture(r, "small");
+            finish(events, data.tag);
             compare(r.layer.filesRequested, 16);
             compare(r.view.detailWindow, Qt.vector4d(2, 2, 0, 1));
         }
@@ -740,6 +1132,7 @@ Item {
                 const between = events.slice(events.indexOf(updates[0]), events.indexOf(updates[1])), sync = between.findIndex(e => e.kind === "sync");
                 verify(sync > 0 && between.findIndex((e, i) => i > sync && e.kind === "swap") > 0, "a frame gives the tiles up first: " + order);
             }
+            waitPicture(r, "fine");
             // The frame with the model's first pose asks for one more, because a layer has changed.
             drainFrames();
             verifyQuiet(r, "with the model shown");

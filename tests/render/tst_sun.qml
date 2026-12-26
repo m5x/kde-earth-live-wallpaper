@@ -352,7 +352,7 @@ Item {
 
         function test_noOtherMaps() {
             const r = render({ view: "wholeEarth", cloudMode: "bundled" }, orientations[0]);
-            for (const name of ["dayMapImage", "nightMapImage", "normalSpecularImage", "cloudMapImageA", "cloudMapImageB",
+            for (const name of ["dayMapImage", "nightMapImage", "normalSpecularImage", "coarseReliefImage", "cloudMapImageA", "cloudMapImageB",
                     "bodyMapImage", "ringMapImage", "sunImageA", "sunImageB", "viewMoonImage"]) {
                 const image = findChild(r.view, name);
                 verify(image, name);

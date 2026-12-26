@@ -7,12 +7,17 @@
 // asynchronously from contents/textures/: the day map (day.ktx) and the night map with the
 // city lights in linear light (night-linear.ktx), each a packed BC1 pyramid of 8192x4096 texels and
 // its smaller levels, and the relief and water map (relief-water.ktx), a packed BC3 pyramid of 4096x2048
-// texels and its smaller levels, whose alpha says where the Sun is reflected. The globe appears only
-// once all three are loaded and the clouds of the cloud mode are shown, at the start and again on each
+// texels and its smaller levels, whose alpha says where the Sun is reflected; the ReliefMap child holds it.
+// The globe appears only once all three are loaded and the clouds of the cloud mode are shown, at the start and again on each
 // return from another body; each texture reaching Image.Ready asks the scheduler for a redraw. The cloud map (live,
 // bundled or none) comes from the CloudLayer child, which loads it outside the window; only the scheduler's updates commit
 // it, so a new map and a change of the cloud mode each show with one update, and none while the view is paused
-// (docs/clouds.md). With the night sky on, a
+// (docs/clouds.md). With detail tiles on (detailTiles; off here), close views draw tiles of the full-resolution
+// day and night maps, which bring the water too (DetailTiles.qml). Beside them the small relief and water map
+// (relief-water-coarse.ktx, 1536x768) is held in place of the fine one: first the tiles' folder is looked into, then
+// the small picture loads, an update draws it and releases the fine one, and once a frame has given that one up the
+// tiles are requested. The way back: an update releases the tiles, after a frame the next one requests the fine
+// picture, and one more draws it and releases the small one (docs/pacing.md "The detail window"). With the night sky on, a
 // NightSky item above the globe item adds the Milky Way, the stars, the planets and the Moon to the
 // picture (NightSky.qml, SkyBodies.qml); it is loaded and drawn only from the scheduler's updates,
 // the Milky Way map only once the view has been dark, the Moon map only once the Moon has been in
@@ -38,7 +43,7 @@
 // bodyEffect (shaders/body.frag, one ShaderEffect sized to the body's bounding box, above the night
 // sky) with the body's map from contents/textures/planets/ (and Saturn's ring strip). Only the shown
 // body's maps are held: a change of the body is a cut in two phases, latched by a scheduler update:
-// every map source is cleared (the Earth's maps and its cloud map, or the body's), one frame without
+// every map source is cleared (the Earth's maps with either relief picture and its cloud map, or the body's), one frame without
 // a globe is drawn, and only after that frame has been synchronised and swapped are the new body's
 // maps requested. With another body the clouds, the city lights, the eclipses' terms, the night
 // sky's Moon and planets and the Earth & Moon view are off (a view earthMoon acts as wholeEarth);
@@ -145,6 +150,10 @@ Item {
     property url dayMap: Qt.resolvedUrl("../textures/day.ktx")
     property url nightMap: Qt.resolvedUrl("../textures/night-linear.ktx")
     property url normalSpecularMap: Qt.resolvedUrl("../textures/relief-water.ktx")
+    // The small relief and water map, held in place of normalSpecularMap while detail tiles are (ReliefMap.qml). A
+    // map given in place of the shipped one stands for both.
+    property url coarseReliefMap: root.normalSpecularMap.toString() === Qt.resolvedUrl("../textures/relief-water.ktx").toString()
+        ? Qt.resolvedUrl("../textures/relief-water-coarse.ktx") : root.normalSpecularMap
     property url bodyMapBase: Qt.resolvedUrl("../textures/planets/")
     // The detail tiles (docs/renderer.md "The detail window"): with this on and detailTileBase naming their
     // folder (a directory URL ending in "/"; "" for none; the path may hold any character, and its "#", "?" and
@@ -365,7 +374,8 @@ Item {
     readonly property bool flying: scheduler.flying
     readonly property real flightDurationMs: scheduler.flightDurationMs
 
-    // The Earth: true once all three textures are loaded and the clouds have been complete once since
+    // The Earth: true once all three textures are loaded (of the relief pictures the one wanted; a change between the two
+    // never makes it false) and the clouds have been complete once since
     // the start, or since the last return to the Earth from another body (CloudLayer.readyOnce,
     // latched, so a cloud mode change while the Earth is shown never hides the globe). Another body: true
     // once its map (and Saturn's ring strip) is loaded. The Sun: true unless the local picture of its
@@ -373,7 +383,7 @@ Item {
     // body change is pending.
     readonly property bool texturesReady: priv.mapsBody === priv.body && (priv.body === "earth"
         ? dayImage.status === Image.Ready && nightImage.status === Image.Ready
-            && normalSpecularImage.status === Image.Ready && cloudLayer.readyOnce
+            && reliefMap.ready && cloudLayer.readyOnce
         : priv.body === "sun" ? !sunLayer.localPending
         : bodyImage.status === Image.Ready && (root.bodyLook === null || root.bodyLook.ring === null || ringImage.status === Image.Ready))
     // The globe is shown by the update that follows (priv.bodyShown). The request is the one the last map's
@@ -646,6 +656,8 @@ Item {
         priv.body = scheduler.effectiveBody;
         priv.mapsBody = priv.body;
         priv.completed = true;
+        // A view created paused makes no update, but loads its maps.
+        root.requestRelief();
     }
 
     // The orbits of the scheduler update at the instant timeMs, from the elements just committed: the live
@@ -712,6 +724,7 @@ Item {
             return;
         cloudLayer.holdReady();
         priv.mapsBody = "";
+        reliefMap.clear();
         priv.switchStage = 0;
         priv.switchPending = true;
         if (root.Window.window)
@@ -727,8 +740,10 @@ Item {
         // Back to the Earth: the cloud mode has been applied by the assignment above, so the clouds'
         // latch starts again from the cloud map now requested, and the Earth waits for it as at
         // start-up.
-        if (priv.body === "earth")
+        if (priv.body === "earth") {
             cloudLayer.releaseReady();
+            root.requestRelief();
+        }
         // The Sun has no map whose Image.Ready would ask for the update that shows it: one update now
         // (with a local picture of its disc set, the picture shown asks instead).
         if (priv.body === "sun" && !sunLayer.localPending)
@@ -763,23 +778,42 @@ Item {
         }
     }
 
-    // The detail window for the camera the view is at or flies to, once per scheduler update: tiles wanted
-    // no more are released, a window that has moved is replaced and one that is loaded is shown, only here.
-    // The camera a flight ends at decides, so a flight loads only the window it ends on.
+    // The detail window and the relief picture for the camera the view is at or flies to, once per scheduler update:
+    // tiles wanted no more are released, a window that has moved is replaced and one that is loaded is shown, only
+    // here, and so is the picture that the globe is drawn with. The camera a flight ends at decides, so a flight
+    // loads only the window it ends on.
     function updateDetail() {
-        const camera = scheduler.targetCamera, base = root.detailTileBase.toString();
-        const wanted = camera !== null && Detail.windowWanted({
+        detailLayer.commit(root.tilesWanted() ? scheduler.targetCamera : null, root.pixelWidth, root.pixelHeight, root.detailTileBase.toString());
+        root.requestRelief();
+        reliefMap.commit();
+    }
+
+    // Whether the view is to show detail tiles, from the inputs of this moment: the first maps are requested before
+    // any update has latched them. Without a readable small relief picture there are none, because the fine one and
+    // tiles together exceed the budget of graphics memory.
+    function tilesWanted(): bool {
+        const safe = scheduler.inputs();
+        return Detail.windowWanted({
             tiles: root.detailTiles,
-            base: base,
+            base: root.detailTileBase.toString(),
             body: priv.body,
             mapsBody: priv.mapsBody,
-            earthMoon: priv.earthMoonActive,
-            issView: priv.shownIssView,
-            zoom: camera.zoom,
-            motion: scheduler.shownMotion,
-            orbitSpeed: scheduler.shownOrbitSpeed
-        });
-        detailLayer.commit(wanted ? camera : null, root.pixelWidth, root.pixelHeight, base);
+            earthMoon: scheduler.earthMoon,
+            issView: scheduler.issView,
+            zoom: safe.zoom,
+            motion: scheduler.effectiveMotion,
+            orbitSpeed: safe.orbitSpeed
+        }) && !reliefMap.isUnreadable(root.coarseReliefMap);
+    }
+
+    // Requests the relief picture wanted: the small one while tiles are wanted and can be used, else the fine one,
+    // which has to wait until the tiles have given their textures up. A fine picture that is drawn stays until the
+    // tiles' folder has been found complete, so that a folder that cannot be used costs nothing.
+    function requestRelief() {
+        if (priv.mapsBody !== "earth")
+            return;
+        const coarse = root.tilesWanted() && !detailLayer.failed && (detailLayer.folderFound || !reliefMap.fineDrawn);
+        reliefMap.want(coarse, detailLayer.shownWindow.w === 0 && !detailLayer.releasing, root.normalSpecularMap, root.coarseReliefMap);
     }
 
     // The view's Moon for the scheduler's instant and camera, once per scheduler update: computed
@@ -810,12 +844,24 @@ Item {
     onSkyLabelsChanged: scheduler.boost(0)
     onIssChanged: scheduler.boost(0)
     onIssPathChanged: scheduler.boost(0)
+    onNormalSpecularMapChanged: root.reliefInputChanged()
+    onCoarseReliefMapChanged: root.reliefInputChanged()
     onDetailTilesChanged: root.detailInputChanged()
     onDetailTileBaseChanged: root.detailInputChanged()
     onHeightChanged: scheduler.boost(0)
 
     function detailInputChanged() {
         detailLayer.inputChanged();
+        reliefMap.retry();
+        scheduler.boost(0);
+    }
+
+    // Another URL for a relief picture: both are released, and the globe waits for the one wanted.
+    function reliefInputChanged() {
+        if (!priv.completed)
+            return;
+        reliefMap.clear();
+        root.requestRelief();
         scheduler.boost(0);
     }
 
@@ -844,13 +890,13 @@ Item {
         return Qt.vector2d(Math.max(map.sourceSize.width, 1), Math.max(map.sourceSize.height * (root.isPyramid(map.source) ? 2 / 3 : 1), 1));
     }
 
-    // The last level of a pyramid, the one 16 texels wide, or -1 for an ordinary picture.
+    // The last level of a pyramid, the one 16 to 31 texels wide, or -1 for an ordinary picture.
     function mapLastLevel(map: Image): real {
-        return root.isPyramid(map.source) ? Math.round(Math.log2(Math.max(map.sourceSize.width, 1))) - 4 : -1;
+        return root.isPyramid(map.source) ? Math.floor(Math.log2(Math.max(map.sourceSize.width, 1))) - 4 : -1;
     }
 
-    // The texture sources (invisible): day map, night map, and the map with the relief's x and y in
-    // red and green and the water in alpha, requested only while the Earth's maps are (priv.mapsBody).
+    // The texture sources (invisible): day map, night map, and, in ReliefMap, the map with the relief's x and y
+    // in red and green and the water in alpha, requested only while the Earth's maps are (priv.mapsBody).
     // Each loads asynchronously; reaching Image.Ready requests one redraw through the scheduler. A pyramid carries its smaller levels itself and has no mip chain of
     // Qt's: a mipmapping sampler would find its texture incomplete. Without a source the flag is already the
     // coming map's, because changing it on a loading Image starts the load again.
@@ -876,15 +922,12 @@ Item {
         onStatusChanged: if (status === Image.Ready) scheduler.boost(0)
     }
 
-    Image {
-        id: normalSpecularImage
-        objectName: "normalSpecularImage"
-        visible: false
-        source: priv.mapsBody === "earth" ? root.normalSpecularMap : ""
-        mipmap: !root.isPyramid(normalSpecularImage.source.toString() !== "" ? normalSpecularImage.source : root.normalSpecularMap)
-        smooth: true
-        asynchronous: true
-        onStatusChanged: if (status === Image.Ready) scheduler.boost(0)
+    // The relief and water map in its two sizes, one of which is held: the fine one, or the small one beside detail
+    // tiles (requestRelief()). What is drawn changes only in an update (updateDetail).
+    ReliefMap {
+        id: reliefMap
+
+        onUpdateWanted: scheduler.boost(0)
     }
 
     // The body's map and Saturn's ring strip, requested only while that body's maps are
@@ -947,15 +990,23 @@ Item {
         onShownChanged: scheduler.boost(0)
     }
 
-    // The detail window's tiles, committed by each scheduler update (updateDetail). A window loaded, and tiles
-    // drawn that have to go because the next ones cannot be used, ask for one update.
+    // The detail window's tiles, committed by each scheduler update (updateDetail). A window loaded, and tiles that
+    // cannot be used while the fine relief picture is not held, ask for one update.
     DetailTiles {
         id: detailLayer
         objectName: "detailTiles"
 
+        room: !reliefMap.fineHeld
+
         onShownChanged: scheduler.boost(0)
-        // The station's model waits for the textures of released tiles (onFrameRequested).
-        onReleasingChanged: if (!detailLayer.releasing && priv.shownIssView !== "" && !priv.issModelActive) scheduler.boost(0)
+        // The folder is complete: the small relief picture loads now, and an update draws it.
+        onFolderFoundChanged: if (detailLayer.folderFound && !detailLayer.room) root.requestRelief()
+        // Two things wait for the textures of released tiles and come with an update: the fine relief picture's
+        // request and the station's model (onFrameRequested).
+        onReleasingChanged: {
+            if (!detailLayer.releasing && (reliefMap.waiting || priv.shownIssView !== "" && !priv.issModelActive))
+                scheduler.boost(0);
+        }
     }
 
     ShaderEffect {
@@ -977,9 +1028,9 @@ Item {
         property Image nightMap: nightImage
         property vector2d nightTexSize: root.mapTexSize(nightImage)
         property real nightLast: root.mapLastLevel(nightImage)
-        property Image normalSpecularMap: normalSpecularImage
-        property vector2d normalTexSize: root.mapTexSize(normalSpecularImage)
-        property real normalLast: root.mapLastLevel(normalSpecularImage)
+        property Image normalSpecularMap: reliefMap.shown
+        property vector2d normalTexSize: root.mapTexSize(reliefMap.shown)
+        property real normalLast: root.mapLastLevel(reliefMap.shown)
         property vector3d camPos: root.vector3(root.frame.camPos)
         property vector3d camForward: root.vector3(root.frame.camForward)
         property vector3d camRight: root.vector3(root.frame.camRight)

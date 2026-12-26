@@ -1069,9 +1069,9 @@ in [section 36](#36-8k-maps-the-look-on-the-4k-screens).
 2. **By night,** the same views over Europe, India and the eastern United States: the lights of towns and roads are finer,
    not brighter or darker as a whole, and do not look square.
 3. **Coasts and water:** the Sun's glint lies on the sea, on lakes and on rivers, also on the brown mouths of the Río de la Plata,
-   the Amazon and the Yangtze and on dark green lakes such as Great Slave Lake, and off dry land, salt and ice. It is the same as
-   without the tiles, so its banks are softer than the picture's. Known exceptions: narrow rivers shine paler and wider than the
-   picture draws them, lakes below 50 km² and small rivers stay dark, and water of 2004 that has dried up, such as the green
+   the Amazon and the Yangtze and on dark green lakes such as Great Slave Lake, and off dry land, salt and ice. With the tiles its
+   banks are as sharp as the ground beside them, and rivers shine at almost their full brightness; without them the banks are softer than
+   the picture's, and narrow rivers paler and wider. Known exceptions with and without the tiles: lakes below 50 km² and small rivers stay dark, and water of 2004 that has dried up, such as the green
    eastern basin of the Aral Sea, shines. Over deep ocean, with the Sun above it (the open Pacific around local
    noon), the glint is one smooth bright spot without holes or hard edges, the same with the tiles as without them. Under
    the tiles the relief is weaker, because the maps show the terrain themselves. Does it look right?
@@ -1088,29 +1088,32 @@ in [section 36](#36-8k-maps-the-look-on-the-4k-screens).
 
 ## 41. Detail tiles: GPU memory
 
-[renderer.md](renderer.md#textures) counts 46393472 bytes (46.4 MB, 44.2 MiB) per screen for a window, and at most 164.3 MB
-per screen in close views with everything switched on, 9.3 MB above the budget of 155 MB. On an AMD GPU (the
+[renderer.md](renderer.md#textures) counts 35580032 bytes (35.6 MB, 33.9 MiB) more per screen with a window: its eight tiles, less what
+the small relief picture saves against the fine one. In close views with everything switched on that is at most 153.5 MB
+per screen, within the budget of 155 MB. On an AMD GPU (the
 `… GPU memory MiB (AMD)` row) and on an Nvidia GPU (`… GPU memory (NVIDIA)`), under the OpenGL and the Vulkan RHI (the
 environment switch of [section 9](#9-the-milky-way-map)):
 
-1. Scenarios 15a to 15d of [measurement.md](measurement.md#detail-scenarios). Expected: 44.2 MiB per screen more with the
-   tiles, 88.5 MiB for the process with both screens. About six times as much would mean that the driver unpacks BC1 and
+1. Scenarios 15a to 15d of [measurement.md](measurement.md#detail-scenarios). Expected: 33.9 MiB per screen more with the
+   tiles, 67.9 MiB for the process with both screens. About six times as much would mean that the driver unpacks BC1 and
    BC3: record it.
 2. **When a window is replaced:** scenario 15e with the once-a-second loops for the GPU memory in
    [measurement.md](measurement.md#sun-scenarios) running. Expected: the memory may fall for a moment when a new window
    comes, and never rises above one window's figure.
-3. **Leaving the close view:** from 15b set `View` to `wholeEarth`. Expected: 44.2 MiB per screen less at once, and the same
+3. **Leaving the close view:** from 15b set `View` to `wholeEarth`. Expected: 33.9 MiB per screen less within a second, and the same
    more after the return to `closeUp`. Memory that never falls means that the driver keeps freed textures: record it.
 4. **Switching off:** `DetailTiles` false in the close view gives the figure of 15a.
 
 ## 42. Detail tiles: stalls while a window loads
 
-A window is eight uploads, four of 6.5 MB and four of 5.1 MB; the next window of an orbit is half of them. How long a real
+A window is eight uploads, four of 6.5 MB and four of 5.1 MB; the next window of an orbit is half of them. Before the first window the
+small relief picture is uploaded (1.8 MB), and after the tiles have gone the fine one (12.6 MB). How long a real
 driver holds up the picture for them is not known. With an animated widget on the desktop, or a video playing in a window
 beside it, on one and then on both 4K screens:
 
 1. **At the end of a flight** from Whole Earth into Close-up and into Horizon: record whether the camera, the panel, the
-   pointer or the animation stands still when the ground sharpens, and for how long.
+   pointer or the animation stands still when the ground sharpens, and for how long. The same on the way back to Whole Earth, where the fine
+   relief picture is uploaded during the flight.
 2. **While orbiting** in Close-up at 0.4 °/s (a window about every 2.5 minutes) and at 1 °/s (every minute): the camera moves
    on without a visible stop when a window comes.
 3. **Faster than 1 °/s** no tiles are loaded: with the speed set above 1 °/s the ground is that of the 8K maps and the GPU
@@ -1129,7 +1132,7 @@ desktop does. That it does can be seen only on a real session.
    `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-detail 300 > locked-detail.md`.
 3. Expected: the ground is as sharp as in the desktop's close views; no connection of `kscreenlocker` in the `ss` loop; no
    line with `DetailTiles:` in the journal.
-4. The same with `DetailTiles` false on the lock screen (`locked-detail-off`). Expected: the 8K maps, and 44.2 MiB per screen
+4. The same with `DetailTiles` false on the lock screen (`locked-detail-off`). Expected: the 8K maps, and 33.9 MiB per screen
    less in the GPU memory row of the lock screen's process.
 5. **The greeter's own memory:** with 15b on the desktop, lock the session. Expected: the lock screen's process holds
    maps and tiles of its own while the desktop's process keeps its own, so both rows show them; after unlocking, the
@@ -1198,7 +1201,7 @@ Switch it on, or choose an ISS view, only where a step says so, and keep the 2 h
       difference is 33.9 MB (32.3 MiB) per screen, 64.7 MiB for the process with both screens ([renderer.md](renderer.md#textures)). Whole Earth has the figure of the switch off.
    2. While a new map arrives (scenario 16d, with the once-a-second loops for the GPU memory of [measurement.md](measurement.md#sun-scenarios)): for one redraw
       interval at most 45.4 MB (43.3 MiB) per screen more with the larger map and 11.5 MB (11.0 MiB) with the smaller one. With everything a view can hold that is up to 163.4 MB in Side
-      View and Close-up, 209.7 MB with detail tiles and 186.6 MB in ISS Chase; [decisions.md](decisions.md#8kultra-detail) accepts these peaks above the budgets of
+      View and Close-up, 198.9 MB with detail tiles and 186.6 MB in ISS Chase; [decisions.md](decisions.md#8kultra-detail) accepts these peaks above the budgets of
       125 and 155 MB.
    3. After it the memory returns to the steady figure. Memory that stays higher over later redraws means that the driver keeps freed textures: record it.
 3. **Stalls:** scenario 16d, Close-up in an orbit at 0.4 °/s while a new larger map arrives, on one and then on both screens. The

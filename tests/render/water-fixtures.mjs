@@ -11,26 +11,29 @@
 //   - island.ktx, 512 texels wide, with island-day.png, 1024 (tests/render/tst_pyramid.qml): in a blue sea an island of
 //     dark forest as large as one texel of the water map, 0.703°, with its centre where four of them meet, at
 //     0.703° S 0.703° E;
-//   - banks.ktx, 512 texels wide (tests/render/tst_detailtiles.qml): the same picture in every 60° of longitude: sea
+//   - banks.ktx, 512 texels wide (tests/render/detail-fixtures.mjs): the same picture in every 60° of longitude: sea
 //     south of a wavy coast between 1.5° N and 4.5° N, and a river two texels wide north of it, both oblique at
 //     every multiple of 60°.
+// - small-level-0.png, small-level-1.png, small-level-2.png and small-level-6.png (tests/render/tst_detailtiles.qml): these
+//   levels of the shipped small map relief-water-coarse.ktx as ordinary pictures, 1536, 768, 384 and 24 texels wide,
+//   with the water in blue.
 // Deterministic: every run writes the same bytes.
 //
-// Usage: node tests/render/water-fixtures.mjs <relief-water.ktx> <out-dir>
+// Usage: node tests/render/water-fixtures.mjs <relief-water.ktx> <relief-water-coarse.ktx> <out-dir>
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { bc3Ktx, encodeBc1 } from "../../tools/bc1.mjs";
+import { bc3Ktx, encodeBc1, pyramidLayout } from "../../tools/bc1.mjs";
 import { encodeAlpha, fitWater, waterPyramid } from "../../tools/water-map.mjs";
-import { readKtxHeader } from "../node/sky-files.mjs";
+import { bc3Texel, readKtxHeader } from "../node/sky-files.mjs";
 
 const RIVER_SLOPE = 0.37;
 /** The texels of an invented exact map along the side of one texel of the map made from it. */
 const FINE = 5;
 
-const [shippedMap, outDir] = process.argv.slice(2);
-if (!shippedMap || !outDir) {
-    console.error("usage: node tests/render/water-fixtures.mjs <relief-water.ktx> <out-dir>");
+const [shippedMap, smallMap, outDir] = process.argv.slice(2);
+if (!shippedMap || !smallMap || !outDir) {
+    console.error("usage: node tests/render/water-fixtures.mjs <relief-water.ktx> <relief-water-coarse.ktx> <out-dir>");
     process.exit(2);
 }
 
@@ -41,6 +44,25 @@ for (const [name, water] of [["no-ocean", 0], ["all-ocean", 255]]) {
     for (let block = dataOffset; block < file.length; block += 16)
         file.fill(water, block, block + 2).fill(0, block + 2, block + 8);
     writeFileSync(join(outDir, name + ".ktx"), file);
+}
+
+/** Writes an ordinary picture of w × h texels, colour(x, y) = [r, g, b]. */
+function writePicture(name, w, h, colour) {
+    const px = Buffer.alloc(w * h * 3);
+    for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++)
+            px.set(colour(x, y), (y * w + x) * 3);
+    execFileSync("magick", ["-size", `${w}x${h}`, "-depth", "8", "rgb:-", "-define", "png:exclude-chunks=all",
+        "PNG24:" + join(outDir, name)], { input: px });
+}
+
+const small = readFileSync(smallMap), smallHeader = readKtxHeader(small), smallBlocks = small.subarray(smallHeader.dataOffset);
+for (const level of [0, 1, 2, 6]) {
+    const rect = pyramidLayout(smallHeader.pixelWidth, level).rects[level];
+    writePicture(`small-level-${level}.png`, rect.w, rect.h, (x, y) => {
+        const [red, green, , water] = bc3Texel(smallBlocks, smallHeader.pixelWidth, rect.x + x, rect.y + y);
+        return [red, green, water].map(Math.round);
+    });
 }
 
 const FLAT = encodeBc1(Buffer.alloc(16 * 3, 128), 4, 4);
@@ -62,12 +84,7 @@ const across = Math.hypot(1, RIVER_SLOPE);
 writeWater("river.ktx", 1024, (x, y) => Math.abs(y - 256 - RIVER_SLOPE * (x - 512)) / across < 0.5);
 
 writeWater("island.ktx", 512, (x, y) => Math.abs(x - 257) >= 0.5 || Math.abs(y - 129) >= 0.5);
-const day = Buffer.alloc(1024 * 512 * 3);
-for (let y = 0; y < 512; y++)
-    for (let x = 0; x < 1024; x++)
-        day.set(x >= 513 && x < 515 && y >= 257 && y < 259 ? [24, 40, 8] : [0, 65, 132], (y * 1024 + x) * 3);
-execFileSync("magick", ["-size", "1024x512", "-depth", "8", "rgb:-", "-define", "png:exclude-chunks=all",
-    "PNG24:" + join(outDir, "island-day.png")], { input: day });
+writePicture("island-day.png", 1024, 512, (x, y) => (x >= 513 && x < 515 && y >= 257 && y < 259 ? [24, 40, 8] : [0, 65, 132]));
 
 const degrees = 360 / 512;
 writeWater("banks.ktx", 512, (x, y) => {

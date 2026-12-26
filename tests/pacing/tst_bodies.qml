@@ -201,7 +201,7 @@ Item {
                 + " to " + Math.max(...waits) + " ms";
         }
 
-        readonly property var earthImages: ["dayMapImage", "nightMapImage", "normalSpecularImage", "cloudMapImageA", "cloudMapImageB"]
+        readonly property var earthImages: ["dayMapImage", "nightMapImage", "normalSpecularImage", "coarseReliefImage", "cloudMapImageA", "cloudMapImageB"]
         readonly property var bodyImages: ["bodyMapImage", "ringMapImage"]
 
         function held(r, names) {

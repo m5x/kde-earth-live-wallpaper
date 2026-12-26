@@ -4,20 +4,31 @@
 // one (package/contents/ui/detail.mjs; docs/renderer.md "The detail window"): 18 day tiles in sRGB BC1 and 18
 // night tiles in BC3, all of 264×264 texels, gutters of 4 and 3 texels included, encoded with the
 // tools of the shipped maps (tools/bc1.mjs, tools/water-map.mjs). The night tiles hold the city lights in linear light
-// and in alpha the water, which is 0 everywhere, no water:
+// and in alpha the water. In these folders it is 0 everywhere, no water:
 // - colours/: one colour a tile. Day: red 255 or 132 and green 0, 130 or 255 by the column, blue 0, 66 or 132
 //   by the row; night (linear light): red 99 or 132, green 65, 97 or 130, blue 0, 66 or 132, all of which pass the
 //   city lights' threshold;
 // - grey/: day tiles of 132,130,132, night black; with base-grey.png, a base map of the same grey;
 // - pattern/: one smooth pattern of longitude and latitude over all tiles, the gutters holding the
 //   neighbours' texels, wrapped at ±180° and repeating the edge row at the poles; with pattern-day.png and
-//   pattern-night.png, base maps of the same pattern;
-// - water/, land/, deep/, dark/, forest/, snow/, ice/, white/, shallow/, lake/, blueice/, brown/ and redland/: day tiles of one
-//   colour, night black, each with a base map of the same colour, base-<name>.png: clear blue water, bright land, deep ocean
+//   pattern-night.png, base maps of the same pattern.
+// In these it is the water of the maps that tests/render/tst_detailtiles.qml draws beside the tiles:
+// - <colour>-<water>/: day tiles of one colour, night black. The water is the same everywhere: sea 255, land 0, half
+//   128, little 48. With base-<colour>.png, a base map of the colour. The colours: water, land, deep, dark, forest, snow,
+//   ice, white, shallow, lake, blueice, brown and redland: clear blue water, bright land, deep ocean
 //   (almost black, but blue), almost black without blue, dark land, bluish snow in shade, ice, dark enough that the
 //   Sun's glint on it does not clip, snow in the Sun, and colours that are frequent in NASA's day map: shallow sea (the
 //   Bahamas), a lake whose picture is dark green (Great Slave Lake), blue ice (Antarctica, 86° S), brown river water
 //   (off the Amazon and in the Río de la Plata) and reddish desert;
+// - coast/: in every day tile the western half in the colour of deep and the eastern half in that of forest,
+//   the border between two BC1 blocks, night black; with coast-mask.png, a relief and water map without relief
+//   whose water ends in the same place in the column that begins at 0°, at 30° E, with texels of 2.5°. The tiles' water
+//   is that map's, read bilinearly at their texels, gutters included;
+// - only with the map banks.ktx given: brown-banks/ and water-banks/, day tiles of one colour, night black, and dusk/,
+//   brown by day with the lights of pattern/ by night, all with that map's water, read in the same way. banks.png is a
+//   relief and water map without relief, 1548 texels wide, that holds exactly the water that the encoded tiles hold, at the
+//   same places: where a blue coast begins, a step of the encoding is a visible part of the glint.
+// Further files:
 // - half.png and little.png: relief and water maps (ordinary pictures, whose water is their blue) without relief that
 //   hold one half and 0.19 of water everywhere, as along a coast;
 // - coast/: in every day tile the western half in the colour of deep/ and the eastern half in that of forest/,
@@ -31,28 +42,33 @@
 //   (tools/detail-pack-test.sh).
 // BC1 holds every one of the single colours exactly. Deterministic: every run writes the same bytes.
 //
-// Usage: node tests/render/detail-fixtures.mjs <out-dir>
+// Usage: node tests/render/detail-fixtures.mjs <out-dir> [<banks.ktx>]
+//   banks.ktx is the map of tests/render/water-fixtures.mjs.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { copyFileSync, linkSync, mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { COLUMNS, DAY_GUTTER, NIGHT_GUTTER, ROWS, TILE_DEG, folderFiles, tileFile } from "../../package/contents/ui/detail.mjs";
 import { GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, GL_RGB, bc3Ktx, encodeBc1 } from "../../tools/bc1.mjs";
 import { ktx1 } from "../../tools/sky/milkyway.mjs";
 import { encodeAlpha } from "../../tools/water-map.mjs";
+import { decodeAlpha, readKtxHeader } from "../node/sky-files.mjs";
 
 const SIDE = 264;
 const GUTTER = { day: DAY_GUTTER, night: NIGHT_GUTTER };
 
-const outDir = process.argv[2];
+const [outDir, banksMap] = process.argv.slice(2);
 if (!outDir) {
-    console.error("usage: node tests/render/detail-fixtures.mjs <out-dir>");
+    console.error("usage: node tests/render/detail-fixtures.mjs <out-dir> [<banks.ktx>]");
     process.exit(2);
 }
 
-// The file of a tile's BC1 colour blocks.
-function tileOf(map, blocks, side = SIDE) {
-    return map === "day" ? ktx1(side, side, GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, GL_RGB, blocks)
-        : bc3Ktx(side, side, blocks, encodeAlpha(Buffer.alloc(side * side), side, side));
+// The alpha blocks of the same water everywhere.
+const evenWater = (value, side = SIDE) => encodeAlpha(Buffer.alloc(side * side, value), side, side);
+const NO_WATER = evenWater(0);
+
+// The file of a tile's BC1 colour blocks, a night tile's with alpha blocks.
+function tileOf(map, blocks, side = SIDE, alpha = NO_WATER) {
+    return map === "day" ? ktx1(side, side, GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, GL_RGB, blocks) : bc3Ktx(side, side, blocks, alpha);
 }
 
 // The blocks of one colour: one encoded block, repeated.
@@ -61,14 +77,27 @@ function flatBlocks(colour, side = SIDE) {
     return Buffer.alloc(side * side / 2, block);
 }
 
-const flatTile = (map, colour, side = SIDE) => tileOf(map, flatBlocks(colour, side), side);
+const flatTile = (map, colour, side = SIDE) => tileOf(map, flatBlocks(colour, side), side, evenWater(0, side));
+
+// Where a file's bytes have been written already: the next file of the same bytes is a link to that one.
+const written = new Map();
 
 function writeFolder(name, tile) {
+    rmSync(join(outDir, name), { recursive: true, force: true });
     mkdirSync(join(outDir, name), { recursive: true });
-    for (const map of ["day", "night"])
-        for (let row = 0; row < ROWS; row++)
-            for (let col = 0; col < COLUMNS; col++)
-                writeFileSync(join(outDir, name, tileFile(map, col, row)), tile(map, col, row));
+    for (const map of ["day", "night"]) {
+        for (let row = 0; row < ROWS; row++) {
+            for (let col = 0; col < COLUMNS; col++) {
+                const file = join(outDir, name, tileFile(map, col, row)), bytes = tile(map, col, row);
+                if (written.has(bytes)) {
+                    linkSync(written.get(bytes), file);
+                } else {
+                    writeFileSync(file, bytes);
+                    written.set(bytes, file);
+                }
+            }
+        }
+    }
 }
 
 function writePicture(name, width, height, colour) {
@@ -88,7 +117,29 @@ writePicture("tilted.png", 64, 32, () => [255, 128, 0]);
 writePicture("half.png", 64, 32, () => [128, 128, 128]);
 writePicture("little.png", 64, 32, () => [128, 128, 48]);
 
-const flat = (day, night) => (map) => flatTile(map, map === "day" ? day : night);
+// The place of a tile's texel in degrees: east of 180° W, not wrapped, and north, repeated beyond the poles.
+function placeOf(map, col, row, x, y) {
+    const gutter = GUTTER[map], core = SIDE - 2 * gutter, step = TILE_DEG / core;
+    const south = Math.max(0, Math.min(ROWS * core - 1, row * core + y - gutter));
+    return [(col * core + x - gutter + 0.5) * step, 90 - (south + 0.5) * step];
+}
+
+// The alpha blocks of a night tile with the water of a map of w × w / 2 bytes, read bilinearly at every texel: wrapped
+// at ±180°, the edge row repeated at the poles.
+function mapWater(map, w, col, row) {
+    const h = w / 2, px = Buffer.alloc(SIDE * SIDE);
+    const at = (i, j) => map[Math.max(0, Math.min(h - 1, j)) * w + (i + w) % w];
+    for (let y = 0; y < SIDE; y++) {
+        for (let x = 0; x < SIDE; x++) {
+            const [east, north] = placeOf("night", col, row, x, y);
+            const u = (east / 360 * w + w) % w - 0.5, v = (90 - north) / 360 * w - 0.5;
+            const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
+            px[y * SIDE + x] = Math.round((at(i, j) * (1 - fu) + at(i + 1, j) * fu) * (1 - fv) + (at(i, j + 1) * (1 - fu) + at(i + 1, j + 1) * fu) * fv);
+        }
+    }
+    return encodeAlpha(px, SIDE, SIDE);
+}
+
 const BLACK = [0, 0, 0], GREY = [132, 130, 132], WATER = [0, 65, 132], LAND = [132, 130, 66];
 const DEEP = [0, 4, 16], FOREST = [24, 40, 8];
 const BLUES = [0, 66, 132];
@@ -100,21 +151,33 @@ writeFolder("colours", (map, col, row) => flatTile(map, colours(map, col, row)))
 writeFolder("bc1night", (map, col, row) => (map === "day" ? flatTile(map, colours(map, col, row))
     : ktx1(SIDE, SIDE, GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_RGB, flatBlocks(colours(map, col, row)))));
 
-writeFolder("grey", flat(GREY, BLACK));
+const night = flatTile("night", BLACK), grey = flatTile("day", GREY);
+writeFolder("grey", (map) => (map === "day" ? grey : night));
 writePicture("base-grey.png", 64, 32, () => GREY);
-for (const [name, colour] of Object.entries({ water: WATER, land: LAND, deep: DEEP, dark: [0, 8, 0], forest: FOREST,
+// The colours of the folders of one colour, and the waters that each comes with.
+const COLOURS = { water: WATER, land: LAND, deep: DEEP, dark: [0, 8, 0], forest: FOREST,
     snow: [90, 105, 123], ice: [189, 190, 189], white: [255, 255, 255], shallow: [25, 73, 132], lake: [8, 28, 16], blueice: [99, 150, 197],
-    brown: [115, 89, 49], redland: [165, 113, 66] })) {
-    writeFolder(name, flat(colour, BLACK));
-    writePicture(`base-${name}.png`, 64, 32, () => colour);
+    brown: [115, 89, 49], redland: [165, 113, 66] };
+const WATERS = { sea: 255, land: 0, half: 128, little: 48 };
+const evenNight = Object.fromEntries(Object.entries(WATERS).map(([name, value]) => [name,
+    value === 0 ? night : tileOf("night", flatBlocks(BLACK), SIDE, evenWater(value))]));
+const flatDay = Object.fromEntries(Object.entries(COLOURS).map(([name, colour]) => [name, flatTile("day", colour)]));
+for (const [colour, waters] of Object.entries({ water: ["sea", "land", "little"], land: ["sea", "land"], deep: ["sea"], dark: ["sea", "land", "half"],
+    forest: ["sea", "land", "half", "little"], snow: ["sea", "land"], ice: ["sea"], white: ["sea"], shallow: ["sea"], lake: ["sea"],
+    blueice: ["sea", "land"], brown: ["sea", "land", "half", "little"], redland: ["land"] })) {
+    for (const water of waters)
+        writeFolder(`${colour}-${water}`, (map) => (map === "day" ? flatDay[colour] : evenNight[water]));
+    writePicture(`base-${colour}.png`, 64, 32, () => COLOURS[colour]);
 }
 
 const halves = Buffer.alloc(SIDE * SIDE * 3);
 for (let i = 0; i < SIDE * SIDE; i++)
     halves.set(i % SIDE < SIDE / 2 ? DEEP : FOREST, i * 3);
-const coast = { day: tileOf("day", encodeBc1(halves, SIDE, SIDE)), night: flatTile("night", BLACK) };
-writeFolder("coast", (map) => coast[map]);
-writePicture("coast-mask.png", 144, 72, (x) => [128, 128, x < 84 ? 255 : 0]);
+const coastDay = tileOf("day", encodeBc1(halves, SIDE, SIDE));
+const coastWater = Buffer.from(Array.from({ length: 144 * 72 }, (_, i) => (i % 144 < 84 ? 255 : 0)));
+const coastNight = Array.from({ length: COLUMNS }, (_, col) => tileOf("night", flatBlocks(BLACK), SIDE, mapWater(coastWater, 144, col, 0)));
+writeFolder("coast", (map, col) => (map === "day" ? coastDay : coastNight[col]));
+writePicture("coast-mask.png", 144, 72, (x, y) => [128, 128, coastWater[y * 144 + x]]);
 
 // The pattern at a longitude and latitude in degrees: 18 waves round a circle of latitude and, over them, as
 // many from pole to pole and on. Its colours lie on one line, so that BC1 can follow it. The night map's values
@@ -124,21 +187,35 @@ function pattern(map, lon, lat) {
     return (map === "day" ? [140 + 100 * wave, 140 + 100 * wave, 40] : [78 + 46 * wave, 78 + 46 * wave, 58]).map(Math.round);
 }
 
-writeFolder("pattern", (map, col, row) => {
-    const gutter = GUTTER[map], core = SIDE - 2 * gutter, step = TILE_DEG / core;
+function patternBlocks(map, col, row) {
     const px = Buffer.alloc(SIDE * SIDE * 3);
     for (let y = 0; y < SIDE; y++) {
-        const south = Math.max(0, Math.min(ROWS * core - 1, row * core + y - gutter));
         for (let x = 0; x < SIDE; x++) {
-            const east = (col * core + x - gutter + COLUMNS * core) % (COLUMNS * core);
-            px.set(pattern(map, (east + 0.5) * step - 180, 90 - (south + 0.5) * step), (y * SIDE + x) * 3);
+            const [east, north] = placeOf(map, col, row, x, y);
+            px.set(pattern(map, (east + 360) % 360 - 180, north), (y * SIDE + x) * 3);
         }
     }
-    return tileOf(map, encodeBc1(px, SIDE, SIDE));
-});
+    return encodeBc1(px, SIDE, SIDE);
+}
+
+const patternNight = Array.from({ length: ROWS * COLUMNS }, (_, i) => patternBlocks("night", i % COLUMNS, Math.floor(i / COLUMNS)));
+writeFolder("pattern", (map, col, row) => tileOf(map, map === "day" ? patternBlocks(map, col, row) : patternNight[row * COLUMNS + col]));
 for (const map of ["day", "night"]) {
     const width = COLUMNS * (SIDE - 2 * GUTTER.day);
     writePicture(`pattern-${map}.png`, width, width / 2, (x, y) => pattern(map, (x + 0.5) * 360 / width - 180, 90 - (y + 0.5) * 360 / width));
+}
+
+if (banksMap) {
+    const file = readFileSync(banksMap), { pixelWidth: w, pixelHeight: h, dataOffset } = readKtxHeader(file);
+    const water = decodeAlpha(file.subarray(dataOffset), w, h, 16);   // level 0 lies on top
+    const banks = Array.from({ length: ROWS * COLUMNS }, (_, i) => mapWater(water, w, i % COLUMNS, Math.floor(i / COLUMNS)));
+    const banksNight = banks.map((alpha) => tileOf("night", flatBlocks(BLACK), SIDE, alpha));
+    const duskNight = banks.map((alpha, i) => tileOf("night", patternNight[i], SIDE, alpha));
+    const core = SIDE - 2 * NIGHT_GUTTER, held = banks.map((alpha) => decodeAlpha(alpha, SIDE, SIDE, 8));
+    writePicture("banks.png", COLUMNS * core, ROWS * core, (x, y) => [128, 128, Math.round(held[Math.floor(y / core) * COLUMNS + Math.floor(x / core)][
+        (y % core + NIGHT_GUTTER) * SIDE + x % core + NIGHT_GUTTER])]);
+    for (const [name, day, nights] of [["brown-banks", "brown", banksNight], ["water-banks", "water", banksNight], ["dusk", "brown", duskNight]])
+        writeFolder(name, (map, col, row) => (map === "day" ? flatDay[day] : nights[row * COLUMNS + col]));
 }
 
 for (const name of ["incomplete", "damaged", "sizes"]) {

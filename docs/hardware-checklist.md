@@ -995,7 +995,10 @@ whose `package/contents/textures/` holds `day.jpg`) and take screenshots of the 
 1. **Sharpness by day:** in Close-up, Side View and Horizon coastlines, lakes and mountain ridges show clearly more detail
    than with the 4K maps; Whole Earth gains a little, Far Out looks the same.
 2. **No seam:** with the place on the equator at longitude 180° in Close-up and Horizon, and near a pole (latitude 85°),
-   no line, step or dark strip runs along the ±180° meridian, and no smeared or dark spot sits at the pole.
+   no line, step or dark strip runs along the ±180° meridian, and no smeared or dark spot sits at the pole. One exception
+   is known: where the Sun is reflected on the Arctic Ocean north of 83.6° N, in the summer half-year, single fine dark dashes and a
+   faint light line lie along 180°. They come from a pale stripe in NASA's ground picture, not from the water map
+   ([renderer.md](renderer.md#the-water-map)), and need not be recorded. A dark line without gaps is a fault.
 3. **Deep-sea gradients:** over the open Atlantic and Pacific in Close-up, by day and at the terminator, no 4×4 blocks and no
    coloured bands beyond those of the 4K maps.
 4. **The city lights:** at night over Europe, India and the eastern United States, in Horizon, Close-up and Whole Earth:
@@ -1262,7 +1265,8 @@ items 3, 4 and 8.
 6. **A flight** from Whole Earth to Close-up, and one to a place on another continent: soft ground on the way, sharp ground
    at the end. Record the time from the camera's stop to the sharp ground, if there is any.
 7. **±180° and the poles:** Close-up and Horizon over Fiji (17° S, 179° E) and at 85° N and 85° S: no line along the
-   meridian and no smeared spot at the pole.
+   meridian and no smeared spot at the pole. The exception of [section 36](#36-8k-maps-the-look-on-the-4k-screens), item 2, holds here
+   too: in the Sun's reflection on the Arctic Ocean the dark dashes along 180° are more and clearer with the tiles than without.
 8. **A turning globe:** the rivers of the Amazon in an orbit at the default speed, between 14:00 and 17:00 UTC, when the Sun is high there.
    This prints two lines for the script, for the date:
 

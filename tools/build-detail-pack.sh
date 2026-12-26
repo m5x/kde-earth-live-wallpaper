@@ -25,7 +25,7 @@ set -euo pipefail
 # The exact water map. A map rebuilt by tools/build-water-map.sh needs its new SHA-256 here
 # (docs/development.md "The order of the runs").
 exact_map=tools/water/water-2004.png
-exact_map_sha256=af6113d77f2cb36a295363b4c9092304fda14be7cd832281dc338cb068c84f23
+exact_map_sha256=b96dbef5888b23e701172f1330f09b729308db71aff98d87a37722908ae3d180
 
 usage() {
     echo "usage: tools/build-detail-pack.sh [--sources <dir>] [--no-archive] [<out-dir>]" >&2

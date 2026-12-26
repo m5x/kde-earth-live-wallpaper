@@ -8,7 +8,8 @@ that the picture shows as water. The picture decides:
 - a texel that is blue in the picture is water where the mask has water close by;
 - south of 60° S the picture alone decides, because the mask counts the ice shelves as water: blue is water
   north of 79° S, in patches of at least 10 km²;
-- in the listed PLACES the colour of the picture removes the ground that the first rule leaves.
+- in the listed PLACES the colour of the picture removes the ground that the first rule leaves;
+- last, a strip of at most SEAM_KM beside 180° with water on both sides is water.
 
 Input:  <intermediate>/water-kept.npy of rivers_keep.py, and the detail pack's day tiles in <sources>/day-tiles/.
 Output: the file named on the command line, the exact map: 21600×10800 grey values of 8 bits, each the share of
@@ -20,7 +21,8 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from lib import AREA, HEIGHT, INTERMEDIATE, LATITUDE, LINEAR, WIDTH, box, read_picture, report_memory, smoothstep
+from lib import (AREA, HEIGHT, INTERMEDIATE, KM_PER_DEGREE, LATITUDE, LINEAR, WIDTH, box, read_picture, report_memory,
+                 smoothstep)
 
 # The brightness of the picture, linear light, over which a texel stops being water.
 BRIGHT_FROM, BRIGHT_FULL = .2, .35
@@ -31,6 +33,12 @@ SOUTH = -60                # degrees; south of it the picture alone decides
 SOUTH_END = -79            # degrees; south of it there is no water
 SOUTH_KM2 = 10             # single blue texels on ice are shade
 SOUTH_WATER = .4           # the share from which a texel belongs to a patch
+
+# The sources end at 180° and have gaps in the sea just west of it: the picture a pale stripe north of 83.6° N, which
+# the brightness takes for ice, the mask missing texels, most of them from 56° to 60° S. A strip of a row there of at
+# most this width on the ground, in km, with water on both sides is water. The gaps are up to 1.2 km wide; the
+# narrowest land that ends at 180° with water across it, on Fiji, is 5.3 km.
+SEAM_KM = 2
 
 # Places where the source is wrong or the picture shows dry ground: name, south, north, west, east in degrees,
 # and what is land there. "any": every texel that does not look like water in the picture. "dry": of these only
@@ -119,5 +127,19 @@ for name, south, north, west, east, land_test in PLACES:
     water[place] = np.where(land, 0, water[place])
     print(f"target: {name:30s} {before:7.0f} km² of water in the box before, {km2(water[place], place[0]):7.0f} after")
 
-Image.fromarray(np.rint(water * 255).astype(np.uint8)).save(sys.argv[1], optimize=True)
+grey = np.rint(water * 255).astype(np.uint8)
+
+# The seam at 180°. The strip of a row is its run of texels below 255 that ends at the last column. The texel before
+# the run and the row's first column, which follows the last one on the globe, must be all water.
+texel_km = KM_PER_DEGREE / 60 * np.cos(np.radians(LATITUDE))
+rows = closed = 0
+for y in np.flatnonzero((grey[:, 0] == 255) & (grey[:, -1] < 255)):
+    strip = int(np.argmax(grey[y, ::-1] == 255))   # never 0: the first column is 255 and the last one is not
+    if strip * texel_km[y] <= SEAM_KM:
+        grey[y, WIDTH - strip:] = 255
+        closed += strip
+        rows += 1
+print(f"target: {closed} texels beside 180° in {rows} rows made water")
+
+Image.fromarray(grey).save(sys.argv[1], optimize=True)
 report_memory("target")

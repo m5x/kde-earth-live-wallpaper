@@ -35,8 +35,8 @@ pack_id=io.github.m5x.earthlive.detail
 file=${archive##*/}
 
 # The real pack's SHA-256: all 36 tiles in the order of tileNames() in tools/detail-tiles.mjs, and the archive.
-tiles_sha256=d051f14a044d26fef66600ba9451746f12232052a2656b98b491f46ceaee7f30
-archive_sha256=655e090229299729705f5f924db7c2bb5b0cdd5ec20bd98163522a662336dfa0
+tiles_sha256=ff2b1fe17687cb11d9c6deffbfa5e807c0bf38bcccfe1200713289f8c206e005
+archive_sha256=41e22d6e1634636698d647f219304c14c49c5beabf94267638cf4f16289ea761
 
 fail() {
     echo "check-detail-pack: FAIL: $*" >&2

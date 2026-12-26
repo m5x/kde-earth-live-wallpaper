@@ -1519,8 +1519,8 @@ memory. Running it again gives the same bytes:
 
 | Output | Bytes | SHA-256 |
 |---|---|---|
-| `relief-water.ktx` | 12582980 | `2e7a984aa796201a158711deb1b3e907d97594250843171e06fbc43b30f047cc` |
-| `relief-water-coarse.ktx` | 1769540 | `527dbf5e8233a4f365a72d335a89cd4ee16ce919e45a77e500cc9eed96dbf1b1` |
+| `relief-water.ktx` | 12582980 | `2d329fc914f17e6968754c7f404e477d960c4d2d235bb85845ed91fac1c5d8a8` |
+| `relief-water-coarse.ktx` | 1769540 | `409206cead26cac16f826d1d22b58726f11355f066f96347f6ba33835a043bf5` |
 
 Another version of ImageMagick may decode the JPEG of the relief differently by a rounding step, which changes the bytes. The
 two files are kept in plain git, where every new version adds about 4 MB for good: commit them once, in their final form.
@@ -1608,13 +1608,15 @@ Three Python scripts in `tools/water/` then make the map; what they share is in 
    water where the mask has water close by. South of 60° S, where the mask counts the ice shelves as water, the picture alone
    decides: blue is water north of 79° S, in patches of at least 10 km². In the ten places listed in
    [renderer.md](renderer.md#the-water-map) the colour of the picture removes the dry ground that is left. A new correction is a row
-   in the `PLACES` of this script.
+   in the `PLACES` of this script. Last, it closes the gaps at 180°: in every row the texels that are not all water and end at
+   the last column become water when the texel before them and the row's first column, their neighbour across 180°, are all water and they are at
+   most `SEAM_KM`, 2 km, wide on the ground. It prints how many texels in how many rows it has closed.
 
 The salt ponds beside the Yellow River's delta, Lake Chad's open southern pool, Bahía Anegada's bay and the wetlands of
 Bangladesh are water.
 
 The script says whether the new map equals the committed one, or how many texels differ, and then replaces it. Running it
-again gives the same bytes: 2346851 bytes, SHA-256 `af6113d77f2cb36a295363b4c9092304fda14be7cd832281dc338cb068c84f23`.
+again gives the same bytes: 2344479 bytes, SHA-256 `b96dbef5888b23e701172f1330f09b729308db71aff98d87a37722908ae3d180`.
 
 On the development host the download of the 32 pieces takes about 23 minutes, with some pieces requested twice or three times,
 and the rest of a run takes about 3 minutes. The largest amount of memory is held while the waters are labelled:
@@ -1622,8 +1624,8 @@ and the rest of a run takes about 3 minutes. The largest amount of memory is hel
 | Step | Time | Memory |
 |---|---|---|
 | `mod.py` | 70 to 90 s | 6.1 GB |
-| `rivers_keep.py` | 56 s | 18.9 GB |
-| `target.py` | 22 to 34 s | 4.4 GB |
+| `rivers_keep.py` | 34 to 56 s | 18.9 GB |
+| `target.py` | 20 to 34 s | 4.4 GB |
 
 So run it alone, and not beside a gate. The committed map is 2.3 MB, and every new version adds as much to git for good.
 
@@ -2838,8 +2840,8 @@ tiles and the rest mostly for `xz`. It needs up to 2.9 GB of memory, for decodin
 
 | Output | Bytes | SHA-256 |
 |---|---|---|
-| All 36 tiles, in the order day, night, row, column | 208773072 | `d051f14a044d26fef66600ba9451746f12232052a2656b98b491f46ceaee7f30` |
-| `io.github.m5x.earthlive.detail-1.0.tar.xz` | 38090212 | `655e090229299729705f5f924db7c2bb5b0cdd5ec20bd98163522a662336dfa0` |
+| All 36 tiles, in the order day, night, row, column | 208773072 | `ff2b1fe17687cb11d9c6deffbfa5e807c0bf38bcccfe1200713289f8c206e005` |
+| `io.github.m5x.earthlive.detail-1.0.tar.xz` | 38086060 | `41e22d6e1634636698d647f219304c14c49c5beabf94267638cf4f16289ea761` |
 
 The archive has sorted entries, owner 0, the modes 0755 and 0644 and the time 0. It is compressed with
 `xz -T1`: with several threads `xz` writes other bytes, so the hash would depend on the number of CPUs.

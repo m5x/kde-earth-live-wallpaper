@@ -6,7 +6,8 @@
 //
 // The water is stored so that a shader draws sharp shores from few texels: read bilinearly and put through the
 // smooth step from WATER_FROM to WATER_FULL, the values come as close as possible to the exact map (fitWater).
-// In the smaller levels the step of a value is the share of water below it (waterPyramid).
+// In the smaller levels the step of a value is the share of water below it (waterPyramid). tools/detail-tiles.mjs
+// fits and encodes the water of the detail pack's night tiles with the same functions.
 //
 // Run directly, it writes both pictures:
 //

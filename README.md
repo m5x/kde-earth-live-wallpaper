@@ -47,7 +47,7 @@ renderer produces them byte for byte
 - **City lights** on the night side, fading out through twilight; the Sun's reflection on seas,
   lakes and big rivers, brown river mouths included, relief from a normal map, a haze on the sunlit rim and a glow of the atmosphere around the globe.
 - **Sharp maps of the ground:** NASA's day map and city lights at 8192 pixels round the globe, for everyone. With the
-  optional **detail pack**, a separate download of about 37 MB, the close views draw the ground from NASA's
+  optional **detail pack**, a separate download of about 38 MB, the close views draw the ground from NASA's
   full-resolution maps, 21 600 pixels round the globe by day and 13 500 by night. How to get it:
   [NixOS](#install-on-nixos), [other distributions](#the-detail-pack-optional).
 - **Clouds:** the live cloud map of [live-cloud-maps](https://github.com/matteason/live-cloud-maps),
@@ -152,7 +152,7 @@ renderer produces them byte for byte
   [detail pack](#the-detail-pack-optional): Earth Live counts the pack's files with it. Plasma's own QML does not
   import it, and some distributions package it on its own. Without it the wallpaper shows the 8K maps and no
   full-resolution ones; nothing else changes.
-- A graphics card (GPU) and driver that support textures of 8192×8192 pixels and BC1 (S3TC) texture compression.
+- A graphics card (GPU) and driver that support textures of 8192×8192 pixels and BC1 and BC3 (S3TC) texture compression.
   Without them the Earth stays black: there is no smaller set of maps.
 - An internet connection only for the live data: live clouds, auroras, the space station and the Sun's
   live image ([Network and privacy](#network-and-privacy)).
@@ -226,7 +226,7 @@ Then rebuild and log out and in again, or restart Plasma with
 ```
 
 Nix downloads NASA's two maps (37 MB) from NASA's server and cuts them into the pack's tiles on your computer,
-which takes under 90 seconds on the development computer and up to 2.7 GB of memory. The pack takes 163 MB on disk.
+which takes about 90 seconds on the development computer and up to 2.9 GB of memory. The pack takes 209 MB on disk.
 To remove it, take the line out again.
 
 **Not yet confirmed on a real NixOS desktop:** the examples. What is checked: the flake builds, its
@@ -292,7 +292,7 @@ release's ([docs/release.md](docs/release.md)).
 
 The detail pack holds NASA's full-resolution day and night maps, cut into 36 tiles. With it, close views (Close-up, Horizon
 and any view fine-tuned as close) show the ground much sharper than the built-in 8K maps can; the other views
-do not change. It is a download of 37 MB and takes 163 MB on disk.
+do not change. It is a download of about 38 MB and takes 209 MB on disk.
 
 1. Download `io.github.m5x.earthlive.detail-1.0.tar.xz` and `io.github.m5x.earthlive.detail-1.0.tar.xz.sha256`
    from the release "Earth Live detail pack 1.0" on the
@@ -546,6 +546,8 @@ Thank you, Henning, for making it and for publishing it under a licence that all
   [matteason/live-cloud-maps](https://github.com/matteason/live-cloud-maps) (images CC0 1.0).
 - Day map: NASA Earth Observatory. City lights: NASA Earth Observatory / Suomi NPP VIIRS. The same for the detail
   pack's maps.
+- Water map, also in the detail pack: MODIS/Terra Land Water Mask (MOD44W), 2004, NASA LP DAAC, through NASA's Global
+  Imagery Browse Services (GIBS), modified.
 - Built-in cloud map and normal map: three.js example textures (MIT). City list: contains data from
   [GeoNames](https://www.geonames.org), licensed under CC BY 4.0, modified.
 - Night sky: stars from the Yale Bright Star Catalogue. Milky Way: NASA/Goddard Space Flight Center

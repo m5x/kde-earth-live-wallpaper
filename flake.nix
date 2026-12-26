@@ -250,9 +250,9 @@
           };
 
         # The detail pack: NASA's full-resolution maps as tiles, for close views, installed beside the
-        # wallpaper. It downloads NASA's two pinned files and derives the tiles from them, so nothing
-        # else builds it: it is in no check and not used by the gate (docs/development.md "The detail
-        # pack").
+        # wallpaper. It downloads NASA's two pinned files and derives the tiles from them, and the water
+        # of the night tiles from the exact water map of this repository, so nothing else builds it: it
+        # is in no check and not used by the gate (docs/development.md "The detail pack").
         detail-pack = pkgs.stdenvNoCC.mkDerivation {
           pname = "earthlive-detail-pack";
           version = detailMetadata.KPlugin.Version;
@@ -267,6 +267,8 @@
               ./tools/earth-map-sources.json
               ./tools/earth-map-sources.sh
               ./tools/sky/milkyway.mjs
+              ./tools/water-map.mjs
+              ./tools/water/water-2004.png
             ];
           };
           nativeBuildInputs = [

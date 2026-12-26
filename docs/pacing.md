@@ -801,8 +801,8 @@ The [detail window](renderer.md#the-detail-window) adds no term to the redraw in
   release of drawn tiles, also when they are wanted again before that frame was drawn. A move that comes with a loaded window
   wins, and the loaded tiles are dropped.
 - **Orbit.** Tiles are used at up to 1 °/s in either direction. One revolution in Close-up or Horizon shows 6 windows and loads
-  24 files, 108.6 MB with NASA's tile sizes, mostly from the system's file cache: 24 windows and 434.6 MB an hour at the
-  default 0.4 °/s, 60 windows and 1086 MB at 1 °/s. A speed raised above the limit releases the tiles with the update of that
+  24 files, 139.2 MB with NASA's tile sizes, mostly from the system's file cache: 24 windows and 556.7 MB an hour at the
+  default 0.4 °/s, 60 windows and 1392 MB at 1 °/s. A speed raised above the limit releases the tiles with the update of that
   change. `sun` shows 6 windows a day, and `fixed` keeps its window; both have no limit, whatever the stored orbit speed.
 - **Flights.** The target camera decides from the flight's first update on, so a flight loads only the window it ends on, and one
   that ends at zoom 1.5 or below releases the tiles with its first update.

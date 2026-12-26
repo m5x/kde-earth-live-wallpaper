@@ -8,7 +8,10 @@
 # puts it.
 #
 # Usage: tools/check-detail-pack.sh <archive> [<day side> <night side>]
-#   <day side> <night side>  texels a side of the tiles, default 3608 2256, the real pack's
+#   <day side> <night side>  texels a side of the tiles, for a pack of generated tiles. Without them the archive
+#                            is the real pack: its tiles have 3608 and 2256 texels a side, the tiles and the
+#                            archive have the SHA-256 values below, and tests/pack/water.test.mjs finds water and
+#                            land where they are
 #
 # Run it in the dev shell, after tools/build.sh: it reads build/package. The gate runs it on a small pack
 # (tools/detail-pack-test.sh). kpackagetool6 works in a scratch HOME/XDG tree under
@@ -21,6 +24,7 @@ if [ "$#" -ne 1 ] && [ "$#" -ne 3 ]; then
 fi
 
 archive=$(realpath -e "$1")
+real=$(($# == 1))
 day_side=${2:-3608}
 night_side=${3:-2256}
 
@@ -29,6 +33,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 plugin_id=io.github.m5x.earthlive
 pack_id=io.github.m5x.earthlive.detail
 file=${archive##*/}
+
+# The real pack's SHA-256: all 36 tiles in the order of tileNames() in tools/detail-tiles.mjs, and the archive.
+tiles_sha256=d051f14a044d26fef66600ba9451746f12232052a2656b98b491f46ceaee7f30
+archive_sha256=655e090229299729705f5f924db7c2bb5b0cdd5ec20bd98163522a662336dfa0
 
 fail() {
     echo "check-detail-pack: FAIL: $*" >&2
@@ -57,6 +65,19 @@ metadata=$(node -p 'const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8"
     `${m.KPackageStructure} ${m.KPlugin.Id} ${m.KPlugin.Id}-${m.KPlugin.Version}.tar.xz`' "$unpacked/metadata.json")
 [ "$metadata" = "KPackage/Generic $pack_id $file" ] || fail "$file has the metadata $metadata"
 node tools/check-detail-tiles.mjs "$unpacked/contents/tiles-1" "$day_side" "$night_side" || fail "wrong tiles"
+
+# same_hash <what> <got> <expected>
+same_hash() {
+    echo "check-detail-pack: $1: sha256 $2"
+    [ "$2" = "$3" ] || fail "$1 should have sha256 $3; docs/release.md \"The detail pack\" says what to do"
+}
+
+if [ "$real" -eq 1 ]; then
+    names=$(node --input-type=module -e 'import { tileNames } from "./tools/detail-tiles.mjs"; console.log(tileNames().join("\n"));')
+    same_hash "all tiles" "$(cd "$unpacked/contents/tiles-1" && xargs cat <<<"$names" | sha256sum | cut -d' ' -f1)" "$tiles_sha256"
+    same_hash "$file" "$(sha256sum <"$archive" | cut -d' ' -f1)" "$archive_sha256"
+    EARTHLIVE_DETAIL_TILES="$unpacked/contents/tiles-1" node --test tests/pack/water.test.mjs || fail "wrong water in the night tiles"
+fi
 echo "check-detail-pack: the archive holds the metadata and the tiles"
 
 # --- Installing, finding and removing it ----------------------------------------------

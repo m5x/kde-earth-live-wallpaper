@@ -1321,7 +1321,7 @@ Item {
             const toggle = find(host, "detailTilesSwitch"), help = find(host, "detailTilesHelp"), button = find(host, "detailPackButton");
             verify(toggle.visible && toggle.enabled && toggle.checked, "on by default with the Earth");
             const noPack = "In close views, draws the ground from NASA's full-resolution maps. This needs the optional detail pack "
-                + "(about 37 MB to download, 163 MB on disk), which is not installed. The README shows how to install and remove it.";
+                + "(about 38 MB to download, 209 MB on disk), which is not installed. The README shows how to install and remove it.";
             verify(help.visible && button.visible);
             compare(help.text, noPack);
             compare(button.text, "Open the Releases Page");

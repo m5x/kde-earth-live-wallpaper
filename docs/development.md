@@ -92,8 +92,8 @@ Every change must pass the gate. Its steps:
   compares them byte for byte with the committed ones ([README pictures](#readme-pictures)).
 - **(l) Detail pack:** `tools/detail-pack-test.sh` builds a small detail pack from generated tiles,
   installs it with `kpackagetool6` into a scratch data directory, checks that it is found, survives
-  a reinstallation of the wallpaper and is gone after its removal, and runs the wallpaper with the pack in each of its states
-  ([The detail pack](#the-detail-pack)).
+  a reinstallation of the wallpaper and is gone after its removal, that a pack whose night tiles are BC1 is refused, and runs
+  the wallpaper with the pack in each of its states ([The detail pack](#the-detail-pack)).
 - **(m) Plasma hosts:** `tools/plasma-host-test.sh` runs the installed package in plasmashell on two screens and in the
   lock screen's greeter, and fails when it does not run on every screen or a message names one of its files
   ([Plasma hosts](#plasma-hosts)).
@@ -358,11 +358,13 @@ It saves no reference case. The assertions are listed in [renderer.md](renderer.
 
 `tests/render/tst_detailtiles.qml` asserts the [detail window](renderer.md#the-detail-window). No tile is stored in the
 repository: `node tests/render/detail-fixtures.mjs <directory>` writes folders of 36 tiles of 264×264 texels in generated colours,
-encoded with `tools/bc1.mjs`, and base maps to go with them; every run writes the same bytes. The folders are `colours/` (one
+encoded with `tools/bc1.mjs`, and base maps to go with them; every run writes the same bytes. The night tiles are BC3 and hold no
+water, 0 in alpha everywhere, so a renderer that multiplied the city lights by it would draw a black night. The folders are `colours/` (one
 colour a tile), `grey/`, `pattern/`, one colour each for the water rule (`water/`, `land/`, `deep/`, `dark/`, `forest/`, `snow/`,
 `ice/`, `white/`, `shallow/`, `lake/`, `blueice/`, `brown/`, `redland/`; `half.png` and `little.png` are relief and water maps with
 one half and with 0.19 of water for them), `coast/` (half deep ocean, half forest, with the relief and water map `coast-mask.png`),
-`incomplete/`, `damaged/` and `sizes/` (one tile smaller than the others); the script's header describes them. The render test
+`incomplete/`, `damaged/`, `sizes/` (one tile smaller than the others) and `bc1night/` (night tiles in BC1, which
+`tools/detail-pack-test.sh` needs for a pack to refuse); the script's header describes them. The render test
 takes them from `build/render/fixtures/detail/`. Its views are 320×180 and 180×320 pixels with `pixelWidth` and `pixelHeight` of a 4K
 screen, so they choose their window as one does, and a tile of 264 texels is magnified there as a real one is at 4K. A
 JavaScript variable holding a value-type property such as `detailWindow` follows the property: copy it to compare it
@@ -1515,12 +1517,23 @@ memory. Running it again gives the same bytes:
 Another version of ImageMagick may decode the JPEG of the relief differently by a rounding step, which changes the bytes. The
 two files are kept in plain git, where every new version adds about 4 MB for good: commit them once, in their final form.
 `tests/node/watermap.test.mjs` checks the shipped pictures as a shader reads them, on seas, lakes and rivers, on ice shelves and
-other ice, dry lake beds, marsh and islands and on the water beside them, and their relief at three mountains, and the tools on
+other ice, dry lake beds, marsh and islands and on the water beside them (`tests/node/water-places.mjs`), and their relief at three mountains, and the tools on
 small invented maps.
 
 **The order of the runs.** `tools/build-textures.sh` does not read `day.ktx`, so it does not follow
-`tools/build-earth-maps.sh`. After [the detail pack](#the-detail-pack)'s day tiles have changed, write their SHA-256 values into
-`tools/water/sources.sha256`, then run `tools/build-water-map.sh`, then `tools/build-textures.sh`.
+`tools/build-earth-maps.sh`. The exact map is corrected by the day tiles of [the detail pack](#the-detail-pack), and the pack's
+night tiles hold the water of the exact map. After the day tiles have changed:
+
+1. Build the pack for them, `nix build .#detail-pack`, and write their SHA-256 values into `tools/water/sources.sha256`.
+2. Run `tools/build-water-map.sh`.
+3. Write the SHA-256 of the exact map, which that script prints, into `exact_map_sha256` of `tools/build-detail-pack.sh` right
+   away: until then every build of the pack refuses the map, also the one that `tools/build-water-map.sh` begins with.
+4. Run `tools/build-textures.sh`.
+5. Run `tools/build-detail-pack.sh` and write the two SHA-256 values that it prints into `tiles_sha256` and `archive_sha256` of
+   `tools/check-detail-pack.sh`, into the table of [the detail pack](#the-detail-pack) and, the archive's, into
+   [release.md](release.md#the-detail-pack).
+
+When only the exact map has changed, go on from step 3.
 
 The maps of the Moon and the planets come from Solar System Scope's textures (CC BY 4.0) by:
 
@@ -1553,7 +1566,8 @@ a CC BY 4.0 source its credit line in the README and on the settings page's Abou
 ### The exact water map
 
 `tools/water/water-2004.png` holds the water of the whole Earth in 21600×10800 grey values, each the share of 1/60° that is
-water. It is in the repository, not in the package; `tools/build-textures.sh` makes the shipped pictures from it. It is made
+water. It is in the repository, not in the package; `tools/build-textures.sh` makes the shipped pictures from it and
+`tools/build-detail-pack.sh` the water of [the detail pack](#the-detail-pack)'s night tiles ([the order of the runs](#textures)). It is made
 by:
 
 ```sh
@@ -1638,9 +1652,9 @@ a one-level texture of the layer's size and two multisampled buffers, `glRenderb
 `samples = 4` (`GL_RGBA8` and `GL_DEPTH24_STENCIL8`, both 4 bytes a sample); its mesh is in two `glBufferData` calls.
 What is freed is in `glDeleteTextures`, `glDeleteRenderbuffers` and `glDeleteBuffers`.
 
-For a [detail window](renderer.md#the-detail-window), generate a folder of 36 tiles in the real sizes, 3608×3608 for the day and
-2256×2256 for the night, in single colours under `.scratch/`: encode one 4×4 block a tile with `encodeBc1` of `tools/bc1.mjs`,
-repeat it and write the file with `ktx1` of `tools/sky/milkyway.mjs`, as `flatTile` in `tests/render/detail-fixtures.mjs` does. Set
+For a [detail window](renderer.md#the-detail-window), take the tiles of a built [detail pack](#the-detail-pack), or generate a
+folder of 36 tiles in the real sizes, 3608×3608 in sRGB BC1 for the day and 2256×2256 in BC3 for the night, in single colours
+under `.scratch/`, as `flatTile` in `tests/render/detail-fixtures.mjs` does. Set
 `detailTileBase` and `detailTiles` on the view and wait for `detailShown`. The tiles are `glCompressedTexImage2D` calls of those
 sizes. To replace a window without a flight, let the view orbit with `timeScale: 0` and set `clockStart`. Replaying the
 uploads and the deletes in their order gives the tiles held at every moment.
@@ -2760,7 +2774,7 @@ steps) is in [release.md](release.md).
 ## The detail pack
 
 The detail pack is an optional package beside the wallpaper: NASA's full-resolution day and night maps
-as tiles, which the renderer can draw in close views ([renderer.md](renderer.md#the-detail-window)). It is
+and the water of the Earth as tiles; the renderer can draw the two maps in close views ([renderer.md](renderer.md#the-detail-window)). It is
 not in git, and neither the gate nor CI builds it. How it is published is in
 [release.md](release.md#the-detail-pack).
 
@@ -2771,12 +2785,19 @@ not in git, and neither the gate nor CI builds it. How it is published is in
 io.github.m5x.earthlive.detail/
   metadata.json
   contents/tiles-1/day-<column>-<row>.ktx      18 files of 6508900 bytes
-  contents/tiles-1/night-<column>-<row>.ktx    18 files of 2544836 bytes
+  contents/tiles-1/night-<column>-<row>.ktx    18 files of 5089604 bytes
 ```
 
 The columns 0 to 5 count eastward from 180° W, the rows 0 to 2 southward from 90° N, 60° each. A day tile
 holds 3600×3600 of NASA's pixels and a gutter of 4 (3608 a side), a night tile 2250×2250 and a gutter of 3
-(2256 a side). The pixels are cut out, never resampled; the night map is converted to linear light first.
+(2256 a side). NASA's pixels are cut out, never resampled; the night map is converted to linear light first.
+
+A day tile is BC1. A night tile is BC3: its colour blocks are BC1's and hold the city lights, its alpha holds
+the water of [the exact water map](#the-exact-water-map). `fitWater` of `tools/water-map.mjs` fits the exact
+map to the night map's 13500×6750 texels, as it does for the shipped pictures: read bilinearly and put through
+the smooth step from 0.25 to 0.75, a value is the share of water. The water is cut like the picture, so it
+continues over a tile's gutter and over ±180°.
+
 The number in `tiles-1` is the format's version. `kpackagetool6` installs the pack to
 `~/.local/share/kpackage/generic/`.
 
@@ -2791,18 +2812,21 @@ to `<out-dir>`, by default `.scratch/detail-pack/`. NASA's two files are those o
 same pins (`tools/earth-map-sources.json`) and the same cache, `.scratch/earth-maps/` ([Textures](#textures)):
 a missing one is downloaded once. With `--sources` they come from `<dir>` and nothing is downloaded. SHA-256
 and pixel size of both are checked before anything is written; when NASA moves or changes a file, the build
-stops there, while a published pack stays usable. `--no-archive` writes the folder only. The script runs:
+stops there, while a published pack stays usable. The water comes from the committed `tools/water/water-2004.png`,
+whose SHA-256 is pinned in the script and checked first ([the order of the runs](#textures)). `--no-archive` writes the folder
+only. The script runs:
 
-- `tools/detail-tiles.mjs`, which cuts the tiles and encodes them with `tools/bc1.mjs`;
+- `tools/detail-tiles.mjs`, which cuts the tiles, encodes the colours with `tools/bc1.mjs` and fits and encodes
+  the water with `tools/water-map.mjs`;
 - `tools/detail-pack.sh`, which assembles the folder, the archive and its `.sha256` from a folder of tiles.
 
-A run takes about 90 s on the development host, more than half of it for `xz`, and up to 2.7 GB of memory for
-decoding the day map. Every run gives the same bytes:
+A run takes 157 to 179 s on the development host, 20 to 23 s of it for the day tiles, 62 to 73 s for the night
+tiles and the rest mostly for `xz`. It needs up to 2.9 GB of memory, for decoding the day map. Every run gives the same bytes:
 
 | Output | Bytes | SHA-256 |
 |---|---|---|
-| All 36 tiles, in the order day, night, row, column | 162967248 | `1f2ae942e38edc37e75304cc221516b981f4d7aa49b98480e3f0bc572e44751a` |
-| `io.github.m5x.earthlive.detail-1.0.tar.xz` | 36808280 | `1216559325ab617ebf0272b6165d46ccaa510321b4b95a59a5c8c8866ef913a0` |
+| All 36 tiles, in the order day, night, row, column | 208773072 | `d051f14a044d26fef66600ba9451746f12232052a2656b98b491f46ceaee7f30` |
+| `io.github.m5x.earthlive.detail-1.0.tar.xz` | 38090212 | `655e090229299729705f5f924db7c2bb5b0cdd5ec20bd98163522a662336dfa0` |
 
 The archive has sorted entries, owner 0, the modes 0755 and 0644 and the time 0. It is compressed with
 `xz -T1`: with several threads `xz` writes other bytes, so the hash would depend on the number of CPUs.
@@ -2815,7 +2839,8 @@ nix build .#detail-pack
 
 puts the same folder at `result/share/kpackage/generic/io.github.m5x.earthlive.detail/`. NixOS users install
 the output like any package; the folder is then found through `XDG_DATA_DIRS`. Nix downloads NASA's two files
-(37 MB) and derives the tiles with the script above, so the output does not depend on a published release. No
+(37 MB) and derives the tiles from them and the committed exact water map with the script above, in about 85 s
+on the development host, so the output does not depend on a published release. No
 check refers to it, so `nix flake check` never builds it. To use files that are already in the cache
 instead of downloading them, put them into the Nix store first:
 
@@ -2831,7 +2856,13 @@ nix develop --command bash -c 'tools/build.sh && tools/check-detail-pack.sh .scr
 ```
 
 It checks the `.sha256`, the archive's contents and metadata, and with `tools/check-detail-tiles.mjs` every
-tile's name, header, side and size against what the renderer reads. `kpackagetool6` then installs the
+tile's name, header, format, side and size against the layout above; a pack whose night tiles are BC1, without the
+water, is refused. For the real pack, that is without the sizes of generated tiles as arguments, it also compares the
+SHA-256 of the tiles and of the archive with the two values of the table above, which it holds, and runs
+`tests/pack/water.test.mjs`: the water of the night tiles, read as a shader reads it, at the places and in the boxes where
+`tests/node/watermap.test.mjs` checks the shipped picture (both take them from `tests/node/water-places.mjs`), and on both
+sides of ±180° and of inner edges from both tiles. That test takes the folder of the tiles from
+`EARTHLIVE_DETAIL_TILES` and is not in the gate, which has no real pack. `kpackagetool6` then installs the
 wallpaper and the pack, and after each step `tests/pack/tst_detailpack.qml` looks for the pack with
 `StandardPaths.locate` and reads the folder with the package's `DetailFolder.qml`: the pack is found after the
 installation, after an upgrade and after a removal and new installation of the wallpaper, and after an upgrade
@@ -2839,7 +2870,8 @@ of the pack; it is gone after its removal, which leaves the wallpaper installed.
 found in a system data directory, the flake output's case.
 
 Gate step (l), `tools/detail-pack-test.sh`, does the same without NASA's files: it assembles a pack from the
-264×264 tiles of `tests/render/detail-fixtures.mjs` with `tools/detail-pack.sh` and checks it.
+264×264 tiles of `tests/render/detail-fixtures.mjs` with `tools/detail-pack.sh` and checks it,
+and requires that the check refuses a second one whose night tiles are BC1 and says so.
 It then runs `tests/pack/tst_packwallpaper.qml`, a `WallpaperView` in the environment of the
 [render tests](#headless-rendering), once per state of the pack, each in a process and a scratch data directory of its own, because QML can
 neither write nor delete files: installed for the user (in a folder named `d #?%41%é`, with characters that mean something
@@ -2847,7 +2879,8 @@ in a URL) and in a system folder only, the ground has
 the tile's colour, and with `DetailTiles` false it is the picture of a wallpaper without tiles; not installed, or of another format, that
 picture and no message; incomplete, that picture and one warning, repeated only by switching off and on; and removed while
 it is shown (by the loopback server), the window stays and the next one shows the 8K maps.
-`tests/node/detailtiles.test.mjs` tests the cutting and encoding on a generated map.
+`tests/node/detailtiles.test.mjs` tests the cutting and encoding on generated maps: the places of the pixels and of the
+water, gutters and ±180° included, the two formats, and that the water changes nothing in the city lights.
 
 ## Plasma hosts
 

@@ -106,7 +106,7 @@ Item {
                 compare(findChild(host.page, "detailTilesSwitch").text, "⟦Show full-resolution maps in close views⟧");
                 verify(texts.some(t => t.text === "⟦Map detail:⟧"), "the form label Map detail: is translated");
                 compare(findChild(host.page, "detailTilesHelp").text,
-                    "⟦In close views, draws the ground from NASA's full-resolution maps. This needs the optional detail pack (about 37 MB to download, 163 MB on disk), which is not installed. The README shows how to install and remove it.⟧");
+                    "⟦In close views, draws the ground from NASA's full-resolution maps. This needs the optional detail pack (about 38 MB to download, 209 MB on disk), which is not installed. The README shows how to install and remove it.⟧");
                 verify(findChild(host.page, "detailPackButton").visible);
                 compare(findChild(host.page, "detailPackButton").text, "⟦Open the Releases Page⟧");
                 compare(findChild(host.page, "infoLineHelp").text,

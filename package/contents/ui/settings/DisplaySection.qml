@@ -199,7 +199,7 @@ Kirigami.FormLayout {
             : detailPack.state === "unreadable" ? tr.i18nc("@info",
                 "The folder of the detail pack cannot be read, so close views show the 8K maps that come with the wallpaper.")
             : tr.i18nc("@info no detail pack is installed",
-                "In close views, draws the ground from NASA's full-resolution maps. This needs the optional detail pack (about 37 MB to download, 163 MB on disk), which is not installed. The README shows how to install and remove it.")
+                "In close views, draws the ground from NASA's full-resolution maps. This needs the optional detail pack (about 38 MB to download, 209 MB on disk), which is not installed. The README shows how to install and remove it.")
     }
 
     QQC2.Button {

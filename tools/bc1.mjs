@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // BC1 (DXT1) encoding of colour maps and the packed mip pyramid of the Earth's day and night maps
 // (tools/build-earth-maps.sh), and the BC3 (DXT5) file that joins such colour blocks with alpha blocks
-// (tools/water-map.mjs). Pure Node.js without dependencies and deterministic: the same pixels
+// (tools/water-map.mjs, tools/detail-tiles.mjs). Pure Node.js without dependencies and deterministic: the same pixels
 // give the same bytes. The files are written with the KTX 1.1 writer of tools/sky/milkyway.mjs.
 //
 // Qt Quick uploads only level 0 of a compressed texture, so the maps carry their smaller levels

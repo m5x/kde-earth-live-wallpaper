@@ -7,7 +7,7 @@
                 "Website": "https://github.com/m5x"
             }
         ],
-        "Copyright": "Day map: NASA Earth Observatory. Night map: NASA Earth Observatory / Suomi NPP VIIRS.",
+        "Copyright": "Day map: NASA Earth Observatory. Night map: NASA Earth Observatory / Suomi NPP VIIRS. Water: NASA LP DAAC, MOD44W (MODIS land-water mask), through NASA GIBS.",
         "Description": "NASA's full-resolution day and night maps of the Earth, cut into tiles, for close views of the Earth Live wallpaper.",
         "Id": "io.github.m5x.earthlive.detail",
         "License": "Public domain (NASA)",

@@ -4,7 +4,8 @@
 # Tests of the detail pack without NASA's files, on a small pack of generated tiles (264×264 texels, one colour
 # a tile, tests/render/detail-fixtures.mjs), which tools/detail-pack.sh assembles as the real one:
 #
-# 1. The install check, tools/check-detail-pack.sh.
+# 1. The check of a pack, tools/check-detail-pack.sh, which accepts the pack and refuses one whose night tiles are
+#    BC1, a format without the water.
 # 2. The wallpaper with the pack: tests/pack/tst_packwallpaper.qml against build/package in the render tests'
 #    environment (the xcb platform plugin on an Xvfb display, the OpenGL RHI and Mesa llvmpipe), once per state of
 #    the pack: installed for the user, installed in a system data directory only, not installed, of another format,
@@ -34,6 +35,17 @@ node tests/render/detail-fixtures.mjs "$out/fixtures"
 tools/detail-pack.sh "$out/fixtures/colours" "$out"
 id=$(node -p 'JSON.parse(fs.readFileSync("tools/detail-pack/metadata.json", "utf8")).KPlugin.Id')
 tools/check-detail-pack.sh "$out/$id"-*.tar.xz 264 264
+
+tools/detail-pack.sh "$out/fixtures/bc1night" "$out/bc1night"
+if tools/check-detail-pack.sh "$out/bc1night/$id"-*.tar.xz 264 264 >"$out/bc1night.log" 2>&1; then
+    cat "$out/bc1night.log" >&2
+    fail "check-detail-pack.sh accepts a pack whose night tiles are BC1"
+fi
+grep -q 'night-0-0.ktx is BC1, expected BC3' "$out/bc1night.log" || {
+    cat "$out/bc1night.log" >&2
+    fail "check-detail-pack.sh does not say that the night tiles are BC1"
+}
+echo "detail-pack-test: a pack whose night tiles are BC1 is refused"
 
 # --- The wallpaper with the pack ------------------------------------------------------
 . tools/scratch-env.sh

@@ -606,12 +606,17 @@ that costs is in [pacing.md](pacing.md#the-detail-window).
 | File | Tile | Format | Side | Gutter |
 |---|---|---|---|---|
 | `day-<column>-<row>.ktx` | the day map | sRGB BC1 (`GL_COMPRESSED_SRGB_S3TC_DXT1_EXT`, 0x8C4C) | 3608 texels | 4 texels |
-| `night-<column>-<row>.ktx` | the night map in linear light | BC1 (`GL_COMPRESSED_RGB_S3TC_DXT1_EXT`, 0x83F0) | 2256 texels | 3 texels |
+| `night-<column>-<row>.ktx` | the night map in linear light, the water in alpha | BC3 (`GL_COMPRESSED_RGBA_S3TC_DXT5_EXT`, 0x83F3) | 2256 texels | 3 texels |
 
 Each is a square KTX 1.1 file with one level, north on top. The gutter around a tile holds the neighbouring tiles' texels: it
 wraps at ±180° and repeats the edge row at the poles, so the bilinear filter and the taps never need a second tile. The
 renderer takes the side from the file (all day tiles of a window alike, and all night tiles) and the gutter from
 `DAY_GUTTER` and `NIGHT_GUTTER`, so the tests use tiles of 264 texels.
+
+The alpha of a night tile holds the water of the exact map ([development.md](development.md#the-exact-water-map)) at the 13500
+texels of the night map round the globe, with the gutter of its colours. Its values mean what those of
+[the water map](#the-water-map) do: read bilinearly, the smooth step from 0.25 to 0.75 gives the share of water. The shader does
+not read it: with and without tiles the water comes from the water map.
 
 **When a window is shown** (`windowWanted()`): the tiles are switched on and have a folder, the Earth is drawn and its maps
 are held, the view is neither Earth & Moon nor an ISS view, the zoom of the target camera is above 1.5 (`CLOSE_ZOOM`), and the motion is not an orbit faster than 1 °/s in either direction (`MAX_ORBIT_SPEED`).
@@ -2139,10 +2144,10 @@ A [detail window](#the-detail-window) adds, while it is shown, eight compressed 
 | Texture | Pixels | Format, levels | Bytes |
 |---|---|---|---|
 | Day tile | 3608×3608 | sRGB BC1, 1 level | 6508832 (6.5 MB) |
-| Night tile | 2256×2256 | BC1, 1 level | 2544768 (2.5 MB) |
-| A window, four of each, per screen | | | 36214400 (34.5 MiB, 36.2 MB) |
+| Night tile | 2256×2256 | BC3, 1 level | 5089536 (5.1 MB) |
+| A window, four of each, per screen | | | 46393472 (44.2 MiB, 46.4 MB) |
 
-Measured with apitrace traces of Horizon on llvmpipe at 3840×2160 and 2160×3840, with generated tiles of these sizes: the eight
+Measured with apitrace traces of Close-up and Horizon on llvmpipe at 3840×2160 and 2160×3840, with tiles of these sides: the eight
 textures are `glCompressedTexImage2D` uploads of the sizes above, and none enters an atlas. Replacing a window by one column,
 by one without a common tile, and leaving a close view and entering it again before a frame was drawn: the frame that uploads the new
 tiles begins by deleting the old ones, so the tiles held never exceed one window. Tiles that are wanted no more are deleted with the
@@ -2440,22 +2445,25 @@ same. With the station off nothing of this is allocated. The totals per screen w
 | Largest total above zoom 1 (above: 117916116) | 117936290 (117.9 MB) | 118247586 (118.2 MB) |
 | Earth & Moon view, largest (above: 84078036) | 84098210 (84.1 MB) | 84409506 (84.4 MB) |
 
-The largest total of the close views is within the 155 MB budget by 37.1 MB, that of Side View
+Without a detail window the largest total of the close views is within the 155 MB budget by 37.1 MB, that of Side View
 within the 125 MB budget by 7.1 MB, the views up to zoom 1 by 41.0 MB and Earth & Moon by 40.9 MB. With the switch of the
 finest live clouds off, Side View, Close-up and Horizon hold at most the 84032674 bytes (84.0 MB) of a view up to zoom 1. The cloud swap peaks above are 0.02 MB higher.
 
-With a [detail window](#the-detail-window) shown, which only close views have, 36214400 bytes more:
+With a [detail window](#the-detail-window) shown, which only close views have, 46393472 bytes more:
 
 | Case, close views | Without a window | With a window | Against 155 MB |
 |---|---|---|---|
-| Largest total | 117936290 | 154150690 (154.2 MB) | within by 0.8 MB |
-| From an aurora commit to the next frame | 118247586 | 154461986 (154.5 MB) | within by 0.5 MB |
-| Cloud swap, 4096×2048 to 8192×4096 (everything held, without the station) | 129450128 | 165664528 (165.7 MB) | above by 10.7 MB |
-| Cloud swap, 8192×4096 to 8192×4096 (the same) | 163353744 | 199568144 (199.6 MB) | above by 44.6 MB |
+| Largest total | 117936290 | 164329762 (164.3 MB) | above by 9.3 MB |
+| From an aurora commit to the next frame | 118247586 | 164641058 (164.6 MB) | above by 9.6 MB |
+| Cloud swap, 4096×2048 to 8192×4096 (everything held, without the station) | 129450128 | 175843600 (175.8 MB) | above by 20.8 MB |
+| Cloud swap, 8192×4096 to 8192×4096 (the same) | 163353744 | 209747216 (209.7 MB) | above by 54.7 MB |
 
-A window replaced adds nothing to these, because the old tiles go before the new ones come. The two swaps last from the frame that
-uploads the new cloud map to the next one. Both are the peaks that [decisions.md](decisions.md#8kultra-detail) names as the
-ones that may lie above the budget.
+**A close view with a window is above the 155 MB budget** when it holds everything, by less than the 10179072 bytes
+(10.2 MB) that the water adds to the night tiles. [decisions.md](decisions.md#8kultra-detail) names this exception. With the
+packed 4096×2048 cloud map, and so with the switch of the finest live clouds off, the total is 130426146 bytes (130.4 MB),
+within the budget. A window replaced adds nothing to these, because the old tiles go before the new ones come. The two swaps
+last from the frame that uploads the new cloud map to the next one. They are peaks that
+[decisions.md](decisions.md#8kultra-detail) names as ones that may lie above the budget.
 
 Traced on llvmpipe with a live map from a loopback server and everything but the station switched on, in views that had shown
 Mars, the Sun and the night sky's Moon: Whole Earth, Side View, Close-up and Horizon at 3840×2160 and at 2160×3840, the last two without and with a
@@ -2511,7 +2519,7 @@ holds both layers for one frame, 148710792 bytes (148.7 MB) with everything held
 measured with [hardware-checklist.md section 30](hardware-checklist.md#30-iss-gpu-memory-of-the-views).
 
 Entering from Close-up or Horizon uploads no cloud map: the view keeps the one it shows. With a detail window, which would take the
-model's total to 177.4 MB, the two are never held together ([The space station's model](#the-space-stations-model)). Measured in both
+model's total to 187.5 MB, the two are never held together ([The space station's model](#the-space-stations-model)). Measured in both
 orientations: the frame after the update that enters deletes the eight tiles, and the model's layer, mesh and table are created after
 that, at the earliest in the same frame. Leaving frees the layer and the mesh with the next frame, before it uploads new tiles.
 
@@ -2560,7 +2568,7 @@ as qtbase's KTX reader read them (`QKtxHandler::read`, `src/gui/util/qktxhandler
 qtdeclarative's `QSGCompressedTextureFactory`): 25165892 bytes (24.0 MiB) each for the day and the night map, 12582980
 bytes (12.0 MiB) for the relief and water map, 4194372 bytes (4.0 MiB) for the Milky Way map, once per process. For the Moon map it keeps the decoded colour JPEG as a 32-bit image: 2048 × 256 × 4 = 2097152
 bytes (2.0 MiB) once per process. A [detail window](#the-detail-window)'s tiles load without that cache: each view that shows
-one keeps the bytes of its own eight files, 36214944 bytes (34.5 MiB), and frees them with the tiles.
+one keeps the bytes of its own eight files, 46394016 bytes (44.2 MiB), and frees them with the tiles.
 
 **A new live map, from its file to the screen,** measured on the 16-CPU development host with llvmpipe at load averages between 4 and 20, with one saved
 map of each size and a loopback server:

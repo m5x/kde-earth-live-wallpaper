@@ -70,8 +70,8 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
   texture, 2K bundled clouds.
 - Stored in plain git.
 - Budget: at most 125 MB of GPU memory per screen in views up to zoom 1.5, and at most 155 MB per
-  screen in close views (zoom above 1.5), for what a view holds steadily. The night sky with the Milky Way map loaded counts toward
-  them. The live cloud maps fit in because they are packed.
+  screen in close views (zoom above 1.5), for what a view holds steadily, with one exception
+  ([8K/Ultra detail](#8kultra-detail)). The night sky with the Milky Way map loaded counts toward them. The live cloud maps fit in because they are packed.
 - The day map, the night lights and the Milky Way map are BC1-compressed textures, the relief and water map is a BC3-compressed
   one (KTX 1.1 files, uploaded without mipmaps); the other textures are uncompressed.
 - Live cloud maps reach the graphics card whole and packed: the rows within 67.5° of latitude, where the server's map has
@@ -417,12 +417,13 @@ The decisions of the 8K/Ultra detail milestone. Upstream is Earth Now.
 - **GPU memory:** the budgets of [Textures in v1](#textures-in-v1) stay 125 and 155 MB per screen, for what a view
   holds steadily. Replacing tiles releases the old ones first, so it adds no peak. The peak of a swap of two live cloud maps, from the
   frame that uploads the new map to the next one, is not counted. With everything held it lies above the budget
-  ([renderer.md](renderer.md#textures)):
+  ([renderer.md](renderer.md#textures)). One steady total is an exception: a close view with a detail window and everything held
+  takes 164.3 MB, 9.3 MB above the 155 MB. The swaps:
 
   | Swap | Side View (125 MB) | Close views (155 MB) | Close views with a detail window (155 MB) | ISS Chase (155 MB) | Above the ISS (155 MB) |
   |---|---|---|---|---|---|
-  | 4K to 8K map | 129.5 MB, 4.5 MB above | 129.5 MB, within | 165.7 MB, 10.7 MB above | 152.7 MB, within | 138.7 MB, within |
-  | 8K to 8K map | 163.4 MB, 38.4 MB above | 163.4 MB, 8.4 MB above | 199.6 MB, 44.6 MB above | 186.6 MB, 31.6 MB above | 172.6 MB, 17.6 MB above |
+  | 4K to 8K map | 129.5 MB, 4.5 MB above | 129.5 MB, within | 175.8 MB, 20.8 MB above | 152.7 MB, within | 138.7 MB, within |
+  | 8K to 8K map | 163.4 MB, 38.4 MB above | 163.4 MB, 8.4 MB above | 209.7 MB, 54.7 MB above | 186.6 MB, 31.6 MB above | 172.6 MB, 17.6 MB above |
 
   Back in a view up to zoom 1 the swap from the 8K map to the same at half its size has 129.3 MB, 4.3 MB above 125 MB, and one to a
   newer 4K map the first row's 129.5 MB.
@@ -432,7 +433,8 @@ The decisions of the 8K/Ultra detail milestone. Upstream is Earth Now.
   the lights are brighter, as in upstream's "High".
 - **Bundled clouds:** the bundled cloud map stays 2048×1024. Upstream's 8K file is an enlarged copy of the same map.
 - **Tiles:** 6 columns × 3 rows of 60° × 60°, for the day 3608×3608 pixels with a gutter of 4 texels from the
-  neighbours, for the night 2256×2256 with a gutter of 3, all in BC1 without smaller levels.
+  neighbours, for the night 2256×2256 with a gutter of 3, without smaller levels. The day tiles are BC1, the night tiles BC3
+  with the city lights in the blocks of BC1 and the water of the exact water map in alpha.
 - **Detail window:** the 2×2 tiles around the ground in view, by day and by night, while the target zoom is above 1.5.
   Its centre is the weighted mean of the ground in view, from a grid of 9×9 rays; the window moves when the centre
   is more than 8° beyond the midline of the next one. It blends into the 8K maps over 4.8° at its edge, has full weight up to

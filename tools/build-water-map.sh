@@ -14,7 +14,8 @@
 #
 # Downloads and intermediate files stay in the git-ignored folder .scratch/water-map/, about 4 GB; only the map is
 # committed. A run gives the same bytes every time and says how the map differs from the one it replaces. The
-# second step needs about 19 GB of memory. tools/build-textures.sh makes the shipped pictures from the map. See
+# second step needs about 19 GB of memory. tools/build-textures.sh makes the shipped pictures from the map and
+# tools/build-detail-pack.sh the water of the detail pack's night tiles; the latter pins the map's SHA-256. See
 # docs/development.md "The exact water map" and CREDITS.md.
 set -euo pipefail
 
@@ -86,4 +87,7 @@ else:
 PY
 fi
 cp "$new" "$map"
-printf 'build-water-map: %s %s bytes  sha256 %s\n' "$map" "$(stat -c %s "$map")" "$(sha256sum "$map" | cut -d' ' -f1)"
+sum=$(sha256sum "$map" | cut -d' ' -f1)
+printf 'build-water-map: %s %s bytes  sha256 %s\n' "$map" "$(stat -c %s "$map")" "$sum"
+grep -qx "exact_map_sha256=$sum" tools/build-detail-pack.sh ||
+    echo "build-water-map: now write this sha256 into exact_map_sha256 of tools/build-detail-pack.sh, which refuses the map until then"

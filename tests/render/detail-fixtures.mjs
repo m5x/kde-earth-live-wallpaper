@@ -2,8 +2,9 @@
 // Writes the fixture folders of the detail-window tests (tests/render/tst_detailtiles.qml and
 // tests/pacing/tst_detailtiles.qml): generated colours, no NASA data. Each folder is laid out as a real
 // one (package/contents/ui/detail.mjs; docs/renderer.md "The detail window"): 18 day tiles in sRGB BC1 and 18
-// night tiles in linear BC1, all of 264×264 texels, gutters of 4 and 3 texels included, encoded with the
-// shipped maps' own tool (tools/bc1.mjs):
+// night tiles in BC3, all of 264×264 texels, gutters of 4 and 3 texels included, encoded with the
+// tools of the shipped maps (tools/bc1.mjs, tools/water-map.mjs). The night tiles hold the city lights in linear light
+// and in alpha the water, which is 0 everywhere, no water:
 // - colours/: one colour a tile. Day: red 255 or 132 and green 0, 130 or 255 by the column, blue 0, 66 or 132
 //   by the row; night (linear light): red 99 or 132, green 65, 97 or 130, blue 0, 66 or 132, all of which pass the
 //   city lights' threshold;
@@ -25,7 +26,9 @@
 // - tilted.png: a relief and water map with one steep slope everywhere and no water;
 // - incomplete/: colours/ without night-0-2.ktx;
 // - damaged/: colours/ with day-4-0.ktx cut off after 1000 bytes;
-// - sizes/: colours/ with a night-4-0.ktx of 260×260 texels.
+// - sizes/: colours/ with a night-4-0.ktx of 260×260 texels;
+// - bc1night/: colours/ with night tiles in linear BC1, without water, which is no format of a pack
+//   (tools/detail-pack-test.sh).
 // BC1 holds every one of the single colours exactly. Deterministic: every run writes the same bytes.
 //
 // Usage: node tests/render/detail-fixtures.mjs <out-dir>
@@ -33,11 +36,11 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { COLUMNS, DAY_GUTTER, NIGHT_GUTTER, ROWS, TILE_DEG, folderFiles, tileFile } from "../../package/contents/ui/detail.mjs";
-import { GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, GL_RGB, encodeBc1 } from "../../tools/bc1.mjs";
+import { GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, GL_RGB, bc3Ktx, encodeBc1 } from "../../tools/bc1.mjs";
 import { ktx1 } from "../../tools/sky/milkyway.mjs";
+import { encodeAlpha } from "../../tools/water-map.mjs";
 
 const SIDE = 264;
-const FORMAT = { day: GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, night: GL_COMPRESSED_RGB_S3TC_DXT1_EXT };
 const GUTTER = { day: DAY_GUTTER, night: NIGHT_GUTTER };
 
 const outDir = process.argv[2];
@@ -46,11 +49,19 @@ if (!outDir) {
     process.exit(2);
 }
 
-// A tile of one colour: one encoded block, repeated.
-function flatTile(map, colour, side = SIDE) {
-    const block = encodeBc1(Buffer.concat(Array(16).fill(Buffer.from(colour))), 4, 4);
-    return ktx1(side, side, FORMAT[map], GL_RGB, Buffer.alloc(side * side / 2, block));
+// The file of a tile's BC1 colour blocks.
+function tileOf(map, blocks, side = SIDE) {
+    return map === "day" ? ktx1(side, side, GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, GL_RGB, blocks)
+        : bc3Ktx(side, side, blocks, encodeAlpha(Buffer.alloc(side * side), side, side));
 }
+
+// The blocks of one colour: one encoded block, repeated.
+function flatBlocks(colour, side = SIDE) {
+    const block = encodeBc1(Buffer.concat(Array(16).fill(Buffer.from(colour))), 4, 4);
+    return Buffer.alloc(side * side / 2, block);
+}
+
+const flatTile = (map, colour, side = SIDE) => tileOf(map, flatBlocks(colour, side), side);
 
 function writeFolder(name, tile) {
     mkdirSync(join(outDir, name), { recursive: true });
@@ -82,9 +93,12 @@ const BLACK = [0, 0, 0], GREY = [132, 130, 132], WATER = [0, 65, 132], LAND = [1
 const DEEP = [0, 4, 16], FOREST = [24, 40, 8];
 const BLUES = [0, 66, 132];
 
-writeFolder("colours", (map, col, row) => flatTile(map, map === "day"
+const colours = (map, col, row) => (map === "day"
     ? [[255, 132][col % 2], [0, 130, 255][col >> 1], BLUES[row]]
-    : [[99, 132][col % 2], [65, 97, 130][col >> 1], BLUES[row]]));
+    : [[99, 132][col % 2], [65, 97, 130][col >> 1], BLUES[row]]);
+writeFolder("colours", (map, col, row) => flatTile(map, colours(map, col, row)));
+writeFolder("bc1night", (map, col, row) => (map === "day" ? flatTile(map, colours(map, col, row))
+    : ktx1(SIDE, SIDE, GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_RGB, flatBlocks(colours(map, col, row)))));
 
 writeFolder("grey", flat(GREY, BLACK));
 writePicture("base-grey.png", 64, 32, () => GREY);
@@ -98,7 +112,7 @@ for (const [name, colour] of Object.entries({ water: WATER, land: LAND, deep: DE
 const halves = Buffer.alloc(SIDE * SIDE * 3);
 for (let i = 0; i < SIDE * SIDE; i++)
     halves.set(i % SIDE < SIDE / 2 ? DEEP : FOREST, i * 3);
-const coast = { day: ktx1(SIDE, SIDE, FORMAT.day, GL_RGB, encodeBc1(halves, SIDE, SIDE)), night: flatTile("night", BLACK) };
+const coast = { day: tileOf("day", encodeBc1(halves, SIDE, SIDE)), night: flatTile("night", BLACK) };
 writeFolder("coast", (map) => coast[map]);
 writePicture("coast-mask.png", 144, 72, (x) => [128, 128, x < 84 ? 255 : 0]);
 
@@ -120,7 +134,7 @@ writeFolder("pattern", (map, col, row) => {
             px.set(pattern(map, (east + 0.5) * step - 180, 90 - (south + 0.5) * step), (y * SIDE + x) * 3);
         }
     }
-    return ktx1(SIDE, SIDE, FORMAT[map], GL_RGB, encodeBc1(px, SIDE, SIDE));
+    return tileOf(map, encodeBc1(px, SIDE, SIDE));
 });
 for (const map of ["day", "night"]) {
     const width = COLUMNS * (SIDE - 2 * GUTTER.day);

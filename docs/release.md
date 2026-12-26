@@ -86,7 +86,8 @@ Releasing is done by hand by the project owner; nothing tags or publishes automa
 
 ## The detail pack
 
-The detail pack holds NASA's full-resolution day and night maps for close views. It is a package of its
+The detail pack holds NASA's full-resolution day and night maps for close views, and the water of the Earth from
+the exact water map of this repository. It is a package of its
 own with its own version, `KPlugin.Version` in
 [`tools/detail-pack/metadata.json`](../tools/detail-pack/metadata.json), and a release of the wallpaper
 needs no new pack. How it is built and laid out is in
@@ -111,21 +112,23 @@ attaches the files by hand.
    nix develop --command tools/check-detail-pack.sh .scratch/detail-pack/io.github.m5x.earthlive.detail-1.0.tar.xz
    ```
 
-   The last command ends with `check-detail-pack: PASS`.
-3. The SHA-256 that the build prints is the documented one:
+   The last command ends with `check-detail-pack: PASS`. It refuses night tiles without the water, and tiles or an
+   archive with another SHA-256 than the documented ones.
+3. The SHA-256 of the archive is the documented one:
 
    ```
-   1216559325ab617ebf0272b6165d46ccaa510321b4b95a59a5c8c8866ef913a0
+   655e090229299729705f5f924db7c2bb5b0cdd5ec20bd98163522a662336dfa0
    ```
 
-   Another version of ImageMagick, its JPEG library or xz may write other bytes. Then find out what differs before
-   publishing: the build also prints the SHA-256 over the tiles alone, documented in
-   [development.md](development.md#the-detail-pack).
+   Another version of ImageMagick, its JPEG library, Node.js or xz may write other bytes. Then the check stops and
+   names what differs: the tiles, or with equal tiles only the archive. Find out why before publishing. When the new bytes are
+   right, write both values into `tools/check-detail-pack.sh`, this page and the table in
+   [development.md](development.md#the-detail-pack), and check again.
 4. Write the release notes into a file, for example `.scratch/detail-pack/notes.md`:
 
    ````markdown
    NASA's full-resolution day and night maps of the Earth for close views of the Earth Live wallpaper.
-   Optional: about 37 MB to download, 163 MB on disk.
+   Optional: about 38 MB to download, 209 MB on disk.
 
    Download both files into one directory, then check and install the pack:
 
@@ -143,6 +146,8 @@ attaches the files by hand.
    Day map: NASA Earth Observatory (Blue Marble: Next Generation, October 2004, Reto Stöckli).
    Night map: NASA Earth Observatory / Suomi NPP VIIRS (Black Marble 2016). Public domain; NASA does not
    endorse this project.
+   Water: MODIS/Terra Land Water Mask (MOD44W), 2004, NASA LP DAAC, through NASA's Global Imagery Browse
+   Services (GIBS), modified.
    ````
 
 5. Create the release. This also creates the tag on the commit; `--latest=false` leaves the newest

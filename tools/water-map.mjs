@@ -6,6 +6,8 @@
 //
 // The water is stored so that a shader draws sharp shores from few texels: read bilinearly and put through the
 // smooth step from WATER_FROM to WATER_FULL, the values come as close as possible to the exact map (fitWater).
+// Water much smaller than a texel is spread over a few texels instead (spreadScraps), so that it does not show as a
+// bright line or star narrower than the map's texels.
 // In the smaller levels the step of a value is the share of water below it (waterPyramid). tools/detail-tiles.mjs
 // fits and encodes the water of the detail pack's night tiles with the same functions.
 //
@@ -27,6 +29,12 @@ export const EXACT_WIDTH = 21600, EXACT_HEIGHT = 10800;
 export const WATER_FROM = 0.25, WATER_FULL = 0.75;
 /** The rounds of fitWater. */
 export const FIT_ROUNDS = 25;
+/**
+ * A scrap of water, which spreadScraps softens: its highest value stays below SCRAP_VALUE, and it holds less water than
+ * SCRAP_WATER texels. A single texel of 0.65 among dry ones shows half of its light or more over half a texel, one of a
+ * lower value over less. Larger limits blur short rivers, smaller ones leave stars and dashes of light on the land.
+ */
+const SCRAP_VALUE = 0.65, SCRAP_WATER = 0.5;
 
 /** The size of the relief's source in texels. */
 const RELIEF_WIDTH = 2048, RELIEF_HEIGHT = 1024;
@@ -136,7 +144,8 @@ function halveValues(map, w, h) {
 /**
  * Fits a map of w × w/2 values, 0 to 1, to the exact map (W × H bytes, 255 = all water): read bilinearly at the
  * texels of the exact map and put through the step, they have the smallest squared error against it. A gradient
- * descent with momentum over `rounds` rounds, the first of which is the start, the average of the area.
+ * descent with momentum over `rounds` rounds, the first of which is the start, the average of the area. Scraps of water
+ * are spread at the end (spreadScraps).
  */
 export function fitWater(exact, W, H, w, rounds = FIT_ROUNDS) {
     const h = w / 2, X = bilinearAxis(w, W, true), Y = bilinearAxis(h, H, false);
@@ -182,7 +191,97 @@ export function fitWater(exact, W, H, w, rounds = FIT_ROUNDS) {
             values[i] = Math.max(0, Math.min(1, values[i] + change[i]));
         }
     }
-    return values;
+    return spreadScraps(values, w);
+}
+
+/** Where cellWater reads the square between four texels, along each side. */
+const CELL_POINTS = Array.from({ length: 8 }, (_, i) => (i + 0.5) / 8);
+
+/** The water between the centres of four texels, in texels: the step of the bilinear mix of their values. */
+function cellWater(a, b, c, d) {
+    if (Math.max(a, b, c, d) <= WATER_FROM)
+        return 0;
+    let sum = 0;
+    for (const fy of CELL_POINTS)
+        for (const fx of CELL_POINTS)
+            sum += waterStep((a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy);
+    return sum / CELL_POINTS.length ** 2;
+}
+
+/**
+ * Fitted values of w × w/2 texels in which every scrap of water keeps its light but shows wider. A scrap is a group of
+ * touching texels above WATER_FROM with less water than a texel can hold: of its values only the tips reach over
+ * WATER_FROM, and read bilinearly a tip is a line or a star far narrower than a texel. The dry texels around a scrap are
+ * raised to WATER_FROM, so that its light falls off over a whole texel, and its own values are lowered until it holds as
+ * much water as before. Texels that also touch other water stay, so that no bank moves.
+ */
+export function spreadScraps(values, w) {
+    const h = values.length / w;
+    // The texels at most `reach` away from texel i in x and y; the map is a circle in x.
+    const around = (i, reach) => {
+        const list = [], x = i % w, y = (i - x) / w;
+        for (let v = Math.max(0, y - reach); v <= Math.min(h - 1, y + reach); v++)
+            for (let u = x - reach; u <= x + reach; u++)
+                list.push(v * w + (u + w) % w);
+        return list;
+    };
+    // The water that the values at(i) hold in the squares beside the texels given.
+    const waterBeside = (texels, at) => {
+        let sum = 0;
+        for (const i of new Set(texels.flatMap((k) => around(k, 1)))) {
+            const east = i - i % w + (i + 1) % w;
+            if (i + w < values.length)
+                sum += cellWater(at(i), at(east), at(i + w), at(east + w));
+        }
+        return sum;
+    };
+
+    const seen = new Uint8Array(values.length), scraps = [];
+    for (let start = 0; start < values.length; start++) {
+        if (seen[start] || values[start] <= WATER_FROM)
+            continue;
+        const group = [start];
+        let highest = 0;
+        seen[start] = 1;
+        for (let k = 0; k < group.length; k++) {
+            highest = Math.max(highest, values[group[k]]);
+            for (const i of around(group[k], 1)) {
+                if (!seen[i] && values[i] > WATER_FROM) {
+                    seen[i] = 1;
+                    group.push(i);
+                }
+            }
+        }
+        if (highest < SCRAP_VALUE) {
+            const own = new Set(group);
+            if (waterBeside(group, (i) => (own.has(i) || values[i] <= WATER_FROM ? values[i] : 0)) < SCRAP_WATER)
+                scraps.push(own);
+        }
+    }
+
+    const inScrap = new Uint8Array(values.length), out = Float32Array.from(values);
+    for (const scrap of scraps)
+        for (const i of scrap)
+            inScrap[i] = 1;
+    for (const scrap of scraps) {
+        const rim = new Set([...scrap].flatMap((i) => around(i, 1))
+            .filter((i) => values[i] <= WATER_FROM && around(i, 1).every((k) => values[k] <= WATER_FROM || inScrap[k])));
+        const spread = [...scrap, ...rim];
+        const lowered = (part) => (i) => (scrap.has(i) ? WATER_FROM + part * (values[i] - WATER_FROM) : rim.has(i) ? WATER_FROM : out[i]);
+        const water = waterBeside(spread, (i) => out[i]);
+        let least = 0, most = 1;
+        for (let round = 0; round < 20; round++) {
+            const part = (least + most) / 2;
+            if (waterBeside(spread, lowered(part)) < water)
+                least = part;
+            else
+                most = part;
+        }
+        const at = lowered(most);
+        for (const i of spread)
+            out[i] = at(i);
+    }
+    return out;
 }
 
 /**

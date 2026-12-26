@@ -15,15 +15,18 @@
 // In these it is the water of the maps that tests/render/tst_detailtiles.qml draws beside the tiles:
 // - <colour>-<water>/: day tiles of one colour, night black. The water is the same everywhere: sea 255, land 0, half
 //   128, little 48. With base-<colour>.png, a base map of the colour. The colours: water, land, deep, dark, forest, snow,
-//   ice, white, shallow, lake, blueice, brown and redland: clear blue water, bright land, deep ocean
+//   ice, white, shallow, lake, blueice, brown, redland, sand, salt and rock: clear blue water, bright land, deep ocean
 //   (almost black, but blue), almost black without blue, dark land, bluish snow in shade, ice, dark enough that the
 //   Sun's glint on it does not clip, snow in the Sun, and colours that are frequent in NASA's day map: shallow sea (the
 //   Bahamas), a lake whose picture is dark green (Great Slave Lake), blue ice (Antarctica, 86° S), brown river water
-//   (off the Amazon and in the Río de la Plata) and reddish desert;
+//   (off the Amazon and in the Río de la Plata), reddish desert, pale sand, salt (the Salar de Uyuni) and dark
+//   rock;
 // - coast/: in every day tile the western half in the colour of deep and the eastern half in that of forest,
 //   the border between two BC1 blocks, night black; with coast-mask.png, a relief and water map without relief
 //   whose water ends in the same place in the column that begins at 0°, at 30° E, with texels of 2.5°. The tiles' water
 //   is that map's, read bilinearly at their texels, gutters included;
+// - snowy-coast/: the same with the western half in the colour of water and the eastern half snow in the Sun, whose
+//   picture alone is base-snowfield.png;
 // - only with the map banks.ktx given: brown-banks/ and water-banks/, day tiles of one colour, night black, and dusk/,
 //   brown by day with the lights of pattern/ by night, all with that map's water, read in the same way. banks.png is a
 //   relief and water map without relief, 1548 texels wide, that holds exactly the water that the encoded tiles hold, at the
@@ -157,26 +160,32 @@ writePicture("base-grey.png", 64, 32, () => GREY);
 // The colours of the folders of one colour, and the waters that each comes with.
 const COLOURS = { water: WATER, land: LAND, deep: DEEP, dark: [0, 8, 0], forest: FOREST,
     snow: [90, 105, 123], ice: [189, 190, 189], white: [255, 255, 255], shallow: [25, 73, 132], lake: [8, 28, 16], blueice: [99, 150, 197],
-    brown: [115, 89, 49], redland: [165, 113, 66] };
+    brown: [115, 89, 49], redland: [165, 113, 66], sand: [222, 186, 132], salt: [222, 219, 214], rock: [49, 49, 49], snowfield: [222, 231, 231] };
 const WATERS = { sea: 255, land: 0, half: 128, little: 48 };
 const evenNight = Object.fromEntries(Object.entries(WATERS).map(([name, value]) => [name,
     value === 0 ? night : tileOf("night", flatBlocks(BLACK), SIDE, evenWater(value))]));
 const flatDay = Object.fromEntries(Object.entries(COLOURS).map(([name, colour]) => [name, flatTile("day", colour)]));
 for (const [colour, waters] of Object.entries({ water: ["sea", "land", "little"], land: ["sea", "land"], deep: ["sea"], dark: ["sea", "land", "half"],
-    forest: ["sea", "land", "half", "little"], snow: ["sea", "land"], ice: ["sea"], white: ["sea"], shallow: ["sea"], lake: ["sea"],
-    blueice: ["sea", "land"], brown: ["sea", "land", "half", "little"], redland: ["land"] })) {
+    forest: ["sea", "land", "half", "little"], snow: ["sea", "land"], ice: ["sea", "land", "half"], white: ["sea"], shallow: ["sea"], lake: ["sea"],
+    blueice: ["sea", "land"], brown: ["sea", "land", "half", "little"], redland: ["land"],
+    sand: ["sea", "land", "half"], salt: ["land"], rock: ["half"], snowfield: [] })) {
     for (const water of waters)
         writeFolder(`${colour}-${water}`, (map) => (map === "day" ? flatDay[colour] : evenNight[water]));
     writePicture(`base-${colour}.png`, 64, 32, () => COLOURS[colour]);
 }
 
-const halves = Buffer.alloc(SIDE * SIDE * 3);
-for (let i = 0; i < SIDE * SIDE; i++)
-    halves.set(i % SIDE < SIDE / 2 ? DEEP : FOREST, i * 3);
-const coastDay = tileOf("day", encodeBc1(halves, SIDE, SIDE));
+// A day tile with its western half in one colour and its eastern half in another.
+function halvesTile(west, east) {
+    const px = Buffer.alloc(SIDE * SIDE * 3);
+    for (let i = 0; i < SIDE * SIDE; i++)
+        px.set(i % SIDE < SIDE / 2 ? west : east, i * 3);
+    return tileOf("day", encodeBc1(px, SIDE, SIDE));
+}
+const coastDay = halvesTile(DEEP, FOREST), snowyDay = halvesTile(WATER, COLOURS.snowfield);
 const coastWater = Buffer.from(Array.from({ length: 144 * 72 }, (_, i) => (i % 144 < 84 ? 255 : 0)));
 const coastNight = Array.from({ length: COLUMNS }, (_, col) => tileOf("night", flatBlocks(BLACK), SIDE, mapWater(coastWater, 144, col, 0)));
 writeFolder("coast", (map, col) => (map === "day" ? coastDay : coastNight[col]));
+writeFolder("snowy-coast", (map, col) => (map === "day" ? snowyDay : coastNight[col]));
 writePicture("coast-mask.png", 144, 72, (x, y) => [128, 128, coastWater[y * 144 + x]]);
 
 // The pattern at a longitude and latitude in degrees: 18 waves round a circle of latitude and, over them, as

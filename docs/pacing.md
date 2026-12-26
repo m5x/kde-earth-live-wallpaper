@@ -1515,8 +1515,8 @@ with the update's frame, and the second, requested at least 50 ms after the paus
   the end of `drainFrames`. The median of the rounds' ratios of the Earth's CPU time to that of Mars is less than 2.35.
   Mars's shader is compiled on the same host in the same seconds, so the host's speed does not decide the result, and other
   work on the host, whose use of the CPU's caches lengthens single measurements by up to half, disturbs single rounds and not
-  the median. Measured 2.00 to 2.04, the median 2.03, in 5 runs on the development host at load averages
-  between 4 and 10; 2.41 to 2.48 with `composite()`
+  the median. Measured 1.97 to 2.08, the median 2.04, in 5 runs on the development host at load averages
+  between 7 and 23; 2.41 to 2.48 with `composite()`
   and `auroraFlat()` called at two places each and all eight detail tiles looked at in every tap. One of these two faults
   alone can stay below the limit: 2.32 to 2.41 the first, 2.14 to 2.15 the second. No orbit and no
   cloud map was requested.

@@ -117,7 +117,7 @@ attaches the files by hand.
 3. The SHA-256 of the archive is the documented one:
 
    ```
-   41e22d6e1634636698d647f219304c14c49c5beabf94267638cf4f16289ea761
+   e548847aa455862944755bc8a860ca6dfb881e72e78f067b012ea4e19c08c01b
    ```
 
    Another version of ImageMagick, its JPEG library, Node.js or xz may write other bytes. Then the check stops and

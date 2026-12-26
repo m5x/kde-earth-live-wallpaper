@@ -11,7 +11,8 @@
 // - the Sun's glint on tiles and a relief and water map that hold the same water looks as over the base map of the same
 //   colour: on water of any colour; none without water; half of it with one half; none on ice and snow as bright as in
 //   the Sun, whatever the water says; on blue ground also with only a little water; a blue coast where the tiles draw it;
-//   a coast and a river across the window's edges without a step; with the city lights at dusk;
+//   a snowy coast without a dark line; a coast and a river across the window's edges without a step; with the city lights at
+//   dusk;
 // - where tiles and map hold different water, the tiles' counts by the night tiles' weight;
 // - the shipped small relief picture, which stands in for the fine one beside tiles, at 1, 2, 4 and more than 64 of its
 //   texels a pixel;
@@ -497,13 +498,14 @@ Item {
         // The colours of the fixture's folders of one colour (tests/render/detail-fixtures.mjs).
         readonly property var colours: ({ water: [0, 65, 132], land: [132, 130, 66], deep: [0, 4, 16], dark: [0, 8, 0], forest: [24, 40, 8],
             snow: [90, 105, 123], ice: [189, 190, 189], white: [255, 255, 255], shallow: [25, 73, 132], lake: [8, 28, 16], blueice: [99, 150, 197],
-            brown: [115, 89, 49], redland: [165, 113, 66] })
+            brown: [115, 89, 49], redland: [165, 113, 66], sand: [222, 186, 132], salt: [222, 219, 214], rock: [49, 49, 49] })
 
         // The Sun and the camera over one place, where the glint is strongest. Tiles of each colour that are all water, hold
         // none, one half or a little of it, over a map with the same water, look like the base map of this colour with that
         // map, and show the share of the full glint that the row names: the water decides, not the colour, but ground as
-        // bright as ice, salt or sand has none, and beside a little water only blue ground has it. The full glint is that of
-        // almost black ground at this place.
+        // bright as ice, salt or sand has none, and beside a little water only blue ground has it. Grey ground beside water passes
+        // for a mix of snow and water, so ice over one half of water keeps the share that its brightness leaves; redder ground
+        // does not. The full glint is that of almost black ground at this place.
         function test_ocean_data() {
             const rows = [];
             for (const size of [landscape, portrait])
@@ -512,7 +514,8 @@ Item {
                     ["forest", "sea", 1], ["forest", "land", 0], ["forest", "half", 0.5], ["forest", "little", 0],
                     ["brown", "sea", 1], ["brown", "land", 0], ["brown", "half", 0.5], ["brown", "little", 0],
                     ["redland", "land", 0], ["snow", "sea", 1], ["snow", "land", 0], ["land", "sea", 1], ["land", "land", 0],
-                    ["blueice", "sea", 0.25], ["blueice", "land", 0], ["ice", "sea", 0], ["white", "sea", 0]])
+                    ["blueice", "sea", 0.25], ["blueice", "land", 0], ["ice", "sea", 0], ["ice", "half", 0.27], ["ice", "land", 0],
+                    ["white", "sea", 0], ["salt", "land", 0], ["sand", "sea", 0], ["sand", "half", 0], ["sand", "land", 0], ["rock", "half", 0.5]])
                     rows.push({ tag: folder + "-over-" + water + "-" + size.name, size: size, folder: folder, water: water, share: share });
             return rows;
         }
@@ -582,6 +585,42 @@ Item {
             verify(faded > 10, "the ramp does not reach the sea beside the coast");
             verify(worstWest <= 3, "the sea is off by " + worstWest);
             verify(worstEast <= 3, "the land is off by " + worstEast);
+        }
+
+        // The same coast with blue sea to the west and snow to the east. Between two texels the picture mixes both, and no pixel
+        // within 3 texels of the coast is darker than the darker or brighter than the brighter of the two sides, each taken at the
+        // same pixel: the sea glinting in full and the snow without a glint.
+        function test_snowyCoast_data() {
+            return [landscape, portrait].map(size => ({ tag: size.name, size: size }));
+        }
+
+        function test_snowyCoast(data) {
+            const view = create(data.size, { view: "wholeEarth", zoom: 5, tilt: 0, lat: 0, lon: 30, clockStart: sunOver(equinox, 30),
+                dayMap: detail("base-snowfield.png") });
+            const snow = grab(view), dry = grab(view, { dayMap: detail("base-water.png") }), sea = grab(view, { normalSpecularMap: fixture("ocean.png") });
+            view.normalSpecularMap = detail("coast-mask.png");
+            const tiles = grabTiles(view, "snowy-coast");
+            const ground = groundOf(view), win = { col: view.detailWindow.x, row: view.detailWindow.z };
+            const light = (image, x, y) => rgb(image, x, y).map(linear).reduce((a, b) => a + b);
+            let pixels = 0, darkest = 9, brightest = 0;
+            for (let y = 0; y < data.size.height; ++y) {
+                for (let x = 0; x < data.size.width; ++x) {
+                    const g = ground(x, y);
+                    if (g === null || Math.abs(g.lon - 30) * dayTexels / 360 > 3)
+                        continue;
+                    const w = inWindow(win, g, dayTexels), water = light(sea, x, y), land = light(snow, x, y), drawn = light(tiles, x, y);
+                    if (w.edge < 1 || w.level < 1 || water < 3 * light(dry, x, y))
+                        continue;
+                    ++pixels;
+                    darkest = Math.min(darkest, drawn / Math.min(water, land));
+                    brightest = Math.max(brightest, drawn / Math.max(water, land));
+                }
+            }
+            console.log(data.tag + ": " + pixels + " pixels, the darkest has " + darkest.toFixed(2) + " of the darker side, the brightest "
+                + brightest.toFixed(2) + " of the brighter side");
+            verify(pixels > 300, "only " + pixels + " pixels at the coast");
+            verify(darkest >= 0.75, "a dark line: " + darkest);
+            verify(brightest <= 1.1, "a bright line: " + brightest);
         }
 
         // The glint across the window's east and west edges, over tiles and a base map of one colour with the same water: deep

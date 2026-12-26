@@ -665,10 +665,14 @@ their mix (`waterOfColour()`). With `w_n` the night tiles' weight, `m` is `(1 �
 
 ```
 m     = mix(water map, night tile's alpha, w_n)
-dark  = 1 − smoothstep(0.2, 0.35, dot(c, (0.3, 0.5, 0.2)))
-hue   = (c.b − c.r + 0.006 · min(1, 2 m)) / (c.b + c.r + 0.006)
+B     = dot(c, (0.3, 0.5, 0.2))
+dark  = 1 − smoothstep(0.2, 0.35, B)
+red   = max(c.r, 0.4 c.g · (1 − smoothstep(0.35, 0.5, m)))
+hue   = (c.b − red + 0.006 · min(1, 2 m)) / (c.b + red + 0.006)
 sea   = smoothstep(0.4, 0.7, hue) · (1 − smoothstep(0.06, 0.1, c.r))
-water = max(smoothstep(0.25, 0.75, m) · dark, sea · min(1, 8 m) · enlarged)
+mixed = smoothstep(−0.2, 0, hue) · smoothstep(0.1, 0.2, B) · (1 − smoothstep(0.75, 1, m))
+shore = mixed · min(max(0, 1 − B / 0.7), smoothstep(0.2, 0.75, m))
+water = max(smoothstep(0.25, 0.75, m) · dark, shore, sea · min(1, 8 m) · enlarged)
 enlarged = 1 − smoothstep(1, 2, texels of the 8K day map per pixel after the taps)
 ```
 
@@ -679,26 +683,36 @@ enlarged = 1 − smoothstep(1, 2, texels of the 8K day map per pixel after the t
 - **Bright ground is no water,** whatever `m` says: snow, ice, salt and sand. Muddy river mouths are darker: the
   tiles' water off the Amazon, in the Río de la Plata and off the Yangtze stays below a brightness of 0.14. Bluish snow in shade is dark enough to count as water where `m`
   calls it water, and blue ice there would keep about a quarter of the glint; the map and the tiles are dry on the ice shelves.
+- **At a shore of snow or ice the picture mixes both with the water** (`shore`), in texels that are too bright for water and darker than
+  the snow; without a glint they would draw a closed dark line round every snowy shore in the reflection. Such ground is grey or
+  bluish and lies where `m` is neither 0 nor 1. It glints by its share of water, the smaller one of two: what its brightness says, none from the
+  0.7 of snow on, and what `m` says. The smaller one, because the snow in the forests of Siberia is dark enough by itself to pass for half water
+  and would make the rivers in it twice as wide. Where `m` is 1 such ground is ice and stays without a glint, sand and soil are redder than grey, and
+  dark rock is darker than a mix. The part does not depend on `enlarged`, because a small view has the line too. With the 8K maps it adds 172000 km²
+  of reflection, 49000 of them on water of the exact map, with the tiles 37000 and 5000.
 - **Blue ground beside water is water,** from an eighth of the range of `m` on in full, so a blue coast is as sharp
   as the picture draws it. The hue is a ratio, because deep ocean is almost black in NASA's day map, yet much bluer than dark
   land. Where the ground is almost black, `c.b + c.r` not much above 0.006, `m` takes the hue's place. The limit on red keeps
   blue ice out, whose hue is that of shallow sea but whose red is 0.1 and more, where shallow sea has about 0.01. With the
-  fine water map this part adds 316000 km² of reflection, 260000 of them on water of the exact map, most along steep coasts and
+  fine water map this part adds 308000 km² of reflection, 260000 of them on water of the exact map, most along steep coasts and
   around islands.
-- **Only while the 8K map is enlarged:** in a smaller view one pixel holds an island and the sea around it, and its colour is
+- **Beside little water a part of the green counts as red** in the hue. The day map holds columns and rows of dark green texels without any
+  red, whose hue would be that of the sea, and which between two texels with a little red would shine as a line one pixel wide. From `m` 0.35 to 0.5
+  this ends, so that green shallows at a coast keep their glint.
+- **The blue part only while the 8K map is enlarged:** in a smaller view one pixel holds an island and the sea around it, and its colour is
   blue as a whole, while the map's smaller levels know the share of water.
 
 Over the real tiles, with the water of the night tiles and with that of the fine water map in its place:
 
 | Figure | Night tiles | Water map | Exact map |
 |---|---|---|---|
-| Reflecting area, million km² | 363.0 | 363.1 | 362.9 |
-| Too much, km² | 215000 | 657000 | – |
-| Too little, km² | 129000 | 480000 | – |
+| Reflecting area, million km² | 363.0 | 363.2 | 362.9 |
+| Too much, km² | 233000 | 744000 | – |
+| Too little, km² | 122000 | 472000 | – |
 | Mean of `water` where the exact map is all water, up to 66° latitude | 0.9999 | 0.9995 | 1 |
 | Part of that area below one half | none | 0.02 % | – |
 | Mean of `water` where the exact map has none, up to 66° latitude | 0.0004 | 0.003 | 0 |
-| Part of that area above one half | 0.01 % | 0.08 % | – |
+| Part of that area above one half | 0.003 % | 0.08 % | – |
 
 Means over boxes, with those of the fine water map alone (its step) and of the exact map:
 
@@ -711,7 +725,7 @@ Means over boxes, with those of the fine water map alone (its step) and of the e
 | Lake Edward | 0.6° S to 0.1° S | 29.3° E to 29.8° E | 0.62 | 0.63 | 0.62 |
 | Lake Kyoga, whose picture is dark green | 1.2° N to 1.7° N | 32.6° E to 33.3° E | 0.41 | 0.40 | 0.41 |
 | Great Slave Lake, partly dark green, partly brown | 61° N to 62° N | 115° W to 113° W | 0.82 | 0.82 | 0.82 |
-| South coast of Cuba | 19.8° N to 20.05° N | 77.5° W to 76° W | 0.54 | 0.52 | 0.52 |
+| South coast of Cuba | 19.8° N to 20.05° N | 77.5° W to 76° W | 0.53 | 0.52 | 0.52 |
 | Río de la Plata, whose water is brown | 35.5° S to 34.5° S | 58° W to 56° W | 0.66 | 0.66 | 0.66 |
 | Mouth of the Amazon, whose water is brown | 0° to 1° N | 50° W to 49° W | 0.87 | 0.87 | 0.87 |
 | Mouth of the Yangtze, whose water is brown | 30° N to 32° N | 121.5° E to 123° E | 0.85 | 0.85 | 0.85 |
@@ -735,8 +749,16 @@ What the rule gets wrong:
 
 - **What the exact map holds wrongly** ([the water map](#the-water-map)) shows with and without tiles, because the ground's colour can
   only take the glint from bright ground.
-- **Along ice and snow** a line up to one texel of the 8K map wide stays without a glint, because a texel that the picture mixes from
-  snow and water is too bright for water.
+- **Along ice and snow** a soft line darker than both sides stays, up to one texel of the 8K map wide. On eight cuts through shores of Siberia,
+  Svalbard, Greenland and Antarctica its darkest light is 0.64 to 0.90 of that of the darker side with the 8K maps, and with the
+  tiles 0.51 to 0.78 on seven of them. The eighth, through the front of the Filchner-Ronne Ice Shelf at 47° W, keeps a line of 0.30, because the exact map's water ends
+  there before the ice begins.
+- **Snow and ice beside water** glint in a strip along the shore by more than a tenth, on 354000 km² with the 8K maps and 78000 km² with the tiles. The strip is mostly
+  one texel of the exact map wide, and at most 7, which are 2.7 of the 8K map: on an island in the Kara Sea at 79.54° N 76.89° E. On pale ground
+  without snow it is at most 3, at salt lakes in Tibet (34.92° N 90.61° E) and in the Caspian's dead bay (45.46° N 53.46° E).
+- **Scraps of water** much smaller than a texel show as soft faint spots of one or two texels ([the water map](#the-water-map)). Where one lies close to other water,
+  and in the middle of narrow rivers and islets, the bilinear reading leaves a crest one pixel wide in the soft band. Where `m` is above 0.5, a column of dark
+  texels without red inside a lake or river can still be a line a little brighter than the water, such as in a lake in Tibet at 35.57° N 91.18° E.
 - **Along steep coasts** a shore that the picture draws dark blue or almost black glints where `m` still has an eighth of its
   range, less than one texel of the water map or of the night tiles inland.
 
@@ -1976,7 +1998,7 @@ variant.
 `body.frag.qsb` is `highp` too: its GLSL 100 es variant declares `precision highp float` and `precision highp int` for
 the whole shader, so the lunar-eclipse term, the ray–sphere and the ray–plane intersections all run at full precision;
 it carries `GL_EXT_shader_texture_lod` (`texture2DLodEXT` for the body map and the ring strip), and its GLSL 120
-variant `GL_ARB_shader_texture_lod`. The compiled file is 13920 bytes. `earth.frag.qsb` is 47113 bytes, 174826
+variant `GL_ARB_shader_texture_lod`. The compiled file is 13920 bytes. `earth.frag.qsb` is 47607 bytes, 177057
 unpacked: a `.qsb` file is compressed with a window of 32 KiB, and every GLSL variant of this shader is longer than
 that (about 36 KB), so the variants, almost equal, do not compress against each other. A shader that crosses that
 length changes its file by far more than its content. `sun.frag.qsb` (5209 bytes) is `highp` in the same way: its GLSL
@@ -2043,7 +2065,7 @@ its own with eight values for 4×4 texels, holds the water. The wallpaper holds 
 [detail tiles](#the-detail-window), the small `relief-water-coarse.ktx` with them, whose texels are 0.23° wide. The last level of the fine picture is level 8, 16 texels wide, that of the coarse
 one level 6, 24 texels wide. In the relief every level is the 2×2 average of the one above. The water is not a share but a value
 for the step `smoothstep(0.25, 0.75, alpha)`: in level 0 the values whose step, after the bilinear reading, comes closest to the
-exact map, so that a shore is sharper than a texel, and in every smaller level the value whose step is the share of water below
+exact map, so that a shore is sharper than a texel, with [scraps of water](#the-water-map) spread, and in every smaller level the value whose step is the share of water below
 the texel, 0 where there is none. Both pictures come from `tools/build-textures.sh`, like `clouds.jpg`
 ([development.md](development.md#textures)).
 
@@ -2054,6 +2076,11 @@ night tiles, by their weight; what the shader makes of it is in [the detail wind
 water map `tools/water/water-2004.png` ([development.md](development.md#the-exact-water-map)): `relief-water.ktx` at 4096 texels
 of 0.088°, the night tiles at 13500 of 0.027°, and `relief-water-coarse.ktx`, which stands beside tiles where they have no weight,
 at 1536 of 0.23°.
+
+**Scraps of water** are spread when a map is made. A scrap is a group of touching texels above 0.25 that stays below 0.65 and holds less
+water than half a texel, such as a pond or a piece of a side river: only the tips of its values reach over 0.25, and read bilinearly a tip is a bright line or star far narrower than a
+texel. The dry texels around a scrap get the value 0.25, and its own values are lowered until it reflects as much light as before, so it shows as a faint
+spot at least half a texel wide. Longer rivers stay as they are, and so do dry texels that also touch other water.
 
 **The source** is NASA's MODIS land-water mask MOD44W of 2004 at 1/240° (about 460 m at the equator), corrected by the picture of
 October 2004 that the day map and the tiles show.
@@ -2839,6 +2866,23 @@ shading is affine in the map's light raised to 1.12:
   that average the raw values keep 0.74 and 0.03 of the area.
 - **An island smaller than a pixel:** an island of 2×2 texels of the day map in blue sea, in the middle of a pixel of 3×3 and of 4×4 of
   them. The pixel glints by 0.61 for 0.56 and 0.75 of sea in it (at most 0.2 off); without the factor `enlarged` it glints in full.
+- **Green ground without red:** forest with one column of dark green texels without any red, over 0.33 of water, enlarged to 10 pixels a texel. No
+  pixel glints by more than 0.1 above the 0.07 that the map gives (0.08 measured); with the green left out of the hue the column glints in full.
+- **A snowy shore:** a wavy shore with snow on one side and brown or blue water on the other, whose border texels are the average of both in linear
+  light, at ¼, 1, 2 and 4 texels of the day map a pixel. Within 3 texels of the shore each pixel is compared with the same pixel of a view of the water
+  alone, glinting in full, and of one of the snow alone: none has less than 0.75 of the light of the darker one (0.80 to 0.93 measured) or more than 1.1 of the brighter
+  one (1.08). Without `shore` the darkest have 0.52 to 0.59 in every view; with `shore` multiplied by `enlarged` the views of 2 and 4 texels a
+  pixel fail.
+- **Snowy shores of the shipped maps,** at 960×540 and 540×960 with 0.54 to 0.64 texels of the 8K map a pixel and the Sun's reflection on the water:
+  the light along a cut through the shore, as a share of its darker end.
+
+  | Cut | From | To | Least | Measured | Without `shore` |
+  |---|---|---|---|---|---|
+  | Gulf of Ob | 70.03° N 73.3° E | 70.03° N 73.95° E | 0.68 | 0.73 | 0.42 |
+  | Filchner-Ronne Ice Shelf | 77° S 47° W | 78.2° S 47° W | 0.78 | 0.83 | 0.43 |
+  | Delta of the Lena | 73.4° N 122.59° E | 73.4° N 123.81° E | 0.72 | 0.77 | 0.43 |
+  | Svalbard | 79.7° N 25.4° E | 79.7° N 28.18° E | 0.76 | 0.81 | 0.49 |
+  | North Greenland | 81.8° N 35.63° W | 81.8° N 33.17° W | 0.95 | 1.00 | 0.48 |
 - **No aliasing of city lights:** at 3840×2160 and 2160×3840, over 36.3° N 12.7° E on 2026-12-21 23:00, the
   root-mean-square difference between the shipped night map and its level 0 as an ordinary picture with Qt's mip chain
   is 1.49 of 255 in Far Out and 1.61 in Whole Earth, at most 4 allowed; a shader that samples level 0 alone gives 10.8
@@ -2872,17 +2916,25 @@ shading is affine in the map's light raised to 1.12:
   | deep ocean, shallow sea, a dark green lake | full | | | |
   | almost black | full | full | | none |
   | forest, brown river water | full | 0.5 | none | none |
+  | dark rock | | 0.5 | | |
   | bright land, bluish snow in shade | full | | | none |
-  | reddish desert | | | | none |
+  | reddish desert, salt | | | | none |
+  | pale sand | none | none | | none |
   | blue ice | 0.24 | | | none |
-  | ice, snow in the Sun | none | | | |
+  | ice | none | 0.26 | | none |
+  | snow in the Sun | none | | | |
 
   Each part of the rule is needed by some row: without the factor `min(1, 8 m)` blue tiles glint where there is no water; without
-  `sea` they do not glint beside a little of it; without `dark` ice, blue ice and snow glint in full.
+  `sea` they do not glint beside a little of it; without `dark` ice, blue ice and snow glint in full. Without `shore` ice over one half has
+  no glint; without the water's share in it ice, blue ice and shaded snow glint where there is no water; without its limit on the hue sand glints over one
+  half, and without both sand glints on dry land; without the factor `1 − smoothstep(0.75, 1, m)` ice glints where all is water, and without
+  its limit on the brightness dark rock glints by more than the map says.
 - **Coast:** where the tiles' and the map's coast coincide, the blue sea glints in full up to one texel of the tiles from it, and the
   forest not at all beyond the map's ramp, 3 texels inland (at most 3 of 255 off; 1 measured). Over forest on both sides the
   same ramp takes 19 of 255 from the glint beside the coast, and without `sea` the blue side loses as much. With the water of the tiles
   left out of the mask the sea is off by 195.
+- **Snowy coast:** the same with blue sea to the west and snow to the east. Within 3 texels of the coast no pixel has less than 0.75 of the
+  light of the darker of the two sides, the sea glinting in full and the snow (0.91 measured), or more than 1.1 of that of the brighter one (1.00). Without `shore` the darkest have 0.54.
 - **Glint at the window's edge:** across the east and west edges, also near ±180°, with the same water in tiles and map, no pixel is
   off by more than 2 % of full scale, 5 of 255: over deep ocean (1 measured, in the whole picture), and over brown (2) and blue ground
   (5) with a coast and a river that run obliquely through the edge, in the pixels of at most one texel of the night tiles. With the

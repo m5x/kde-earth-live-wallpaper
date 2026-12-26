@@ -432,10 +432,31 @@ const float WATER_HUE_FULL = 0.7;
 // The light, blue and red together, around which the water map takes over from a colour too dark to have a hue. A
 // larger value makes dark land under the map's soft coasts glint, a smaller one darkens a rim of almost black sea.
 const float WATER_HUE_FLOOR = 0.006;
+// The part of the green that counts as red in the hue, and the water's value from which it begins to count less and from
+// which it does not count. Dark forest without any red has the hue of the sea, and between two texels with a little red
+// it would shine in a line one pixel wide. A larger part, or larger values, take the glint from green shallows at a
+// coast, a smaller part gives the line back.
+const float WATER_GREEN = 0.4;
+const float WATER_GREEN_FROM = 0.35;
+const float WATER_GREEN_NONE = 0.5;
 // The red from which blue ground begins to be ice and from which it is no water. Blue ice has the hue of shallow sea
 // but far more red. Smaller values take the glint from pale shallow sea at a coast, larger ones give it to blue ice.
 const float WATER_RED_FROM = 0.06;
 const float WATER_RED_NONE = 0.1;
+// The brightness of snow, from which mixed ground at a shore holds no water. A larger value lets the snow beside the water
+// glint, a smaller one leaves a dark line in front of it.
+const float WATER_SNOW = 0.7;
+// The water's value from which mixed ground begins to glint, a little before other ground does. A larger value leaves a dark
+// line at the shore, a smaller one makes rivers in dark snow wider.
+const float WATER_SHORE_FROM = 0.2;
+// The hue from which ground begins to pass for a mix of snow and water and from which it does in full: 0 is grey, sand and
+// soil are redder. Smaller values let pale sand at a coast glint, larger ones leave a dark line at brownish water.
+const float WATER_MIX_FROM = -0.2;
+const float WATER_MIX_FULL = 0.0;
+// The brightness from which ground begins to pass for such a mix and from which it does in full. Smaller values make dark
+// rock at a snowy coast glint, larger ones leave a dark line on the water's side.
+const float WATER_MIX_DARK = 0.1;
+const float WATER_MIX_BRIGHT = 0.2;
 
 // How much of a point is water, from the water's value there (mask: the water map's, the night tiles' or a mix of both)
 // and the colour of the ground drawn there in linear light, be it from the 8K map, the tiles or a mix of both. The mask
@@ -443,12 +464,21 @@ const float WATER_RED_NONE = 0.1;
 // colour is water too, so that a blue coast is as sharp as the picture. That holds while the 8K map is enlarged
 // (enlarged: 1 up to one of its texels a pixel, 0 from two on): in a smaller view the colour of a pixel that holds an
 // island and its sea is blue as a whole, while the mask knows the share.
+// At a shore of snow or ice the picture mixes both and the water, and the mix is too bright for water while it is darker than
+// the snow. So grey or bluish ground glints by its share of water: the smaller one of what its brightness and what the mask
+// says. Where the mask is all water such ground is ice and stays without a glint. The mix is the same in every view, also
+// where a pixel holds snow and water, so it does not depend on `enlarged`.
 float waterOfColour(vec3 colour, float mask, float enlarged)
 {
-    float dark = 1.0 - smoothstep(WATER_BRIGHT_FROM, WATER_BRIGHT_NONE, dot(colour, vec3(0.3, 0.5, 0.2)));
-    float blue = (colour.b - colour.r + WATER_HUE_FLOOR * min(1.0, 2.0 * mask)) / (colour.b + colour.r + WATER_HUE_FLOOR);
+    float bright = dot(colour, vec3(0.3, 0.5, 0.2));
+    float dark = 1.0 - smoothstep(WATER_BRIGHT_FROM, WATER_BRIGHT_NONE, bright);
+    float red = max(colour.r, WATER_GREEN * colour.g * (1.0 - smoothstep(WATER_GREEN_FROM, WATER_GREEN_NONE, mask)));
+    float blue = (colour.b - red + WATER_HUE_FLOOR * min(1.0, 2.0 * mask)) / (colour.b + red + WATER_HUE_FLOOR);
     float sea = smoothstep(WATER_HUE_FROM, WATER_HUE_FULL, blue) * (1.0 - smoothstep(WATER_RED_FROM, WATER_RED_NONE, colour.r));
-    return max(smoothstep(WATER_FROM, WATER_FULL, mask) * dark, sea * min(1.0, 8.0 * mask) * enlarged);
+    float mixed = smoothstep(WATER_MIX_FROM, WATER_MIX_FULL, blue) * smoothstep(WATER_MIX_DARK, WATER_MIX_BRIGHT, bright)
+        * (1.0 - smoothstep(WATER_FULL, 1.0, mask));
+    float shore = mixed * min(max(1.0 - bright / WATER_SNOW, 0.0), smoothstep(WATER_SHORE_FROM, WATER_FULL, mask));
+    return max(max(smoothstep(WATER_FROM, WATER_FULL, mask) * dark, shore), sea * min(1.0, 8.0 * mask) * enlarged);
 }
 
 // Equirectangular coordinate of the unit vector N, upstream's sphere UVs with Qt's

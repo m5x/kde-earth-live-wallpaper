@@ -1035,7 +1035,8 @@ None of this has to be recorded in item 7:
 - Dashes on narrow side rivers, such as the Sangha, which joins the Congo from the north, and gaps in others.
 - Other places that shine: the salt ponds beside the Yellow River's delta, Lake Chad's open pool, the flats in Bahía Anegada's bay
   and the wetlands of Bangladesh.
-- A thin dark line between snow and glinting water (the Ob).
+- With the tiles a fine grey line along parts of a snowy shore, and a dark one along the front of the Filchner-Ronne Ice Shelf.
+- Faint soft spots on the land, where the water map holds a pond or a piece of a river smaller than one of its texels.
 - Without the tiles the channels of a delta (Ganges, Mississippi) melt into lighter and darker spots.
 - Not the water, but the day map's compression: without the tiles small coloured dots along narrow white beaches, such as those
   north-east of the Río de la Plata.

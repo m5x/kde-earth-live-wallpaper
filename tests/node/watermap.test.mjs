@@ -105,6 +105,40 @@ test("the fit gives back the water of a line one texel wide", () => {
     }
 });
 
+test("a scrap of water smaller than a texel shows wider than half a texel and keeps its light", () => {
+    // As above 5 texels of the exact map are one of the fitted map. A scrap is one texel of the exact map and half of the next.
+    const W = 320, H = 160, w = 64, h = 32, size = W / w, SCRAP = [255, 128], FINER = 10;
+    const cases = { "a scrap": [152], "a row of scraps": [142, 147, 152, 157] };
+    for (const [name, places] of Object.entries(cases)) {
+        const exact = Buffer.alloc(W * H);
+        for (const x of places)
+            exact.set(SCRAP, 82 * W + x);
+        const values = fitWater(exact, W, H, w);
+        const at = (x, y) => step(bilinear((i, j) => values[j * w + i], w, h, x / W, y / H));
+        let peak = { share: 0 }, water = 0;
+        for (let y = 60; y < 105; y += 1 / FINER) {
+            for (let x = 125; x < 175; x += 1 / FINER) {
+                const share = at(x, y);
+                water += share / FINER ** 2;
+                if (share > peak.share)
+                    peak = { share, x, y };
+            }
+        }
+        assert.ok(peak.share > 0.05, `${name}: ${peak.share.toFixed(3)} at its peak`);
+        // How far the peak shows along x and along y: as far as it has half of its share, in texels of the fitted map.
+        const width = (dx, dy) => [1, -1].map((side) => {
+            let far = 0;
+            while (far < 4 * size && at(peak.x + side * far * dx, peak.y + side * far * dy) >= peak.share / 2)
+                far += 1 / FINER;
+            return far / size;
+        }).reduce((a, b) => a + b);
+        for (const [along, wide] of [["x", width(1, 0)], ["y", width(0, 1)]])
+            assert.ok(wide >= 0.5, `${name} shows over ${wide.toFixed(2)} texels in ${along}`);
+        const expected = places.length * (SCRAP[0] + SCRAP[1]) / 255;
+        assert.ok(Math.abs(water / expected - 1) <= 0.25, `${name}: ${(100 * water / expected).toFixed(1)} % of its water`);
+    }
+});
+
 test("a smaller level of the water holds the value whose step is the share of water below", () => {
     const w = 16, h = 8;
     // In every group of 2×2 texels `count` are all water, the others none.

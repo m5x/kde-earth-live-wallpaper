@@ -11,6 +11,12 @@
 //   - island.ktx, 512 texels wide, with island-day.png, 1024 (tests/render/tst_pyramid.qml): in a blue sea an island of
 //     dark forest as large as one texel of the water map, 0.703°, with its centre where four of them meet, at
 //     0.703° S 0.703° E;
+//   - third.png, an ordinary picture whose water is its blue, with 0.33 of water everywhere, and green-column-day.png, 1024
+//     texels wide (tests/render/tst_pyramid.qml): forest with one column of dark green texels without any red, at
+//     0.176° E;
+//   - snowy-shore.ktx, 512 texels wide, with snowy-brown-day.ktx and snowy-blue-day.ktx, day maps 1024 texels wide, and
+//     snow.png, snowy-brown-water.png and snowy-blue-water.png, pictures of the snow and of the water alone (tests/render/tst_pyramid.qml): water south of a wavy shore, 4° · sin(9 · longitude),
+//     brown as the Ob or blue, and snow north of it. A texel of a day map that holds both is their average in linear light;
 //   - banks.ktx, 512 texels wide (tests/render/detail-fixtures.mjs): the same picture in every 60° of longitude: sea
 //     south of a wavy coast between 1.5° N and 4.5° N, and a river two texels wide north of it, both oblique at
 //     every multiple of 60°.
@@ -23,7 +29,8 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { bc3Ktx, encodeBc1, pyramidLayout } from "../../tools/bc1.mjs";
+import { GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, GL_RGB, bc3Ktx, encodeBc1, packPyramid, pyramidLayout } from "../../tools/bc1.mjs";
+import { ktx1 } from "../../tools/sky/milkyway.mjs";
 import { encodeAlpha, fitWater, waterPyramid } from "../../tools/water-map.mjs";
 import { bc3Texel, readKtxHeader } from "../node/sky-files.mjs";
 
@@ -85,6 +92,32 @@ writeWater("river.ktx", 1024, (x, y) => Math.abs(y - 256 - RIVER_SLOPE * (x - 51
 
 writeWater("island.ktx", 512, (x, y) => Math.abs(x - 257) >= 0.5 || Math.abs(y - 129) >= 0.5);
 writePicture("island-day.png", 1024, 512, (x, y) => (x >= 513 && x < 515 && y >= 257 && y < 259 ? [24, 40, 8] : [0, 65, 132]));
+
+writePicture("third.png", 64, 32, () => [128, 128, 84]);
+writePicture("green-column-day.png", 1024, 512, (x) => (x === 512 ? [0, 32, 24] : [51, 59, 34]));
+
+const SNOW = [222, 231, 231], SHORE_POINTS = 8;
+const shoreOf = (lon) => 4 * Math.sin(9 * lon * Math.PI / 180);
+writeWater("snowy-shore.ktx", 512, (x, y) => 90 - y * 360 / 512 < shoreOf(x * 360 / 512 - 180));
+writePicture("snow.png", 64, 32, () => SNOW);
+const linear = (byte) => (byte <= 10 ? byte / 255 / 12.92 : ((byte / 255 + 0.055) / 1.055) ** 2.4);
+const encoded = (light) => Math.round(255 * (light <= 0.0031308 ? 12.92 * light : 1.055 * light ** (1 / 2.4) - 0.055));
+for (const [name, water] of [["snowy-brown", [33, 32, 16]], ["snowy-blue", [0, 65, 132]]]) {
+    writePicture(name + "-water.png", 64, 32, () => water);
+    const w = 1024, px = Buffer.alloc(w * w / 2 * 3);
+    for (let y = 0; y < w / 2; y++) {
+        for (let x = 0; x < w; x++) {
+            let wet = 0;
+            for (let j = 0; j < SHORE_POINTS; j++)
+                for (let i = 0; i < SHORE_POINTS; i++)
+                    wet += 90 - (y + (j + 0.5) / SHORE_POINTS) * 360 / w < shoreOf((x + (i + 0.5) / SHORE_POINTS) * 360 / w - 180);
+            const share = wet / SHORE_POINTS ** 2;
+            px.set(SNOW.map((v, c) => encoded(share * linear(water[c]) + (1 - share) * linear(v))), (y * w + x) * 3);
+        }
+    }
+    const map = packPyramid(px, w, Math.log2(w) - 4, true);
+    writeFileSync(join(outDir, name + "-day.ktx"), ktx1(map.w, map.h, GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, GL_RGB, encodeBc1(map.px, map.w, map.h)));
+}
 
 const degrees = 360 / 512;
 writeWater("banks.ktx", 512, (x, y) => {

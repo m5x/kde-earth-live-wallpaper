@@ -15,6 +15,9 @@
 //   picture of its level 0 with Qt's full mip chain: they do not alias;
 // - the relief and water map's smaller levels: a river one texel wide reflects as much sunlight as its area at 1, 2 and
 //   4 texels a pixel, and the pixel of an island smaller than itself glints by the share of sea in it;
+// - dark green ground without any red beside a little water does not glint like the sea;
+// - at a shore of snow no dark line separates the glinting water from the snow, where the picture mixes the two, also in a
+//   view whose pixels hold several texels, and on the shipped maps at the places of docs/renderer.md "Render tests";
 // - reference cases of 960×540 and 540×960 pixels in the views where the 8K maps show most.
 // The shading is affine in the map's light, so two views of the same camera with an all-black and an
 // all-white day map turn a drawn pixel into the light of the map at that point (light()).
@@ -103,10 +106,11 @@ Item {
                 normalSpecularMap: fixture("flat.png") }, props);
         }
 
-        // The instant at which the Sun stands over the longitude lon on the March equinox day.
-        function noonAt(lon) {
-            const sun = Astronomy.subsolarOfDate(Date.parse(dayTime));
-            return new Date(Date.parse(dayTime) + (sun.lon - lon) * 240000).toISOString();
+        // The instant at which the Sun stands over the longitude lon on the day of an instant at noon, the March equinox by
+        // default.
+        function noonAt(lon, noon) {
+            const time = Date.parse(noon || dayTime), sun = Astronomy.subsolarOfDate(time);
+            return new Date(time + (sun.lon - lon) * 240000).toISOString();
         }
 
         function linear(byte) {
@@ -390,13 +394,18 @@ Item {
 
         // --- Water smaller than a pixel ----------------------------------------------------
 
+        // The camera of a view of the ground below it, under the Sun, at a place on the equator or near it, where a map mapWidth
+        // texels wide has that many texels a pixel.
+        function fromAbove(size, lat, lon, mapWidth, texels) {
+            const tanHalf = Math.tan(15 * deg), focal = Math.min(size.width, size.height) / 2 / tanHalf;
+            const distance = 1 + focal * 2 * Math.PI * texels / mapWidth;
+            return { view: "wholeEarth", tilt: 0, zoom: 1 / Math.sqrt(distance * distance - 1) / tanHalf, lat: lat, lon: lon, time: noonAt(lon) };
+        }
+
         // Views of the ground below the camera, under the Sun, at a place on the equator or near it, where a map mapWidth
         // texels wide has that many texels a pixel: grabs with the water map given, with none and with water everywhere.
         function waterViews(size, water, dayMap, lat, lon, mapWidth, texels) {
-            const tanHalf = Math.tan(15 * deg), focal = Math.min(size.width, size.height) / 2 / tanHalf;
-            const distance = 1 + focal * 2 * Math.PI * texels / mapWidth;
-            const view = create(size, plain(dayMap, { view: "wholeEarth", tilt: 0, zoom: 1 / Math.sqrt(distance * distance - 1) / tanHalf,
-                lat: lat, lon: lon, time: noonAt(lon) }));
+            const view = create(size, plain(dayMap, fromAbove(size, lat, lon, mapWidth, texels)));
             const result = { width: size.width, height: size.height, params: view.cameraParams };
             for (const [key, map] of [["image", water], ["dry", "dry.ktx"], ["sea", "sea.ktx"]]) {
                 view.normalSpecularMap = fixture(map);
@@ -477,6 +486,118 @@ Item {
                 + ", of the open sea " + beside.toFixed(2));
             verify(beside > 0.97, "the sea beside the island glints by " + beside);
             verify(Math.abs(share - sea) <= 0.2, "the island's pixel glints by " + share + ", the sea in it is " + sea);
+        }
+
+        // Forest with a column of dark green texels without any red, whose hue is that of the sea, beside a little water, enlarged to
+        // 10 pixels a texel. The map gives the ground a small share of the glint, the colour none.
+        function test_greenColumn_data() {
+            return small.map(o => ({ tag: o.name, size: o }));
+        }
+
+        function test_greenColumn(data) {
+            const r = waterViews(data.size, "third.png", "green-column-day.png", 0, 180 / 1024, 1024, 0.1);
+            const t = 2 * (84 / 255 - 0.25), map = t * t * (3 - 2 * t);
+            const column = Camera.latLonToScreen(0, 180 / 1024, r.params, data.size.width, data.size.height).x;
+            let brightest = 0, pixels = 0;
+            for (let y = 0; y < data.size.height; ++y) {
+                for (let x = Math.floor(column) - 15; x <= Math.floor(column) + 15; ++x) {
+                    ++pixels;
+                    brightest = Math.max(brightest, waterShare(r, x, y));
+                }
+            }
+            console.log(data.tag + ": " + pixels + " pixels, the brightest glints by " + brightest.toFixed(2) + ", the map gives " + map.toFixed(2));
+            verify(brightest <= map + 0.1, "green ground glints by " + brightest + ", the map gives " + map);
+        }
+
+        // Glinting water south of a wavy shore and snow north of it (tests/render/water-fixtures.mjs). In the strip of 3 texels of the
+        // day map on both sides of the shore every pixel is compared with the same pixel of a view with the water alone, all
+        // glinting, and of one with the snow alone.
+        function test_snowyShore_data() {
+            const rows = [];
+            for (const water of ["brown", "blue"])
+                for (const texels of [0.25, 1, 2, 4])
+                    for (const o of small)
+                        rows.push({ tag: water + "-" + texels + "-texels-a-pixel-" + o.name, water: water, texels: texels, size: o });
+            return rows;
+        }
+
+        function test_snowyShore(data) {
+            const mapWidth = 1024, degrees = 360 / mapWidth, size = data.size;
+            const view = create(size, plain("snowy-" + data.water + "-day.ktx", Object.assign(fromAbove(size, 0, 0, mapWidth, data.texels),
+                { normalSpecularMap: fixture("snowy-shore.ktx") })));
+            const shore = grab(view), params = view.cameraParams, r = { params: params, width: size.width, height: size.height };
+            view.dayMap = fixture("snowy-" + data.water + "-water.png");
+            view.normalSpecularMap = fixture("sea.ktx");
+            const water = grab(view);
+            view.dayMap = fixture("snow.png");
+            view.normalSpecularMap = fixture("dry.ktx");
+            const snow = grab(view);
+            const light = (image, x, y) => rgb(image, x, y).map(linear).reduce((a, b) => a + b);
+            let pixels = 0, darkest = 9, brightest = 0;
+            for (let y = 0; y < size.height; ++y) {
+                for (let x = 0; x < size.width; ++x) {
+                    // The middle of the picture, where a pixel holds about the texels named.
+                    if (Math.hypot(x + 0.5 - size.width / 2, y + 0.5 - size.height / 2) > 0.25 * mapWidth / (2 * Math.PI * data.texels))
+                        continue;
+                    const P = groundPoint(r, x, y), lon = Math.atan2(-P.z, P.x) / deg, lat = Math.asin(P.y) / deg;
+                    const slope = 4 * 9 * deg * Math.cos(9 * lon * deg), texels = (lat - 4 * Math.sin(9 * lon * deg)) / Math.hypot(1, slope) / degrees;
+                    if (Math.abs(texels) > 3)
+                        continue;
+                    const a = light(water, x, y), b = light(snow, x, y), drawn = light(shore, x, y);
+                    if (a < b / 2)   // too little glint
+                        continue;
+                    ++pixels;
+                    darkest = Math.min(darkest, drawn / Math.min(a, b));
+                    brightest = Math.max(brightest, drawn / Math.max(a, b));
+                }
+            }
+            console.log(data.tag + ": " + pixels + " pixels, the darkest has " + darkest.toFixed(2) + " of the darker side, the brightest "
+                + brightest.toFixed(2) + " of the brighter side");
+            verify(pixels >= 10, "only " + pixels + " pixels with a glint at the shore");
+            verify(darkest >= 0.75, "a dark line: " + darkest);
+            verify(brightest <= 1.1, "a bright line: " + brightest);
+        }
+
+        // Cuts through shores of snow and ice on the shipped maps, from one place to another, in views with the Sun's reflection on
+        // the water beside them: every pixel has at least the share `least` of the light of the darker end. One end is water,
+        // which is dark without its glint. The limits lie 5 points below the measured shares.
+        function test_shippedShores_data() {
+            const april = "2026-04-15T12:00:00Z", june = "2026-06-21T12:00:00Z", december = "2026-12-21T12:00:00Z", rows = [];
+            // A camera beyond the shore as the Sun sees it, which stands over the longitude sunLon.
+            const towards = (lat, lon, heading, noon, sunLon) => ({ time: noonAt(sunLon, noon), view: "wholeEarth", lat: lat, lon: lon, zoom: 6, pitch: 45, heading: heading, tilt: 0 });
+            for (const c of [
+                { name: "ob", from: [70.03, 73.3], to: [70.03, 73.95], least: 0.68, view: towards(80, 74, 180, april, 74) },
+                { name: "filchner-ronne", from: [-77, -47], to: [-78.2, -47], least: 0.78, view: Object.assign(towards(-89, -48, 0, december, -48), { zoom: 5, pitch: 40 }) },
+                { name: "lena-delta", from: [73.4, 122.59], to: [73.4, 123.81], least: 0.72, view: towards(83.4, 123.2, 180, april, 123.2) },
+                { name: "svalbard", from: [79.7, 25.4], to: [79.7, 28.18], least: 0.76, view: towards(89.7, 27.2, 180, june, 27.2) },
+                { name: "north-greenland", from: [81.8, -35.63], to: [81.8, -33.17], least: 0.95, view: towards(88.2, 145.6, 0, june, -34.4) }
+            ])
+                for (const o of medium)
+                    rows.push({ tag: c.name + "-" + o.name, cut: c, size: o });
+            return rows;
+        }
+
+        function test_shippedShores(data) {
+            const c = data.cut, view = create(data.size, c.view), image = grab(view), params = view.cameraParams;
+            view.normalSpecularMap = fixture("no-ocean.ktx");
+            const dry = grab(view), light = (picture, p) => rgb(picture, Math.floor(p.x), Math.floor(p.y)).map(linear).reduce((a, b) => a + b);
+            const points = [], count = 200;
+            for (let i = 0; i <= count; ++i) {
+                const p = Camera.latLonToScreen(c.from[0] + (c.to[0] - c.from[0]) * i / count, c.from[1] + (c.to[1] - c.from[1]) * i / count,
+                    params, data.size.width, data.size.height);
+                verify(p.x >= 0 && p.x < data.size.width && p.y >= 0 && p.y < data.size.height, "the cut is not in view");
+                points.push(p);
+            }
+            const P = groundPoint({ params: params, width: data.size.width, height: data.size.height }, points[count / 2].x, points[count / 2].y);
+            const texels = Math.pow(2, footprint({ params: params, width: data.size.width, height: data.size.height }, P, 8192).lod);
+            const drawn = points.map(p => light(image, p)), ends = [drawn[0], drawn[count]], darkest = Math.min(...drawn) / Math.min(...ends);
+            const glint = Math.max(drawn[0] / light(dry, points[0]), drawn[count] / light(dry, points[count]));
+            console.log(data.tag + ": " + texels.toFixed(2) + " texels a pixel, " + Math.hypot(points[0].x - points[count].x, points[0].y - points[count].y).toFixed(0)
+                + " pixels long, light at the ends " + ends.map(v => v.toFixed(2)) + ", the darkest pixel has " + darkest.toFixed(2)
+                + " of the darker end, the water " + glint.toFixed(1) + " times its light without a glint");
+            verify(texels < 1, "the ground has " + texels + " texels a pixel");
+            verify(glint > 3, "no glint at the water's end");
+            verify(darkest >= c.least, "a dark line: " + darkest);
         }
 
         // --- Reference cases --------------------------------------------------------------

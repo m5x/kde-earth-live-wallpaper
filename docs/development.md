@@ -273,9 +273,12 @@ are not compared with references, and only the PNGs directly in `build/render/` 
   water) and `ocean.png`, the same flat map all water. As packed pyramids, from
   `node tests/render/water-fixtures.mjs <relief-water.ktx> <relief-water-coarse.ktx> <directory>`: `no-ocean.ktx` and `all-ocean.ktx`, the shipped map with
   empty and with full alpha blocks and otherwise the same to the bit; and maps made from invented water with the shipped maps' own
-  tools (`tools/water-map.mjs`, `tools/bc1.mjs`): `dry.ktx`, `sea.ktx`, `river.ktx` and `island.ktx` with `island-day.png` for
+  tools (`tools/water-map.mjs`, `tools/bc1.mjs`): `dry.ktx`, `sea.ktx`, `river.ktx`, `island.ktx` with `island-day.png`, and `snowy-shore.ktx` with
+  the day maps `snowy-brown-day.ktx` and `snowy-blue-day.ktx`, whose texels at the shore are the average of snow and water in linear light, for
   `tests/render/tst_pyramid.qml`, and `banks.ktx`, from which `tests/render/detail-fixtures.mjs` takes the water of tiles; and
   `small-level-<n>.png`, the levels 0, 1, 2 and 6 of the shipped small map as ordinary pictures, for `tests/render/tst_detailtiles.qml`;
+  `third.png`, an ordinary picture with 0.33 of water everywhere, with the day map `green-column-day.png`, forest with a column of dark green
+  texels without any red; `snow.png`, `snowy-brown-water.png` and `snowy-blue-water.png`, pictures of one colour;
 - cloud maps: `clouds-none.png` (no cover), `clouds-full.png` (full cover) and `clouds-patch.png`
   (4096×2048, a white patch over longitude 10.02° to 14.06° east and latitude 2.02° south to 2.02°
   north on black).
@@ -347,7 +350,8 @@ assertions are listed in [renderer.md](renderer.md#render-tests).
 
 `tests/render/tst_pyramid.qml` asserts the Earth's 8192-texel maps in a 3840×3840 window: that the shipped files load
 under the OpenGL RHI, that the shader takes the right levels of a packed pyramid, no seam at the ±180° meridian, at the
-poles and at the levels' borders, no aliasing of city lights at 4K, the glint of a river and beside an island smaller than a pixel, and a map that changes between a pyramid and an
+poles and at the levels' borders, no aliasing of city lights at 4K, the glint of a river and beside an island smaller than a pixel, on
+green ground without red and along snowy shores, generated ones and five of the shipped maps, and a map that changes between a pyramid and an
 ordinary picture. It chooses the maps with the view's `dayMap` and `nightMap`; a source ending in `.ktx` is a pyramid.
 Its reference cases, `maps-*`, render at 960×540 and 540×960. The assertions are listed in
 [renderer.md](renderer.md#render-tests).
@@ -363,9 +367,9 @@ encoded with `tools/bc1.mjs`, and base maps to go with them; every run writes th
 one file. The night tiles are BC3 with the water in alpha. In `colours/` (one colour a tile), `grey/` and `pattern/` it is 0 everywhere,
 so a renderer that multiplied the city lights by it would draw a black night. For the water rule there is a folder for each colour and
 water that a test row needs, `<colour>-<water>/`: `water`, `land`, `deep`, `dark`, `forest`, `snow`, `ice`, `white`, `shallow`, `lake`,
-`blueice`, `brown` and `redland`, with `sea` (all water), `land` (none), `half` or `little` (0.19); `half.png` and `little.png` are
+`blueice`, `brown`, `redland`, `sand`, `salt` and `rock`, with `sea` (all water), `land` (none), `half` or `little` (0.19); `half.png` and `little.png` are
 relief and water maps with the last two. `coast/` is half deep ocean, half forest, with the water of the relief and water map
-`coast-mask.png` at each texel's place. With `banks.ktx` given, which `tools/render-test.sh` does, `brown-banks/`, `water-banks/` and
+`coast-mask.png` at each texel's place, and `snowy-coast/` the same with blue sea and snow. With `banks.ktx` given, which `tools/render-test.sh` does, `brown-banks/`, `water-banks/` and
 `dusk/` (brown by day, the pattern's lights by night) hold that map's coast and river, and `banks.png` is a relief and water map with
 exactly the values that the encoded tiles hold. Then there are `incomplete/`, `damaged/`, `sizes/` (one tile smaller than the others) and `bc1night/` (night tiles in BC1, which
 `tools/detail-pack-test.sh` needs for a pack to refuse); the script's header describes them. The render test
@@ -1509,6 +1513,8 @@ and the committed `tools/water/water-2004.png`:
 - `readExactWater` decodes the exact map with ImageMagick;
 - `fitWater` finds the texels of a smaller map: read bilinearly and put through the smooth step from 0.25 to 0.75, they come
   closest to the exact map. It starts from the average of the area and takes 24 steps of a gradient descent;
+- `spreadScraps`, its last step, spreads water that is much smaller than a texel over the texels around it, with the same light, so
+  that it does not show as a hard line or star ([renderer.md](renderer.md#the-water-map));
 - `waterPyramid` packs them with their smaller levels, which hold the value whose step is the share of water below;
 - `reliefPyramid` enlarges or reduces the relief and packs its levels;
 - `encodeAlpha` writes the alpha blocks, and `bc3Ktx` of `tools/bc1.mjs` joins them with the colour blocks of `encodeBc1` in one
@@ -1519,8 +1525,8 @@ memory. Running it again gives the same bytes:
 
 | Output | Bytes | SHA-256 |
 |---|---|---|
-| `relief-water.ktx` | 12582980 | `2d329fc914f17e6968754c7f404e477d960c4d2d235bb85845ed91fac1c5d8a8` |
-| `relief-water-coarse.ktx` | 1769540 | `409206cead26cac16f826d1d22b58726f11355f066f96347f6ba33835a043bf5` |
+| `relief-water.ktx` | 12582980 | `d2bb92e70023f4f4e858b89cd5caf0e6a14babedeadd0c1198455feacb82bbc3` |
+| `relief-water-coarse.ktx` | 1769540 | `6969594bdcb392835d2acbbd1883735d396b2a12151dabd11a5de19c083542df` |
 
 Another version of ImageMagick may decode the JPEG of the relief differently by a rounding step, which changes the bytes. The
 two files are kept in plain git, where every new version adds about 4 MB for good: commit them once, in their final form.
@@ -2840,8 +2846,8 @@ tiles and the rest mostly for `xz`. It needs up to 2.9 GB of memory, for decodin
 
 | Output | Bytes | SHA-256 |
 |---|---|---|
-| All 36 tiles, in the order day, night, row, column | 208773072 | `ff2b1fe17687cb11d9c6deffbfa5e807c0bf38bcccfe1200713289f8c206e005` |
-| `io.github.m5x.earthlive.detail-1.0.tar.xz` | 38086060 | `41e22d6e1634636698d647f219304c14c49c5beabf94267638cf4f16289ea761` |
+| All 36 tiles, in the order day, night, row, column | 208773072 | `4d5644416b0ea390c3e61cdebac956febd65f9448697b786812c4922bb3a0c67` |
+| `io.github.m5x.earthlive.detail-1.0.tar.xz` | 38088912 | `e548847aa455862944755bc8a860ca6dfb881e72e78f067b012ea4e19c08c01b` |
 
 The archive has sorted entries, owner 0, the modes 0755 and 0644 and the time 0. It is compressed with
 `xz -T1`: with several threads `xz` writes other bytes, so the hash would depend on the number of CPUs.

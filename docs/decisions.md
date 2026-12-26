@@ -79,7 +79,7 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
   4096×2048 at most ([renderer.md](renderer.md#textures)).
 - The Sun is reflected where the water map says water: NASA's MODIS land-water mask of 2004 corrected by the day map, waters from
   50 km², rivers wherever the map holds them, 4096 texels round the globe together with the relief, and 13500 in the detail pack. Ice, salt and dry ground do
-  not reflect. A wrong place is corrected in the build of the map, never in the shader ([renderer.md](renderer.md#the-water-map)).
+  not reflect, except in a strip of at most three texels of the 8K day map where snow or ice borders on water. A wrong place is corrected in the build of the map, never in the shader ([renderer.md](renderer.md#the-water-map)).
 - The aurora texture counts toward both budgets.
 
 ## Live clouds
@@ -441,8 +441,9 @@ The decisions of the 8K/Ultra detail milestone. Upstream is Earth Now.
 - **Water under the tiles:** the tiles bring it. The pack holds the exact water map 13500 texels round the globe, in the alpha of its
   night tiles, and where they are drawn it decides what mirrors the Sun; where no tile decides, the package's water map does, and at the
   window's edge both by the tiles' weight. The rule is the same as over the 8K maps, once for
-  each lit pixel on the ground colour drawn there. The colour only takes the glint from ground as bright as ice, salt and sand, and
-  adds it where the picture is blue beside water, so that a blue coast is as sharp as the picture. Brown river mouths
+  each lit pixel on the ground colour drawn there. The colour takes the glint from ground as bright as ice, salt and sand,
+  adds it where the picture is blue beside water, so that a blue coast is as sharp as the picture, and gives its share of water to a shore where the
+  picture mixes snow or ice with water, so that no dark line separates the two. Brown river mouths
   and dark green lakes reflect as the sea does.
 - **The small relief picture:** beside tiles a view holds the relief and water map at 1536 texels round the globe in place of the one at
   4096, which keeps it within the budget. The two change places in 3 redraws when tiles come and 3 when they go, none of them while paused, and the

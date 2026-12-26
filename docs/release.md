@@ -127,7 +127,8 @@ attaches the files by hand.
 4. Write the release notes into a file, for example `.scratch/detail-pack/notes.md`:
 
    ````markdown
-   NASA's full-resolution day and night maps of the Earth for close views of the Earth Live wallpaper.
+   NASA's full-resolution day and night maps of the Earth for close views of the Earth Live wallpaper, and
+   the water in the same detail: the Sun's reflection gets sharp banks, and narrow rivers shine too.
    Optional: about 38 MB to download, 209 MB on disk.
 
    Download both files into one directory, then check and install the pack:

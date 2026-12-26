@@ -17,7 +17,12 @@
 #   per drm-client-id) and nvidia-smi -q -d PIDS;
 # - frames per minute per instance: the earthlive-pacing lines of Earth Live's debug
 #   frame counter in the user journal (journalctl --user), their mean, and the frames
-#   counted during the run, the sum of their fpm values (one line per one-minute period).
+#   counted during the run, the sum of their fpm values (one line per one-minute period);
+# - GPU frame time and longest frame per window of the Qt Quick scene graph: the lines that
+#   Qt writes to the same journal while plasmashell runs with
+#   QT_LOGGING_RULES=qt.scenegraph.time.renderloop=true (the time the render thread spent on
+#   each frame, whose largest value is the row "longest frame ms") and also with
+#   QSG_RHI_PROFILE=1 (the GPU's own time of a frame, row "GPU frame time ms").
 #
 # EARTHLIVE_MEASURE_PROC and EARTHLIVE_MEASURE_SYS replace /proc and /sys (used by the
 # gate's tests with fixture trees); nvidia-smi and journalctl are taken from PATH.
@@ -292,3 +297,50 @@ if [ -n "$fpm_rows" ]; then
 else
     row "frames per minute" "$NA" "no earthlive-pacing line in the user journal during the run"
 fi
+
+# One line per window and kind: "gpu", window, mean, largest value, frames, or "longest", window, largest value, frames.
+# A line that is cut off or has no number where Qt writes one is skipped.
+frame_rows=""
+if have journalctl; then
+    frame_rows=$(journalctl --user --since "@$start_epoch" --until "@$end_epoch" -o cat 2>/dev/null |
+        awk '
+            # The number between the texts before and after it, or nothing.
+            function number(before, after,    i, rest) {
+                i = index($0, before)
+                if (!i) return ""
+                rest = substr($0, i + length(before))
+                i = index(rest, after)
+                rest = i ? substr(rest, 1, i - 1) : ""
+                return rest ~ /^[0-9]+([.][0-9]+)?$/ ? rest : ""
+            }
+            !match($0, /[[]window 0x[0-9a-f]+[]]/) { next }
+            { w = substr($0, RSTART + 8, RLENGTH - 9) }
+            (v = number("last retrieved GPU frame time was ", " ms")) != "" {
+                gpu_sum[w] += v; gpu_n[w]++; if (v + 0 > gpu_max[w] + 0) gpu_max[w] = v
+            }
+            (v = number("frame rendered in ", "ms")) != "" {
+                n[w]++; if (v + 0 > max[w] + 0) max[w] = v
+            }
+            END {
+                for (w in gpu_n) printf "gpu\t%s\t%.2f\t%.2f\t%d\n", w, gpu_sum[w] / gpu_n[w], gpu_max[w], gpu_n[w]
+                for (w in n) printf "longest\t%s\t%d\t%d\n", w, max[w], n[w]
+            }
+        ' | sort || true)
+fi
+gpu_time=false frame_time=false
+while IFS=$'\t' read -r kind window a b c; do
+    case "$kind" in
+        gpu)
+            gpu_time=true
+            row "GPU frame time ms (window $window)" "mean $a, largest $b" "journal qt.scenegraph.time.renderloop, $c frames"
+            ;;
+        longest)
+            frame_time=true
+            row "longest frame ms (window $window)" "$a" "journal qt.scenegraph.time.renderloop, largest of $b frames"
+            ;;
+    esac
+done <<<"$frame_rows"
+"$gpu_time" ||
+    row "GPU frame time ms" "$NA" "no such line in the user journal during the run (needs QSG_RHI_PROFILE=1 and the rule of the next row)"
+"$frame_time" ||
+    row "longest frame ms" "$NA" "no such line in the user journal during the run (needs QT_LOGGING_RULES=qt.scenegraph.time.renderloop=true)"

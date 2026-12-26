@@ -436,7 +436,7 @@ screen, the request to CelesTrak, a visible pass and their look are checked in s
 
 In close views of the Earth the ground in view is drawn from NASA's full-resolution day and night maps instead of the 8K maps
 that come with the wallpaper ([renderer.md](renderer.md#the-detail-window)). The Sun is reflected on seas, lakes and rivers with banks as
-sharp as that ground. The maps are in the optional detail pack, which
+sharp as that ground, and narrow rivers, pale on the 8K maps, shine almost as brightly as wide ones. The maps are in the optional detail pack, which
 is installed on its own ([README](../README.md#the-detail-pack-optional)); without it the switch has no effect.
 
 Tiles of these maps are drawn in Close-up, Horizon and every view fine-tuned to a zoom above 1.5, but not in the

@@ -7,7 +7,7 @@ command, `tools/measure.sh`, measures one scenario and prints one Markdown table
 
 **What is verified and what is not.** `tools/measure.sh` has been run on the development host (no
 GPU, no Plasma session) only for its syntax, its `n/a` paths and its parsing of fixture files in the
-documented formats (`tests/node/measure.test.mjs`). None of its real sources (a running plasmashell
+documented formats and of the frame-time lines of a plasmashell there without a GPU (`tests/node/measure.test.mjs`). None of its real sources (a running plasmashell
 or kscreenlocker_greet, AMD sysfs, `nvidia-smi`, DRM fdinfo, the `earthlive-pacing` journal lines)
 has been exercised on real hardware, and the desktop-scripting, lock-screen configuration, locking
 and DPMS commands below are untested.
@@ -29,8 +29,11 @@ their redraws, GPU memory, requests to NOAA, the lock screen and their look are 
 the space station and its two views are [below](#iss-scenarios); the station's picture, the frame counters, power,
 memory, the lock screen, the request to CelesTrak, a visible pass and the look are checked in sections
 [26](hardware-checklist.md#26-iss-the-stations-mesh-on-amd-and-nvidia) to
-[35](hardware-checklist.md#35-iss-the-look-on-the-4k-screens) of the checklist. The scenarios that price the
-[detail tiles](renderer.md#the-detail-window) of the optional detail pack are [below](#detail-scenarios); their look, GPU
+[35](hardware-checklist.md#35-iss-the-look-on-the-4k-screens) of the checklist. The water that reflects the Sun is
+checked in sections [36](hardware-checklist.md#36-8k-maps-the-look-on-the-4k-screens) (its look without the detail pack, and a command that finds the
+reflection at any time), [39](hardware-checklist.md#39-8k-maps-bc1-and-srgb-bc1-on-amd-and-nvidia) (its textures on AMD, Intel and Nvidia) and
+[40](hardware-checklist.md#40-detail-tiles-the-look-on-the-4k-screens) (its look with the pack). The scenarios that price the
+[detail tiles](renderer.md#the-detail-window) of the optional detail pack, by day the time of a frame too, are [below](#detail-scenarios); their look, GPU
 memory and loading, the lock screen, NixOS and the button on the settings page are checked in sections
 [40](hardware-checklist.md#40-detail-tiles-the-look-on-the-4k-screens) to
 [45](hardware-checklist.md#45-detail-tiles-the-releases-button) of the checklist. The scenarios that price the larger
@@ -667,23 +670,26 @@ and, on a copy of the file, the ones of "Few requests" without the two `systemct
 
 ### Detail scenarios
 
-These scenarios price the [detail tiles](renderer.md#the-detail-window): NASA's full-resolution maps in the Earth's close
-views, against the 8K maps alone. They need the detail pack, installed from its release
-([README](../README.md#the-detail-pack-optional)) or from a build of the repository, which downloads NASA's two files
-when they are not in its cache ([development.md](development.md#the-detail-pack)):
+These scenarios price the [detail tiles](renderer.md#the-detail-window): NASA's full-resolution maps and the water in the Earth's close
+views, against the 8K maps alone. They need the detail pack of this build. The build downloads NASA's two files
+when they are not in its cache ([development.md](development.md#the-detail-pack)). A pack that is already installed is removed first: an older one of
+the same name and version may lack the water ([hardware-checklist.md](hardware-checklist.md), its preparation). "is not installed" from the second
+command is no fault:
 
 ```sh
 nix develop --command tools/build-detail-pack.sh
+kpackagetool6 --type KPackage/Generic --remove io.github.m5x.earthlive.detail
 kpackagetool6 --type KPackage/Generic --install .scratch/detail-pack/io.github.m5x.earthlive.detail-1.0.tar.xz
 ```
 
-This sets both screens; `view` is `closeUp` or `horizon`, `tiles` switches the tiles, and `motion` is `fixed` or `orbit`.
+This sets both screens; `view` is `closeUp` or `horizon`, `tiles` switches the tiles, `motion` is `fixed` or `orbit`, and the second line is the place.
 Everything else that draws or loads is off, and the clouds are the built-in map, so the runs of a pair differ by the tiles
 alone:
 
 ```sh
 busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
 var view = "closeUp", tiles = false, motion = "fixed";
+var latitude = 50.09, longitude = 14.40;
 var all = desktops();
 for (var i = 0; i < all.length; i++) {
     var d = all[i];
@@ -702,8 +708,8 @@ for (var i = 0; i < all.length; i++) {
     d.writeConfig("Iss", false);
     d.writeConfig("DetailTiles", tiles);
     d.writeConfig("PlaceChosen", true);
-    d.writeConfig("PlaceLatitude", 50.09);
-    d.writeConfig("PlaceLongitude", 14.40);
+    d.writeConfig("PlaceLatitude", latitude);
+    d.writeConfig("PlaceLongitude", longitude);
     d.writeConfig("DebugFrameCounter", true);
 }'
 ```
@@ -719,6 +725,48 @@ It prints 17.46 / 17.46 for `fixed, closeUp`, 55.95 / 55.95 for `fixed, horizon`
 and the cap, 1800.00 / 1800.00, for `orbit, horizon`. The real rates of the orbits stay below these by each update's own
 duration ([pacing.md](pacing.md#scheduling)).
 
+**The place by day,** for 15g to 15j. This prints the second line of the script: the place that has the Sun overhead now, and one 84° west
+of it. An orbit starts at its place when plasmashell starts and turns 24° a minute to the east, so from there it is 36° west of the
+Sun after the wait of two minutes and 36° east of it at the end of a run of three:
+
+```sh
+nix develop --command node --input-type=module -e 'import { subsolarOfDate } from "./package/contents/ui/astronomy.mjs"; const s = subsolarOfDate(Date.now()); for (const [west, what] of [[0, "15g and 15h"], [84, "15i and 15j"]]) console.log("var latitude = " + s.lat.toFixed(1) + ", longitude = " + ((s.lon - west + 540) % 360 - 180).toFixed(1) + ";  // " + what);'
+```
+
+On 26 December at 12:00 UTC it prints:
+
+```text
+var latitude = -23.4, longitude = 0.1;  // 15g and 15h
+var latitude = -23.4, longitude = -83.9;  // 15i and 15j
+```
+
+**Frame times,** for 15g to 15j. Qt writes the time of every frame to the journal while plasmashell runs with these two variables, and
+`tools/measure.sh` then fills its rows `GPU frame time ms` and `longest frame ms` ([the table](#the-table)):
+
+```sh
+systemctl --user set-environment QSG_RHI_PROFILE=1 QT_LOGGING_RULES=qt.scenegraph.time.renderloop=true
+systemctl --user restart plasma-plasmashell
+```
+
+Switch it off again after the last of these runs, because it writes several lines for each frame:
+
+```sh
+systemctl --user unset-environment QSG_RHI_PROFILE QT_LOGGING_RULES
+systemctl --user restart plasma-plasmashell
+```
+
+- **Which window:** each screen's desktop is a window of its own, and so are panels and pop-ups. A desktop's window is one whose number of frames is about
+  that of the rows `frames counted`. A Qt Quick program started from Plasma meanwhile inherits the variables and adds its windows: start none.
+- **Missing lines:** the journal may drop some when a run writes many (a line "Suppressed … messages"). The mean stays valid, the number of frames is
+  then too small, and the largest value may be missing.
+- **No GPU time:** it needs the desktop's OpenGL 3.3 or Vulkan. With OpenGL ES the row is `n/a`: use Vulkan
+  ([hardware-checklist.md section 9](hardware-checklist.md#9-the-milky-way-map) switches it on).
+- **What is allowed:** in 15i and 15j a frame may take the redraw interval of that orbit, 35.8 ms ([pacing.md](pacing.md#redraw-interval)), with
+  **60 frames per second during motion** on or off. In Horizon the cap applies, 33.3 ms, or 16.7 ms with that switch on. Two screens on one GPU share it, so the means
+  of both desktop windows are added.
+- **The orbit is what counts:** a GPU with nothing to do between two redraws lowers its clock, so in 15g and 15h, with a redraw every 3.4 s, a frame may take
+  longer than in the orbit without meaning anything.
+
 Write the set-up of a run, then restart plasmashell (`systemctl --user restart plasma-plasmashell`), so that no memory of
 the run before is counted, wait two minutes and start the run. In 15b and 15d the ground sharpens soon after the globe
 appears; if it does not, look for a line with `DetailTiles:` in the journal.
@@ -731,8 +779,58 @@ appears; if it does not, look for a line with `DetailTiles:` in the journal.
 | 15d | Horizon with the detail pack | as 15c with `tiles = true` | `tools/measure.sh detail-horizon 300 > detail-horizon.md` | `frames per minute` as 15c. Horizon is the still view with the most redraws, so its GPU busy and power rows against 15c price the tiles best | |
 | 15e | An orbit in Close-up with the detail pack | as 15b with `motion = "orbit"` | `tools/measure.sh detail-orbit 900 > detail-orbit.md` (15 minutes, one orbit) | `frames per minute` at most 1676.05 / 1676.05, by day and by night; every update's own duration keeps the real rate below it ([pacing.md](pacing.md#scheduling)). The orbit shows 6 windows, one every 2.5 minutes, and reads 24 files, 139.2 MB, mostly from the system's file cache; the one more redraw per window, and the one more for the first window, do not show in the rate ([pacing.md](pacing.md#the-detail-window)). The CPU row against the same run with `tiles = false` prices the loading | |
 | 15f | GPU memory | the `… GPU memory` rows of 15b against 15a and of 15d against 15c | none of its own | 35.6 MB (33.9 MiB) more per screen with the tiles, so 67.9 MiB for the process with both screens: the tiles' 46.4 MB less the 10.8 MB by which the small relief picture is smaller than the fine one ([renderer.md](renderer.md#textures)); 15e holds one window too, never two | |
+| 15g | Close-up by day, 8K maps alone | as 15a with the first line of the command above; the timing lines on; plasmashell restarted | `tools/measure.sh --delay 120 detail-day-off 300 > detail-day-off.md` | `frames per minute` 17.46 / 17.46. `GPU frame time ms` of the two desktop windows: about 87 frames each in 5 minutes; no figure for the time is known | |
+| 15h | Close-up by day with the detail pack | as 15g with `tiles = true` | `tools/measure.sh --delay 120 detail-day 300 > detail-day.md` | `frames per minute` as 15g. The GPU memory rows against 15g as in 15f. The frame time against 15g is what the tiles and their water cost, at the clock of a GPU that is mostly idle | |
+| 15i | An orbit in Close-up by day, 8K maps alone | as 15g with the second line of the command and `motion = "orbit"`; plasmashell restarted in the same line as the run, because the orbit starts with it | `systemctl --user restart plasma-plasmashell; tools/measure.sh --delay 120 detail-day-orbit-off 180 > detail-day-orbit-off.md` | `frames per minute` at most 1676.05 / 1676.05. The means of `GPU frame time ms` of the two desktop windows together below 35.8 ms | |
+| 15j | The same with the detail pack | as 15i with `tiles = true` and the command's second line printed anew | `systemctl --user restart plasma-plasmashell; tools/measure.sh --delay 120 detail-day-orbit 180 > detail-day-orbit.md` | as 15i: also with the tiles below 35.8 ms together. The difference from 15i prices the tiles and their water. `longest frame ms` includes one or two new windows | |
+| 15k | Close-up with the detail pack and everything switched on | below | `tools/measure.sh detail-everything 60 > detail-everything.md` | GPU memory 153.3 MB (146.2 MiB) per screen, 292.4 MiB for the process with both screens, above the row of scenario 1 | |
 
-Before a scenario of another section that does not write `View`, run this script with `view = "wholeEarth"` and
+**15k, everything a close view can hold.** Two places are needed, because the Moon's map is loaded once the Moon has been in the picture and
+the Milky Way's once the view has been dark; both then stay. This prints them for this moment:
+
+```sh
+nix develop --command node --input-type=module -e 'import { moonImageSpeed } from "./package/contents/ui/skybodies.mjs"; import { subsolarOfDate } from "./package/contents/ui/astronomy.mjs"; import { VIEWS } from "./package/contents/ui/camera.mjs"; const t = Date.now(), s = subsolarOfDate(t); let best = [-1]; for (let lat = -80; lat <= 80; lat += 4) for (let lon = -180; lon < 180; lon += 4) { const camera = Object.assign({ lat, lon }, VIEWS.closeUp); const inView = (ms) => [[3840, 2160], [2160, 3840]].every(([w, h]) => { const m = moonImageSpeed({ camera, timeMs: ms, stepMs: 60000, pixelWidth: w, pixelHeight: h }); return m.inFrame && m.visible; }); let min = 0; while (min < 60 && inView(t + min * 6e4)) min += 5; if (min > best[0]) best = [min, lat, lon]; } const line = (lat, lon, what) => console.log("var latitude = " + lat.toFixed(0) + ", longitude = " + lon.toFixed(0) + ";  // " + what); line(best[1], best[2], "the Moon in the picture for " + best[0] + " minutes and more"); line(-s.lat, (s.lon + 360) % 360 - 180, "midnight");'
+```
+
+1. This run asks the live clouds' server for a map (about 5 MB) and NOAA for a forecast at the start of plasmashell, and CelesTrak
+   for the orbit when that is due, at most once in 2 hours ([ISS scenarios](#iss-scenarios), "Few requests"). Do not delete the stored orbit.
+2. Run this with the first printed line, restart plasmashell and wait until the Moon, the live clouds and the sharp ground show, about two minutes:
+
+   ```sh
+   busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
+   var latitude = 16, longitude = 12;
+   var all = desktops();
+   for (var i = 0; i < all.length; i++) {
+       var d = all[i];
+       d.wallpaperPlugin = "io.github.m5x.earthlive";
+       d.currentConfigGroup = ["Wallpaper", "io.github.m5x.earthlive", "General"];
+       d.writeConfig("Body", "earth");
+       d.writeConfig("View", "closeUp");
+       d.writeConfig("FineTuned", false);
+       d.writeConfig("Motion", "fixed");
+       d.writeConfig("NightSky", true);
+       d.writeConfig("SkyLabels", true);
+       d.writeConfig("Clouds", "live");
+       d.writeConfig("FineClouds", true);
+       d.writeConfig("Auroras", true);
+       d.writeConfig("Iss", true);
+       d.writeConfig("IssPath", true);
+       d.writeConfig("DetailTiles", true);
+       d.writeConfig("PlaceChosen", true);
+       d.writeConfig("PlaceLatitude", latitude);
+       d.writeConfig("PlaceLongitude", longitude);
+       d.writeConfig("DebugFrameCounter", true);
+   }'
+   ```
+
+3. Run it with the second line, without a restart, and wait until the Milky Way and the constellations show, about a minute. Then
+   run the command of the table.
+
+This holds everything that the largest total of [renderer.md](renderer.md#textures), 153.5 MB per screen, counts, but for three placeholder
+textures, 0.2 MB together, which come only with the Moon in the picture, with Mars and with the Sun shown before. Afterwards switch the station off again:
+the other scenarios are for the station off.
+
+Before a scenario of another section that does not write `View`, run the script of 15a to 15j with `view = "wholeEarth"` and
 `tiles = false`.
 
 The lock screen's own entries, for
@@ -746,8 +844,8 @@ for kv in Body=earth View=closeUp FineTuned=false Motion=fixed NightSky=false Cl
 done
 ```
 
-Like the other procedures in this document, these scripts and commands are untested on real hardware; the `node` command
-was run on the development host.
+Like the other procedures in this document, these scripts and commands are untested on real hardware; the `node` commands
+were run on the development host.
 
 ### Cloud scenarios
 
@@ -852,6 +950,8 @@ Like the other procedures in this document, these scripts and commands are untes
 | `NVIDIA GPU busy % (gpu N)`, `NVIDIA GPU power W (gpu N)` | mean GPU load and power per GPU | `nvidia-smi --query-gpu=utilization.gpu,power.draw --format=csv,noheader,nounits` |
 | `frames per minute (app=… screen=…)` | mean of the frame counter's `fpm` per process and screen | `earthlive-pacing` lines in `journalctl --user` between the run's start and end |
 | `frames counted (app=… screen=…)` | frames the instance drew in the counted minutes | sum of the `fpm` values of the `earthlive-pacing` lines between the run's start and end (one line per minute) |
+| `GPU frame time ms (window …)` | the GPU's own time of a frame, mean and largest value, per window; only with the variables of the [detail scenarios](#detail-scenarios), "Frame times" | Qt's lines `last retrieved GPU frame time was …` in the same journal, which `QSG_RHI_PROFILE=1` adds to those of the next row |
+| `longest frame ms (window …)` | the longest time the window's render thread was busy with one frame: uploads and the compiling of shaders show here, and the wait for the display is in it | Qt's lines `frame rendered in …` in the same journal, with `QT_LOGGING_RULES=qt.scenegraph.time.renderloop=true` |
 
 A process is found by its name (`/proc/<pid>/comm`, which the kernel truncates to 15 characters, so
 the lock screen appears as `kscreenlocker_g`; proc(5)) among the current user's processes. A source

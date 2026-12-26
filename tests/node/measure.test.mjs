@@ -92,6 +92,100 @@ test("every source missing: exit 0 and every metric n/a", async () => {
     assert.equal(Object.keys(rows).filter((k) => k.startsWith("frames ")).length, 1);
 });
 
+// Runs the script for one second with a journal of the given lines and no other source; the frame-time rows and the
+// frame counter's.
+async function frameRows(name, lines) {
+    const root = path.join(scratch, name);
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(path.join(root, "proc"), { recursive: true });
+    const tools = toolDir(path.join(root, "bin"));
+    write(path.join(root, "journal"), lines.map((line) => line + "\n").join(""));
+    write(path.join(root, "stubs/journalctl"), `#!${path.join(tools, "bash")}\ncat '${path.join(root, "journal")}'\n`, 0o755);
+    const r = await run(["frames", "1"], { TOOLS: tools, PATH: `${path.join(root, "stubs")}:${tools}`, PROC: path.join(root, "proc"), SYS: root });
+    assert.equal(r.code, 0, r.stderr);
+    return Object.fromEntries(Object.entries(table(r.stdout)).filter(([metric]) => /^(GPU frame time|longest frame|frames )/.test(metric)));
+}
+
+// Lines of plasmashell 6.8 with Qt 6.12, two desktops in an orbit, with QSG_RHI_PROFILE=1 and
+// QT_LOGGING_RULES=qt.scenegraph.time.renderloop=true, as the journal holds them.
+const loop = "qt.scenegraph.time.renderloop: ";
+const frames = [
+    "[window 0x55555728f000][render thread 0x7fffd0005dd0] syncAndRender: start, elapsed since last call: 118 ms",
+    "[window 0x7fffd800cb70][render thread 0x7fffd0003de0] syncAndRender: frame rendered in 24ms, sync=0, render=0, swap=24",
+    "[window 0x7fffd800cb70][render thread 0x7fffd0003de0] syncAndRender: last retrieved GPU frame time was 1.6152 ms",
+    "[window 0x7fffd800cb70][gui thread] Frame prepared, polish=0 ms, lock=0 ms, blockedForSync=46 ms, animations=0 ms",
+    "[window 0x55555728f000][render thread 0x7fffd0005dd0] syncAndRender: frame rendered in 15ms, sync=0, render=0, swap=15",
+    "[window 0x55555728f000][render thread 0x7fffd0005dd0] syncAndRender: last retrieved GPU frame time was 0.9202 ms",
+    "[window 0x7fffd800cb70][render thread 0x7fffd0003de0] syncAndRender: frame rendered in 187ms, sync=0, render=0, swap=187",
+    "[window 0x7fffd800cb70][render thread 0x7fffd0003de0] syncAndRender: last retrieved GPU frame time was 1.7506 ms",
+    "[window 0x55555728f000][render thread 0x7fffd0005dd0] syncAndRender: frame rendered in 25ms, sync=0, render=0, swap=25",
+    "[window 0x55555728f000][render thread 0x7fffd0005dd0] syncAndRender: last retrieved GPU frame time was 1.1513 ms",
+    "[window 0x55555728f000][render thread 0x7fffd0005dd0] syncAndRender: frame rendered in 19ms, sync=0, render=0, swap=19",
+    "[window 0x55555728f000][render thread 0x7fffd0005dd0] syncAndRender: last retrieved GPU frame time was 3.5668 ms",
+].map((line) => loop + line);
+const counter = "qml: earthlive-pacing app=plasmashell screen=DP-1 fpm=3.0 updates_pm=3.0 interval_ms=20536.1 paused=false reasons=-";
+const valuesOf = (rows) => Object.fromEntries(Object.entries(rows).map(([metric, row]) => [metric, row.value]));
+
+test("frame times: mean, largest value and number of frames per window", async () => {
+    const rows = await frameRows("frame-times", [...frames, counter]);
+    assert.deepEqual(valuesOf(rows), {
+        "frames per minute (app=plasmashell screen=DP-1)": "3.00",
+        "frames counted (app=plasmashell screen=DP-1)": "3.0",
+        "GPU frame time ms (window 0x55555728f000)": "mean 1.88, largest 3.57",
+        "GPU frame time ms (window 0x7fffd800cb70)": "mean 1.68, largest 1.75",
+        "longest frame ms (window 0x55555728f000)": "25",
+        "longest frame ms (window 0x7fffd800cb70)": "187",
+    });
+    assert.match(rows["GPU frame time ms (window 0x55555728f000)"].source, /, 3 frames$/);
+    assert.match(rows["GPU frame time ms (window 0x7fffd800cb70)"].source, /, 2 frames$/);
+    assert.match(rows["longest frame ms (window 0x55555728f000)"].source, /largest of 3 frames$/);
+    assert.match(rows["longest frame ms (window 0x7fffd800cb70)"].source, /largest of 2 frames$/);
+});
+
+test("frame times without QSG_RHI_PROFILE: the longest frame alone", async () => {
+    const rows = await frameRows("frame-times-no-gpu", frames.filter((line) => !line.includes("GPU frame time")));
+    assert.deepEqual(valuesOf(rows), {
+        "frames per minute": "n/a",
+        "GPU frame time ms": "n/a",
+        "longest frame ms (window 0x55555728f000)": "25",
+        "longest frame ms (window 0x7fffd800cb70)": "187",
+    });
+    assert.match(rows["GPU frame time ms"].source, /QSG_RHI_PROFILE=1/);
+});
+
+test("frame times with no line of either kind: one n/a row for each", async () => {
+    const rows = await frameRows("frame-times-none", [counter]);
+    assert.deepEqual(valuesOf(rows), {
+        "frames per minute (app=plasmashell screen=DP-1)": "3.00",
+        "frames counted (app=plasmashell screen=DP-1)": "3.0",
+        "GPU frame time ms": "n/a",
+        "longest frame ms": "n/a",
+    });
+    assert.match(rows["longest frame ms"].source, /QT_LOGGING_RULES=/);
+});
+
+test("frame times: lines cut off or without a number are skipped", async () => {
+    const thread = loop + "[window 0x55555728f000][render thread 0x7fffd0005dd0] syncAndRender: ";
+    const rows = await frameRows("frame-times-cut", [
+        thread + "frame rendered in 9ms, sync=0, render=0, swap=9",
+        thread + "frame rendered in 99",
+        thread + "frame rendered in ms, sync=0",
+        thread + "frame rendered in 1e3ms, sync=0, render=0, swap=9",
+        thread + "last retrieved GPU frame time was 2.5000 ms",
+        thread + "last retrieved GPU frame time was 77.12",
+        thread + "last retrieved GPU frame time was nan ms",
+        loop + "[window 0x5555 syncAndRender: frame rendered in 88ms, sync=0",
+        loop + "syncAndRender: last retrieved GPU frame time was 66.0000 ms",
+    ]);
+    assert.deepEqual(valuesOf(rows), {
+        "frames per minute": "n/a",
+        "GPU frame time ms (window 0x55555728f000)": "mean 2.50, largest 2.50",
+        "longest frame ms (window 0x55555728f000)": "9",
+    });
+    assert.match(rows["GPU frame time ms (window 0x55555728f000)"].source, /, 1 frames$/);
+    assert.match(rows["longest frame ms (window 0x55555728f000)"].source, /largest of 1 frames$/);
+});
+
 test("usage errors exit 2", async () => {
     const root = path.join(scratch, "usage");
     rmSync(root, { recursive: true, force: true });

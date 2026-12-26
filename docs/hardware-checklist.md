@@ -1,11 +1,11 @@
-# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies, the Sun and its live image, city lights at small globe sizes, the auroras, the space station (ISS), the 8K maps, the detail tiles and their pack, the sharper live clouds
+# To be confirmed on real hardware: settings page, info line, night sky, solar eclipse, Moon and planets, Earth & Moon view, other bodies, the Sun and its live image, city lights at small globe sizes, the auroras, the space station (ISS), the 8K maps, the water that reflects the Sun, the detail tiles and their pack, the sharper live clouds
 
 The settings page, the info line, the "maximum quality" setting, the translations, the night sky
 (its switches, the star image, the Milky Way map and the constellation labels), the solar eclipse
 (the shadow's look and its notice), the Moon and the planets in the night sky (their look, the
 Moon's day rate and their names), the Earth & Moon view with the lunar eclipse, the other bodies,
 the Sun with its live image, the city lights at small globe sizes, the auroras, the space station (ISS), the 8K maps,
-the detail tiles with the optional detail pack, and the sharper live clouds are tested
+the water that reflects the Sun, the detail tiles with the optional detail pack, and the sharper live clouds are tested
 headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
 `tools/render-test.sh`, `tools/clouds-test.sh`, `tools/detail-pack-test.sh`; [development.md](development.md)). The development host has no Plasma session
 and renders with Mesa llvmpipe only, so the items below have not been exercised in Plasma's own hosts
@@ -24,6 +24,24 @@ restarts of plasmashell included ([iss-data.md](iss-data.md#the-record)). The st
 below, because their figures are for the station off: [section 1](#1-the-page-in-desktop-and-wallpaper) checks it on and
 leaves it off, the desktop script of [measurement.md](measurement.md#configure-the-desktop) switches it off too, and it
 is on only where a section says so. After such a section switch it off again and leave the two ISS views.
+
+**The detail pack** of sections [39](#39-8k-maps-bc1-and-srgb-bc1-on-amd-and-nvidia) to [46](#46-sharper-live-clouds) must be the
+one of this build. The night tiles of a pack built before the tiles held the water say nothing about it, and the wallpaper then
+takes all but the brightest ground under the tiles for water: where the Sun is reflected, a grey veil of light lies over forest and dry land. Name and version of both
+packs are the same (1.0), so neither the wallpaper nor the settings page warns. Remove the installed pack, build this one and check
+it, install it and restart plasmashell ("is not installed" from the first command is no fault):
+
+```sh
+kpackagetool6 --type KPackage/Generic --remove io.github.m5x.earthlive.detail
+nix develop --command bash -c 'tools/build.sh && tools/build-detail-pack.sh && tools/check-detail-pack.sh .scratch/detail-pack/io.github.m5x.earthlive.detail-1.0.tar.xz'
+kpackagetool6 --type KPackage/Generic --install .scratch/detail-pack/io.github.m5x.earthlive.detail-1.0.tar.xz
+systemctl --user restart plasma-plasmashell
+stat -c %s ~/.local/share/kpackage/generic/io.github.m5x.earthlive.detail/contents/tiles-1/night-0-0.ktx
+```
+
+Expected: `check-detail-pack: PASS`, and at the end `5089604`. A night tile without the water has 2544836 bytes. A pack in a system
+folder, as on NixOS, is replaced by an update of the flake input and a rebuild; look at the same file there
+([section 44](#44-detail-tiles-nixos)).
 
 ## 1. The page in "Desktop and Wallpaper"
 
@@ -990,9 +1008,136 @@ whose `package/contents/textures/` holds `day.jpg`) and take screenshots of the 
    −88°, longitude −178°, about midnight UTC) and in July in Whole Earth at zoom 4 over Hawaii (latitude 20°, longitude −157°,
    about 22:30 UTC) the glint lies on the sea and ends at the ice front and at the islands' coasts, which show as land.
    In June in Whole Earth at zoom 4 near the Aral Sea (latitude 48°, longitude 65°, about 9:00 UTC) it lies on the green eastern
-   basin and the dark western one, and not on the pale dry bed around them. In Close-up and in Whole Earth at zoom 5 with the Sun
-   high, big rivers and their brown mouths (the Amazon, the Río de la Plata, the Yangtze, the Congo) and dark green lakes (Great Slave
-   Lake) shine like the sea, as one surface with soft banks, without holes, blocks or a dark rim.
+   basin and the dark western one, and not on the pale dry bed around them. Dark green lakes such as Great Slave Lake shine like the sea.
+7. **Rivers, their mouths and lakes,** without the detail pack, or with `tiles = false` in the script: Amazon's mouth, Río de la Plata, Yangtze's
+   mouth, Lake Chad, Yellow River's delta, Bahía Anegada; then the rivers: lower Amazon, Congo, Paraná, Mississippi, Ganges and
+   Brahmaputra, Ob, Lena. For each place let the command of [the views with the Sun's reflection](#the-views-with-the-suns-reflection)
+   print its line, run the script there with it, and look at both screens. The Ob and the Lena can be seen in the summer half-year only. Expected: river, mouth and sea are one surface of
+   reflected light, without a dark or coloured rim, without blocks and without dark gaps between them. Around the middle of the
+   picture the reflection fades evenly, and farther out the water has the map's colours. Without the tiles the banks are softer than the
+   ground beside them, and narrow rivers are paler and wider than in the picture, in lighter and darker stretches. Record
+   per place and screen whether it is so, and anything that is not in [Known and accepted](#known-and-accepted), with the place, the
+   printed line, the time and a screenshot.
+8. **The reflection's colour,** in the views of item 7 of the Río de la Plata and Amazon's mouth, on each screen: on the brown water and on the
+   blue water beside it. Expected: both look like sunlight on water, cream white on the brown and bluish white on the blue, and one
+   changes softly into the other. Over the deep sea the reflection is greyer, and the edge of the shallow sea shows through it.
+   Record a tint that looks wrong, a hard step between brown and blue, or a burnt-out patch without any shade.
+
+### Known and accepted
+
+None of this has to be recorded in item 7:
+
+- Rivers are flat white, without shades or waves, and their banks have small steps.
+- Bright specks on the land: lakes of 50 km² and more.
+- Dashes on narrow side rivers, such as the Sangha, which joins the Congo from the north, and gaps in others.
+- Other places that shine: the salt ponds beside the Yellow River's delta, Lake Chad's open pool, the flats in Bahía Anegada's bay
+  and the wetlands of Bangladesh.
+- A thin dark line between snow and glinting water (the Ob).
+- Without the tiles the channels of a delta (Ganges, Mississippi) melt into lighter and darker spots.
+- Not the water, but the day map's compression: without the tiles small coloured dots along narrow white beaches, such as those
+  north-east of the Río de la Plata.
+
+### The views with the Sun's reflection
+
+The wallpaper always shows the present, so where the Sun is reflected depends on the time. This command, run in the repository, places the
+camera so that a place reflects the Sun in the middle of the picture now. For each place it prints either until when that is possible
+today and the line for the script below, or the local times of the next 24 hours at which it is, with the Sun at least 25° high there:
+
+```sh
+nix develop --command node --input-type=module - <<'EOF'
+import { latLonToVec, subsolarOfDate } from "./package/contents/ui/astronomy.mjs";
+const places = [["Amazon's mouth", 0.6, -49.4, 5], ["Río de la Plata", -34.8, -57.4, 5], ["Yangtze's mouth", 31, 122.2, 5],
+    ["Lake Chad", 13.17, 14.96, 7], ["Yellow River's delta", 37.77, 119.2, 7], ["Bahía Anegada", -40.46, -62.11, 7],
+    ["Lower Amazon", -2.2, -55, 5], ["Congo", -0.5, 17.2, 5], ["Paraná", -32, -60.6, 7], ["Mississippi", 30, -90.6, 7],
+    ["Ganges and Brahmaputra", 23.9, 89.7, 5], ["Ob", 67.5, 73, 5], ["Lena", 64.5, 126.2, 5]];
+const D = Math.PI / 180, now = process.env.T ? Date.parse(process.env.T) : Date.now();
+const wrap = (d) => ((d + 540) % 360 + 360) % 360 - 180, clock = (t) => new Date(t).toTimeString().slice(0, 5);
+const altitude = (lat, lon, t) => {
+    const s = subsolarOfDate(t), a = latLonToVec(lat, lon), b = latLonToVec(s.lat, s.lon);
+    return Math.asin(a.x * b.x + a.y * b.y + a.z * b.z) / D;
+};
+const bearing = (la, lo, lb, lp) => Math.atan2(Math.sin((lp - lo) * D) * Math.cos(lb * D),
+    Math.cos(la * D) * Math.sin(lb * D) - Math.sin(la * D) * Math.cos(lb * D) * Math.cos((lp - lo) * D)) / D;
+for (const [name, lat, lon, zoom] of places) {
+    const high = [];
+    for (let t = now; t < now + 864e5; t += 3e5) if (altitude(lat, lon, t) >= 25) high.push(t);
+    if (!high.length) { console.log(name + ": the Sun stays below 25 degrees there today"); continue; }
+    let end = high.findIndex((t, i) => i > 0 && t - high[i - 1] > 3e5); if (end < 0) end = high.length;
+    if (high[0] > now + 3e5) { console.log(name + ": from " + clock(high[0]) + " to " + clock(high[end - 1])); continue; }
+    const s = subsolarOfDate(now), z = 90 - altitude(lat, lon, now);
+    const pitch = Math.asin(Math.sin(z * D) * Math.sin(Math.atan(zoom * Math.tan(15 * D)))) / D, e = (z - pitch) * D;
+    const b = (bearing(lat, lon, s.lat, s.lon) + 180) * D;
+    const la = Math.asin(Math.sin(lat * D) * Math.cos(e) + Math.cos(lat * D) * Math.sin(e) * Math.cos(b)) / D;
+    const lo = wrap(lon + Math.atan2(Math.sin(b) * Math.sin(e) * Math.cos(lat * D), Math.cos(e) - Math.sin(lat * D) * Math.sin(la * D)) / D);
+    console.log(name + ": until " + clock(high[end - 1]) + "\n    var lat = " + la.toFixed(2) + ", lon = " + lo.toFixed(2) + ", zoom = " + zoom
+        + ", pitch = " + pitch.toFixed(1) + ", heading = " + bearing(la, lo, lat, lon).toFixed(1) + ";");
+}
+EOF
+```
+
+`T=<ISO time>` in front of the command prints the settings and times of another moment, for example `T=2027-01-05T14:00:00Z nix develop …`.
+
+Put the printed line of the place into the script in place of its first `var` line. `tiles` is `true` for the detail tiles; the
+script sets both screens:
+
+```sh
+busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
+var lat = -37.03, lon = -55.14, zoom = 5, pitch = 11.4, heading = -40.1;
+var tiles = false, motion = "fixed", shiftY = 0;
+var all = desktops();
+for (var i = 0; i < all.length; i++) {
+    var d = all[i];
+    d.wallpaperPlugin = "io.github.m5x.earthlive";
+    d.currentConfigGroup = ["Wallpaper", "io.github.m5x.earthlive", "General"];
+    d.writeConfig("Body", "earth");
+    d.writeConfig("View", "wholeEarth");
+    d.writeConfig("FineTuned", true);
+    d.writeConfig("Zoom", zoom);
+    d.writeConfig("Pitch", pitch);
+    d.writeConfig("Heading", heading);
+    d.writeConfig("Tilt", 0);
+    d.writeConfig("Fov", 30);
+    d.writeConfig("ShiftX", 0);
+    d.writeConfig("ShiftY", shiftY);
+    d.writeConfig("Motion", motion);
+    d.writeConfig("OrbitSpeed", 0.4);
+    d.writeConfig("PlaceChosen", true);
+    d.writeConfig("PlaceLatitude", lat);
+    d.writeConfig("PlaceLongitude", lon);
+    d.writeConfig("Clouds", "off");
+    d.writeConfig("NightSky", false);
+    d.writeConfig("Auroras", false);
+    d.writeConfig("Iss", false);
+    d.writeConfig("InfoLine", false);
+    d.writeConfig("DetailTiles", tiles);
+}'
+```
+
+- **North is often not at the top,** because the camera looks towards the Sun: over the Yangtze at noon south is at the top.
+- **A line holds for about half an hour.** After that the reflection moves off the place: run the command again.
+- **Short days:** around the turn of the year the Yellow River's delta can be seen for about 3 hours a day, the mouths of the Yangtze and the
+  Mississippi for about 5, the other places for 6 to 10.
+- **The Ob** can be seen from 27 March to 16 September, **the Lena** from 20 March to 24 September. In the other months no setting shows
+  the Sun's reflection there. They can then only be judged on rendered pictures of a summer day, viewed at 100 % on both screens.
+
+Afterwards this returns to Whole Earth above the default place, with the live clouds, the night sky, the auroras and the detail
+tiles on. The space station stays off, as between all sections. A place of your own has to be chosen again on the settings page:
+
+```sh
+busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
+var all = desktops();
+for (var i = 0; i < all.length; i++) {
+    var d = all[i];
+    d.currentConfigGroup = ["Wallpaper", "io.github.m5x.earthlive", "General"];
+    d.writeConfig("FineTuned", false);
+    d.writeConfig("Motion", "fixed");
+    d.writeConfig("PlaceChosen", false);
+    d.writeConfig("Clouds", "live");
+    d.writeConfig("NightSky", true);
+    d.writeConfig("Auroras", true);
+    d.writeConfig("DetailTiles", true);
+}'
+```
 
 ## 37. 8K maps: GPU memory
 
@@ -1042,8 +1187,8 @@ The restarts below are with **Show the ISS** off, so that they send CelesTrak no
 
 The day map is the wallpaper's only texture in sRGB BC1 (`GL_COMPRESSED_SRGB_S3TC_DXT1_EXT`, in Vulkan
 `VK_FORMAT_BC1_RGB_SRGB_BLOCK`); the night map is in linear BC1 as the Milky Way map is.
-The relief and water map and the detail pack's night tiles are in BC3, which belongs to the same S3TC support. On an AMD and on an Nvidia GPU,
-under the OpenGL and the Vulkan RHI (the environment switch of [section 9](#9-the-milky-way-map), whose restarts are with
+The relief and water map, in its two sizes, and the detail pack's night tiles are in BC3, which belongs to the same S3TC support. On an AMD, an Intel and an
+Nvidia GPU, under the OpenGL and the Vulkan RHI (the environment switch of [section 9](#9-the-milky-way-map), whose restarts are with
 **Show the ISS** off):
 
 1. The globe shows by day and by night, not black. A black Earth with stars and the atmosphere's glow around it means
@@ -1054,30 +1199,63 @@ under the OpenGL and the Vulkan RHI (the environment switch of [section 9](#9-th
    too bright day side would mean that the texture was read without the sRGB decoding, a too dark one that it was
    decoded twice.
 3. The city lights are the same under both RHIs.
+4. **The water and the relief, in BC3.** Without the pack the wallpaper draws them from the large picture, `relief-water.ktx`. With the
+   pack and **Show full-resolution maps in close views** on, close views draw them from the night tiles, and from the small picture,
+   `relief-water-coarse.ktx`, outside the tiles. So look at each of these once without the pack and once with it:
+   1. by day a place of [the views with the Sun's reflection](#the-views-with-the-suns-reflection) with a coast, for example the Río de la Plata, with
+      `tiles = false` and then `tiles = true`;
+   2. by day Close-up and Whole Earth over mountains (the Andes, the Himalayas);
+   3. by night Close-up over Europe.
+
+   Expected, the same on every GPU and under both RHIs: no black or wrongly coloured ground; the sea, the lakes and the rivers shine and dry land does
+   not; the mountains look lit by the Sun, bright on its side; the city lights in Close-up are finer with the pack and otherwise as without it.
+   Record the outcome per GPU and RHI, and a screenshot of any fault. What a fault would point to:
+
+   | What you see | The texture |
+   |---|---|
+   | The whole Earth is black, without the pack | the day map or the large picture was refused: the records of step 1, and `glxinfo \| grep -i s3tc`, which must name `GL_EXT_texture_compression_s3tc` |
+   | Black or wrongly coloured ground in close views, and only with the tiles | a day tile, a night tile or the small picture |
+   | With the tiles a grey veil of light on dry land around the reflection | the night tiles' water is read as 1 everywhere: a pack without the water (the preparation at the top of this page), or alpha is lost |
+   | The same veil without the tiles, or no water shines anywhere | the large picture's water |
+   | With the tiles no water shines inside them | the night tiles' water is read as 0 |
+   | Mountains look pressed in, or lit from the wrong side | the red and the green of a relief picture |
+   | City lights are missing, coloured or square, and only with the tiles | the night tiles' colours |
 
 ## 40. Detail tiles: the look on the 4K screens
 
-With the detail pack installed ([README](../README.md#the-detail-pack-optional)) close views draw the ground from NASA's
+With the detail pack of this build installed (the preparation at the top of this page) close views draw the ground from NASA's
 full-resolution maps, in a window of 2×2 tiles of 60° ([renderer.md](renderer.md#the-detail-window)). The headless tests
 check the window's place, edges and colours on generated tiles; the look of the real ones decides here. On the
 3840×2160 and the 2160×3840 screen, with the clouds and **Show the ISS** off, compare each view with **Show
 full-resolution maps in close views** on and off (**Apply** after each change). The 8K maps on their own are checked
-in [section 36](#36-8k-maps-the-look-on-the-4k-screens).
+in [section 36](#36-8k-maps-the-look-on-the-4k-screens), whose [script](#the-views-with-the-suns-reflection) also makes the views of
+items 3, 4 and 8.
 
 1. **By day,** in Close-up and Horizon over coasts and mountains (Italy, Norway, the Andes): clearly more detail with the
    tiles than without them, the same colours and the same brightness, and no line, grid or step on the ground.
 2. **By night,** the same views over Europe, India and the eastern United States: the lights of towns and roads are finer,
    not brighter or darker as a whole, and do not look square.
-3. **Coasts and water:** the Sun's glint lies on the sea, on lakes and on rivers, also on the brown mouths of the Río de la Plata,
-   the Amazon and the Yangtze and on dark green lakes such as Great Slave Lake, and off dry land, salt and ice. With the tiles its
-   banks are as sharp as the ground beside them, and rivers shine at almost their full brightness; without them the banks are softer than
-   the picture's, and narrow rivers paler and wider. Known exceptions with and without the tiles: lakes below 50 km² and small rivers stay dark, and water of 2004 that has dried up, such as the green
-   eastern basin of the Aral Sea, shines. Over deep ocean, with the Sun above it (the open Pacific around local
-   noon), the glint is one smooth bright spot without holes or hard edges, the same with the tiles as without them. Under
-   the tiles the relief is weaker, because the maps show the terrain themselves. Does it look right?
-4. **The window's edge:** in Close-up at 65° N on the landscape screen the window covers about a third of the ground that
-   needs it, so its edge is in the picture. Expected: a soft change to the 8K maps over 4.8°, no line. Record whether it
-   catches the eye.
+3. **Coasts and water,** by day: the places of [section 36](#36-8k-maps-the-look-on-the-4k-screens), item 7, again with the same command and
+   the script with `tiles = true`, each compared with `tiles = false`. Expected: river, mouth and sea are one surface of reflected
+   light without a rim, blocks or dark gaps, as there, and now with banks as sharp as the ground beside them; narrow rivers are
+   thinner and shine at almost the full brightness; dry land, salt and ice do not shine. The list
+   [Known and accepted](#known-and-accepted) holds here too, but for its last two points: with the tiles the channels of the deltas are
+   drawn one by one and the beaches have no dots, while the dashes on narrow side rivers are more and clearer. Record per place and screen
+   whether it is so, and anything else with the place, the printed line, the time and a screenshot.
+   Over deep ocean, with the Sun above it (the open Pacific around local noon), the glint is one smooth bright spot without holes or
+   hard edges, the same with the tiles as without them. Under the tiles the relief is weaker, because the maps show the terrain
+   themselves. Does it look right?
+4. **The window's edge and the ground outside it:** in a close view near a pole the tiles cover only part of the ground: about a third on the
+   landscape screen and 60 % on the portrait screen. Outside them the small relief picture draws relief and water on the 8K maps. Run the
+   script with `tiles = true` and `shiftY = -0.35` (Close-up's place in the picture), and with
+   - from March to September, between 8:00 and 14:00 UTC: `var lat = 65, lon = 14, zoom = 2.2, pitch = 20, heading = 0;`. The window
+     holds Greenland, Svalbard and Novaya Zemlya; Canada's islands and Siberia from the Yamal Peninsula on lie outside;
+   - from October to February, when it is dark there, the mirror image, between 12:00 and 20:00 UTC:
+     `var lat = -65, lon = -62, zoom = 2.2, pitch = 20, heading = 180;`. The window holds West Antarctica; the Transantarctic Mountains
+     and East Antarctica lie outside.
+
+   Compare with `tiles = false`. Expected: a soft change to the 8K maps over 4.8° at the window's edge, no line; outside softer relief than
+   with `tiles = false`, and softer banks where water reflects the Sun, in the same colours. Record per screen whether the edge or the softer ground catches the eye.
 5. **The replacement:** in Close-up with Motion **Orbit** at 0.4 °/s a new window comes about every 2.5 minutes. Expected:
    the ground that the old and the new window share stays sharp, the rest is soft for a moment and then sharp, and no black
    or empty ground shows. Record how long it stays soft and whether it disturbs.
@@ -1085,17 +1263,30 @@ in [section 36](#36-8k-maps-the-look-on-the-4k-screens).
    at the end. Record the time from the camera's stop to the sharp ground, if there is any.
 7. **±180° and the poles:** Close-up and Horizon over Fiji (17° S, 179° E) and at 85° N and 85° S: no line along the
    meridian and no smeared spot at the pole.
+8. **A turning globe:** the rivers of the Amazon in an orbit at the default speed, between 14:00 and 17:00 UTC, when the Sun is high there.
+   This prints two lines for the script, for the date:
+
+   ```sh
+   nix develop --command node --input-type=module -e 'import { subsolarOfDate } from "./package/contents/ui/astronomy.mjs"; const s = subsolarOfDate(Date.now()).lat; for (const [zoom, f] of [[2.5, 0.4], [1.6, 0.6]]) console.log("    var lat = " + (-2 - f * s).toFixed(1) + ", lon = -85, zoom = " + zoom + ", pitch = 0, heading = 0;");'
+   ```
+
+   Run the script with the first line, `tiles = true` and `motion = "orbit"`. The camera starts over the Pacific and turns east at 0.4 °/s. After about half a
+   minute the Sun's reflection reaches the upper Amazon and runs down to its mouth in a little over a minute. Watch the rivers
+   from 0:30 to 2:30 after the start; it comes again every 15 minutes, or at once when the script is run with `motion = "fixed"` and then with
+   `"orbit"`. Then the same with the second line: there the tiles fade out over the 8K maps, because the globe is small. Expected:
+   the rivers brighten and fade evenly and do not flicker, sparkle or crawl, neither the wide ones nor the thin side rivers. Record what
+   flickers, at which zoom and on which screen.
 
 ## 41. Detail tiles: GPU memory
 
 [renderer.md](renderer.md#textures) counts 35580032 bytes (35.6 MB, 33.9 MiB) more per screen with a window: its eight tiles, less what
 the small relief picture saves against the fine one. In close views with everything switched on that is at most 153.5 MB
-per screen, within the budget of 155 MB. On an AMD GPU (the
-`… GPU memory MiB (AMD)` row) and on an Nvidia GPU (`… GPU memory (NVIDIA)`), under the OpenGL and the Vulkan RHI (the
+per screen, within the budget of 155 MB by 1.5 MB. On an AMD GPU (the
+`… GPU memory MiB (AMD)` row), on an Nvidia GPU (`… GPU memory (NVIDIA)`) and on an Intel GPU (step 6), under the OpenGL and the Vulkan RHI (the
 environment switch of [section 9](#9-the-milky-way-map)):
 
 1. Scenarios 15a to 15d of [measurement.md](measurement.md#detail-scenarios). Expected: 33.9 MiB per screen more with the
-   tiles, 67.9 MiB for the process with both screens. About six times as much would mean that the driver unpacks BC1 and
+   tiles, 67.9 MiB for the process with both screens. About seven times as much would mean that the driver unpacks BC1 and
    BC3: record it.
 2. **When a window is replaced:** scenario 15e with the once-a-second loops for the GPU memory in
    [measurement.md](measurement.md#sun-scenarios) running. Expected: the memory may fall for a moment when a new window
@@ -1103,6 +1294,26 @@ environment switch of [section 9](#9-the-milky-way-map)):
 3. **Leaving the close view:** from 15b set `View` to `wholeEarth`. Expected: 33.9 MiB per screen less within a second, and the same
    more after the return to `closeUp`. Memory that never falls means that the driver keeps freed textures: record it.
 4. **Switching off:** `DetailTiles` false in the close view gives the figure of 15a.
+5. **Everything switched on:** scenario 15k of [measurement.md](measurement.md#detail-scenarios), on each GPU. Subtract the row of scenario 1
+   (plain colour), which holds the window's buffers and Plasma's own items, and divide by the number of screens. Expected: 146.2 MiB
+   (153.3 MB) per screen, 292.4 MiB for both, against the budget of 147.8 MiB (155 MB). Record the figure per GPU and RHI, also when it fits. What more
+   would mean, per screen:
+   - some MiB: the driver rounds each texture up to its own blocks of memory. Step 1's difference is then only a little above 33.9 MiB;
+   - about 63 MiB: the driver unpacks BC3, the night tiles and the small relief picture, to four bytes a texel. Step 1's difference is then
+     about 61 MiB instead of 33.9;
+   - about 600 MiB: it unpacks BC1 and BC3, as in step 1.
+
+   Record a figure above the budget and change nothing: the way out would be a small relief picture 1024 texels wide instead of 1536, and
+   whether to take it is the project owner's decision.
+6. **On Intel** `tools/measure.sh` prints `n/a` in its two rows of GPU memory, because it reads the names that amdgpu gives its video
+   memory. Intel's drivers write the same kind of lines with other names. This adds up what plasmashell holds, once per client, by kind of memory:
+
+   ```sh
+   awk 'FNR == 1 { id = "" } $1 == "drm-client-id:" { id = $2 } $1 ~ /^drm-(memory|resident)-/ && !seen[id, $1]++ { sum[$1] += $3 == "MiB" ? $2 * 1024 : $3 == "KiB" ? $2 : $2 / 1024 } END { for (k in sum) printf "%s %.1f MiB\n", k, sum[k] / 1024 }' /proc/$(pidof plasmashell)/fdinfo/*
+   ```
+
+   A graphics chip without memory of its own uses main memory; the kind is then expected to be `system` or `gtt`, and on a card with its own memory
+   `local` or `vram`. To be confirmed. Record all lines it prints for scenarios 1, 15a, 15b and 15k; their differences count as on the other GPUs.
 
 ## 42. Detail tiles: stalls while a window loads
 
@@ -1120,6 +1331,22 @@ beside it, on one and then on both 4K screens:
    memory that without tiles. Back at 1 °/s or less the tiles return.
 4. **After a restart of the machine** the files are not in the system's file cache yet: record how much later than usual the
    ground sharpens the first time.
+5. **The first window of a session, and switching the tiles on and off,** in a still Close-up by day. Switch Qt's timing lines on as in
+   [measurement.md](measurement.md#detail-scenarios) ("Frame times"), write the set-up of scenario 15g and restart plasmashell. Then, with an
+   animation running as above:
+   1. start `tools/measure.sh tiles-first 30`, and within these 30 seconds run the script with `tiles = true`: the first window of
+      this plasmashell. Record how long the animation stands still, if it does, and the rows `longest frame ms` of the desktop's windows;
+   2. the same as `tiles-off` with `tiles = false`, as `tiles-on` with `tiles = true` once more, and as `tiles-still` without touching anything, which
+      tells how long the desktop's longest frame is anyway.
+
+   Expected: at most a short hitch each time, the longest at the first window. On the development computer, with a software renderer and a
+   small window, the ground sharpened 51 to 105 ms after the switch, for the first window of a process after 0.67 to 0.72 s, and
+   the longest pause of the main thread was 11 to 21 ms, once 100 ms ([pacing.md](pacing.md#the-detail-window)). No figure of a real GPU is known.
+6. **The time of a frame by day,** on each GPU: scenarios 15g to 15j of [measurement.md](measurement.md#detail-scenarios). Expected in the orbits, 15i and
+   15j: the means of `GPU frame time ms` of both desktop windows, added together, stay below 35.8 ms, the redraw interval of that orbit. In Horizon
+   the interval is 33.3 ms, with **60 frames per second during motion** 16.7 ms. Record per GPU and RHI, for each window, the
+   mean and the largest value without the tiles (15i) and with them (15j), and the GPU's name and driver, also when they are far below. The work that the water
+   and the tiles add to each frame by day was accepted on condition of this measurement.
 
 ## 43. Detail tiles: the lock screen
 

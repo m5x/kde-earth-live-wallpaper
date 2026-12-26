@@ -48,7 +48,8 @@ renderer produces them byte for byte
   lakes and big rivers, brown river mouths included, relief from a normal map, a haze on the sunlit rim and a glow of the atmosphere around the globe.
 - **Sharp maps of the ground:** NASA's day map and city lights at 8192 pixels round the globe, for everyone. With the
   optional **detail pack**, a separate download of about 38 MB, the close views draw the ground from NASA's
-  full-resolution maps, 21 600 pixels round the globe by day and 13 500 by night. How to get it:
+  full-resolution maps, 21 600 pixels round the globe by day and 13 500 by night. The pack brings the water in the same
+  detail: the Sun's reflection gets sharp banks, and narrow rivers shine too. How to get it:
   [NixOS](#install-on-nixos), [other distributions](#the-detail-pack-optional).
 - **Clouds:** the live cloud map of [live-cloud-maps](https://github.com/matteason/live-cloud-maps),
   made from EUMETSAT satellite data and refreshed every three hours, with cloud shadows. A built-in
@@ -215,7 +216,7 @@ Plasma uses.
 Then rebuild and log out and in again, or restart Plasma with
 `systemctl --user restart plasma-plasmashell`, and [select the wallpaper](#use).
 
-**The detail pack (optional)**, NASA's full-resolution maps for close views, is a package of its own, the flake output
+**The detail pack (optional)**, NASA's full-resolution maps and sharper water for close views, is a package of its own, the flake output
 `detail-pack`. Add it beside the wallpaper, to the same list in either example:
 
 ```nix
@@ -290,8 +291,9 @@ release's ([docs/release.md](docs/release.md)).
 
 ### The detail pack (optional)
 
-The detail pack holds NASA's full-resolution day and night maps, cut into 36 tiles. With it, close views (Close-up, Horizon
-and any view fine-tuned as close) show the ground much sharper than the built-in 8K maps can; the other views
+The detail pack holds NASA's full-resolution day and night maps, cut into 36 tiles, and the Earth's water in the same
+detail. With it, close views (Close-up, Horizon and any view fine-tuned as close) show the ground much sharper than the
+built-in 8K maps can, and the Sun's reflection on seas, lakes and rivers has sharp banks, also on narrow rivers; the other views
 do not change. It is a download of about 38 MB and takes 209 MB on disk.
 
 1. Download `io.github.m5x.earthlive.detail-1.0.tar.xz` and `io.github.m5x.earthlive.detail-1.0.tar.xz.sha256`

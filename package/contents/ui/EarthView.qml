@@ -6,9 +6,10 @@
 // atmosphere shell over a black background. Three textures feed it, each loaded
 // asynchronously from contents/textures/: the day map (day.ktx) and the night map with the
 // city lights in linear light (night-linear.ktx), each a packed BC1 pyramid of 8192x4096 texels and
-// its smaller levels, and the packed relief and ocean map (normal-specular.png). The
-// globe appears only once all three are loaded and the clouds of the cloud mode are shown, at the
-// start and again on each return from another body; each texture reaching Image.Ready asks the scheduler for a redraw. The cloud map (live,
+// its smaller levels, and the relief and water map (relief-water.ktx), a packed BC3 pyramid of 4096x2048
+// texels and its smaller levels, whose alpha says where the Sun is reflected. The globe appears only
+// once all three are loaded and the clouds of the cloud mode are shown, at the start and again on each
+// return from another body; each texture reaching Image.Ready asks the scheduler for a redraw. The cloud map (live,
 // bundled or none) comes from the CloudLayer child, which loads it outside the window; only the scheduler's updates commit
 // it, so a new map and a change of the cloud mode each show with one update, and none while the view is paused
 // (docs/clouds.md). With the night sky on, a
@@ -137,13 +138,13 @@ Item {
     readonly property string shownBody: priv.body
     readonly property bool bodySwitchPending: priv.switchPending
     // Test inputs: the Earth's maps and the base URL of the body maps (a directory URL ending in
-    // "/", holding <body>.jpg and saturn-ring.png). The wallpaper leaves them at their defaults. A day
-    // or night map whose file ends in ".ktx" is a packed pyramid (tools/bc1.mjs), whose day texels the
-    // GPU decodes from sRGB; any other file is an ordinary picture of the map, sRGB by day and linear
-    // light by night.
+    // "/", holding <body>.jpg and saturn-ring.png). The wallpaper leaves them at their defaults. A
+    // map whose file ends in ".ktx" is a packed pyramid (tools/bc1.mjs), whose day texels the GPU decodes
+    // from sRGB and whose alpha holds the relief map's water; any other file is an ordinary picture of the
+    // map, sRGB by day, linear light by night, and with the relief map's water in blue.
     property url dayMap: Qt.resolvedUrl("../textures/day.ktx")
     property url nightMap: Qt.resolvedUrl("../textures/night-linear.ktx")
-    property url normalSpecularMap: Qt.resolvedUrl("../textures/normal-specular.png")
+    property url normalSpecularMap: Qt.resolvedUrl("../textures/relief-water.ktx")
     property url bodyMapBase: Qt.resolvedUrl("../textures/planets/")
     // The detail tiles (docs/renderer.md "The detail window"): with this on and detailTileBase naming their
     // folder (a directory URL ending in "/"; "" for none; the path may hold any character, and its "#", "?" and
@@ -832,12 +833,12 @@ Item {
         color: "black"
     }
 
-    // Whether a day or night map's file is a packed pyramid.
+    // Whether a map's file is a packed pyramid.
     function isPyramid(map: url): bool {
         return map.toString().endsWith(".ktx");
     }
 
-    // The size in texels of a day or night map, for a pyramid that of its level 0 (two thirds of the file's
+    // The size in texels of a map, for a pyramid that of its level 0 (two thirds of the file's
     // height).
     function mapTexSize(map: Image): vector2d {
         return Qt.vector2d(Math.max(map.sourceSize.width, 1), Math.max(map.sourceSize.height * (root.isPyramid(map.source) ? 2 / 3 : 1), 1));
@@ -848,10 +849,9 @@ Item {
         return root.isPyramid(map.source) ? Math.round(Math.log2(Math.max(map.sourceSize.width, 1))) - 4 : -1;
     }
 
-    // The texture sources (invisible): day map, night map, and the packed map with the
-    // normal map's x and y in red and green and the ocean mask in blue, requested only while the
-    // Earth's maps are (priv.mapsBody). Each loads asynchronously; reaching Image.Ready requests
-    // one redraw through the scheduler. A pyramid carries its smaller levels itself and has no mip chain of
+    // The texture sources (invisible): day map, night map, and the map with the relief's x and y in
+    // red and green and the water in alpha, requested only while the Earth's maps are (priv.mapsBody).
+    // Each loads asynchronously; reaching Image.Ready requests one redraw through the scheduler. A pyramid carries its smaller levels itself and has no mip chain of
     // Qt's: a mipmapping sampler would find its texture incomplete. Without a source the flag is already the
     // coming map's, because changing it on a loading Image starts the load again.
     Image {
@@ -881,7 +881,7 @@ Item {
         objectName: "normalSpecularImage"
         visible: false
         source: priv.mapsBody === "earth" ? root.normalSpecularMap : ""
-        mipmap: true
+        mipmap: !root.isPyramid(normalSpecularImage.source.toString() !== "" ? normalSpecularImage.source : root.normalSpecularMap)
         smooth: true
         asynchronous: true
         onStatusChanged: if (status === Image.Ready) scheduler.boost(0)
@@ -978,8 +978,8 @@ Item {
         property vector2d nightTexSize: root.mapTexSize(nightImage)
         property real nightLast: root.mapLastLevel(nightImage)
         property Image normalSpecularMap: normalSpecularImage
-        property vector2d normalTexSize: Qt.vector2d(Math.max(normalSpecularImage.sourceSize.width, 1),
-            Math.max(normalSpecularImage.sourceSize.height, 1))
+        property vector2d normalTexSize: root.mapTexSize(normalSpecularImage)
+        property real normalLast: root.mapLastLevel(normalSpecularImage)
         property vector3d camPos: root.vector3(root.frame.camPos)
         property vector3d camForward: root.vector3(root.frame.camForward)
         property vector3d camRight: root.vector3(root.frame.camRight)

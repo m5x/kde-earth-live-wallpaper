@@ -5,25 +5,24 @@
 // night tiles in linear BC1, all of 264×264 texels, gutters of 4 and 3 texels included, encoded with the
 // shipped maps' own tool (tools/bc1.mjs):
 // - colours/: one colour a tile. Day: red 255 or 132 and green 0, 130 or 255 by the column, blue 0, 66 or 132
-//   by the row; night (linear light): red 99 or 132, green 65, 97 or 130, blue 0, 66 or 132. To the shader the day
-//   colours of columns 0 to 2, whose red is clearly above their green, are water where the ocean mask is full, and the
-//   others are none, whatever the mask says; every night colour passes the city lights' threshold;
+//   by the row; night (linear light): red 99 or 132, green 65, 97 or 130, blue 0, 66 or 132, all of which pass the
+//   city lights' threshold;
 // - grey/: day tiles of 132,130,132, night black; with base-grey.png, a base map of the same grey;
 // - pattern/: one smooth pattern of longitude and latitude over all tiles, the gutters holding the
 //   neighbours' texels, wrapped at ±180° and repeating the edge row at the poles; with pattern-day.png and
 //   pattern-night.png, base maps of the same pattern;
-// - water/, land/, deep/, dark/, forest/, snow/, ice/, shallow/, lake/, blueice/, brown/ and redland/: day tiles of one
+// - water/, land/, deep/, dark/, forest/, snow/, ice/, white/, shallow/, lake/, blueice/, brown/ and redland/: day tiles of one
 //   colour, night black, each with a base map of the same colour, base-<name>.png: clear blue water, bright land, deep ocean
 //   (almost black, but blue), almost black without blue, dark land, bluish snow in shade, ice, dark enough that the
-//   Sun's glint on it does not clip, and colours that are frequent in NASA's day map: shallow sea (the
-//   Bahamas), a lake whose picture is dark green (Great Slave Lake) and blue ice (Antarctica, 86° S), which has the
-//   hue of water and is land by its red alone; brown river water (off the Amazon and in the Río de la Plata) and reddish
-//   desert, whose red is clearly above their green, so that only the ocean mask tells them apart;
-// - half.png: a normal-specular map without relief whose ocean is one half everywhere, as along a coast;
+//   Sun's glint on it does not clip, snow in the Sun, and colours that are frequent in NASA's day map: shallow sea (the
+//   Bahamas), a lake whose picture is dark green (Great Slave Lake), blue ice (Antarctica, 86° S), brown river water
+//   (off the Amazon and in the Río de la Plata) and reddish desert;
+// - half.png and little.png: relief and water maps (ordinary pictures, whose water is their blue) without relief that
+//   hold one half and 0.19 of water everywhere, as along a coast;
 // - coast/: in every day tile the western half in the colour of deep/ and the eastern half in that of forest/,
-//   the border between two BC1 blocks, night black; with coast-mask.png, a normal-specular map without relief
-//   whose ocean ends in the same place in the column that begins at 0°, at 30° E, with texels of 7.5°;
-// - tilted.png: a normal-specular map with one steep slope everywhere and no ocean;
+//   the border between two BC1 blocks, night black; with coast-mask.png, a relief and water map without relief
+//   whose water ends in the same place in the column that begins at 0°, at 30° E, with texels of 2.5°;
+// - tilted.png: a relief and water map with one steep slope everywhere and no water;
 // - incomplete/: colours/ without night-0-2.ktx;
 // - damaged/: colours/ with day-4-0.ktx cut off after 1000 bytes;
 // - sizes/: colours/ with a night-4-0.ktx of 260×260 texels.
@@ -72,10 +71,11 @@ function writePicture(name, width, height, colour) {
 
 mkdirSync(outDir, { recursive: true });
 
-// A normal-specular map whose normal leans to the east as far as the map can say, without ocean.
+// The normal leans to the east as far as the map can say, no water.
 writePicture("tilted.png", 64, 32, () => [255, 128, 0]);
-// No relief and an ocean of one half.
+// No relief and one half or a little of water.
 writePicture("half.png", 64, 32, () => [128, 128, 128]);
+writePicture("little.png", 64, 32, () => [128, 128, 48]);
 
 const flat = (day, night) => (map) => flatTile(map, map === "day" ? day : night);
 const BLACK = [0, 0, 0], GREY = [132, 130, 132], WATER = [0, 65, 132], LAND = [132, 130, 66];
@@ -89,7 +89,7 @@ writeFolder("colours", (map, col, row) => flatTile(map, map === "day"
 writeFolder("grey", flat(GREY, BLACK));
 writePicture("base-grey.png", 64, 32, () => GREY);
 for (const [name, colour] of Object.entries({ water: WATER, land: LAND, deep: DEEP, dark: [0, 8, 0], forest: FOREST,
-    snow: [90, 105, 123], ice: [189, 190, 189], shallow: [25, 73, 132], lake: [8, 28, 16], blueice: [99, 150, 197],
+    snow: [90, 105, 123], ice: [189, 190, 189], white: [255, 255, 255], shallow: [25, 73, 132], lake: [8, 28, 16], blueice: [99, 150, 197],
     brown: [115, 89, 49], redland: [165, 113, 66] })) {
     writeFolder(name, flat(colour, BLACK));
     writePicture(`base-${name}.png`, 64, 32, () => colour);
@@ -100,7 +100,7 @@ for (let i = 0; i < SIDE * SIDE; i++)
     halves.set(i % SIDE < SIDE / 2 ? DEEP : FOREST, i * 3);
 const coast = { day: ktx1(SIDE, SIDE, FORMAT.day, GL_RGB, encodeBc1(halves, SIDE, SIDE)), night: flatTile("night", BLACK) };
 writeFolder("coast", (map) => coast[map]);
-writePicture("coast-mask.png", 48, 24, (x) => [128, 128, x < 28 ? 255 : 0]);
+writePicture("coast-mask.png", 144, 72, (x) => [128, 128, x < 84 ? 255 : 0]);
 
 // The pattern at a longitude and latitude in degrees: 18 waves round a circle of latitude and, over them, as
 // many from pole to pole and on. Its colours lie on one line, so that BC1 can follow it. The night map's values

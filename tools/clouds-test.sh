@@ -49,7 +49,7 @@ rm -rf "$out_dir"
 mkdir -p "$fixture_dir"
 
 # The cloud maps the server sends (tests/clouds/cloud-fixtures.mjs), and the render tests' grey
-# day map, black night map and flat normal-specular map.
+# day map, black night map and flat relief and water map.
 node tests/clouds/cloud-fixtures.mjs "$fixture_dir"
 magick -size 64x32 xc:'#808080' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/grey.png"
 magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-black.png"

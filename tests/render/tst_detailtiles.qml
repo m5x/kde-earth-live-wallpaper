@@ -8,10 +8,10 @@
 //   and beside a pole; edges: tiles and a base map of one grey look the same everywhere;
 // - the blend over 4.8° at the window's open edges and none towards a pole; the weight of the texels per pixel;
 // - under the tiles 15 % of the relief;
-// - the Sun's glint under the tiles: on deep, shallow and almost black sea and on a dark green lake as on the base
-//   map, also where the mask is only one half, as along a coast; none on dark land, snow, ice and blue ice; on brown water
-//   where the mask is full, and none there or on reddish land where it is empty or one half; a coast
-//   where the tiles draw it, not where the mask blurs it; no step at the window's edges;
+// - the Sun's glint under the tiles: where the relief and water map holds water, whatever the ground's colour, as over
+//   the base map of the same colour; none where the map holds none; half of it where the map holds one half; none on ice
+//   and snow as bright as in the Sun, whatever the map says; on blue ground also where the map holds only a little water;
+//   a blue coast where the tiles draw it; no step at the window's edges;
 // - a missing, an incomplete and a damaged folder give the base picture, with no, one and one warning;
 // - no tiles, and no file requested, at zoom 1.5, for another body, the Sun, the Earth & Moon view and the ISS
 //   views;
@@ -440,7 +440,7 @@ Item {
             checkWeights(data, data.bands);
         }
 
-        // --- Relief and ocean ---------------------------------------------------------------
+        // --- Relief and water ---------------------------------------------------------------
 
         // A map whose normal leans to the east by the relief amount 0.35, the Sun 40° east of the camera, white base
         // and the red channel of tiles that are fully red.
@@ -482,35 +482,54 @@ Item {
             verify(worstTiles <= 2, "the relief under the tiles is off by " + worstTiles);
         }
 
-        // The Sun and the camera over one place, where the glint is strongest: under tiles of each colour, over a mask of
-        // sea, of land or of one half, the pixel is that of the base map of this colour with the mask that the row expects.
+        // The colours of the fixture's folders of one colour (tests/render/detail-fixtures.mjs).
+        readonly property var colours: ({ water: [0, 65, 132], land: [132, 130, 66], deep: [0, 4, 16], dark: [0, 8, 0], forest: [24, 40, 8],
+            snow: [90, 105, 123], ice: [189, 190, 189], white: [255, 255, 255], shallow: [25, 73, 132], lake: [8, 28, 16], blueice: [99, 150, 197],
+            brown: [115, 89, 49], redland: [165, 113, 66] })
+
+        // The Sun and the camera over one place, where the glint is strongest. Tiles of each colour over a map that is all
+        // water, holds none, one half or a little of it look like the base map of this colour with the same water, and show
+        // the share of the full glint that the row names: the map decides, not the colour, but ground as bright as ice, salt
+        // or sand has none, and beside a little water of the map only blue ground has it. The full glint is that of almost
+        // black ground at this place.
         function test_ocean_data() {
             const rows = [];
             for (const size of [landscape, portrait])
-                for (const [folder, mask, look] of [["water", "land", "sea"], ["land", "sea", "land"], ["deep", "sea", "sea"],
-                    ["dark", "sea", "sea"], ["dark", "land", "land"], ["forest", "sea", "land"], ["forest", "land", "land"],
-                    ["snow", "land", "land"], ["snow", "sea", "land"], ["ice", "sea", "land"], ["dark", "half", "sea"], ["forest", "half", "land"],
-                    ["lake", "sea", "sea"], ["blueice", "land", "land"], ["blueice", "sea", "land"], ["shallow", "sea", "sea"],
-                    ["brown", "sea", "sea"], ["brown", "land", "land"], ["brown", "half", "land"], ["redland", "land", "land"]])
-                    rows.push({ tag: folder + "-over-" + mask + "-" + size.name, size: size, folder: folder, mask: mask, look: look });
+                for (const [folder, water, share] of [["water", "sea", 1], ["water", "land", 0], ["water", "little", 1],
+                    ["deep", "sea", 1], ["shallow", "sea", 1], ["lake", "sea", 1], ["dark", "sea", 1], ["dark", "land", 0], ["dark", "half", 1],
+                    ["forest", "sea", 1], ["forest", "land", 0], ["forest", "half", 0.5], ["forest", "little", 0],
+                    ["brown", "sea", 1], ["brown", "land", 0], ["brown", "half", 0.5], ["brown", "little", 0],
+                    ["redland", "land", 0], ["snow", "sea", 1], ["snow", "land", 0], ["land", "sea", 1], ["land", "land", 0],
+                    ["blueice", "sea", 0.25], ["blueice", "land", 0], ["ice", "sea", 0], ["white", "sea", 0]])
+                    rows.push({ tag: folder + "-over-" + water + "-" + size.name, size: size, folder: folder, water: water, share: share });
             return rows;
         }
 
         function test_ocean(data) {
-            const masks = { sea: fixture("ocean.png"), land: fixture("flat.png"), half: detail("half.png") };
-            const view = create(data.size, { view: "wholeEarth", zoom: 5, tilt: 0, lat: 0, lon: 13, clockStart: sunOver(equinox, 13),
-                dayMap: detail("base-" + data.folder + ".png") });
-            const x = data.size.width / 2, y = data.size.height / 2, base = {};
-            for (const name of ["sea", "land"])
-                base[name] = rgb(grab(view, { normalSpecularMap: masks[name] }), x, y);
-            const tiles = rgb(grabTiles(view, data.folder, { normalSpecularMap: masks[data.mask] }), x, y);
-            console.log(data.tag + ": base with sea " + base.sea + ", with land " + base.land + ", tiles " + tiles);
-            verify(off(base.sea, base.land) > 40, "the glint shows in the base picture");
-            verify(off(tiles, base[data.look]) <= 2, "the tile does not look like " + data.look);
+            const maps = { sea: fixture("ocean.png"), land: fixture("flat.png"), half: detail("half.png"), little: detail("little.png") };
+            const view = create(data.size, { view: "wholeEarth", zoom: 5, tilt: 0, lat: 0, lon: 13, clockStart: sunOver(equinox, 13) });
+            const x = data.size.width / 2, y = data.size.height / 2;
+            // The tile's colour without a glint, from a black and a white day map over a map without water.
+            const black = grab(view), white = grab(view, { dayMap: fixture("clouds-full.png") });
+            const dry = shaded(black, white, x, y, colours[data.folder].map(linear));
+            const glint = linear(rgb(grab(view, { dayMap: detail("base-dark.png"), normalSpecularMap: maps.sea }), x, y)[2]) - linear(black.blue(x, y));
+            const base = rgb(grab(view, { dayMap: detail("base-" + data.folder + ".png"), normalSpecularMap: maps[data.water] }), x, y);
+            const tiles = rgb(grabTiles(view, data.folder), x, y);
+            // In blue, the channel in which the glint clips last.
+            const share = (linear(tiles[2]) - linear(dry[2])) / glint;
+            console.log(data.tag + ": base " + base + ", without a glint " + dry.map(v => v.toFixed(0)) + ", tiles " + tiles + ", share of the full glint " + share.toFixed(2));
+            verify(glint > 0.2, "no glint reaches the place");
+            verify(off(tiles, base) <= 2, "the tiles do not look like the base map");
+            if (data.share === 0)
+                verify(off(tiles, dry) <= 2, "glint where there is no water");
+            else
+                verify(Math.abs(share - data.share) <= 0.05, "share of the glint " + share);
         }
 
-        // A coast that tiles and mask both have at 30° E. The tiles have texels of 0.23°, the mask of 7.5°: to within two
-        // of the tiles' texels the sea glints in full and the land not at all, where the mask alone fades out.
+        // A coast that tiles and map both have at 30° E, blue sea to the west and forest to the east. The tiles have texels of
+        // 0.23°; the map's water ends over about 5 of them, from full 2.7 texels west of the coast to none 2.7 texels east of it. The
+        // blue sea glints in full up to the coast, the forest not at all from the ramp's end on. Over forest on both sides
+        // the same ramp takes glint from the west.
         function test_coast_data() {
             return [landscape, portrait].map(size => ({ tag: size.name, size: size }));
         }
@@ -518,73 +537,86 @@ Item {
         function test_coast(data) {
             const view = create(data.size, { view: "wholeEarth", zoom: 5, tilt: 0, lat: 0, lon: 30, clockStart: sunOver(equinox, 30),
                 dayMap: detail("base-deep.png"), normalSpecularMap: fixture("ocean.png") });
-            const sea = grab(view), blurred = grab(view, { normalSpecularMap: detail("coast-mask.png") });
-            const land = grab(view, { dayMap: detail("base-forest.png"), normalSpecularMap: fixture("flat.png") });
-            const tiles = grabTiles(view, "coast", { normalSpecularMap: detail("coast-mask.png") });
+            const sea = grab(view), forest = { dayMap: detail("base-forest.png") };
+            const wetForest = grab(view, forest), land = grab(view, { normalSpecularMap: fixture("flat.png") });
+            const ramp = grab(view, { normalSpecularMap: detail("coast-mask.png") });
+            const tiles = grabTiles(view, "coast");
             const ground = groundOf(view), win = { col: view.detailWindow.x, row: view.detailWindow.z };
-            let west = 0, east = 0, worstWest = 0, worstEast = 0, maskAlone = 0;
+            let west = 0, east = 0, fading = 0, worstWest = 0, worstEast = 0, faded = 0;
             for (let y = 0; y < data.size.height; ++y) {
                 for (let x = 0; x < data.size.width; ++x) {
                     const g = ground(x, y);
                     if (g === null || g.lon <= 0 || g.lon >= 60)
                         continue;
                     const w = inWindow(win, g, dayTexels), texels = (g.lon - 30) * dayTexels / 360;
-                    if (w.edge < 1 || w.level < 1 || Math.abs(texels) < 2)
+                    if (w.edge < 1 || w.level < 1)
                         continue;
-                    if (texels < 0) {
+                    if (texels < -1) {
                         ++west;
                         worstWest = Math.max(worstWest, off(rgb(tiles, x, y), rgb(sea, x, y)));
-                        if (texels > -5)
-                            maskAlone = Math.max(maskAlone, off(rgb(blurred, x, y), rgb(sea, x, y)));
-                    } else {
+                        if (texels > -1.5) {
+                            ++fading;
+                            faded = Math.max(faded, off(rgb(ramp, x, y), rgb(wetForest, x, y)));
+                        }
+                    } else if (texels > 3) {
                         ++east;
                         worstEast = Math.max(worstEast, off(rgb(tiles, x, y), rgb(land, x, y)));
                     }
                 }
             }
             console.log(data.tag + ": " + west + " pixels of sea, largest difference " + worstWest + ", " + east + " of land, largest difference "
-                + worstEast + ", the mask alone beside the coast " + maskAlone);
-            verify(west > 1000 && east > 1000);
-            verify(maskAlone > 10, "the mask alone would blur the coast");
+                + worstEast + ", the ramp over forest at " + fading + " pixels west of the coast " + faded);
+            verify(west > 1000 && east > 1000 && fading > 100);
+            verify(faded > 10, "the ramp does not reach the sea beside the coast");
             verify(worstWest <= 3, "the sea is off by " + worstWest);
             verify(worstEast <= 3, "the land is off by " + worstEast);
         }
 
-        // The glint across the window's east and west edges, over deep ocean in the tiles and in the base map. The Sun is 70°
-        // beyond the camera, which puts the glint on the edge; heading 90 brings that edge into the portrait frame.
+        // The glint across the window's east and west edges, over tiles and a base map of one colour: deep ocean under a map
+        // that is all water, and brown and blue ground under one with a coast and a river that run obliquely through the edge
+        // (banks.ktx, tests/render/water-fixtures.mjs). The Sun is 70° beyond the camera, which puts the glint on the edge;
+        // heading 90 brings that edge into the portrait frame.
         function test_glintEdge_data() {
             const rows = [];
             for (const e of [{ name: "east", lon: 28.5, side: 1, col: 2 }, { name: "west", lon: -28.5, side: -1, col: 2 },
                 { name: "west-dateline", lon: 151.5, side: -1, col: 5 }])
-                for (const size of [landscape, portrait])
-                    rows.push({ tag: e.name + "-" + size.name, size: size, heading: size === portrait ? 90 : 0, edge: e });
+                for (const [folder, water] of [["deep", "ocean.png"], ["brown", "banks.ktx"], ["water", "banks.ktx"]])
+                    for (const size of [landscape, portrait])
+                        rows.push({ tag: folder + "-" + e.name + "-" + size.name, size: size, heading: size === portrait ? 90 : 0, edge: e, folder: folder, water: water });
             return rows;
         }
 
         function test_glintEdge(data) {
             const e = data.edge, win = { col: e.col, row: 0 };
             const view = create(data.size, { view: "wholeEarth", zoom: 2, tilt: 0, heading: data.heading, lat: 5, lon: e.lon,
-                clockStart: sunOver(equinox, e.lon + 70 * e.side), dayMap: detail("base-deep.png") });
-            const land = grab(view), sea = grab(view, { normalSpecularMap: fixture("ocean.png") }), tiles = grabTiles(view, "deep");
+                clockStart: sunOver(equinox, e.lon + 70 * e.side), dayMap: detail("base-" + data.folder + ".png") });
+            const land = grab(view), sea = grab(view, { normalSpecularMap: fixture("ocean.png") });
+            const base = grab(view, { normalSpecularMap: fixture(data.water) }), tiles = grabTiles(view, data.folder);
             compare(view.detailWindow, Qt.vector4d(win.col, 2, win.row, 1), "the window");
             const ground = groundOf(view);
-            let blend = 0, glint = 0;
+            let blend = 0, glint = 0, wet = 0, dry = 0;
             for (let y = 0; y < data.size.height; ++y) {
                 for (let x = 0; x < data.size.width; ++x) {
                     const g = ground(x, y);
                     if (g === null)
                         continue;
-                    const w = inWindow(win, g, dayTexels), weight = w.edge * w.level;
+                    const w = inWindow(win, g, dayTexels), weight = w.edge * w.level, full = off(rgb(sea, x, y), rgb(land, x, y));
                     if (w.edge === 1 || weight <= 0.2 || weight >= 0.8)
                         continue;
                     ++blend;
-                    glint = Math.max(glint, off(rgb(sea, x, y), rgb(land, x, y)));
+                    glint = Math.max(glint, full);
+                    if (full >= 40) {
+                        wet += off(rgb(base, x, y), rgb(sea, x, y)) <= 2;
+                        dry += off(rgb(base, x, y), rgb(land, x, y)) <= 2;
+                    }
                 }
             }
-            const worst = largestDifference(tiles, sea);
-            console.log(data.tag + ": " + blend + " pixels in the blend, the glint there " + glint + ", largest difference of the picture " + worst);
+            const worst = largestDifference(tiles, base);
+            console.log(data.tag + ": " + blend + " pixels in the blend, the glint there " + glint + ", " + wet + " of water and " + dry
+                + " of land in it, largest difference of the picture " + worst);
             verify(blend >= 100);
             verify(glint >= 40, "no glint in the blend at the edge");
+            verify(wet >= 20 && (data.water === "ocean.png" || dry >= 20), "no water or no land in the blend");
             verify(worst <= 2, "the glint is off by " + worst);
         }
 
@@ -667,7 +699,7 @@ Item {
         function test_reference(data) {
             const c = data.c, textures = "../../build/package/contents/textures/";
             const view = create(data.size, { view: c.view, lat: c.lat, lon: c.lon, clockStart: Date.parse(c.time), dayMap: Qt.resolvedUrl(textures + "day.ktx"),
-                nightMap: Qt.resolvedUrl(textures + "night-linear.ktx"), normalSpecularMap: Qt.resolvedUrl(textures + "normal-specular.png") });
+                nightMap: Qt.resolvedUrl(textures + "night-linear.ktx"), normalSpecularMap: Qt.resolvedUrl(textures + "relief-water.ktx") });
             grabTiles(view, c.folder).save(localPath("../../build/render/" + data.tag + ".png"));
         }
     }

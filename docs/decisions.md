@@ -66,22 +66,21 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 
 ## Textures in v1
 
-- 8K day map, 8K night lights ([8K/Ultra detail](#8kultra-detail)), 2K normal + specular packed into one texture, 2K
-  bundled clouds.
+- 8K day map, 8K night lights ([8K/Ultra detail](#8kultra-detail)), relief and water at 4096 texels round the globe in one
+  texture, 2K bundled clouds.
 - Stored in plain git.
 - Budget: at most 125 MB of GPU memory per screen in views up to zoom 1.5, and at most 155 MB per
   screen in close views (zoom above 1.5), for what a view holds steadily. The night sky with the Milky Way map loaded counts toward
   them. The live cloud maps fit in because they are packed.
-- The day map, the night lights and the Milky Way map are BC1-compressed textures (KTX 1.1 files, uploaded without
-  mipmaps); the other textures are uncompressed.
+- The day map, the night lights and the Milky Way map are BC1-compressed textures, the relief and water map is a BC3-compressed
+  one (KTX 1.1 files, uploaded without mipmaps); the other textures are uncompressed.
 - Live cloud maps reach the graphics card whole and packed: the rows within 67.5° of latitude, where the server's map has
   data, in three overlapping bands as the red, green and blue of one picture, with all mip levels. The shader mirrors and
   fades the rest as the server's map does. A file without the server's form is not packed but shown whole, decoded at
   4096×2048 at most ([renderer.md](renderer.md#textures)).
-- At the listed places the day map decides where the ocean mask has land, so the Sun's glint does not shine there: Antarctica
-  with its ice shelves, the ice off North Greenland and on the Lena delta, the dry land of the Aral Sea, of Lake Chad's
-  northern pool and of the Rann of Kutch, Hawaii and four other island groups, and 84 small islands
-  ([renderer.md](renderer.md#textures)).
+- The Sun is reflected where the water map says water: NASA's MODIS land-water mask of 2004 corrected by the day map, waters from
+  50 km², rivers wherever the map holds them, 4096 texels round the globe together with the relief. Ice, salt and dry ground do
+  not reflect. A wrong place is corrected in the build of the map, never in the shader ([renderer.md](renderer.md#the-water-map)).
 - The aurora texture counts toward both budgets.
 
 ## Live clouds
@@ -397,7 +396,7 @@ The decisions of the ISS milestone. Upstream is Earth Now.
   and add no term. "Maximum quality" changes nothing there.
 - **GPU memory:** the budgets of [Textures in v1](#textures-in-v1) do not change. The ISS views hold
   the packed 8192×4096 cloud map, as every view above zoom 1 does, and no map is released on entering. With everything held ISS
-  Chase takes 139.7 MB and Above the ISS 125.8 MB, within the 155 MB of close views by 15.3 and 29.2 MB. The station's model is
+  Chase takes 141.1 MB and Above the ISS 127.2 MB, within the 155 MB of close views by 13.9 and 27.8 MB. The station's model is
   created by the update that shows the view; when that update releases detail tiles, by the next one, after the frame that has
   given them up, so that the tiles and the model are never held together.
 - **Without live elements:** the ISS views fly a fallback orbit, a constant in `iss.mjs` without drag,
@@ -422,11 +421,11 @@ The decisions of the 8K/Ultra detail milestone. Upstream is Earth Now.
 
   | Swap | Side View (125 MB) | Close views (155 MB) | Close views with a detail window (155 MB) | ISS Chase (155 MB) | Above the ISS (155 MB) |
   |---|---|---|---|---|---|
-  | 4K to 8K map | 128.1 MB, 3.1 MB above | 128.1 MB, within | 164.3 MB, 9.3 MB above | 151.3 MB, within | 137.3 MB, within |
-  | 8K to 8K map | 162.0 MB, 37.0 MB above | 162.0 MB, 7.0 MB above | 198.2 MB, 43.2 MB above | 185.2 MB, 30.2 MB above | 171.2 MB, 16.2 MB above |
+  | 4K to 8K map | 129.5 MB, 4.5 MB above | 129.5 MB, within | 165.7 MB, 10.7 MB above | 152.7 MB, within | 138.7 MB, within |
+  | 8K to 8K map | 163.4 MB, 38.4 MB above | 163.4 MB, 8.4 MB above | 199.6 MB, 44.6 MB above | 186.6 MB, 31.6 MB above | 172.6 MB, 17.6 MB above |
 
-  Back in a view up to zoom 1 the swap from the 8K map to the same at half its size has 127.9 MB, 2.9 MB above 125 MB, and one to a
-  newer 4K map the first row's 128.1 MB.
+  Back in a view up to zoom 1 the swap from the 8K map to the same at half its size has 129.3 MB, 4.3 MB above 125 MB, and one to a
+  newer 4K map the first row's 129.5 MB.
 - **Sources:** NASA's originals, pinned by SHA-256: for the day *Blue Marble: Next Generation*, October 2004, of
   21600×10800 pixels, for the night *Black Marble 2016* of 13500×6750 pixels, both resized in linear light.
 - **Night lights:** the threshold stays 0.12 to 0.45. The 8K map keeps small lights that a 4K map averages below it, so
@@ -439,12 +438,10 @@ The decisions of the 8K/Ultra detail milestone. Upstream is Earth Now.
   is more than 8° beyond the midline of the next one. It blends into the 8K maps over 4.8° at its edge, has full weight up to
   2^0.25 texels a pixel and none from 2 texels on. Under the tiles the relief is reduced by 85 %. The rows stay on
   the map at the poles, the columns wrap at ±180°. A camera flight loads only the window it ends on.
-- **Water under the tiles:** the tile's hue, blue against red, decides what is water and mirrors the Sun, and the shipped
-  ocean mask where the tile is almost black; half of the mask is enough there, and a full mask adds half to the blue, for
-  dark green lakes. A colour with much red is ice or land. Upstream's rule asks for an amount of blue, which NASA's deep
-  ocean is too dark to have. Where the tile's red is clearly above its green, a nearly full mask decides alone, so
-  brown river mouths glint and brown land does not; the exceptions are small places that the mask calls sea, the largest in
-  Lake Chad's marsh and in the Yellow River's delta.
+- **Water under the tiles:** the package's water map decides what mirrors the Sun, by the same rule as over the 8K maps, once for
+  each lit pixel on the ground colour drawn there. The colour only takes the glint from ground as bright as ice, salt and sand, and
+  adds it where the picture is blue beside water of the map, so that a blue coast is as sharp as the picture. Brown river mouths
+  and dark green lakes reflect as the sea does. The banks are soft, because the map has 4096 texels round the globe.
 - **Replacing a window:** the redraw that notices the move releases the old tiles and shows the 8K maps there; one
   further redraw shows the new tiles once they are loaded. Nothing is drawn while paused.
 - **Tiles while orbiting:** only while the orbit speed is at most 1° a second. The other motions have no limit.

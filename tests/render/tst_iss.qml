@@ -625,7 +625,7 @@ Item {
         function test_reference(data) {
             const shipped = (name) => Qt.resolvedUrl("../../build/package/contents/textures/" + name).toString();
             const view = create(data.size, { time: data.time, view: data.view, cloudMode: "bundled", nightSky: true, solarEclipse: true,
-                dayMap: shipped("day.ktx"), nightMap: shipped("night-linear.ktx"), normalSpecularMap: shipped("normal-specular.png"), iss: true, issPath: true });
+                dayMap: shipped("day.ktx"), nightMap: shipped("night-linear.ktx"), normalSpecularMap: shipped("relief-water.ktx"), iss: true, issPath: true });
             tryVerify(() => view.ready, 60000, "the globe is not shown");
             tryVerify(() => findChild(view, "nightSky") !== null && findChild(view, "nightSky").ready, 30000, "the night sky is not shown");
             const milkyWay = findChild(view, "milkyWay"), milkyWayImage = findChild(view, "milkyWayImage");

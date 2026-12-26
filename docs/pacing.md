@@ -1022,7 +1022,7 @@ the last update.
 Callers in the package pass 0: every change of `orbitSpeed`, `maxFps`, `maxIntervalMs`,
 `clockStart`, `timeScale`, `pixelWidth`, `pixelHeight` (and with them the device pixel ratio),
 `minuteTicks` becoming true, the
-item's `width` or `height`, each of the three textures (day map, night map, normal-specular map)
+item's `width` or `height`, each of the three textures (day map, night map, relief and water map)
 reaching `Image.Ready` and all maps of the body drawn being complete (the update that shows the globe; the request
 coincides with the last map's own, except with maps from Qt's pixmap cache), each new cloud map reaching `Image.Ready`, live or bundled (committed by that update, `CloudLayer.commit()`; the update
 that commits the last map missing also shows the globe),
@@ -1202,7 +1202,7 @@ a hidden one's. While paused that frame repeats the picture shown, without an up
 an update: the resume's update shows it. Which maps cost that frame depends
 on where they load:
 
-- **In the window, one frame each:** the Earth's day, night and normal-specular maps, another body's map and Saturn's ring
+- **In the window, one frame each:** the Earth's day, night, and relief and water maps, another body's map and Saturn's ring
   strip, the Moon map of the Earth & Moon view and that of the night sky, the Milky Way map, the star table, the
   constellations' line table and the table of the space station's model.
 - **Outside the window, no frame:** the cloud maps ([clouds.md](clouds.md#swap-and-redraw)), the auroras' grid
@@ -1476,10 +1476,10 @@ with the update's frame, and the second, requested at least 50 ms after the paus
   the end of `drainFrames`. The median of the rounds' ratios of the Earth's CPU time to that of Mars is less than 2.35.
   Mars's shader is compiled on the same host in the same seconds, so the host's speed does not decide the result, and other
   work on the host, whose use of the CPU's caches lengthens single measurements by up to half, disturbs single rounds and not
-  the median. Measured 2.03 to 2.26, on average 2.13 with a standard deviation of 0.05, in 34 runs on a host without
-  extra load, beside a whole gate, beside 32 busy loops on 16 CPUs and beside 6 on two CPUs; 2.69 to 2.72 with `composite()`
+  the median. Measured 1.93 to 2.04, on average 1.98 with a standard deviation of 0.03, in 13 runs on the development host at load averages
+  between 4 and 29; 2.55 to 2.64 with `composite()`
   and `auroraFlat()` called at two places each and all eight detail tiles looked at in every tap. One of these two faults
-  alone gives 2.35 to 2.48, too close to the limit to be told apart reliably. No orbit and no
+  alone stays below the limit: 2.28 to 2.35 the first, 2.25 to 2.26 the second. No orbit and no
   cloud map was requested.
 - `tests/pacing/tst_issmodel.qml`: the station's model ([renderer.md](renderer.md#the-space-stations-model)) over an
   `EarthView` that updates about 10 times a second. Over 10 s of the clock and more than 50 updates, however long
@@ -1578,7 +1578,7 @@ with the update's frame, and the second, requested at least 50 ms after the paus
     the resume, so no frame requested before the pause is counted in the resume's window; logged as
     `pacing: resume (<row>): drained <n> frames in <ms> ms after the pause`.
   - **Picture time after a pause:** a place on the equator at local solar noon (grey fixture day
-    map, black night map, flat normal-specular map without ocean) is lit; after a 2 s pause at 21 600× time warp the first
+    map, black night map, flat relief and water map without water) is lit; after a 2 s pause at 21 600× time warp the first
     update shows the clock's instant at the resume (about 12 h later) and the place is dark. The clock stands still
     (`timeScale` 0) while the view is shown and while each picture is read, and runs only from the turn of the pause
     to the turn of the resume, because a frame can take hours of that time on a loaded host.

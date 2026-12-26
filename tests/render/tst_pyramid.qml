@@ -13,11 +13,15 @@
 //   also with a pyramid by day and an ordinary picture by night;
 // - at 4K, the city lights of the shipped night map in Far Out and Whole Earth stay close to an ordinary
 //   picture of its level 0 with Qt's full mip chain: they do not alias;
+// - the relief and water map's smaller levels: a river one texel wide reflects as much sunlight as its area at 1, 2 and
+//   4 texels a pixel, and the pixel of an island smaller than itself glints by the share of sea in it;
 // - reference cases of 960×540 and 540×960 pixels in the views where the 8K maps show most.
 // The shading is affine in the map's light, so two views of the same camera with an all-black and an
 // all-white day map turn a drawn pixel into the light of the map at that point (light()).
+// The glint adds to the map's light, so grabs with the water maps dry.ktx and sea.ktx give the share of the full glint
+// that a water map shows at a pixel (waterShare()).
 // Every view has clouds, night sky and eclipses off. The fixtures (build/render/fixtures/) are written by
-// tools/render-test.sh, the pyramids by tests/render/pyramid-fixtures.mjs. The window needs an X screen of
+// tools/render-test.sh, the pyramids by tests/render/pyramid-fixtures.mjs and tests/render/water-fixtures.mjs. The window needs an X screen of
 // at least 3840×3840.
 import QtQuick
 import QtTest
@@ -76,7 +80,8 @@ Item {
         function grab(view) {
             const effect = findChild(view, "earthEffect");
             const loaded = (name, map) => findChild(view, name).status === Image.Ready && findChild(view, name).source.toString() === map.toString();
-            tryVerify(() => view.ready && loaded("dayMapImage", view.dayMap) && loaded("nightMapImage", view.nightMap), 60000,
+            tryVerify(() => view.ready && loaded("dayMapImage", view.dayMap) && loaded("nightMapImage", view.nightMap)
+                && loaded("normalSpecularImage", view.normalSpecularMap), 60000,
                 "the view did not become ready");
             verify(effect.status !== ShaderEffect.Error, "shader error: " + effect.log);
             for (let i = 0; i < 2; ++i) {
@@ -381,6 +386,97 @@ Item {
             console.log(data.tag + ": root-mean-square difference " + rms.toFixed(2) + " over " + count / 3 + " pixels");
             verify(count > 100000, "only " + count / 3 + " globe pixels");
             verify(rms <= lightsBound[data.view], "root-mean-square difference " + rms);
+        }
+
+        // --- Water smaller than a pixel ----------------------------------------------------
+
+        // Views of the ground below the camera, under the Sun, at a place on the equator or near it, where a map mapWidth
+        // texels wide has that many texels a pixel: grabs with the water map given, with none and with water everywhere.
+        function waterViews(size, water, dayMap, lat, lon, mapWidth, texels) {
+            const tanHalf = Math.tan(15 * deg), focal = Math.min(size.width, size.height) / 2 / tanHalf;
+            const distance = 1 + focal * 2 * Math.PI * texels / mapWidth;
+            const view = create(size, plain(dayMap, { view: "wholeEarth", tilt: 0, zoom: 1 / Math.sqrt(distance * distance - 1) / tanHalf,
+                lat: lat, lon: lon, time: noonAt(lon) }));
+            const result = { width: size.width, height: size.height, params: view.cameraParams };
+            for (const [key, map] of [["image", water], ["dry", "dry.ktx"], ["sea", "sea.ktx"]]) {
+                view.normalSpecularMap = fixture(map);
+                result[key] = grab(view);
+            }
+            view.destroy();
+            return result;
+        }
+
+        // The share of the full glint at a pixel, of linear light.
+        function waterShare(r, x, y) {
+            const sum = image => rgb(image, x, y).map(linear).reduce((a, b) => a + b);
+            const none = sum(r.dry);
+            return (sum(r.image) - none) / (sum(r.sea) - none);
+        }
+
+        // The river's reflection over 28° of longitude, each pixel by the ground it covers, against the river's area. And no
+        // pixel glints much more than by the share of it that the river can fill, so that the river does not break into beads.
+        function test_river_data() {
+            const rows = [];
+            for (const texels of [1, 2, 4])
+                for (const o of small)
+                    rows.push({ tag: texels + "-texels-a-pixel-" + o.name, texels: texels, size: o });
+            return rows;
+        }
+
+        function test_river(data) {
+            const mapWidth = 1024, slope = 0.37, reach = 14, texel = 2 * Math.PI / mapWidth;   // tests/render/water-fixtures.mjs
+            const r = waterViews(data.size, "river.ktx", "detail/base-forest.png", 0, 0, mapWidth, data.texels);
+            const below = footprint(r, groundPoint(r, data.size.width / 2, data.size.height / 2), mapWidth);
+            verify(Math.abs(Math.pow(2, below.lod) - data.texels) < 0.05, "the ground below the camera has " + Math.pow(2, below.lod) + " texels a pixel");
+            const middle = groundPoint(r, data.size.width / 2 - 0.5, data.size.height / 2 - 0.5);
+            verify(Math.hypot(middle.y, middle.z) < 0.001, "the river's place is in the middle of the view");
+            const inside = P => Math.abs(Math.atan2(-P.z, P.x)) < reach * deg && Math.abs(Math.asin(P.y)) < 10 * deg;
+            let glint = 0, pixels = 0, brightest = 0;
+            for (let y = 0; y < data.size.height; ++y) {
+                for (let x = 0; x < data.size.width; ++x) {
+                    const radius = Math.hypot(x + 0.5 - data.size.width / 2, y + 0.5 - data.size.height / 2);
+                    if (radius > 0.3 * mapWidth / (2 * Math.PI * data.texels))
+                        continue;
+                    const P = groundPoint(r, x, y);
+                    if (!inside(P))
+                        continue;
+                    const west = groundPoint(r, x - 0.5, y), east = groundPoint(r, x + 0.5, y), north = groundPoint(r, x, y - 0.5), south = groundPoint(r, x, y + 0.5);
+                    const a = { x: east.x - west.x, y: east.y - west.y, z: east.z - west.z }, b = { x: south.x - north.x, y: south.y - north.y, z: south.z - north.z };
+                    const share = waterShare(r, x, y);
+                    ++pixels;
+                    brightest = Math.max(brightest, share);
+                    glint += share * Math.hypot(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+                }
+            }
+            // A meridian cuts the river over one texel times hypot(1, slope); it runs from the equator by slope.
+            let area = 0;
+            for (let lon = -reach + 0.05; lon < reach; lon += 0.1)
+                area += 0.1 * deg * texel * Math.hypot(1, slope) * Math.cos(slope * lon * deg);
+            console.log(data.tag + ": " + pixels + " pixels, brightest " + brightest.toFixed(2) + ", the glint is " + (glint / area).toFixed(3) + " of the river's area");
+            verify(Math.abs(glint / area - 1) <= 0.15, "the glint is " + glint / area + " of the river's area");
+            verify(brightest <= 1 / data.texels + 0.2, "a pixel glints by " + brightest + ", the river fills at most " + 1 / data.texels);
+        }
+
+        // An island of 2×2 texels of the day map in blue sea, in the middle of a pixel of 3×3 or 4×4 of them. The colour of such a
+        // pixel is blue as a whole; the glint is that of the sea in it.
+        function test_island_data() {
+            const rows = [];
+            for (const texels of [3, 4])
+                for (const o of small)
+                    rows.push({ tag: texels + "-texels-a-pixel-" + o.name, texels: texels, size: o });
+            return rows;
+        }
+
+        function test_island(data) {
+            // An odd size puts the ground below the camera into the middle of a pixel.
+            const size = { width: data.size.width + 1, height: data.size.height + 1 }, x = data.size.width / 2, y = data.size.height / 2;
+            const r = waterViews(size, "island.ktx", "island-day.png", -90 / 128, 90 / 128, 1024, data.texels);
+            const texels = Math.pow(2, footprint(r, groundPoint(r, x, y), 1024).lod), sea = 1 - 4 / (texels * texels);
+            const share = waterShare(r, x, y), beside = waterShare(r, x + 4, y);
+            console.log(data.tag + ": " + texels.toFixed(2) + " texels a pixel, sea in the pixel " + sea.toFixed(2) + ", glint " + share.toFixed(2)
+                + ", of the open sea " + beside.toFixed(2));
+            verify(beside > 0.97, "the sea beside the island glints by " + beside);
+            verify(Math.abs(share - sea) <= 0.2, "the island's pixel glints by " + share + ", the sea in it is " + sea);
         }
 
         // --- Reference cases --------------------------------------------------------------

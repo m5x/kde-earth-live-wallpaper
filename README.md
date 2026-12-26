@@ -44,8 +44,8 @@ renderer produces them byte for byte
 
 - **Sunlight and twilight** for the current moment, computed from the date and time with Earth Now's
   astronomy: the line between day and night, the soft twilight band and the seasons.
-- **City lights** on the night side, fading out through twilight; sun glint on the oceans, relief
-  from a normal map, a haze on the sunlit rim and a glow of the atmosphere around the globe.
+- **City lights** on the night side, fading out through twilight; the Sun's reflection on seas,
+  lakes and big rivers, brown river mouths included, relief from a normal map, a haze on the sunlit rim and a glow of the atmosphere around the globe.
 - **Sharp maps of the ground:** NASA's day map and city lights at 8192 pixels round the globe, for everyone. With the
   optional **detail pack**, a separate download of about 37 MB, the close views draw the ground from NASA's
   full-resolution maps, 21 600 pixels round the globe by day and 13 500 by night. How to get it:

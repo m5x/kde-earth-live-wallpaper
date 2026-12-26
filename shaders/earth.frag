@@ -4,10 +4,10 @@
 // covers the screen bounding box of the atmosphere shell. Per pixel it builds the view ray
 // and intersects the unit sphere. A globe pixel maps the hit point to the equirectangular
 // textures and shades it as upstream's Earth material does: the day map with sunlight and
-// relief from the normal map, the cloud shadows, the sun glint on the oceans (suppressed
-// under clouds), the day/night transition and the twilight tint, the dark night side with
-// the city lights from the night map (dimmed under clouds), and the rim haze on the lit
-// side. The cloud shell of radius CLOUD_RADIUS, as upstream's cloud material draws it, is
+// relief from the relief picture, the cloud shadows, the sun glint on seas, lakes and rivers
+// (where the water map says water; suppressed under clouds), the day/night transition and the
+// twilight tint, the dark night side with the city lights from the night map (dimmed under
+// clouds), and the rim haze on the lit side. The cloud shell of radius CLOUD_RADIUS, as upstream's cloud material draws it, is
 // composited over the surface: white in sunlight, dark at night, warm at the terminator. A
 // ray that passes the Earth inside the shell of radius ATMOSPHERE_RADIUS gets the
 // atmosphere glow, as upstream's atmosphere material does; rays outside the shell are
@@ -39,12 +39,12 @@
 // (tools/build-earth-maps.sh, sampleMap()): the GPU decodes the day map's sRGB BC1 to linear
 // light before it filters, and the night map is stored in linear light; every level of both is the
 // average of the one above in linear light, so sparse city lights at small globe sizes keep their
-// light. An ordinary picture as day or night map (the tests' fixtures) is sampled as plain RGBA8
-// with Qt's mip chain: the shader decodes each filtered tap of an sRGB day map
-// and uses a night map, in linear light, raw. The normal-specular map and the cloud map hold linear
-// data and are used raw too. The cloud shell
-// is blended over the encoded surface colour, as upstream's blending in its sRGB-encoded
-// framebuffer does; the glow is added in linear light.
+// light. The relief and water map is a packed pyramid in BC3 (tools/water-map.mjs) and the cloud map
+// a picture; both hold linear data and are used raw. An ordinary picture as day, night or relief and
+// water map (the tests' fixtures) is sampled as plain RGBA8 with Qt's mip chain: the shader decodes
+// each filtered tap of an sRGB day map and uses the others raw. The cloud shell is blended over the
+// encoded surface colour, as upstream's blending in its sRGB-encoded framebuffer does; the glow is
+// added in linear light.
 #version 440
 
 layout(location = 0) in vec2 qt_TexCoord0;
@@ -62,7 +62,7 @@ layout(std140, binding = 0) uniform buf {
     vec3 sunDir;        // unit direction to the Sun
     vec2 dayTexSize;    // day map size in texels (a pyramid's level 0)
     vec2 nightTexSize;  // night map size in texels (a pyramid's level 0)
-    vec2 normalTexSize; // normal-specular map size in texels
+    vec2 normalTexSize; // relief and water map size in texels (a pyramid's level 0)
     float cloudsOn;     // 1 when a cloud map is bound (cloud mode live or bundled), else 0
     vec2 cloudTexSize;  // size of the whole cloud map in texels, also of a packed one
     // Where the texture holds the rows of the cloud map (cloudTexel()): the map's first row that it holds, as many
@@ -81,10 +81,11 @@ layout(std140, binding = 0) uniform buf {
     vec3 poleS;         // the geomagnetic south pole, unit, Earth-fixed
     float auroraCapCos; // cos of the largest angle from the nearer pole at which a cell can glow
     float auroraTime;   // the pattern's phase, s: the grid's Observation Time modulo 3600
-    // The day and the night map: the last level of a packed pyramid, or -1 for an ordinary picture
-    // with Qt's mip chain.
+    // The day, the night, and the relief and water map: the last level of a packed pyramid, or -1 for
+    // an ordinary picture with Qt's mip chain.
     float dayLast;
     float nightLast;
+    float normalLast;
     // The detail window, from DetailTiles.qml, in tiles of 60°: its west edge from 180° W eastward (x), its
     // width (y), its north edge from 90° N southward (z), and 1 while a window is shown, else 0 (w).
     vec4 detailWindow;
@@ -94,7 +95,7 @@ layout(std140, binding = 0) uniform buf {
 
 layout(binding = 1) uniform sampler2D dayMap;             // colour: a pyramid reads as linear light, a picture as sRGB
 layout(binding = 2) uniform sampler2D nightMap;           // linear light, city lights
-layout(binding = 3) uniform sampler2D normalSpecularMap;  // linear: R, G = normal x, y; B = ocean
+layout(binding = 3) uniform sampler2D normalSpecularMap;  // linear: R, G = normal x, y; water in a pyramid's alpha, a picture's B
 layout(binding = 4) uniform sampler2D cloudMap;           // linear: grey = cloud coverage, or three bands of it (cloudpack.mjs)
 // The aurora picture of aurora.mjs, 4096 × 19: ten blocks side by side with the OVATION grid's rows
 // (row y = latitude 90° − y, column x = longitude x° E, column 360 = column 0), R = round(% · 2.55),
@@ -219,8 +220,8 @@ vec3 reliefNormal(vec3 N, vec2 ns, float share)
     return normalize(N + 0.35 * share * (nm.x * T + nm.y * B));
 }
 
-// Sun glint on the oceans: Blinn-Phong, exponent 60, with the ocean mask; upstream uses
-// the geometric normal N here, not the relief normal.
+// Sun glint on the water: Blinn-Phong, exponent 60, scaled by how much of the point is water
+// (waterOfColour()); upstream uses the geometric normal N here, not the relief normal.
 vec3 oceanGlint(vec3 N, vec3 V, float ocean, float dayAmt, float cloud)
 {
     vec3 H = normalize(sunDir + V);
@@ -295,61 +296,59 @@ float levelOfDetail(float width, float texels)
     return clamp(log2(width * texels), 0.0, MAX_LOD);
 }
 
-// Level l (whole) of a packed pyramid at uv, bilinear. The texture holds level 0, texSize texels, on
-// top; level l ≥ 1 lies below it at x = texSize.x (1 − 2^(1 − l)) (tools/bc1.mjs pyramidLayout).
-// Every fetch stays half a texel inside its level, so the neighbouring levels and the unused rest
+// Level l (whole) of a map at uv, bilinear. A packed pyramid's texture holds level 0, texSize texels, on
+// top and has 1.5 times its rows; level l ≥ 1 lies below it at x = texSize.x (1 − 2^(1 − l))
+// (tools/bc1.mjs pyramidLayout). An ordinary picture is all level 0 (rows 1), read at level mip of Qt's mip
+// chain. Every fetch stays half a texel inside its level, so the neighbouring levels and the unused rest
 // never bleed in. The ±180° meridian: between the centres of the level's last and first column the
 // two are fetched and mixed as the GPU mixes neighbouring columns.
-vec3 pyramidLevel(sampler2D map, vec2 texSize, vec2 uv, float l)
+vec4 levelTexel(sampler2D map, vec2 texSize, float rows, float mip, vec2 uv, float l)
 {
     float scale = exp2(-l);
     vec2 size = texSize * scale;
     vec2 origin = l < 0.5 ? vec2(0.0) : vec2(texSize.x * (1.0 - 2.0 * scale), texSize.y);
-    vec2 packedSize = vec2(texSize.x, 1.5 * texSize.y);
+    vec2 packedSize = vec2(texSize.x, rows * texSize.y);
     vec2 at = uv * size;
     vec2 inner = clamp(at, vec2(0.5), size - 0.5);
-    vec3 texel = textureLod(map, (origin + inner) / packedSize, 0.0).rgb;
+    vec4 texel = textureLod(map, (origin + inner) / packedSize, mip);
     float across = inner.x - at.x;   // texels beyond the outermost column's centre, 0 inside
     if (across != 0.0) {
         float opposite = across > 0.0 ? size.x - 0.5 : 0.5;
-        texel = mix(texel, textureLod(map, (origin + vec2(opposite, inner.y)) / packedSize, 0.0).rgb, abs(across));
+        texel = mix(texel, textureLod(map, (origin + vec2(opposite, inner.y)) / packedSize, mip), abs(across));
     }
     return texel;
 }
 
 // A map at uv, filtered over the pixel footprint with the taps of footprintTaps(). texSize is the map's size in
-// texels, of a packed pyramid that of its level 0. last is a pyramid's last level: its texels are linear light, and
+// texels, of a packed pyramid that of its level 0. last is a pyramid's last level: its colours are linear light, and
 // because Qt has no mip chain for it, the filtering between levels is done here, with one fetch per tap at a whole
 // level (all magnified pixels are at level 0), else one at each of the two nearest levels. last is negative for an
-// ordinary picture with Qt's mip chain, whose taps are decoded from sRGB before averaging when srgb is set, and
-// averaged raw otherwise (maps stored in linear light and data maps). The LOD is explicit (no implicit derivatives,
-// so no seam at the ±180° meridian), and textureLod with an explicit LOD is valid in non-uniform control flow, so
-// callers sample only where the texture contributes. Both kinds of maps share one loop, because every call compiles
-// it anew.
-vec3 sampleMap(sampler2D map, vec2 texSize, float last, bool srgb, vec2 uv, int n, vec2 majorAxisUV, float width)
+// ordinary picture with Qt's mip chain, which is a pyramid of one level whose fetches name the mip level; its taps are
+// decoded from sRGB before averaging when srgb is set, and averaged raw otherwise (maps stored in linear light and data
+// maps). The LOD is explicit (no implicit derivatives, so no seam at the ±180° meridian), and textureLod with an
+// explicit LOD is valid in non-uniform control flow, so callers sample only where the texture contributes. Both kinds
+// of maps take this one path, because the compiler repeats it for every map: a second branch would cost compile time
+// three times (docs/renderer.md "Shader variants").
+vec4 sampleMap(sampler2D map, vec2 texSize, float last, bool srgb, vec2 uv, int n, vec2 majorAxisUV, float width)
 {
+    bool pyramid = last >= 0.0;
     float lod = levelOfDetail(width, texSize.x);
-    if (last >= 0.0)
-        lod = min(lod, last);
+    float mip = pyramid ? 0.0 : lod;
+    lod = pyramid ? min(lod, last) : 0.0;
     float level = floor(lod), between = lod - level;
+    float rows = pyramid ? 1.5 : 1.0;
 
-    float vMin = 0.5 / texSize.y, vMax = 1.0 - vMin;
-    vec3 sum = vec3(0.0);
+    vec4 sum = vec4(0.0);
     for (int i = 0; i < MAX_TAPS; ++i) {
         if (i >= n)
             break;
         vec2 tap = tapAt(uv, i, n, majorAxisUV);
         tap.x = fract(tap.x);
-        vec3 texel;
-        if (last < 0.0) {
-            texel = textureLod(map, vec2(tap.x, clamp(tap.y, vMin, vMax)), lod).rgb;
-            if (srgb)
-                texel = srgbToLinear(texel);
-        } else {
-            texel = pyramidLevel(map, texSize, tap, level);
-            if (between > 0.0)
-                texel = mix(texel, pyramidLevel(map, texSize, tap, level + 1.0), between);
-        }
+        vec4 texel = levelTexel(map, texSize, rows, mip, tap, level);
+        if (between > 0.0)
+            texel = mix(texel, levelTexel(map, texSize, rows, mip, tap, level + 1.0), between);
+        if (srgb && !pyramid)
+            texel.rgb = srgbToLinear(texel.rgb);
         sum += texel;
     }
     return sum / float(n);
@@ -414,46 +413,41 @@ vec3 sampleTile(int first, float core, float gutter, vec2 uv, int n, vec2 majorA
     return sum / float(n);
 }
 
-// The hue from which a tile's colour begins to count as water and from which it is water in full: blue against
-// red, 0 for grey, 1 for a colour without red. Snow in shade stays below it.
+// The water map's value from which a point begins to be water and from which it is water in full. The map is made for
+// this step (tools/water-map.mjs), which narrows the bilinear ramp between two texels to about half a texel. Values
+// closer together make the banks harder and show the map's texels in them; values further apart blur them.
+const float WATER_FROM = 0.25;
+const float WATER_FULL = 0.75;
+// The brightness of the ground in linear light from which it begins to be no water and from which it is none, whatever
+// the map says: snow, ice, salt and sand. Larger values let sand and the snow on a frozen shore glint, smaller ones
+// take the glint from muddy river mouths.
+const float WATER_BRIGHT_FROM = 0.2;
+const float WATER_BRIGHT_NONE = 0.35;
+// The hue from which ground beside water of the map begins to count as water and from which it is water in full: blue
+// against red, 0 for grey, 1 for a colour without red. Smaller values let dark forest on a shore glint, larger ones
+// leave a dark rim in the blue sea along a coast.
 const float WATER_HUE_FROM = 0.4;
 const float WATER_HUE_FULL = 0.7;
-// The light, blue and red together, around which the ocean mask takes over from a colour too dark to have a hue. A
-// larger value makes dark land under the mask's blurred coasts glint.
+// The light, blue and red together, around which the water map takes over from a colour too dark to have a hue. A
+// larger value makes dark land under the map's soft coasts glint, a smaller one darkens a rim of almost black sea.
 const float WATER_HUE_FLOOR = 0.006;
-// The red from which a tile's colour begins to be ice and from which it is no water at all. Blue ice has the hue of
-// shallow sea but far more red. Smaller values take the glint from pale shallow sea, larger ones let blue ice glint.
+// The red from which blue ground begins to be ice and from which it is no water. Blue ice has the hue of shallow sea
+// but far more red. Smaller values take the glint from pale shallow sea at a coast, larger ones give it to blue ice.
 const float WATER_RED_FROM = 0.06;
 const float WATER_RED_NONE = 0.1;
-// How much the tile's blue gains where the ocean mask is full. A larger value lets more of the lakes glint whose
-// picture is dark green, and with them the green shores of islands that the mask lacks.
-const float WATER_BLUE_GAIN = 0.5;
-// The red over the green from which a tile's colour begins to be brown and from which it is brown in full: brown water
-// has the colour of bare soil, so there the ocean mask decides alone. Smaller values let more of the water between brown
-// and blue glint, and with it the marsh and the dry shores that the mask calls sea; larger ones break the glint on brown
-// water into the blocks of the tile's picture, whose colours differ a little.
-const float WATER_BROWN_FROM = 1.15;
-const float WATER_BROWN_FULL = 1.35;
-// The ocean mask from which brown ground begins to be water and from which it is water in full. Smaller values let the
-// brown land beside lakes and coasts glint, because the mask is blurred there; larger ones leave dark holes in the glint,
-// because single texels of the mask on open brown water are only 0.95.
-const float WATER_MASK_FROM = 0.9;
-const float WATER_MASK_FULL = 0.95;
 
-// The ocean mask under the tiles, from the day tile's colour in linear light and the shipped mask at the same
-// place: a blue hue with little red, or brown where the mask is nearly full. The hue is a ratio because deep ocean is
-// almost black in the tiles but still far bluer than dark land. Where the tile is almost black the mask decides, and half
-// of it is enough, because it is blurred along the coasts: a coast is where the tile draws it. Where the tile is brown the
-// mask decides too, but there land and water look alike, so it has to be nearly full.
-float waterOfColour(vec3 colour, float mask)
+// How much of a point is water, from the water map's value there (mask) and the colour of the ground drawn there in
+// linear light, be it from the 8K map, the tiles or a mix of both. The map decides, except on ground too bright for
+// water. Only beside water of the map (from an eighth on in full) a blue colour is water too, so that a blue coast is as
+// sharp as the picture. That holds while the 8K map is enlarged (enlarged: 1 up to one of its texels a pixel, 0 from two
+// on): in a smaller view the colour of a pixel that holds an island and its sea is blue as a whole, while the map knows
+// the share.
+float waterOfColour(vec3 colour, float mask, float enlarged)
 {
-    float blue = colour.b * (1.0 + WATER_BLUE_GAIN * mask);
-    float hue = (blue - colour.r + WATER_HUE_FLOOR * min(1.0, 2.0 * mask)) / (blue + colour.r + WATER_HUE_FLOOR);
-    float blueWater = smoothstep(WATER_HUE_FROM, WATER_HUE_FULL, hue) * (1.0 - smoothstep(WATER_RED_FROM, WATER_RED_NONE, colour.r));
-    // The small addend keeps a colour without green from a division by zero.
-    float brownWater = smoothstep(WATER_BROWN_FROM, WATER_BROWN_FULL, colour.r / (colour.g + 0.0001))
-        * smoothstep(WATER_MASK_FROM, WATER_MASK_FULL, mask);
-    return max(blueWater, brownWater);
+    float dark = 1.0 - smoothstep(WATER_BRIGHT_FROM, WATER_BRIGHT_NONE, dot(colour, vec3(0.3, 0.5, 0.2)));
+    float blue = (colour.b - colour.r + WATER_HUE_FLOOR * min(1.0, 2.0 * mask)) / (colour.b + colour.r + WATER_HUE_FLOOR);
+    float sea = smoothstep(WATER_HUE_FROM, WATER_HUE_FULL, blue) * (1.0 - smoothstep(WATER_RED_FROM, WATER_RED_NONE, colour.r));
+    return max(smoothstep(WATER_FROM, WATER_FULL, mask) * dark, sea * min(1.0, 8.0 * mask) * enlarged);
 }
 
 // Equirectangular coordinate of the unit vector N, upstream's sphere UVs with Qt's
@@ -833,7 +827,7 @@ void main()
         float twilight = smoothstep(-0.18, 0.0, sunN) * (1.0 - smoothstep(0.0, 0.22, sunN));
 
         // Every globe pixel shows the day map (lit, or at 1.2 % on the night side). The
-        // normal-specular map and the cloud shadow matter only where dayAmt > 0: where dayAmt
+        // relief and water map and the cloud shadow matter only where dayAmt > 0: where dayAmt
         // is 0 the lit colour is replaced by the night colour and the glint is scaled by
         // dayAmt. The night map matters only where dayAmt < 1: the lights are scaled by
         // 1 − dayAmt. The cloud cover at the surface point only scales the glint and the
@@ -851,23 +845,21 @@ void main()
             dayDetail = inWindow * detailLevelWeight(width * TILES.x * detailTile.x);
             nightDetail = inWindow * detailLevelWeight(width * TILES.x * detailTile.z);
         }
-        vec3 dayLinear = dayDetail < 1.0 ? sampleMap(dayMap, dayTexSize, dayLast, true, uv, taps, tapAxisUV, width) : vec3(0.0);
-        vec3 dayTile = vec3(0.0);
-        if (dayDetail > 0.0) {
-            dayTile = sampleTile(0, detailTile.x, detailTile.y, uv, taps, tapAxisUV);
-            dayLinear = mix(dayLinear, dayTile, dayDetail);
-        }
+        vec3 dayLinear = dayDetail < 1.0 ? sampleMap(dayMap, dayTexSize, dayLast, true, uv, taps, tapAxisUV, width).rgb : vec3(0.0);
+        if (dayDetail > 0.0)
+            dayLinear = mix(dayLinear, sampleTile(0, detailTile.x, detailTile.y, uv, taps, tapAxisUV), dayDetail);
         vec3 Nb = N;
         float ocean = 0.0;
         if (dayAmt > 0.0) {
-            vec3 ns = sampleMap(normalSpecularMap, normalTexSize, -1.0, false, uv, taps, tapAxisUV, width);
+            vec4 ns = sampleMap(normalSpecularMap, normalTexSize, normalLast, false, uv, taps, tapAxisUV, width);
             Nb = reliefNormal(N, ns.xy, 1.0 - DETAIL_RELIEF_CUT * dayDetail);
-            ocean = dayDetail > 0.0 ? mix(ns.z, waterOfColour(dayTile, ns.z), dayDetail) : ns.z;
+            float mask = normalLast < 0.0 ? ns.z : ns.w;
+            ocean = waterOfColour(dayLinear, mask, 1.0 - smoothstep(1.0, 2.0, width * dayTexSize.x));
         }
         vec3 night = vec3(0.0);
         if (dayAmt < 1.0) {
             if (nightDetail < 1.0)
-                night = sampleMap(nightMap, nightTexSize, nightLast, false, uv, taps, tapAxisUV, width);
+                night = sampleMap(nightMap, nightTexSize, nightLast, false, uv, taps, tapAxisUV, width).rgb;
             if (nightDetail > 0.0)
                 night = mix(night, sampleTile(4, detailTile.z, detailTile.w, uv, taps, tapAxisUV), nightDetail);
         }

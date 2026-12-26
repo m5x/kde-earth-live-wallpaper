@@ -14,15 +14,15 @@
 # tests/render/tst_milkyway.qml asserts the Milky Way against fixture maps that this script
 # writes as BC1 KTX files (tests/render/milkyway-fixtures.mjs);
 # tests/render/tst_detailtiles.qml asserts the detail window of the close views (placement, edges, blend,
-# minification, relief, ocean mask, folders without usable tiles) on generated tile folders
+# minification, relief, water, folders without usable tiles) on generated tile folders
 # (tests/render/detail-fixtures.mjs) and saves one grab per reference case and orientation as
 # build/render/detail-<case>-<orientation>.png;
 # tests/render/tst_eclipse.qml asserts the solar eclipse's umbra against NASA's greatest-eclipse
 # point in 3840×2160 and 2160×3840 frames and saves its grabs in build/render/eclipse-4k/, which
 # are not compared with references; tests/render/tst_pyramid.qml asserts the Earth's 8K maps (loading,
-# the pyramid's levels, their borders, the ±180° meridian, city lights at 4K) on the fixture pyramids of
-# tests/render/pyramid-fixtures.mjs and saves one grab per reference case and orientation as
-# build/render/maps-<case>-<orientation>.png; tests/render/tst_earthmoon.qml asserts the Earth & Moon view
+# the pyramid's levels, their borders, the ±180° meridian, city lights at 4K, water smaller than a pixel) on the
+# fixture pyramids of tests/render/pyramid-fixtures.mjs and tests/render/water-fixtures.mjs and saves one
+# grab per reference case and orientation as build/render/maps-<case>-<orientation>.png; tests/render/tst_earthmoon.qml asserts the Earth & Moon view
 # (geometry, the Moon over the stars, lunar eclipses) and saves its assertion grabs in
 # build/render/earth-moon-4k/, also not compared; tests/render/tst_bodies.qml asserts the bodies
 # shown instead of the Earth against fixture body maps that this script writes into
@@ -120,18 +120,14 @@ magick -size 256x128 xc:'#0000ff' -fill '#ff0000' -draw 'rectangle 0,0 255,7' \
 # 2x2 block or larger is exactly 63 (252 / 4, so no driver rounds a mip level differently);
 # and night-quarter.png, uniform #3F3F3F (63/255 = 0.247), that average. On a map decoded
 # from sRGB after filtering, the pattern's minified average 63 decodes to 0.0497, below the
-# lights threshold. Normal-specular maps: flat (normal x, y at 0.5, no ocean), the same flat
-# map all ocean, and the shipped map with its ocean mask (blue) cleared and with it at full.
+# lights threshold. Relief and water maps as ordinary pictures, whose water is their blue: flat
+# (normal x, y at 0.5, no water) and the same flat map all water.
 magick -size 64x32 xc:black -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-black.png"
 magick -size 64x32 xc:'#4D4D4D' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-grey.png"
 magick -size 2x2 xc:black -fill '#FCFCFC' -draw 'point 0,0' -write mpr:sparse +delete \
     -size 4096x2048 tile:mpr:sparse -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-sparse.png"
 magick -size 64x32 xc:'#3F3F3F' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/night-quarter.png"
 magick -size 64x32 xc:'#808000' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/flat.png"
-magick build/package/contents/textures/normal-specular.png -channel B -evaluate set 0 +channel \
-    -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/no-ocean.png"
-magick build/package/contents/textures/normal-specular.png -channel B -evaluate set 100% +channel \
-    -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/all-ocean.png"
 magick -size 64x32 xc:'#8080ff' -strip -define png:exclude-chunks=date,time "PNG24:$fixture_dir/ocean.png"
 # Cloud maps: no cover, full cover, and a white patch (texels x 2162-2207, y 1001-1046 of
 # 4096x2048: longitude 10.02° to 14.06° east, latitude 2.02° south to 2.02° north) on black.
@@ -184,6 +180,9 @@ node tests/render/milkyway-fixtures.mjs "$fixture_dir"
 # Pyramids of the Earth's day map with known levels and level 0 of the assembled night map as an ordinary
 # picture, for tests/render/tst_pyramid.qml and test_pole of tests/render/tst_earthview.qml.
 node tests/render/pyramid-fixtures.mjs build/package/contents/textures/night-linear.ktx "$fixture_dir"
+# Relief and water maps: the shipped one without water and with water everywhere, for tests/render/tst_earthview.qml, and
+# a river, an island and banks, for tests/render/tst_pyramid.qml and tests/render/tst_detailtiles.qml.
+node tests/render/water-fixtures.mjs build/package/contents/textures/relief-water.ktx "$fixture_dir"
 # Folders of detail tiles (one colour a tile, a grey, a pattern, kinds of sea, lake, brown water, land, snow and ice, a
 # coast, an incomplete one and two with a tile that cannot be used) and maps to go with them, for
 # tests/render/tst_detailtiles.qml.

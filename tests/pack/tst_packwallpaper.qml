@@ -89,11 +89,12 @@ Item {
             return grabImage(r.view);
         }
 
-        // Points spread over the ground, the view's middle included.
+        // Points spread over dry ground, the view's middle included. Further east lies a lake of the water map, which adds the
+        // Sun's glint to the tile's colour.
         function points() {
             const list = [];
             for (let y = 30; y < 180; y += 30)
-                for (let x = 40; x < 320; x += 40)
+                for (let x = 40; x < 280; x += 40)
                     list.push([x, y]);
             return list;
         }

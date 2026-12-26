@@ -32,10 +32,10 @@ body on its own item ([Other bodies](#other-bodies)).
 
 - a black opaque `Rectangle` filling the item (the background);
 - three invisible `Image`s, the texture sources, each with `asynchronous: true`:
-  `objectName: "dayMapImage"` (`contents/textures/day.ktx`) and `"nightMapImage"`
-  (`contents/textures/night-linear.ktx`), both `mipmap: false`, because a [packed pyramid](#textures) carries its
-  levels itself, and `"normalSpecularImage"` (`contents/textures/normal-specular.png`, `mipmap: true`). A day or
-  night map whose file does not end in `.ktx` is an ordinary picture of the map with `mipmap: true` (the tests'
+  `objectName: "dayMapImage"` (`contents/textures/day.ktx`), `"nightMapImage"`
+  (`contents/textures/night-linear.ktx`) and `"normalSpecularImage"` (the relief and water map
+  `contents/textures/relief-water.ktx`), all `mipmap: false`, because a [packed pyramid](#textures) carries its
+  levels itself. A map whose file does not end in `.ktx` is an ordinary picture of the map with `mipmap: true` (the tests'
   fixtures); the ending of the `Image`'s own `source` decides. The globe is shown by the first scheduler update
   that finds all maps loaded, so a map that arrives while the view is paused shows with the resume's update
   ([pacing.md](pacing.md#pause));
@@ -269,8 +269,8 @@ instant `t` (the neutral values of `eclipseUniforms(null)` with the `solarEclips
 | `planePerPixel` | `1 / (f · devicePixelRatio)`, the tangent-plane size of one device pixel |
 | `sunDir` | unit direction to the Sun |
 | `dayTexSize`, `nightTexSize` | the day and the night map's size in texels (from the loaded image); a pyramid's is that of its level 0, the picture's width and two thirds of its height |
-| `dayLast`, `nightLast` | the last level of the day and the night map's pyramid, `log2(width) − 4` (9 for the shipped maps), or −1 for an ordinary picture |
-| `normalTexSize` | the normal-specular map's size in texels (from the loaded image) |
+| `normalTexSize` | the same of the relief and water map |
+| `dayLast`, `nightLast`, `normalLast` | the last level of the day, the night, and the relief and water map's pyramid, `log2(width) − 4` (9, 9 and 8 for the shipped maps), or −1 for an ordinary picture |
 | `cloudsOn` | 1 while the cloud layer has a committed map, else 0; it changes only with the scheduler's updates |
 | `cloudTexSize` | the whole cloud map's size in texels (from the front cloud image; 1×1 when none); of a [packed map](#textures) the size of the map it was made from, the picture's width and half of it |
 | `cloudPack` | where the texture holds the map's rows, from `cloudpack.mjs`: of a packed map its first row held, its rows, the rows from one band to the next, and 1, which is (512, 1040, 1016, 1) for a map of 8192 texels; of an ordinary map (0, its rows, its rows, 0). `EarthView` tells a packed map, at its own size or decoded at half of it, by the picture's decoded size (`pictureBands()`); the half of that map has (256, 520, 508, 1) |
@@ -323,7 +323,7 @@ view, at the poles, at ±180° and for an empty rect or an item without area.
 meridian, a visible line, and blur a spot around each pole. The shader therefore computes the
 footprint analytically and samples with an explicit level of detail (`textureLod`). One footprint
 per sphere point (`sphereFootprint()`: the surface point, and the cloud shell's entry point) and one set of taps
-(`footprintTaps()`) serve all textures read there: `sampleMap()` samples the day, the night and the normal-specular
+(`footprintTaps()`) serve all textures read there: `sampleMap()` samples the day, the night, and the relief and water
 map, `cloudAt()` and `cloudSoftAt()` the cloud map; each texture uses its own size for its level of detail and `v` clamp:
 
 - **Ray differentials:** one device pixel moves the tangent-plane point by
@@ -363,14 +363,21 @@ map, `cloudAt()` and `cloudSoftAt()` the cloud map; each texture uses its own si
 - **Conditional sampling:** `textureLod` with an explicit level of detail is valid in non-uniform
   control flow, so the shader samples a texture only where it can change the result (see below).
 
-- **Packed pyramids** (in `sampleMap()`, the day and the night map): the same footprint, taps and level of detail,
-  with `lod` clamped to the pyramid's last level. Every fetch reads the texture's one level (`textureLod(…, 0.0)`):
+- **Packed pyramids** (in `sampleMap()`, the day, the night, and the relief and water map): the same footprint, taps and level
+  of detail, with `lod` clamped to the pyramid's last level. Every fetch reads the texture's one level (`textureLod(…, 0.0)`):
   per tap one fetch at the map's level `lod` where that is a whole number (0 wherever the map is magnified), else one
-  at each of the two nearest levels, mixed by the fraction. `pyramidLevel()` places a fetch in the level's
+  at each of the two nearest levels, mixed by the fraction. `levelTexel()` places a fetch in the level's
   rectangle ([Textures](#textures)) and keeps it at least half a texel inside, so neighbouring levels and the
   black rest never bleed in; at the poles that is the `v` clamp. Within half a texel of a level's left or right
   edge, the ±180° meridian, it fetches the last and the first column and mixes them as the GPU mixes neighbouring
   columns, so the map continues across the meridian without a step.
+- **Ordinary pictures** in place of a pyramid (the tests' fixtures) take the same path as a pyramid of one level, whose fetches
+  name the level of Qt's mip chain, `textureLod(…, lod)`. One path for both kinds keeps the shader small, because the compiler
+  repeats `sampleMap()` for each of the three maps ([Shader variants](#shader-variants)).
+- **The water's smaller levels** hold the value whose `smoothstep(0.25, 0.75)` is the share of water below the texel
+  ([Textures](#textures)). A plain average would lose narrow rivers: one that fills a quarter of a texel would average to 0.25,
+  where the step begins. With this rule a river one texel wide reflects as much light at 2 and at 4 texels a pixel as its area
+  asks for.
 
 - **Packed cloud maps** (`cloudTexel()`): a [packed map](#textures) holds the rows within 67.5° of latitude in three bands,
   the red, the green and the blue of its texture. Every fetch finds the row of its tap: beyond 67.5° the mirrored one, as
@@ -402,31 +409,30 @@ map, `cloudAt()` and `cloudSoftAt()` the cloud map; each texture uses its own si
   after the taps, where a tile has a weight, the outermost tap and its bilinear neighbours reach less than 3.5 texels
   past the tile, into its gutter (past a night tile's gutter of 3 texels its last one repeats).
 
-The `Image`s of the normal-specular map and of the cloud maps provide a full mip chain to the `ShaderEffect`
-(`mipmap: true`); Qt generates it on the upload.
+The `Image`s of the cloud maps provide a full mip chain to the `ShaderEffect` (`mipmap: true`); Qt generates it on the upload.
 
 ### Samples per pixel
 
 The day map is sampled for every globe pixel (the night side keeps 1.2 % of it). The
-normal-specular map is sampled only where `dayAmt > 0`: where `dayAmt` is 0 the lit colour is
-replaced entirely by the night colour and the glint is scaled by `dayAmt`, so relief and ocean mask
-cannot show; there the shader uses `N` and an ocean mask of 0. The night map is sampled only where
+relief and water map is sampled only where `dayAmt > 0`: where `dayAmt` is 0 the lit colour is
+replaced entirely by the night colour and the glint is scaled by `dayAmt`, so relief and water
+cannot show; there the shader uses `N` and no water. The night map is sampled only where
 `dayAmt < 1`, because the lights are scaled by `1 − dayAmt`. `smoothstep` is exactly 0 below and
 exactly 1 above its edges, so skipping a texture there changes no pixel. With `n` = 1 to 4 footprint
 taps (1 wherever the footprint is within 1.25 : 1):
 
 | Region | Condition | Textures sampled | Samples per pixel |
 |---|---|---|---|
-| Lit side | `sunN ≥ 0.14` (`dayAmt` = 1) | day, normal-specular | `2n` (2 to 8) |
-| Transition band | `−0.06 < sunN < 0.14` | day, normal-specular, night | `3n` (3 to 12) |
+| Lit side | `sunN ≥ 0.14` (`dayAmt` = 1) | day, relief and water | `2n` (2 to 8) |
+| Transition band | `−0.06 < sunN < 0.14` | day, relief and water, night | `3n` (3 to 12) |
 | Night side | `sunN ≤ −0.06` (`dayAmt` = 0) | day, night | `2n` (2 to 8) |
 | Antialiased limb pixels | `0 < coverage < 1` | as the region of their shaded point | as that region |
 | Glow-only pixels | coverage 0, ray inside the shell | none | 0 |
 | Pixels outside the shell | `tca ≤ 0` or `m ≥ ATMOSPHERE_RADIUS` | none | 0 |
 | Background outside the effect rect | — | none (not drawn by the effect) | 0 |
 
-A sample of the normal-specular or the cloud map is one `textureLod` call, which the GPU filters between two mip
-levels; a sample of the day or the night map is one or two calls, each within one level. Averages over the globe's
+A sample of the cloud map is one `textureLod` call, which the GPU filters between two mip
+levels; a sample of the day map, the night map or the relief and water map is one or two calls, each within one level. Averages over the globe's
 pixels for the day map, computed from the shader's footprint at 3840×2160 and, in brackets, at 2160×3840, 50.09° N:
 
 | View | Taps `n` | `textureLod` calls |
@@ -467,8 +473,8 @@ it contributes:
 
 | Region | Textures sampled | Samples per pixel with clouds |
 |---|---|---|
-| Lit side | day, normal-specular, cloud shadow, cloud shell; cloud cover where the glint is non-zero (ocean) | `3n + n_s` (4 to 16), `4n + n_s` (5 to 20) over a glint |
-| Transition band | day, normal-specular, night, cloud shadow, cloud shell; cloud cover where the glint or the lights are non-zero | `4n + n_s` (5 to 20) to `5n + n_s` (6 to 24) |
+| Lit side | day, relief and water, cloud shadow, cloud shell; cloud cover where the glint is non-zero (water) | `3n + n_s` (4 to 16), `4n + n_s` (5 to 20) over a glint |
+| Transition band | day, relief and water, night, cloud shadow, cloud shell; cloud cover where the glint or the lights are non-zero | `4n + n_s` (5 to 20) to `5n + n_s` (6 to 24) |
 | Night side | day, night, cloud shell; cloud cover where the night map passes the lights threshold | `2n + n_s` (3 to 12), `3n + n_s` (4 to 16) under lights |
 | Antialiased limb pixels | as the region of their shaded point | as that region |
 | Shell-only limb ring | Earth coverage 0, cloud shell coverage > 0: cloud shell | `n_s` (1 to 4) |
@@ -496,8 +502,8 @@ shader encodes the output itself, with the exact piecewise sRGB curve:
   levels of its pyramid average linear light, as upstream's sRGB texture does;
 - an ordinary picture as the day map is uploaded as plain RGBA8: the shader decodes each filtered tap from sRGB, and
   the filtering and Qt's mip chain average encoded values. An ordinary night map holds linear light;
-- the normal-specular map holds linear data (normal x and y, ocean mask), as upstream's normal and
-  specular textures do; its taps are averaged as they are;
+- the relief and water map holds linear data (normal x and y, and in alpha the water), as upstream's normal and
+  specular textures do; its taps are averaged as they are. An ordinary picture in its place holds the water in blue;
 - the cloud map holds coverage as data (upstream loads its cloud textures without sRGB decoding):
   the red channel of its taps is used as it is;
 - shading happens in linear light;
@@ -535,7 +541,7 @@ below the threshold in a coarser one.
 
 Upstream's Earth fragment shader, in its order (`N` = geometric surface normal, `V` = unit vector
 to the camera; `dayLinear`, `night` from the day and night maps in linear light; `ns` from the
-normal-specular map; `cloud` and `shadow` from the cloud map, 0 with the cloud mode `off`;
+relief and water map, `water` its alpha, or its blue for an ordinary picture; `cloud` and `shadow` from the cloud map, 0 with the cloud mode `off`;
 `eclipse` is the [solar eclipse](#solar-eclipse) term at the surface, 1 outside an eclipse):
 
 ```
@@ -543,7 +549,7 @@ T        = normalize((−N.z, 0, N.x) + 1e-5)        // relief: tangent frame on
 B        = N × T
 nm       = ns.rg · 2 − 1
 Nb       = normalize(N + 0.35 · (nm.x · T + nm.y · B))
-ocean    = ns.b
+ocean    = waterOfColour(dayLinear, water, enlarged)   // the detail window
 sunN     = dot(N, sunDir)
 lit      = dot(Nb, sunDir)
 dayAmt   = smoothstep(−0.06, 0.14, sunN)
@@ -552,7 +558,7 @@ day      = pow(dayLinear, 1.12) · 0.92
 shadow   = cloudAt(uv + (sunDir.x, −sunDir.y) · 0.0015)   // cloud shadow
 cloud    = cloudAt(uv)                                     // cloud cover at the surface point
 color    = day · (0.04 + 0.95 · max(lit, 0)) · (1 − 0.35 · shadow) · eclipse
-H        = normalize(sunDir + V)                   // ocean glint
+H        = normalize(sunDir + V)                   // sun glint
 spec     = pow(max(dot(N, H), 0), 60) · ocean · (1 − cloud)
 color   += (1.0, 0.92, 0.78) · spec · 0.55 · dayAmt · eclipse
 color    = mix(color, color · (1.25, 0.75, 0.5) + (0.06, 0.02, 0.0), twilight · 0.6)
@@ -569,10 +575,10 @@ the horizon); the twilight tint peaks at the terminator. The night side keeps 1.
 
 - **Relief** bends only the lighting normal `lit`; `sunN`, the transition, the glint and the haze use
   the geometric `N`, as upstream does.
-- **Detail tiles** change `dayLinear`, `night`, the relief's 0.35 and `ocean` inside a
-  [detail window](#the-detail-window); nothing else.
-- **Ocean glint:** a Blinn-Phong highlight with exponent 60, only where the ocean mask is set, fading
-  out with `dayAmt`.
+- **Detail tiles** change `dayLinear`, `night` and the relief's 0.35 inside a [detail window](#the-detail-window), and `ocean`
+  through the colour in `dayLinear`; nothing else.
+- **Sun glint:** a Blinn-Phong highlight with exponent 60, only where the [water map](#the-water-map) and the ground's colour
+  make water (`waterOfColour()`, [The detail window](#the-detail-window)), with and without tiles, fading out with `dayAmt`.
 - **City lights:** the night map also holds faint terrain; the threshold on its weighted brightness
   (0.12 to 0.45 in linear light) lets only real lights through. The lights fade in across the
   day/night transition with `1 − dayAmt` and are warm-tinted.
@@ -630,77 +636,70 @@ are held, the view is neither Earth & Moon nor an ISS view, the zoom of the targ
   each have their own.
 
 With `w` the day map's weight, the coarse relief under the tiles is `0.35 · (1 − 0.85 w)`, because the map shows the terrain
-itself. That rule is upstream's. The ocean mask `m` of the normal-specular map is mixed by `w` with one from the tile's
-colour `c` in linear light (`waterOfColour()`):
+itself. That rule is upstream's.
+
+**Water.** How much of a point is water, and so reflects the Sun, is decided once for every lit pixel, with and without tiles, from
+the [water map](#the-water-map)'s value `m` and the colour `c` in linear light of the ground drawn there: the 8K map, the tiles or
+their mix (`waterOfColour()`):
 
 ```
-blue  = c.b · (1 + 0.5 m)
-hue   = (blue − c.r + 0.006 · min(1, 2 m)) / (blue + c.r + 0.006)
-blueWater  = smoothstep(0.4, 0.7, hue) · (1 − smoothstep(0.06, 0.1, c.r))
-brownWater = smoothstep(1.15, 1.35, c.r / (c.g + 0.0001)) · smoothstep(0.9, 0.95, m)
-water = max(blueWater, brownWater)
+dark  = 1 − smoothstep(0.2, 0.35, dot(c, (0.3, 0.5, 0.2)))
+hue   = (c.b − c.r + 0.006 · min(1, 2 m)) / (c.b + c.r + 0.006)
+sea   = smoothstep(0.4, 0.7, hue) · (1 − smoothstep(0.06, 0.1, c.r))
+water = max(smoothstep(0.25, 0.75, m) · dark, sea · min(1, 8 m) · enlarged)
+enlarged = 1 − smoothstep(1, 2, texels of the 8K day map per pixel after the taps)
 ```
 
-- **The hue is a ratio,** because deep ocean is almost black in NASA's day map, yet much bluer than dark land. Upstream's rule,
-  `smoothstep(0.02, 0.07, c.b − c.r)` in its place, asks for an amount of blue that deep ocean does not have. From 0.4 on,
-  bluish snow in shade is no water.
-- **The mask decides where the tile is almost black,** where `blue + c.r` is not much above 0.006, for example on
-  Lake Victoria. Half of the mask is enough there, because its texels of 0.18° blur it along the coasts, where the tile draws
-  steep shores black. Where the tile has another colour and is not brown, that colour decides, so a coast is as sharp as the
-  tile draws it, and an island that the mask lacks does not glint.
-- **The mask decides where the tile is brown,** its red clearly above its green: brown river water has the colour of bare soil.
-  A smaller ratio of red to green lets more of the water between brown and blue glint, and with it more of Lake Chad's marsh;
-  a larger one breaks the glint off the Yangtze and in the Gulf of Khambhat into the blocks of the tile's picture, whose
-  colours differ a little. The mask must be nearly full, because it is blurred over the land beside the water too. It need not
-  be 1: single texels of it on the open water off the Amazon are 0.95 and would be dark holes in the glint.
-- **The mask adds to the blue,** up to half as much again where it is full, for lakes whose picture is dark green, with as
-  much blue as red. With more than that the green shores of islands that the mask lacks glint too.
-- **The limit on red** keeps ice out, white and blue. Blue ice has the hue of shallow sea, but a red of 0.1 and more, where
-  shallow sea has about 0.01.
+- **The map decides,** not the colour: brown river water has the colour of bare soil, and dark green lakes that of forest. The
+  step from 0.25 to 0.75 is the one that the map's values are fitted to. It narrows the bilinear ramp between two texels to about
+  half a texel, so a bank is soft over about 0.05°. Half a value is half the glint.
+- **Bright ground is no water,** whatever the map says: snow, ice, salt and sand. Muddy river mouths are darker: the
+  tiles' water off the Amazon, in the Río de la Plata and off the Yangtze stays below a brightness of 0.14. Bluish snow in shade is dark enough to count as water where the map
+  calls it water, and blue ice there would keep about a quarter of the glint; the shipped map is dry on the ice shelves.
+- **Blue ground beside water of the map is water,** from an eighth of the map's range on in full, so a blue coast is as sharp
+  as the picture draws it. The hue is a ratio, because deep ocean is almost black in NASA's day map, yet much bluer than dark
+  land. Where the ground is almost black, `c.b + c.r` not much above 0.006, the map takes the hue's place. The limit on red keeps
+  blue ice out, whose hue is that of shallow sea but whose red is 0.1 and more, where shallow sea has about 0.01. This
+  part adds 316000 km² of reflection, 260000 of them on water of the exact map, most along steep coasts and around islands.
+- **Only while the 8K map is enlarged:** in a smaller view one pixel holds an island and the sea around it, and its colour is
+  blue as a whole, while the map's smaller levels know the share of water.
 
-Over the real day tiles, weighted by area, the mean of `water` is 0.9996 on the ocean (mask above 0.99, brightness
-`dot(c, (0.3, 0.5, 0.2))` below 0.3, up to 66° latitude), with 0.04 % of that area below one half, and below 0.0001 on land (mask
-below 0.01). Upstream's rule in place of the hue's, without `brownWater`, gives 0.29, 72 % and 0.0003. If the mask called all that
-land up to 66° one half, as it does along the coasts, the mean there would be 0.0003.
+Over the real day tiles and the shipped water map the reflecting area is 363.1 million km², that of the exact map 362.9 million:
+660000 km² too much and 478000 km² too little, along banks. Up to 66° latitude the mean of `water` is 0.9995 where the exact map is
+all water, with 0.02 % of that area below one half, and 0.003 where it has none, with 0.08 % above one half. Means over boxes, with
+those of the water map alone (its step) and of the exact map:
 
-What `brownWater` adds, `water − blueWater` times the area, is measured against a map of the land that does not depend on the
-mask: Natural Earth at 1:10 million with its small islands and lakes, whose coasts are off by a few kilometres. It is
-71996 km² on water and 1072 km² on land, there in 97 separate places, the largest of 272 km² or 0.73 of a mask texel (one is
-382 km² · cos(latitude)). Means over boxes, with that of the mask:
-
-| Place | Latitude | Longitude | Tiles | Mask |
-|---|---|---|---|---|
-| Lake Victoria | 1.5° S to 0.5° S | 32.5° E to 33.5° E | 1.00 | 1.00 |
-| Lake Superior | 47.4° N to 48.2° N | 88.5° W to 86.5° W | 0.97 | 0.97 |
-| Lake Erie | 41.8° N to 42.4° N | 82° W to 80° W | 0.78 | 0.80 |
-| Lake Albert | 1.2° N to 2° N | 30.6° E to 31.2° E | 0.49 | 0.53 |
-| Lake Edward | 0.6° S to 0.1° S | 29.3° E to 29.8° E | 0.46 | 0.57 |
-| Lake Kyoga, whose picture is dark green | 1.2° N to 1.7° N | 32.6° E to 33.3° E | 0.02 | 0.40 |
-| Great Slave Lake, partly dark green, partly brown | 61° N to 62° N | 115° W to 113° W | 0.33 | 0.80 |
-| South coast of Cuba | 19.8° N to 20.05° N | 77.5° W to 76° W | 0.53 | 0.50 |
-| Río de la Plata, whose water is brown | 35.5° S to 34.5° S | 58° W to 56° W | 0.42 | 0.65 |
-| Mouth of the Amazon, whose water is brown | 0° to 1° N | 50° W to 49° W | 0.72 | 0.87 |
-| Mouth of the Yangtze, whose water is brown | 30° N to 32° N | 121.5° E to 123° E | 0.56 | 0.88 |
-| Lake Chad's marsh, the worst place on land | 13° N to 13.5° N | 14.5° E to 15.2° E | 0.06 | 0.86 |
-| Blue ice in the Transantarctic Mountains | 86° S to 85° S | 154° W to 153° W | 0.00 | 0.00 |
-| North Greenland, in dark blue shade | 81° N to 82° N | 56° W to 55° W | 0.03 | 0.01 |
+| Place | Latitude | Longitude | Tiles | Water map | Exact map |
+|---|---|---|---|---|---|
+| Lake Victoria | 1.5° S to 0.5° S | 32.5° E to 33.5° E | 1.00 | 1.00 | 1.00 |
+| Lake Superior | 47.4° N to 48.2° N | 88.5° W to 86.5° W | 0.98 | 0.98 | 0.98 |
+| Lake Erie | 41.8° N to 42.4° N | 82° W to 80° W | 0.82 | 0.82 | 0.82 |
+| Lake Albert | 1.2° N to 2° N | 30.6° E to 31.2° E | 0.55 | 0.55 | 0.55 |
+| Lake Edward | 0.6° S to 0.1° S | 29.3° E to 29.8° E | 0.63 | 0.63 | 0.62 |
+| Lake Kyoga, whose picture is dark green | 1.2° N to 1.7° N | 32.6° E to 33.3° E | 0.40 | 0.40 | 0.41 |
+| Great Slave Lake, partly dark green, partly brown | 61° N to 62° N | 115° W to 113° W | 0.82 | 0.82 | 0.82 |
+| South coast of Cuba | 19.8° N to 20.05° N | 77.5° W to 76° W | 0.55 | 0.52 | 0.52 |
+| Río de la Plata, whose water is brown | 35.5° S to 34.5° S | 58° W to 56° W | 0.66 | 0.66 | 0.66 |
+| Mouth of the Amazon, whose water is brown | 0° to 1° N | 50° W to 49° W | 0.87 | 0.87 | 0.87 |
+| Mouth of the Yangtze, whose water is brown | 30° N to 32° N | 121.5° E to 123° E | 0.85 | 0.85 | 0.85 |
+| Lake Chad's marsh with the open pool in it | 13° N to 13.5° N | 14.5° E to 15.2° E | 0.14 | 0.14 | 0.13 |
+| Blue ice in the Transantarctic Mountains | 86° S to 85° S | 154° W to 153° W | 0.00 | 0.00 | 0.00 |
+| North Greenland, in dark blue shade | 81° N to 82° N | 56° W to 55° W | 0.00 | 0.00 | 0.00 |
 
 What the rule gets wrong:
 
-- **Brown water glints in part.** Between brown and blue water a green-brown band, whose red is about equal to its green, stays
-  without a glint, because grassland has its colour: 0.2° to 0.5° wide off the Río de la Plata, the Amazon and the Yangtze. So do
-  a strip of up to one mask texel along the coast and rivers narrower than that, where the mask is not full. Where the red is
-  only just above the green, as in the south of the Gulf of Khambhat and in the Gulf of Ob, the glint has patches.
-- **Some brown land glints** where the mask calls it sea ([the ocean mask](#textures)): the marsh and the shores of Lake Chad's
-  southern pool (272 km² and less), the bare front of the Yellow River's delta (189 km² by Natural Earth's coast; the tile
-  draws land and muddy water there in one colour), islands in Bahía Anegada (76 km²), and with less than 50 km² each Faure Island
-  and the Burrup Peninsula in Western Australia, the south shore of the Cahora Bassa reservoir, the salt flats of
-  Hamun-i-Mashkel and beside Great Salt Lake, and smaller islands and shores.
-- **Dark green lakes glint in part:** a lighter green, or one with less blue than red, is that of forest.
-- **Dark blue shade in the mountains of the far north** has the colour of shallow sea and little red. It covers at most 3 % of a
-  cell of 1° × 1°, and only the mask could tell it from the lakes that the mask lacks.
-- **Along steep coasts** single texels that the tile draws dark green, or black where the mask is below about one third, stay
-  without a glint.
+- **Under the tiles the banks are as soft as without them,** because the water map has 4096 texels round the globe and the tiles'
+  picture 21600. At the coast of Mar del Plata, which is not blue, the glint fades over 7.8 pixels at zoom 5 and 13.8 at zoom 7
+  (3840×2160, from 10 to 90 %), where the picture's own edge is 4.0 and 7.2 pixels wide.
+- **Narrow rivers are paler and wider than in the picture.** Between 12° S and 8° N in South America, rivers up to 2 texels of the
+  tiles wide reflect as much light as their area asks for, but spread over their banks: on the river itself it is 0.43 of the full
+  glint. For rivers of 3 to 4 texels it is 0.72.
+- **What the map holds wrongly** ([the water map](#the-water-map)) shows, because the ground's colour can only take the glint from
+  bright ground.
+- **Along ice and snow** a line up to one texel of the 8K map wide stays without a glint, because a texel that the picture mixes from
+  snow and water is too bright for water.
+- **Along steep coasts** a shore that the picture draws dark blue or almost black glints where the map still has an eighth of its
+  range, less than one of its texels inland.
 
 **Uniforms.** `detailWindow` is the west column, the width in columns, the north row and 1, or 0 without a window; the width is
 1 while only the column is drawn that the last window and the coming one share. `detailTile` is the side without the gutter
@@ -904,7 +903,7 @@ The worst case is Horizon looking at the lit oval: 2.2 fetches per item pixel an
 to 2.8 million pixels; from Tromsø, inside the strong oval's polar cap, the view looks into the cap,
 where the grid is below the floor, so every night-side pixel takes its one fetch and none the
 pattern. Compiled the same way without the term's functions and calls, `earth.frag.qsb` would be
-26874 bytes; most of the difference to its size ([Shader variants](#shader-variants)) is compression.
+26991 bytes; most of the difference to its size ([Shader variants](#shader-variants)) is compression.
 
 ## Lunar eclipse
 
@@ -1729,7 +1728,7 @@ no night-sky Moon and planets (`NightSky.bodiesOn` false: `SkyBodies.qml` is not
 
 **The switch.** Only the shown body's maps are held. A change of the body is latched by a scheduler
 update, like the night-sky inputs, and works in two phases. Phase 1, in that update: every map source
-is cleared (the Earth's day, night and normal-specular maps and its cloud map, or the body's map and
+is cleared (the Earth's day, night, and relief and water maps and its cloud map, or the body's map and
 ring strip), both globe items hide, and a frame of the window is requested. Phase 2 starts only after
 that frame without a globe has been synchronised and swapped: the view waits for the window's
 `afterAnimating` (emitted on the GUI thread just before it hands the frame to the render thread, so
@@ -1877,23 +1876,24 @@ removed or a window appears. It has 13 samplers: five maps and eight tiles. Open
 guarantee at least 16 per fragment stage; OpenGL ES 2.0 guarantees only 8, so a context of that version may not run it.
 
 **The first frame.** The first frame that draws the globe compiles `earth.frag` and is held until that is done. On
-llvmpipe this is most of its work: at 960×540 the frame costs 0.63 to 0.67 s of CPU time with the tests' small maps and 0.79
-to 0.89 s with the shipped ones, of which 0.11 to 0.13 s and 0.17 to 0.21 s remain with a shader that writes one colour
-(4 to 10 runs each on the 16-CPU development host). Reading the shipped maps before that frame costs 0.1 s more than reading
+llvmpipe this is most of its work: at 960×540 the frame costs 0.66 to 0.77 s of CPU time with the tests' small maps and 0.67
+to 0.78 s with the shipped ones, of which 0.12 to 0.15 s and 0.10 to 0.12 s remain with a shader that writes one colour
+(8 runs each on the development host). Reading the shipped maps before that frame costs 0.1 s more than reading
 the small ones.
 Mesa inlines every function at every call and writes a loop with a constant bound out pass by pass (llvmpipe up to 32
 passes), so a function costs as much compile time as it has call sites, times the taps of the loop it is called in.
 Therefore `main()` calls `composite()` and `auroraFlat()` once, for pixels on and beside the globe alike, and
 `tileTexel()` gets the constant `first`, which leaves four of the eight tile fetches in each of its calls. For the same
-reason a point has one footprint for all its maps, `sampleMap()` reads pyramids and ordinary pictures in one loop, and
-`cloudSoftAt()` the footprint's taps and the B-spline's fetches in one. A loop bound
-too large to be written out would shorten the compilation further but makes every later frame dearer on llvmpipe: by 20 to
-28 % at 3840×2160 when all tap loops have it, and by 4 % in Close-up with a detail window when only the loop for
-ordinary pictures has it, although that loop does not run there. `tests/pacing/tst_globecost.qml` keeps the compile cost from growing.
+reason a point has one footprint for all its maps, `sampleMap()` reads pyramids and ordinary pictures in one loop and through one
+fetch (`levelTexel()`), `main()` calls `waterOfColour()` once, for tiles and 8K maps alike, and
+`cloudSoftAt()` has the footprint's taps and the B-spline's fetches in one loop. A loop bound
+too large to be written out would shorten the compilation further but makes every later frame dearer on llvmpipe: by 24 to
+28 % in Close-up with a detail window at 3840×2160 when all tap loops have it. A later frame there costs 0.87 to 0.94 s of CPU time
+with NASA's tiles and without clouds. `tests/pacing/tst_globecost.qml` keeps the compile cost from growing.
 
 On a real GPU the driver compiles the shader once and keeps the result on disk, as does Qt (the OpenGL program binaries or
-the Vulkan pipeline cache), until the shader, the driver or Qt changes; the upload of the maps (25 MB each) comes with every
-start. Decoding BC1 on the CPU while sampling is llvmpipe's alone. This follows from the sources of Mesa and Qt; how long
+the Vulkan pipeline cache), until the shader, the driver or Qt changes; the upload of the maps (25, 25 and 13 MB) comes with every
+start. Decoding BC1 and BC3 on the CPU while sampling is llvmpipe's alone. This follows from the sources of Mesa and Qt; how long
 the first frame takes there is measured by hand
 ([hardware-checklist.md section 38](hardware-checklist.md#38-8k-maps-stalls-while-a-map-uploads)).
 
@@ -1933,9 +1933,9 @@ variant.
 `body.frag.qsb` is `highp` too: its GLSL 100 es variant declares `precision highp float` and `precision highp int` for
 the whole shader, so the lunar-eclipse term, the ray–sphere and the ray–plane intersections all run at full precision;
 it carries `GL_EXT_shader_texture_lod` (`texture2DLodEXT` for the body map and the ring strip), and its GLSL 120
-variant `GL_ARB_shader_texture_lod`. The compiled file is 13920 bytes. `earth.frag.qsb` is 46588 bytes, 173099
+variant `GL_ARB_shader_texture_lod`. The compiled file is 13920 bytes. `earth.frag.qsb` is 46965 bytes, 174174
 unpacked: a `.qsb` file is compressed with a window of 32 KiB, and every GLSL variant of this shader is longer than
-that (about 35 KB), so the variants, almost equal, do not compress against each other. A shader that crosses that
+that (about 36 KB), so the variants, almost equal, do not compress against each other. A shader that crosses that
 length changes its file by far more than its content. `sun.frag.qsb` (5209 bytes) is `highp` in the same way: its GLSL
 100 es variant declares `precision highp float` and `highp int`, so the granulation's phase (up to 1e5 s) and the
 arguments of the hash's `sin` keep full precision (a `mediump` `sin` of such arguments would destroy the hash); it
@@ -1963,25 +1963,24 @@ loads `moon-sky.jpg` once it has been in view with the night sky on and while th
 view](#the-earth--moon-views-moon) is shown, and the
 [constellations](#constellations-and-deep-sky-objects) load `sky-lines.png` while they and the night
 sky are on. The day map, the night
-map and the normal-specular map are always loaded; `relief-water.ktx` and `relief-water-coarse.ktx` are never loaded; `clouds.jpg`, the bundled cloud map, is loaded in
+map and the relief and water map `relief-water.ktx` are always loaded; `relief-water-coarse.ktx` is never loaded; `clouds.jpg`, the bundled cloud map, is loaded in
 the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](clouds.md)).
 
 | File | Bytes | Pixels | Channels | Source |
 |---|---|---|---|---|
 | `day.ktx` | 25165892 | 8192×6144: the packed pyramid of an 8192×4096 map | RGB, BC1 (sRGB) | NASA's *Blue Marble: Next Generation*, October 2004, 21600×10800, resized in linear light (Lanczos) |
 | `night-linear.ktx` | 25165892 | 8192×6144: the packed pyramid of an 8192×4096 map | RGB, BC1 (linear light) | NASA's *Black Marble 2016*, 13500×6750, converted to linear light and resized in it (Lanczos) |
-| `normal-specular.png` | 1717922 | 2048×1024 | R = normal x, G = normal y, B = ocean mask | Earth Now's `normal.jpg` (red, green) and `specular.jpg` (red), the ocean mask corrected from `day.ktx`, lossless PNG |
 | `relief-water.ktx` | 12582980 | 4096×3072: the packed pyramid of a 4096×2048 map | R = normal x, G = normal y, B = their mean (no data), alpha = water, BC3 (linear) | relief: Earth Now's `normal.jpg` (red, green), read bilinearly; water: the exact water map `tools/water/water-2004.png`, 21600×10800, fitted ([development.md](development.md#the-exact-water-map)) |
 | `relief-water-coarse.ktx` | 1769540 | 1536×1152: the packed pyramid of a 1536×768 map | as `relief-water.ktx` | as `relief-water.ktx`, the relief averaged by area |
 | `clouds.jpg` | 671893 | 2048×1024 | grey = cloud coverage | the alpha channel of Earth Now's `clouds.png`, greyscale JPEG quality 90 |
 | `moon-sky.jpg` | 160629 | 2048×256 | RGB (sRGB) | Solar System Scope's `8k_moon.jpg` (CC BY 4.0, not Earth Now's), 8192×4096, resized to 1024×512 in linear light (Lanczos), the northern and the southern half side by side, JPEG quality 86 |
 
 **The packed pyramid.** Qt Quick uploads only level 0 of a compressed texture and never builds mip levels for
-one, so the day and the night map carry their smaller levels in the same picture, and the shader picks the level
+one, so the day map, the night map and the relief and water map carry their smaller levels in the same picture, and the shader picks the level
 ([Filtering](#filtering)). In the pyramid of a map of `W` × `W/2` texels level 0 lies at (0, 0) and level `l` ≥ 1, of
 `W/2^l` × `W/2^(l+1)` texels, at `x = W (1 − 2^(1−l))`, `y = W/2`; the rest is black. The last level is the one 16 texels
-wide, level 9 of an 8192-texel map. Every level is the 2×2 average of the one above in linear light. The file is a
-KTX 1.1 file of one BC1 image: the day map as `GL_COMPRESSED_SRGB_S3TC_DXT1_EXT` (0x8C4C), which the GPU decodes to
+wide, level 9 of an 8192-texel map. Every level of the day and the night map is the 2×2 average of the one above in linear
+light. Their files are KTX 1.1 files of one BC1 image: the day map as `GL_COMPRESSED_SRGB_S3TC_DXT1_EXT` (0x8C4C), which the GPU decodes to
 linear light, the night map as `GL_COMPRESSED_RGB_S3TC_DXT1_EXT` (0x83F0). A GPU whose largest texture side is below
 8192 pixels cannot hold them: Qt then reports the map as loaded and, under OpenGL, draws it black. There is no
 fallback; the [README](../README.md) names the requirement.
@@ -1994,101 +1993,66 @@ Milky Way map, which takes a block's bounding box, reaches 36.7 and 42.3 dB at l
 | `day.ktx` | 38.5 | 38.5 | 37.9 | 36.8 | 35.0 | 32.9 | 30.9 | 28.6 | 27.3 | 24.1 |
 | `night-linear.ktx` | 43.8 | 44.2 | 44.6 | 45.1 | 45.7 | 46.0 | 46.4 | 46.3 | 45.9 | 44.4 |
 
-**The relief-and-water pictures** `relief-water.ktx` and `relief-water-coarse.ktx` are files of the package that the wallpaper
-does not read: the relief and the Sun's reflection on water come from `normal-specular.png`. Both are packed pyramids like the
-day map's, in KTX 1.1 files of one BC3 image (`GL_COMPRESSED_RGBA_S3TC_DXT5_EXT`, 0x83F3): alpha has blocks of its own, with
-eight values for 4×4 texels. The last level of the fine picture is level 8, 16 texels wide, that of the coarse one level 6, 24
-texels wide. In the relief every level is the 2×2 average of the one above. The water is not a share but a value for the step
-`smoothstep(0.25, 0.75, alpha)`: in level 0 the values whose step, after the bilinear reading, comes closest to the exact map, so
-that a shore is sharper than a texel, and in every smaller level the value whose step is the share of water below the texel, 0
-where there is none. Both pictures come from `tools/build-textures.sh`, like `normal-specular.png` and `clouds.jpg`
+**The relief-and-water pictures** `relief-water.ktx` and `relief-water-coarse.ktx` are packed pyramids too, in KTX 1.1 files
+of one BC3 image (`GL_COMPRESSED_RGBA_S3TC_DXT5_EXT`, 0x83F3): red and green hold the relief, and alpha, which has blocks of
+its own with eight values for 4×4 texels, holds the water. The wallpaper reads `relief-water.ktx`; `relief-water-coarse.ktx` is
+a file of the package that it does not read. The last level of the fine picture is level 8, 16 texels wide, that of the coarse
+one level 6, 24 texels wide. In the relief every level is the 2×2 average of the one above. The water is not a share but a value
+for the step `smoothstep(0.25, 0.75, alpha)`: in level 0 the values whose step, after the bilinear reading, comes closest to the
+exact map, so that a shore is sharper than a texel, and in every smaller level the value whose step is the share of water below
+the texel, 0 where there is none. Both pictures come from `tools/build-textures.sh`, like `clouds.jpg`
 ([development.md](development.md#textures)).
 
-**The ocean mask.** The mask of Earth Now's `specular.jpg` calls the Antarctic ice shelves, some other ice, dry lake beds
-and many islands sea. `tools/ocean-mask.mjs` corrects it from the shipped day map, so that the glint ends where the picture
-shows ice or land. In the regions and at the islands below a mask texel becomes the share of its 4×4 texels of `day.ktx` that
-are not land, unless it is smaller already: sea can become land, never the reverse. A day texel of the colour `c` in linear
-light is water where
+### The water map
+
+Where the Sun is reflected, the alpha of `relief-water.ktx` says; what the shader makes of it is in
+[the detail window](#the-detail-window). It is the exact water map `tools/water/water-2004.png` at 4096 texels of 0.088°
+([development.md](development.md#the-exact-water-map)).
+
+**The source** is NASA's MODIS land-water mask MOD44W of 2004 at 1/240° (about 460 m at the equator), corrected by the picture of
+October 2004 that the day map and the tiles show.
+
+**What counts as water:** connected waters of 50 km² and more, and pieces of 3 km² and more within 4 km of a river line of Natural
+Earth, so rivers wherever NASA's mask holds them. Ground that is bright in the picture is not water, and what is blue in the
+picture is water where the mask has water close by. South of 60° S, where the
+mask calls the ice shelves water, the picture alone decides: blue is water north of 79° S, in patches of at least 10 km².
+In ten places the colour of the picture takes the dry ground out that is left. In "any" ground is land that is not water by its
+colour; in "dry" its red must be at least its green too, so green water stays:
+
+| Place | Latitude | Longitude | Land |
+|---|---|---|---|
+| Aral Sea | 43.3° N to 46.9° N | 58° E to 62° E | dry |
+| Lake Chad, northern pool | 13.55° N to 14.4° N | 13° E to 14.2° E | any |
+| Lake Chad, between the pools | 13.2° N to 13.5° N | 13° E to 13.88° E | any |
+| Rann of Kutch | 23.85° N to 24.8° N | 68.2° E to 71.5° E | dry |
+| Little Rann of Kutch | 23.15° N to 23.72° N | 70° E to 71.7° E | dry |
+| Salt lakes of Australia | 33.5° S to 20° S | 115.5° E to 141° E | dry |
+| Lake MacLeod | 24.9° S to 23.5° S | 113.4° E to 114.2° E | dry |
+| Southern Thule | 59.65° S to 59.35° S | 27.5° W to 26.9° W | any |
+| Visokoi Island | 56.8° S to 56.6° S | 27.4° W to 27° W | any |
+| Zavodovski Island | 56.4° S to 56.2° S | 27.7° W to 27.4° W | any |
+
+A day texel of the colour `c` in linear light is water by its colour where
 
 ```
 smoothstep(0.4, 0.7, (c.b − c.r + 0.006) / (c.b + c.r + 0.006)) · (1 − smoothstep(0.3, 0.5, dot(c, (0.3, 0.5, 0.2))))
 ```
 
-is above one half. The rule is the tool's own, without the limit on red of `waterOfColour()`
-([the detail window](#the-detail-window)), because that limit would change little here: 397 of the 133445 mask texels with sea
-south of 60° S would be lower, by 36 of 255 on average and by 143 at most, 66 off North Greenland, by 43 on average and by
-111 at most, and 6 at all other places, by 32 at most. In those texels, along the Antarctic coast and off North Greenland, blue
-ice can glint weakly on the 8K maps and not under the tiles. The term for brown water of `waterOfColour()` has no
-counterpart here, because it asks the mask, which this rule makes. South of 79° S every texel is land: the day map has no open sea
-there, but some ice in shade that is blue enough to pass for water.
+is above one half.
 
-What is not water by this rule is land. The rule does not know green, brown and olive water, though, so a region that holds
-such water beside its land names a stricter test:
+**A correction is made in the build of the exact map,** never in the shader: a row in the list of places of
+`tools/water/target.py`, then `tools/build-water-map.sh` and `tools/build-textures.sh`. `tests/node/watermap.test.mjs` checks the
+shipped picture at such places and at the water beside them.
 
-| Land | A day texel is land where | Water that keeps its glint by it |
-|---|---|---|
-| any | it is not water | – |
-| dry | it is not water, and its red is at least its green | the green and dark green basins of the Aral Sea, the flooded part of the Rann of Kutch and the creeks west of it |
-| ice | `dot(c, (0.3, 0.5, 0.2))` is above 0.4, the middle of the step above | the olive river water off the Lena delta, dark water between the ice off North Greenland |
+**What stays wrong in the map:**
 
-| Region | Latitude | Longitude | Land | Texels changed |
-|---|---|---|---|---|
-| Antarctica | 90° S to 60° S | all | any | 32837 |
-| Hawaii | 18.5° N to 22.6° N | 160.6° W to 154.5° W | any | 71 |
-| Kerguelen | 50.2° S to 48.3° S | 68.2° E to 71° E | any | 50 |
-| Samoa | 14.6° S to 13.2° S | 173.1° W to 169.2° W | any | 16 |
-| Society Islands (Tahiti) | 18.2° S to 16.2° S | 152.2° W to 148.8° W | any | 10 |
-| Chatham Islands | 44.6° S to 43.4° S | 177.3° W to 175.8° W | any | 7 |
-| Heard Island | 53.2° S to 52.95° S | 73.2° E to 73.8° E | any | 6 |
-| Heiberg Islands | 77.55° N to 77.65° N | 101.1° E to 101.7° E | any | 4 |
-| Abeløya | 78.95° N to 79.05° N | 30.1° E to 30.4° E | any | 2 |
-| Aral Sea | 43.3° N to 46.9° N | 58° E to 62° E | dry | 322 |
-| Lake Chad, northern pool | 13.55° N to 14.4° N | 13° E to 14.2° E | any | 31 |
-| Lake Chad, between the pools | 13.2° N to 13.5° N | 13° E to 13.88° E | any | 9 |
-| Rann of Kutch | 23.85° N to 24.8° N | 68.2° E to 71.5° E | dry | 97 |
-| Little Rann of Kutch | 23.15° N to 23.72° N | 70° E to 71.7° E | dry | 31 |
-| North Greenland | 81.6° N to 83.8° N | 54° W to 36° W | ice | 542 |
-| Lena delta | 71.7° N to 74° N | 122.5° E to 130.5° E | ice | 363 |
-| 81 small islands | the 3×3 texels around each | | any | 130 |
-
-**The small islands** are rows of a name and a place in `tools/ocean-mask.mjs`. They come from a search: groups of at most 9
-mask texels, connected along edges or corners, that are not wholly water in the day map, north of 60° S, where the mask
-is at least 0.9 in the group and in every texel touching it. On the mask of `specular.jpg` with the first six regions
-corrected it finds 234 groups, 88 south of 60° N and 146 north of it. Each was compared with the full-resolution day tiles: 87 are
-islands that the tiles show and that are known at the place: the 81 rows, the regions Heard Island, Heiberg Islands and
-Abeløya, which are wider than three texels or lie beside muddy water, and Con Son, Hachijojima and Kyra Panagia, whose share
-of their texel the mask has already. The rule itself is not in the tool, because
-the other 147 groups are mostly muddy patches of the Arctic shelf seas and floes. The rows by sea:
-
-| Sea | Islands |
-|---|---|
-| Arctic Ocean | Hopen, Victoria Island, Uyedineniya, Severny (Kirov Islands), Kirov, Voronina, Peschany, Henrietta, Jeannette, the Fay Islands and the island south of them, Carey Islands |
-| Atlantic, Baltic and Mediterranean | Ascension, Saint Helena, Porto Santo, Kökar, Gavdos, Anafi |
-| Caribbean | Grand Cayman, Utila, Anegada, La Orchila, La Blanquilla |
-| Southern Ocean | Bouvet, Zavodovski, Visokoi, Southern Thule, Marion, Pig, Possession and East Island (Crozet) |
-| Indian Ocean and its gulfs, Caspian Sea | Amsterdam, Rodrigues, Samhah, Teressa, Weh, Bernier and Dorre, Flinders (South Australia), Dahlak, Dalma, Sirri, Abu Musa, Ogurja Ada |
-| Seas of South-East and East Asia | Masalembu, Kalaotoa, Una-Una, Molu, Tayando, Kur, Tambelan, Mapun, Cuyo, Itbayat, Penghu, Kikaijima, Koshikijima, Matua, Makanrushi |
-| Pacific | Yap, Great Palm, Aneityum, Naviti, Moala, Lakeba, Tongatapu, Vava'u, Niuafo'ou, Wallis, Niue, Beru, Aranuka, Kiritimati, Nuku Hiva, Ua Huka, Hiva Oa, Fatu Hiva, Easter Island, Española, Guadalupe, Ushagat, Amatignak and Ulak |
-
-**What stays wrong.** The correction is limited to these places because the day map cannot tell land from muddy or shallow
-water: in it the mouths of the Amazon and the Yangtze, the Gulf of Ob and Lakes Winnipegosis and Manitoba look like land and
-would lose their glint. Elsewhere the mask is that of `specular.jpg`:
-
-- **Lake Chad's southern pool** glints with its marsh. The day map draws its open water and its marsh in nearly the
-  same green: "dry" would take the glint from 30 of its 36 mask texels, and the picture does not tell which are marsh.
-  Under the detail tiles only its brown edges glint.
-- **Reefs, lagoons and banks:** the day map shows the rims of Aldabra, Saint-François (Seychelles), Cargados Carajos,
-  Tabiteuea, Nonouti and Anaa, the reef south of Palau, and the banks at Cayo Largo and Cayo Cantiles (Cuba) and at Great
-  Harbour Cay (Bahamas) in one pale turquoise, land and shallow water alike. They keep their glint.
-- **Islands in doubt:** Mangaia, the Jardines de la Reina (Cuba) and the islets off Helgeland (Norway) are hardly more
-  than shade in the picture; in the Arctic bright spots near the Mona Islands (75.7° N 88° E, 75.9° N 88.3° E, 76° N 89.2°
-  E) and off North Greenland (82.1° N 20.2° W) are either islets or floes.
-- **Islands that the day map does not show,** for example Rarotonga, Tristan da Cunha, Nauru, Pitcairn, Norfolk and Lord
-  Howe Island.
-
-Around Antarctica fast ice and icebergs that the day map shows count as land, and so does the ice off North Greenland. A mask
-texel is 0.18° wide, so the glint fades over about one texel along the corrected coasts, as along every other one, and an
-island that fills only a part of its texel keeps the rest of the glint there: a quarter at Niue.
+- **It is the water of 2004.** The eastern basin of the Aral Sea, dry today and green water in the picture, reflects (13272 km²),
+  and so do the shallow north-east of the Caspian Sea, the flooded wetlands of Bangladesh and Mar Chiquita in Argentina at their
+  extent of that year.
+- **Lakes below 50 km² and small rivers** are missing, and a river of the map breaks off where NASA's mask loses it. So are
+  islands and channels narrower than about 1/240°.
+- **A texel is 0.088° wide,** 9.8 km at the equator, so narrow rivers and small islands keep only their share of it.
+  Niue, 18 km across, keeps a quarter of the glint, all of it along its shore.
 
 The maps of [the bodies shown instead of the Earth](#other-bodies) are in
 `package/contents/textures/planets/`, with upstream's file names; each is loaded only while its body
@@ -2116,8 +2080,7 @@ views:
 |---|---|---|---|
 | `iss-model.png` | 136502 | 2048×64 | NASA's model of the station, reduced to 10847 triangles of 12 RGB texels each by `tools/build-iss-model.mjs` ([development.md](development.md#the-stations-model)), lossless PNG without colour chunks |
 
-The normal map's blue channel is dropped because the shading reads only its x and y. The packed map
-is a lossless PNG because JPEG's colour transform would bleed the channels into each other. The
+The normal map's blue channel is dropped because the shading reads only its x and y. The
 bundled cloud map is a one-component greyscale JPEG; the [live maps](clouds.md#live-map) are JPEGs that
 carry their grey values in three equal components.
 
@@ -2160,13 +2123,14 @@ cost 4 bytes per texel on the GPU too. Each screen's view holds its own copy:
 |---|---|---|---|
 | `day.ktx` | 8192×6144 | BC1, 1 level | 25165824 (24.0 MiB) |
 | `night-linear.ktx` | 8192×6144 | BC1, 1 level | 25165824 (24.0 MiB) |
-| `normal-specular.png` | 2048×1024 | RGBA8, 12 levels | 11184812 (10.7 MiB) |
-| The three maps, per screen | | | 61516460 (58.7 MiB, 61.5 MB) |
+| `relief-water.ktx` | 4096×3072 | BC3, 1 level | 12582912 (12.0 MiB) |
+| The three maps, per screen | | | 62914560 (60.0 MiB, 62.9 MB) |
 
-A compressed texture is uploaded in its own format, BC1 with 8 bytes per 4×4 block, and only its level 0
+A compressed texture is uploaded in its own format, BC1 with 8 bytes per 4×4 block, BC3 with 16, and only its level 0
 (qtdeclarative `src/quick/scenegraph/compressedtexture/qsgcompressedtexture.cpp`); its size equals the KTX header's
-`imageSize`. Measured with apitrace traces on llvmpipe at 3840×2160, 2160×3840, 1920×1080 and 1080×1920: each of the
-two maps is one `glCompressedTexImage2D` of 8192×6144 pixels and 25165824 bytes. What a real driver allocates for them
+`imageSize`. Measured with apitrace traces on llvmpipe at 3840×2160, 2160×3840, 1920×1080 and 1080×1920: the day and
+the night map are each one `glCompressedTexImage2D` of 8192×6144 pixels and 25165824 bytes, the relief and water map one of
+4096×3072 pixels and 12582912 bytes. What a real driver allocates for them
 is to be measured with
 [hardware-checklist.md section 37](hardware-checklist.md#37-8k-maps-gpu-memory).
 
@@ -2245,24 +2209,24 @@ The cloud map adds, per cloud mode:
 
 | Cloud mode | Cloud texture | Cloud bytes | Total per screen, night sky off | Night sky on, before the first dark update | Night sky on, Milky Way map loaded |
 |---|---|---|---|---|---|
-| `off` | Qt's dummy texture, 128×128, 1 level | 65536 (0.07 MB) | 61581996 (61.6 MB) | 63006516 (63.0 MB) | 67200820 (67.2 MB) |
-| `bundled`, or `live` before the first live map | `clouds.jpg`, 2048×1024, 12 levels | 11184812 (10.7 MiB) | 72701272 (72.7 MB) | 74125792 (74.1 MB) | 78320096 (78.3 MB) |
-| `live`, zoom up to 1 | packed 4096×2048 live map, 4096×528, 13 levels | 11534012 (11.0 MiB) | 73050472 (73.1 MB) | 74474992 (74.5 MB) | 78669296 (78.7 MB) |
-| `live`, zoom up to 1, from the larger file | packed 8192×4096 live map at half its size, 4096×520, 13 levels | 11358908 (10.8 MiB) | 72875368 (72.9 MB) | 74299888 (74.3 MB) | 78494192 (78.5 MB) |
-| `live`, zoom above 1, also the ISS views (without their model) | packed 8192×4096 live map, 8192×1040, 14 levels | 45437628 (43.3 MiB) | 106954088 (107.0 MB) | 108378608 (108.4 MB) | 112572912 (112.6 MB) |
-| `live`, a map that cannot be packed | whole live map, at most 4096×2048, 13 levels | 44739244 (42.7 MiB) | 106255704 (106.3 MB) | 107680224 (107.7 MB) | 111874528 (111.9 MB) |
+| `off` | Qt's dummy texture, 128×128, 1 level | 65536 (0.07 MB) | 62980096 (63.0 MB) | 64404616 (64.4 MB) | 68598920 (68.6 MB) |
+| `bundled`, or `live` before the first live map | `clouds.jpg`, 2048×1024, 12 levels | 11184812 (10.7 MiB) | 74099372 (74.1 MB) | 75523892 (75.5 MB) | 79718196 (79.7 MB) |
+| `live`, zoom up to 1 | packed 4096×2048 live map, 4096×528, 13 levels | 11534012 (11.0 MiB) | 74448572 (74.4 MB) | 75873092 (75.9 MB) | 80067396 (80.1 MB) |
+| `live`, zoom up to 1, from the larger file | packed 8192×4096 live map at half its size, 4096×520, 13 levels | 11358908 (10.8 MiB) | 74273468 (74.3 MB) | 75697988 (75.7 MB) | 79892292 (79.9 MB) |
+| `live`, zoom above 1, also the ISS views (without their model) | packed 8192×4096 live map, 8192×1040, 14 levels | 45437628 (43.3 MiB) | 108352188 (108.4 MB) | 109776708 (109.8 MB) | 113971012 (114.0 MB) |
+| `live`, a map that cannot be packed | whole live map, at most 4096×2048, 13 levels | 44739244 (42.7 MiB) | 107653804 (107.7 MB) | 109078324 (109.1 MB) | 113272628 (113.3 MB) |
 
 [decisions.md](decisions.md) sets two budgets of GPU memory per screen: at most 125 MB in views up to
 zoom 1.5 and at most 155 MB in close views (zoom above 1.5); the night sky with the Milky Way map
-and the Moon map counts toward them. With the Moon map loaded too the totals are 81.2 MB (81181852 bytes) with
-the bundled map, 70.1 MB without clouds, 81.5 MB (81531052 bytes) with the packed 4096×2048 map and 115.4 MB (115434668 bytes)
+and the Moon map counts toward them. With the Moon map loaded too the totals are 82.6 MB (82579952 bytes) with
+the bundled map, 71.5 MB without clouds, 82.9 MB (82929152 bytes) with the packed 4096×2048 map and 116.8 MB (116832768 bytes)
 with the packed 8192×4096 one. The Earth's, the bodies' and the Sun's dummy textures, when held (above), add 65536 bytes
-(0.07 MB) each: at most 81.7 MB (81727660 bytes) up to zoom 1 and 115.6 MB (115631276 bytes) above it. Side View, with zoom 1.25,
+(0.07 MB) each: at most 83.1 MB (83125760 bytes) up to zoom 1 and 117.0 MB (117029376 bytes) above it. Side View, with zoom 1.25,
 holds the 8192×4096 map within the 125 MB budget. With the wallpaper's switch of the finest live clouds off
 ([clouds.md](clouds.md#the-switch-of-the-finest-map)) a view above zoom 1 holds the packed 4096×2048 map, or the larger file's picture at half its size, so
 its totals are those of a view up to zoom 1, at least 33903616 bytes (33.9 MB) smaller. The larger file at half its size takes 175104 bytes (0.2 MB) less than the packed
 4096×2048 map, so the totals with that map are the larger ones. A view up to zoom 1 with a map that cannot be packed holds with
-everything at most 115839806 bytes (115.8 MB), Earth & Moon 115905342 (115.9 MB), within 125 MB by 9.1 MB. The largest totals, with everything a view can hold, are in the
+everything at most 117237906 bytes (117.2 MB), Earth & Moon 117303442 (117.3 MB), within 125 MB by 7.7 MB. The largest totals, with everything a view can hold, are in the
 tables of the auroras and of the space station below.
 
 In the [Earth & Moon view](#the-earth--moon-views-moon) the Moon map is loaded for the view's Moon,
@@ -2278,14 +2242,14 @@ The view's totals per screen, with one Moon dummy texture:
 
 | Cloud mode | Night sky off | Night sky on, before the first dark update | Milky Way map loaded | Milky Way map and constellations |
 |---|---|---|---|---|
-| `off` | 64443752 (64.4 MB) | 65868272 (65.9 MB) | 70062576 (70.1 MB) | 70638020 (70.6 MB) |
-| `bundled` | 75563028 (75.6 MB) | 76987548 (77.0 MB) | 81181852 (81.2 MB) | 81757296 (81.8 MB) |
-| `live` | 75912228 (75.9 MB) | 77336748 (77.3 MB) | 81531052 (81.5 MB) | 82106496 (82.1 MB) |
+| `off` | 65841852 (65.8 MB) | 67266372 (67.3 MB) | 71460676 (71.5 MB) | 72036120 (72.0 MB) |
+| `bundled` | 76961128 (77.0 MB) | 78385648 (78.4 MB) | 82579952 (82.6 MB) | 83155396 (83.2 MB) |
+| `live` | 77310328 (77.3 MB) | 78734848 (78.7 MB) | 82929152 (82.9 MB) | 83504596 (83.5 MB) |
 
 After a switch from a view whose night-sky Moon was drawn, both Moons' dummy textures are held with
-the night sky on, 65536 bytes more: at most 82172032 bytes (82.2 MB) with the live map, the Milky Way map and the
+the night sky on, 65536 bytes more: at most 83570132 bytes (83.6 MB) with the live map, the Milky Way map and the
 constellations. With the Earth's, the bodies' and the Sun's dummy
-textures held too (above) it is at most 82368640 bytes (82.4 MB), within the 125 MB budget by 42.6 MB. Leaving the view
+textures held too (above) it is at most 83766740 bytes (83.8 MB), within the 125 MB budget by 41.2 MB. Leaving the view
 clears its map's source and releases its Moon's dummy texture.
 
 The constellations add, while they and the night sky are on:
@@ -2305,9 +2269,9 @@ larger when a new glyph does not fit. Measured with apitrace traces of the night
 of the Moon and the planets drawn: two textures, 1026×120 and 1869×176 texels in the largest run and
 777×174 and 877×221 in the smallest (0.33 to 0.45 MB; the packing order varies between runs and
 outweighs the names' glyphs), the larger total given above. With the constellations on, the totals
-with the Milky Way and Moon maps loaded become 70.6 MB without clouds, 82.1 MB (82106496 bytes) with
-the packed 4096×2048 live map and 116.0 MB (116010112 bytes) with the packed 8192×4096 one; with the
-Earth's, the bodies' and the Sun's dummy textures held too (above) 82.3 MB (82303104 bytes) and 116.2 MB (116206720 bytes).
+with the Milky Way and Moon maps loaded become 72.0 MB without clouds, 83.5 MB (83504596 bytes) with
+the packed 4096×2048 live map and 117.4 MB (117408212 bytes) with the packed 8192×4096 one; with the
+Earth's, the bodies' and the Sun's dummy textures held too (above) 83.7 MB (83701204 bytes) and 117.6 MB (117604820 bytes).
 
 With [another body](#other-bodies) shown, the view holds that body's map instead of the Earth's
 three maps and its cloud map (the body map with a full mip chain, the ring strip as one level of
@@ -2374,7 +2338,7 @@ Earth's totals. A switch between the Earth and a body never holds both sets (the
 [Other bodies](#other-bodies)): measured with an apitrace trace of a switch to Mars and back, the textures of the
 maps left are deleted with the frame before the one that uploads the new maps. The peak is the larger set, the
 Earth's, whose totals are given above
-(at most 116206720 bytes, 116.2 MB, above zoom 1 with the packed 8192×4096 live map, the Milky Way and
+(at most 117604820 bytes, 117.6 MB, above zoom 1 with the packed 8192×4096 live map, the Milky Way and
 Moon maps, the constellations and the Earth's, the bodies' and the Sun's dummy textures held); the
 night-sky items and the held dummy textures stay loaded across the switch and count in both. When the GPU
 memory is actually released is to be confirmed on real hardware ([measurement.md](measurement.md)).
@@ -2387,20 +2351,20 @@ that update clears the old map's image source. The peaks per screen, and how far
 
 | Swap | Night sky off | Milky Way and Moon maps loaded | Everything held |
 |---|---|---|---|
-| Bundled to packed 4096×2048 (the first live map, zoom up to 1) | 84235284 (84.2 MB) | 92715864 (92.7 MB) | 93799212 (93.8 MB), within 125 MB by 31.2 MB |
-| Packed 4096×2048 to packed 4096×2048 (a new live map, zoom up to 1) | 84584484 (84.6 MB) | 93065064 (93.1 MB) | 94148412 (94.1 MB), within 125 MB by 30.9 MB |
-| Packed 8192×4096 at half its size to the same (a new live map, zoom up to 1, while another view needs the larger file) | 84234276 (84.2 MB) | 92714856 (92.7 MB) | 93798204 (93.8 MB), within 125 MB by 31.2 MB |
-| Packed 4096×2048 to the same in the Earth & Moon view | 87446240 (87.4 MB) | 93065064 (93.1 MB) | 94213948 (94.2 MB), within 125 MB by 30.8 MB |
-| Packed 4096×2048 to packed 8192×4096 (into a view above zoom 1) | 118488100 (118.5 MB) | 126968680 (127.0 MB) | 128052028 (128.1 MB): Side View above 125 MB by 3.1 MB, close views within 155 MB by 26.9 MB |
-| Packed 8192×4096 to the same picture at half its size (back into a view up to zoom 1) | 118312996 (118.3 MB) | 126793576 (126.8 MB) | 127876924 (127.9 MB), above 125 MB by 2.9 MB |
-| Packed 8192×4096 to packed 8192×4096 (a new live map above zoom 1) | 152391716 (152.4 MB) | 160872296 (160.9 MB) | 161955644 (162.0 MB): Side View above 125 MB by 37.0 MB, close views above 155 MB by 7.0 MB |
+| Bundled to packed 4096×2048 (the first live map, zoom up to 1) | 85633384 (85.6 MB) | 94113964 (94.1 MB) | 95197312 (95.2 MB), within 125 MB by 29.8 MB |
+| Packed 4096×2048 to packed 4096×2048 (a new live map, zoom up to 1) | 85982584 (86.0 MB) | 94463164 (94.5 MB) | 95546512 (95.5 MB), within 125 MB by 29.5 MB |
+| Packed 8192×4096 at half its size to the same (a new live map, zoom up to 1, while another view needs the larger file) | 85632376 (85.6 MB) | 94112956 (94.1 MB) | 95196304 (95.2 MB), within 125 MB by 29.8 MB |
+| Packed 4096×2048 to the same in the Earth & Moon view | 88844340 (88.8 MB) | 94463164 (94.5 MB) | 95612048 (95.6 MB), within 125 MB by 29.4 MB |
+| Packed 4096×2048 to packed 8192×4096 (into a view above zoom 1) | 119886200 (119.9 MB) | 128366780 (128.4 MB) | 129450128 (129.5 MB): Side View above 125 MB by 4.5 MB, close views within 155 MB by 25.5 MB |
+| Packed 8192×4096 to the same picture at half its size (back into a view up to zoom 1) | 119711096 (119.7 MB) | 128191676 (128.2 MB) | 129275024 (129.3 MB), above 125 MB by 4.3 MB |
+| Packed 8192×4096 to packed 8192×4096 (a new live map above zoom 1) | 153789816 (153.8 MB) | 162270396 (162.3 MB) | 163353744 (163.4 MB): Side View above 125 MB by 38.4 MB, close views above 155 MB by 8.4 MB |
 
 "Everything" is the night sky with the Milky Way map, the Moon and the constellations, an aurora grid and the Earth's,
 the bodies' and the Sun's dummy textures (in the Earth & Moon view both Moons' too). A swap from the 8192×4096 map to a packed
 4096×2048 one, which a view up to zoom 1 makes only when that one is the newer, has the same sum as the way there and exceeds its
-budget by 3.1 MB. The ISS views have a table of their own below. In Side View the swap of two
+budget by 4.5 MB. The ISS views have a table of their own below. In Side View the swap of two
 8192×4096 maps lies above the budget in every configuration, in close views once the Milky Way map or the Moon map is loaded: without the Moon map
-158.0 MB (158010540 bytes), without the Milky Way map 156.7 MB (156677992 bytes). A map that cannot be packed takes 0.7 MB less than the packed 8192×4096 one, in the swaps too. Traced on
+159.4 MB (159408640 bytes), without the Milky Way map 158.1 MB (158076092 bytes). A map that cannot be packed takes 0.7 MB less than the packed 8192×4096 one, in the swaps too. Traced on
 llvmpipe in both orientations, in Whole Earth, Side View, Close-up, Horizon and the ISS views: the frame
 of the swap uploads the new map, and the next frame deletes the old one, so a peak lasts one redraw interval, and in a view paused
 right after the swap until the resume. When the GPU memory is actually released is
@@ -2438,16 +2402,16 @@ and the Earth's dummy texture held:
 
 | Case | With the grid | From a commit to the next frame |
 |---|---|---|
-| Night sky off, cloud mode `off` | 61893292 (61.9 MB) | 62204588 (62.2 MB) |
-| Night sky off, bundled map | 73078104 (73.1 MB) | 73389400 (73.4 MB) |
-| Night sky off, packed 4096×2048 live map | 73427304 (73.4 MB) | 73738600 (73.7 MB) |
-| Night sky off, packed 8192×4096 live map | 107330920 (107.3 MB) | 107642216 (107.6 MB) |
-| Largest total up to zoom 1 (above: 82303104) | 82614400 (82.6 MB) | 82925696 (82.9 MB) |
-| Largest total above zoom 1 (above: 116206720) | 116518016 (116.5 MB) | 116829312 (116.8 MB) |
-| Earth & Moon view, largest (above: 82368640) | 82679936 (82.7 MB) | 82991232 (83.0 MB) |
+| Night sky off, cloud mode `off` | 63291392 (63.3 MB) | 63602688 (63.6 MB) |
+| Night sky off, bundled map | 74476204 (74.5 MB) | 74787500 (74.8 MB) |
+| Night sky off, packed 4096×2048 live map | 74825404 (74.8 MB) | 75136700 (75.1 MB) |
+| Night sky off, packed 8192×4096 live map | 108729020 (108.7 MB) | 109040316 (109.0 MB) |
+| Largest total up to zoom 1 (above: 83701204) | 84012500 (84.0 MB) | 84323796 (84.3 MB) |
+| Largest total above zoom 1 (above: 117604820) | 117916116 (117.9 MB) | 118227412 (118.2 MB) |
+| Earth & Moon view, largest (above: 83766740) | 84078036 (84.1 MB) | 84389332 (84.4 MB) |
 
-Every case is within its budget, also during a commit: the close views by at least 38.2 MB, Side View by at least 8.2 MB, the
-views up to zoom 1 and the Earth & Moon view by at least 42.0 MB. In main memory each view keeps its own decoded copy of the
+Every case is within its budget, also during a commit: the close views by at least 36.8 MB, Side View by at least 6.8 MB, the
+views up to zoom 1 and the Earth & Moon view by at least 40.6 MB. In main memory each view keeps its own decoded copy of the
 committed picture, 311296 bytes, and a second one while a new picture is loaded and not yet committed;
 a released one is freed at once.
 
@@ -2471,23 +2435,23 @@ same. With the station off nothing of this is allocated. The totals per screen w
 
 | Case | With the station | From an aurora commit to the next frame |
 |---|---|---|
-| Night sky off, bundled map, a grid committed (above: 73078104) | 73098278 (73.1 MB) | 73409574 (73.4 MB) |
-| Largest total up to zoom 1 (above: 82614400) | 82634574 (82.6 MB) | 82945870 (82.9 MB) |
-| Largest total above zoom 1 (above: 116518016) | 116538190 (116.5 MB) | 116849486 (116.8 MB) |
-| Earth & Moon view, largest (above: 82679936) | 82700110 (82.7 MB) | 83011406 (83.0 MB) |
+| Night sky off, bundled map, a grid committed (above: 74476204) | 74496378 (74.5 MB) | 74807674 (74.8 MB) |
+| Largest total up to zoom 1 (above: 84012500) | 84032674 (84.0 MB) | 84343970 (84.3 MB) |
+| Largest total above zoom 1 (above: 117916116) | 117936290 (117.9 MB) | 118247586 (118.2 MB) |
+| Earth & Moon view, largest (above: 84078036) | 84098210 (84.1 MB) | 84409506 (84.4 MB) |
 
-The largest total of the close views is within the 155 MB budget by 38.5 MB, that of Side View
-within the 125 MB budget by 8.5 MB, the views up to zoom 1 by 42.4 MB and Earth & Moon by 42.3 MB. With the switch of the
-finest live clouds off, Side View, Close-up and Horizon hold at most the 82634574 bytes (82.6 MB) of a view up to zoom 1. The cloud swap peaks above are 0.02 MB higher.
+The largest total of the close views is within the 155 MB budget by 37.1 MB, that of Side View
+within the 125 MB budget by 7.1 MB, the views up to zoom 1 by 41.0 MB and Earth & Moon by 40.9 MB. With the switch of the
+finest live clouds off, Side View, Close-up and Horizon hold at most the 84032674 bytes (84.0 MB) of a view up to zoom 1. The cloud swap peaks above are 0.02 MB higher.
 
 With a [detail window](#the-detail-window) shown, which only close views have, 36214400 bytes more:
 
 | Case, close views | Without a window | With a window | Against 155 MB |
 |---|---|---|---|
-| Largest total | 116538190 | 152752590 (152.8 MB) | within by 2.2 MB |
-| From an aurora commit to the next frame | 116849486 | 153063886 (153.1 MB) | within by 1.9 MB |
-| Cloud swap, 4096×2048 to 8192×4096 (everything held, without the station) | 128052028 | 164266428 (164.3 MB) | above by 9.3 MB |
-| Cloud swap, 8192×4096 to 8192×4096 (the same) | 161955644 | 198170044 (198.2 MB) | above by 43.2 MB |
+| Largest total | 117936290 | 154150690 (154.2 MB) | within by 0.8 MB |
+| From an aurora commit to the next frame | 118247586 | 154461986 (154.5 MB) | within by 0.5 MB |
+| Cloud swap, 4096×2048 to 8192×4096 (everything held, without the station) | 129450128 | 165664528 (165.7 MB) | above by 10.7 MB |
+| Cloud swap, 8192×4096 to 8192×4096 (the same) | 163353744 | 199568144 (199.6 MB) | above by 44.6 MB |
 
 A window replaced adds nothing to these, because the old tiles go before the new ones come. The two swaps last from the frame that
 uploads the new cloud map to the next one. Both are the peaks that [decisions.md](decisions.md#8kultra-detail) names as the
@@ -2520,22 +2484,22 @@ the table's texture goes with Qt's 30 s expiry timer of the pixmap cache. At dev
 layer has one texel per device pixel too.
 
 An ISS view holds the packed 8192×4096 cloud map ([clouds.md](clouds.md#the-iss-views)). Its largest total has the night
-sky with the Milky Way, the Moon and the constellations, an aurora grid and every dummy texture held (116518016
+sky with the Milky Way, the Moon and the constellations, an aurora grid and every dummy texture held (117916116
 bytes, above); the station's marker and label are not drawn there:
 
 | Case, per screen | ISS Chase | Above the ISS |
 |---|---|---|
-| Everything else that a view with the packed 8192×4096 cloud map can hold | 116518016 | 116518016 |
+| Everything else that a view with the packed 8192×4096 cloud map can hold | 117916116 | 117916116 |
 | The model | 23228916 | 9261528 |
 | The path's mesh | – | 15160 |
-| Largest total | 139746932 (139.7 MB) | 125794704 (125.8 MB) |
-| Below the 155 MB budget of close views by | 15253068 (15.3 MB) | 29205296 (29.2 MB) |
-| With a map that cannot be packed | 139048548 (139.0 MB) | 125096320 (125.1 MB) |
+| Largest total | 141145032 (141.1 MB) | 127192804 (127.2 MB) |
+| Below the 155 MB budget of close views by | 13854968 (13.9 MB) | 27807196 (27.8 MB) |
+| With a map that cannot be packed | 140446648 (140.4 MB) | 126494420 (126.5 MB) |
 
 | Swap, everything held | ISS Chase | Above the ISS |
 |---|---|---|
-| Packed 4096×2048 to packed 8192×4096 (entering from a view up to zoom 1), 11534012 more | 151280944 (151.3 MB), within by 3.7 MB | 137328716 (137.3 MB), within by 17.7 MB |
-| Packed 8192×4096 to packed 8192×4096 (a new live map), 45437628 more | 185184560 (185.2 MB), above by 30.2 MB | 171232332 (171.2 MB), above by 16.2 MB |
+| Packed 4096×2048 to packed 8192×4096 (entering from a view up to zoom 1), 11534012 more | 152679044 (152.7 MB), within by 2.3 MB | 138726816 (138.7 MB), within by 16.3 MB |
+| Packed 8192×4096 to packed 8192×4096 (a new live map), 45437628 more | 186582660 (186.6 MB), above by 31.6 MB | 172630432 (172.6 MB), above by 17.6 MB |
 
 The totals are the same in 3840×2160 and 2160×3840. Measured with apitrace traces on llvmpipe of a view that had
 shown Mars, the Sun and the night sky's Moon before it entered the ISS views, in both orientations, with live maps from a loopback
@@ -2543,11 +2507,11 @@ server: the sum of every texture, renderbuffer and mesh above, with this section
 texture that the traced path had freed, is exactly the largest total, with the packed map and with one that cannot be packed.
 The frame of a swap uploads the new map, and the next frame deletes the old. The swap of two 8192×4096 maps is one of the peaks that
 [decisions.md](decisions.md#8kultra-detail) names as the ones that may lie above the budget. A change from one ISS view to the other
-holds both layers for one frame, 147312692 bytes (147.3 MB) with everything held. What real drivers allocate for the model is to be
+holds both layers for one frame, 148710792 bytes (148.7 MB) with everything held. What real drivers allocate for the model is to be
 measured with [hardware-checklist.md section 30](hardware-checklist.md#30-iss-gpu-memory-of-the-views).
 
 Entering from Close-up or Horizon uploads no cloud map: the view keeps the one it shows. With a detail window, which would take the
-model's total to 176.0 MB, the two are never held together ([The space station's model](#the-space-stations-model)). Measured in both
+model's total to 177.4 MB, the two are never held together ([The space station's model](#the-space-stations-model)). Measured in both
 orientations: the frame after the update that enters deletes the eight tiles, and the model's layer, mesh and table are created after
 that, at the earliest in the same frame. Leaving frees the layer and the mesh with the next frame, before it uploads new tiles.
 
@@ -2567,7 +2531,7 @@ therefore have a side of at least 2048 pixels, half of a 4K window's atlas:
 | Mesh of the station's model | 2048×64 | 170 triangles a row, zero texels after them |
 | Moon map | 2048×256 | the map's halves side by side ([The Moon and the planets](#the-moon-and-the-planets)) |
 | SDO picture | 1024×2048 | empty rows below the picture ([sun-image.md](sun-image.md#the-texture)); a progressive JPEG or one with restart markers stays 1024×1024 and would enter the atlas |
-| The Earth's day and night maps, their detail tiles, the Milky Way map | 8192×6144, 3608×3608 and 2256×2256, 4096×2048 | compressed textures, which Qt keeps out of the atlas |
+| The Earth's day and night maps, its relief and water map, the detail tiles, the Milky Way map | 8192×6144, 4096×3072, 3608×3608 and 2256×2256, 4096×2048 | compressed textures, which Qt keeps out of the atlas |
 | Packed live cloud maps | 4096×528, 8192×1040, and 4096×520 at half size | their own size |
 | All other maps | 2048 to 4096 wide | their own size |
 
@@ -2580,9 +2544,9 @@ widget's background, on the lock screen the user's picture and the buttons of th
 
 Computed from the same sources, not measured: on a window more than 4096 pixels wide or high the atlas
 has a side of 8192 (8192×4096 for 5120×2880, 134.2 MB; 8192×8192 for 7680×4320, 268.4 MB) and takes every
-picture whose sides are both below 4096. There the normal-specular map, the 2048×1024 cloud and body
-maps, Saturn's ring strip, the Moon map and the SDO picture enter it, so the Earth allocates it in
-every view; the day and the night map, the star table, the line table, the aurora grid, the packed cloud maps and the 4096×2048 maps
+picture whose sides are both below 4096. There the bundled cloud map, the 2048×1024 body
+maps, Saturn's ring strip, the Moon map and the SDO picture enter it, so the Earth allocates it with the bundled clouds and once
+the Moon map is loaded; the three compressed maps of the Earth, the star table, the line table, the aurora grid, the packed cloud maps and the 4096×2048 maps
 stay out of it.
 
 In the process's main memory, Qt Quick's pixmap cache keeps the decoded image of each map an `Image`
@@ -2593,8 +2557,8 @@ the same version: 2048 × 1024 × 4 = 8388608 bytes (8 MiB) for the bundled clou
 file, both decoded pictures are held and one text. Beside them the cloud hub holds each live map's picture as text ([clouds.md](clouds.md#the-picture-held)), two bytes a character:
 1696411 characters (3.2 MiB) and 5660291 characters (10.8 MiB) for the saved maps. For a KTX file it keeps the file's bytes
 as qtbase's KTX reader read them (`QKtxHandler::read`, `src/gui/util/qktxhandler.cpp`, held by
-qtdeclarative's `QSGCompressedTextureFactory`): 25165892 bytes (24.0 MiB) each for the day and the night map, 4194372
-bytes (4.0 MiB) for the Milky Way map, once per process. For the Moon map it keeps the decoded colour JPEG as a 32-bit image: 2048 × 256 × 4 = 2097152
+qtdeclarative's `QSGCompressedTextureFactory`): 25165892 bytes (24.0 MiB) each for the day and the night map, 12582980
+bytes (12.0 MiB) for the relief and water map, 4194372 bytes (4.0 MiB) for the Milky Way map, once per process. For the Moon map it keeps the decoded colour JPEG as a 32-bit image: 2048 × 256 × 4 = 2097152
 bytes (2.0 MiB) once per process. A [detail window](#the-detail-window)'s tiles load without that cache: each view that shows
 one keeps the bytes of its own eight files, 36214944 bytes (34.5 MiB), and frees them with the tiles.
 
@@ -2623,15 +2587,15 @@ with the encoder `tools/bc1.mjs`; every run gives the same bytes ([development.m
 nix develop --command tools/build-earth-maps.sh
 ```
 
-`tools/build-textures.sh` produces `normal-specular.png` and `clouds.jpg` from Earth Now's files at commit
-`3688d667ab5c31df7db08966ccb49c839b381006`, the ocean mask corrected with
-`tools/ocean-mask.mjs` from the shipped `day.ktx`; it needs network access and runs in the dev shell:
+`tools/build-textures.sh` produces `relief-water.ktx`, `relief-water-coarse.ktx` and `clouds.jpg` from Earth Now's files at commit
+`3688d667ab5c31df7db08966ccb49c839b381006` and the exact water map `tools/water/water-2004.png`; it needs network access and runs
+in the dev shell:
 
 ```sh
 nix develop --command tools/build-textures.sh
 ```
 
-It fetches the three source files with git (a blob-filtered fetch of the pinned commit) into the
+It fetches the two source files with git (a blob-filtered fetch of the pinned commit) into the
 git-ignored `.scratch/textures/`, checks each against its pinned SHA-256, and writes the shipped
 files without metadata or timestamps, so every run produces byte-identical outputs. Sources,
 licences and credits are listed per file in [`CREDITS.md`](../CREDITS.md).
@@ -2708,7 +2672,7 @@ and its frame centre meets the ground about 22° north of the camera place, so t
 show a given place stand 22° south and 2° west of it.
 
 Geometry and day/night assertions replace the textures with fixtures (a fixture day map, the black
-night map and the flat normal-specular map without ocean), so neither lights nor glint appear in
+night map and the flat relief and water map without water), so neither lights nor glint appear in
 them. Assertions on rendered pixels, in both orientations:
 
 - **Terminator:** with a uniform grey day map, at the solstices 2024-06-20 20:51 and 2024-12-21 09:21,
@@ -2745,28 +2709,30 @@ them. Assertions on rendered pixels, in both orientations:
   texel in every 2×2 block (`night-sparse.png`) gives the same pixel within 3 per channel as its
   uniform linear average #3F3F3F (`night-quarter.png`), and both are brighter by at least 30 in the
   maximum channel than the black night map: the minified pattern shines as its average light.
-- **Ocean glint:** in Whole Earth over the sub-solar point, 1.5° from it, the real normal-specular
-  map is brighter by at least 40 in the maximum channel than the same map with its ocean mask
-  cleared (`no-ocean.png`) over the Pacific (2024-03-20 22:00), and differs by at most 2 per channel
+- **Sun glint:** in Whole Earth over the sub-solar point, 1.5° from it, the shipped relief and water
+  map is brighter by at least 40 in the maximum channel than the same map without water
+  (`no-ocean.ktx`) over the Pacific (2024-03-20 22:00), and differs by at most 2 per channel
   over the Sahara (2024-06-20 12:00).
-- **No glint on ice, dry lake beds and islands** (`test_noGlintOnLand`): with the glint over the Ross Ice Shelf (Horizon from 88° S
-  178° W, 2024-12-22 00:00), the Ronne Ice Shelf (Horizon from 88° S 60° W, 2024-12-21 16:00) and Hawaii (Whole Earth at zoom
-  4 without tilt over 20° N 157° W, 2024-07-10 22:30), the pixels at 80° S 178° W, 79° S 60° W and 19.6° N 155.5° W equal
-  those of `no-ocean.png` within 2 per channel. Those of the sea beside them, at 76° S 178° W and 18° N 158° W, equal within
-  2 the ones of the same map with the mask at full (`all-ocean.png`). At every place these two maps differ by at least 40,
-  so the glint is there. The same holds in these views, Whole Earth again at zoom 4 without tilt:
+- **No glint on ice, dry lake beds, marsh and islands** (`test_noGlintOnLand`): at each place of land below, the pixel equals that of
+  `no-ocean.ktx` within 2 per channel, while at the water beside it in the same view the shipped map is brighter by at least 40
+  (76 at the least, in the Weddell Sea), so the glint reaches the region. A map that is all water would be no control there, because
+  ice, salt and sand stay dark under it. The pixel of the water equals that of the shipped map with water everywhere
+  (`all-ocean.ktx`) within 2, except in the Weddell Sea, which has no row of its own. Whole Earth is at zoom 4 without tilt:
 
   | View | Time (UTC) | Land | Water |
   |---|---|---|---|
+  | Horizon from 88° S 178° W | 2024-12-22 00:00 | 80° S 178° W, the Ross Ice Shelf | 76° S 178° W |
+  | Horizon from 88° S 60° W | 2024-12-21 16:00 | 79° S 60° W, the Ronne Ice Shelf | 75° S 55° W, the Weddell Sea |
+  | Whole Earth over 20° N 157° W | 2024-07-10 22:30 | 19.6° N 155.5° W, Hawaii | 18° N 158° W |
   | Whole Earth over 47.9° N 64.8° E | 2024-06-21 09:00 | 44.9° N 60.8° E, the Aral Sea's dry bed | 44.9° N 59.7° E, its eastern basin |
-  | Whole Earth over 10.8° N 13.6° E | 2024-06-21 11:00 | 13.8° N 13.6° E, Lake Chad's northern pool | 13.1° N 14.4° E, its southern pool |
+  | Whole Earth over 10.8° N 13.6° E | 2024-06-21 11:00 | 13.8° N 13.6° E, Lake Chad's northern pool; 13.4° N 14.6° E, the marsh beside its southern pool | 13.08° N 14.55° E, the open southern pool |
   | Whole Earth over 24.1° N 66.8° E | 2024-07-10 07:00 | 24.1° N 70.8° E, the Rann of Kutch | 22.9° N 68.2° E |
   | Horizon from 73.4° N 46.2° W | 2024-06-21 03:00 | 82.5° N 47.65° W, ice off North Greenland | 83.4° N 48° W |
   | Horizon from 80.9° N 123.7° E, heading 180° | 2024-05-10 03:00 | 72.33° N 126.74° E, ice on the Lena delta | 72.9° N 130.8° E, river water |
   | Whole Earth over 22.07° S 169.89° W | 2024-09-22 23:00 | 19.07° S 169.89° W, Niue | 19.6° S 169.3° W |
 
-  Niue fills only a part of its texel of the mask, so its pixel may keep up to 0.7 of the difference between the
-  two maps.
+  Niue is only a few texels of the water map wide, so its pixel, which holds sea too, may keep up to 0.7 of the difference between
+  the maps without water and with water everywhere.
 - **Atmosphere glow:** in Whole Earth with zoom 0.9 over the equator 90° west of the sub-solar
   point (the lit limb at `sunN` above 0.5, the dark limb below −0.5), one pixel outside the lit limb
   is non-black and blue-dominant, two pixels outside the dark limb and two pixels outside the
@@ -2795,6 +2761,13 @@ shading is affine in the map's light raised to 1.12:
   level; a shader that clamps at the map's edge gives 13).
 - **Change of a map:** a live view whose day or night map changes between a pyramid and an ordinary picture shows
   exactly the picture of a view created with those maps.
+- **A river smaller than a pixel:** a river one texel wide, oblique to the pixels, under the Sun at 1, 2 and 4 texels a pixel. Its
+  map is made with the shipped map's own tools (`tools/water-map.mjs`). The glint, summed over 28° of longitude with the ground of
+  each pixel, is 1.14, 1.02 and 1.10 of the river's area (at most 15 % off), and no pixel glints by more than 0.2 above the share
+  that the river can fill. A shader that reads level 0 alone gives pixels of 0.82 and 0.89 at 2 and 4 texels a pixel; smaller levels
+  that average the raw values keep 0.74 and 0.03 of the area.
+- **An island smaller than a pixel:** an island of 2×2 texels of the day map in blue sea, in the middle of a pixel of 3×3 and of 4×4 of
+  them. The pixel glints by 0.61 for 0.56 and 0.75 of sea in it (at most 0.2 off); without the factor `enlarged` it glints in full.
 - **No aliasing of city lights:** at 3840×2160 and 2160×3840, over 36.3° N 12.7° E on 2026-12-21 23:00, the
   root-mean-square difference between the shipped night map and its level 0 as an ordinary picture with Qt's mip chain
   is 1.49 of 255 in Far Out and 1.61 in Whole Earth, at most 4 allowed; a shader that samples level 0 alone gives 10.8
@@ -2818,16 +2791,28 @@ shading is affine in the map's light raised to 1.12:
 - **Weights:** the share of the tile along each open edge, none towards a pole, and by the texels per pixel, each pixel within
   4 of 255 of the formula.
 - **Relief:** with a steep normal map 15 % of the relief is left under the tiles.
-- **Water:** under the Sun, tiles of one colour give the pixel of a base map of that colour with a mask of sea or of land,
-  within 2 of 255. Clear blue water glints also where the mask says land; deep ocean, shallow sea, a dark green lake and a colour
-  that is almost black where it says sea, the last also where it says one half, as along a coast. The almost black one over
-  land, forest over one half, and bright land, forest, bluish snow in shade, ice and blue ice over sea do not, nor does blue
-  ice over land. Brown river water glints where the mask says sea and not where it says land or one half, nor does reddish
-  desert over land: brown water over sea fails without the term for brown water, the other three without its mask factor.
-- **Coast:** where the tiles' and the mask's coast coincide, the sea glints in full and the land not at all to within two of
-  the tiles' texels (at most 3 of 255 off; 1 measured), while the mask alone fades by up to 44 of 255 beside it.
-- **Glint at the window's edge:** over deep ocean the glint across the east and west edges, also near ±180°, is that of the base
-  picture within 2 of 255.
+- **Water:** under the Sun, tiles of one colour give the pixel of a base map of that colour with the same water, within 2 of 255,
+  and the share of the full glint that the rule gives, within 0.05 (none: within 2 of 255 of the colour without a glint):
+
+  | Colour | Map all water | One half | A little (0.19) | None |
+  |---|---|---|---|---|
+  | clear blue water | full | | full | none |
+  | deep ocean, shallow sea, a dark green lake | full | | | |
+  | almost black | full | full | | none |
+  | forest, brown river water | full | 0.5 | none | none |
+  | bright land, bluish snow in shade | full | | | none |
+  | reddish desert | | | | none |
+  | blue ice | 0.24 | | | none |
+  | ice, snow in the Sun | none | | | |
+
+  Each part of the rule is needed by some row: without the factor `min(1, 8 m)` blue tiles glint where the map has no water; without
+  `sea` they do not glint beside a little of it; without `dark` ice, blue ice and snow glint in full.
+- **Coast:** where the tiles' and the map's coast coincide, the blue sea glints in full up to one texel of the tiles from it, and the
+  forest not at all beyond the map's ramp, 3 texels inland (at most 3 of 255 off; 1 measured). Over forest on both sides the
+  same ramp takes 19 of 255 from the glint beside the coast, and without `sea` the blue side loses as much.
+- **Glint at the window's edge:** across the east and west edges, also near ±180°, the picture is that of the base map within 2 of
+  255: over deep ocean, and over brown and blue ground under a map with a coast and a river that run obliquely through the edge.
+  With a rule of its own under the tiles, by their colour, it would be off by up to 192.
 - **Folders:** a missing one, one without a file, one with a damaged and one with a smaller tile leave the picture without
   tiles, with no warning for the first and one of ours for each other.
 - **Elsewhere** no file is requested and the picture is the one without tiles: zoom 1.5, Mars, the Sun, Earth & Moon and both ISS
@@ -2867,7 +2852,7 @@ computed in the test from `camera.mjs`, the map's texels and the filters' weight
 - **Qt's engine** packs both maps to the same bytes as Node.
 
 Cloud assertions of `tst_earthview.qml` use the bundled mode with fixture cloud maps (`clouds-none.png`, `clouds-full.png`,
-`clouds-patch.png`), the grey day map and the flat normal-specular map; expected values are derived
+`clouds-patch.png`), the grey day map and the flat relief and water map; expected values are derived
 in the test from upstream's constants:
 
 - **Cloud material:** under full cover, a lit point (`sunN` 0.85) matches the composite of the
@@ -3234,7 +3219,7 @@ position is computed in the test from `camera.mjs` and the body's Sun (`astronom
   one view, no pixel of the disc (ray within 0.97 radii) or of the opaque rings (1.25 to 2.29 radii, in
   front of the disc or beside it) changes, while sky pixels around it gain light.
 - **Only the shown body's maps:** with a body (and the cloud mode `bundled`), the day, night,
-  normal-specular and both cloud `Image`s have an empty source and `Image.Null`, and the ring strip
+  relief and both cloud `Image`s have an empty source and `Image.Null`, and the ring strip
   only for Saturn; with the Earth, `bodyMapImage` and `ringMapImage` are empty and `bodyEffect` is
   hidden.
 - **As seen from the Earth:** the Moon in `fromEarth` at the January 2026 first quarter

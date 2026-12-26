@@ -80,7 +80,7 @@ mkdir -p "$out_dir/fixtures" build/screenshots
 
 # Fixtures for the lit/dark checks and the texture-load redraw (the render tests' maps):
 # a uniform mid-grey day map, a black night map (no city lights) and a flat
-# normal-specular map without ocean. night-swap.png (black) and copies of the shipped day and night
+# relief and water map without water. night-swap.png (black) and copies of the shipped day and night
 # maps are each loaded by one row of tests/pacing/tst_pacing.qml only (the *-swap files by the
 # texture-load redraw test, the *-pause files by the test that pauses during the load), so none is in
 # Qt's pixmap cache when its row requests it.

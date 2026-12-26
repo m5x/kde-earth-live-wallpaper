@@ -61,7 +61,6 @@ const WATER = [
     [coarse, "Lake Victoria", -1, 33],
 ];
 const DARK = [
-    [fine, "the dry Aral Sea", 44.9, 60.8],
     [fine, "the Salar de Uyuni", -20.25, -67.5],
     [fine, "the Ross Ice Shelf", -80, -178],
     [fine, "the Rann of Kutch", 24, 70.5],
@@ -83,7 +82,99 @@ for (const [map, place, lat, lon] of DARK) {
     });
 }
 
-// The mean red and green of normal-specular.png over a cell of 4×4 of its texels, which is 8×8 texels of the
+/** The mean share of water, 0..1, over the texels of level 0 whose centres lie in a box. */
+function boxMean({ blocks, width }, { south, north, west, east }) {
+    const height = width / 2;
+    let sum = 0, count = 0;
+    for (let y = 0; y < height; y++) {
+        const lat = 90 - (y + 0.5) * 180 / height;
+        if (lat < south || lat > north)
+            continue;
+        for (let x = 0; x < width; x++) {
+            const lon = (x + 0.5) * 360 / width - 180;
+            if (lon >= west && lon <= east) {
+                sum += step(bc3Texel(blocks, width, x, y)[3] / 255);
+                count++;
+            }
+        }
+    }
+    assert.ok(count > 0, "the box holds a texel centre");
+    return sum / count;
+}
+
+// Ice shelves and islands, which a coarser water map calls sea.
+for (const { name, most, ...box } of [
+    { name: "the Ross Ice Shelf", south: -82, north: -79, west: -178, east: -165, most: 0.02 },
+    { name: "the Ronne Ice Shelf", south: -79, north: -77, west: -65, east: -55, most: 0.02 },
+    { name: "the Filchner Ice Shelf", south: -80, north: -79, west: -44, east: -38, most: 0.02 },
+    { name: "the Amery Ice Shelf", south: -71.5, north: -70, west: 70, east: 72, most: 0.02 },
+    { name: "the Larsen C Ice Shelf", south: -68, north: -67, west: -63.5, east: -61.5, most: 0.02 },
+    { name: "the Big Island of Hawaii", south: 19.3, north: 19.9, west: -155.8, east: -155.2, most: 0.02 },
+    { name: "Kerguelen's inland", south: -49.4, north: -49.2, west: 68.95, east: 69.25, most: 0.02 },
+]) {
+    test(`${fine.name} is dark on ${name}`, () => {
+        const mean = boxMean(fine, box);
+        assert.ok(mean <= most, `mean ${mean.toFixed(3)}, at most ${most}`);
+    });
+}
+
+for (const [name, lat, lon, most] of [
+    ["Oahu", 21.5, -158.0, 0.1],
+    ["Kauai", 22.05, -159.53, 0.1],
+    ["the dry bed of the eastern Aral Sea", 44.9, 60.8, 0.05],
+    ["the marsh of Lake Chad's northern pool", 13.8, 13.6, 0.05],
+    ["the salt flats of the Rann of Kutch", 24.1, 70.8, 0.05],
+    ["the western Rann of Kutch", 23.99, 68.82, 0.05],
+    ["the Little Rann of Kutch", 23.4, 71.2, 0.05],
+    ["the ice off North Greenland", 82.35, -47.55, 0.05],
+    ["the ice on the Lena delta", 72.33, 126.74, 0.05],
+    ["Marion Island", -46.9, 37.75, 0.05],
+    // Islands only a few texels wide.
+    ["Niue", -19.07, -169.89, 0.3],
+    ["Heard Island", -53.1, 73.5, 0.35],
+]) {
+    test(`${fine.name} is dark on ${name}`, () => {
+        const water = waterAt(fine, lat, lon);
+        assert.ok(water <= most, `${water.toFixed(3)}, at most ${most}`);
+    });
+}
+
+// Water beside such places.
+for (const [name, lat, lon] of [
+    ["the green eastern basin of the Aral Sea", 44.9, 59.7],
+    ["the western basin of the Aral Sea", 45, 58.6],
+    ["Lake Chad's southern pool", 13.1, 14.4],
+    ["the flooded part of the Rann of Kutch", 24.05, 70.2],
+    ["the sea off Kutch", 22.9, 68.2],
+    ["the sea off North Greenland", 83.4, -48],
+    ["the river water off the Lena delta", 72.9, 130],
+    ["the sea beside Niue", -19.6, -169.3],
+]) {
+    test(`${fine.name} is water in ${name}`, () => {
+        const water = waterAt(fine, lat, lon);
+        assert.ok(water >= 0.9, water.toFixed(3));
+    });
+}
+
+for (const { name, ...box } of [
+    { name: "the Ross Sea", south: -77, north: -74, west: -178, east: -165 },
+    { name: "the Weddell Sea", south: -74, north: -70, west: -50, east: -30 },
+    { name: "the Pacific south of Hawaii", south: 15, north: 18, west: -160, east: -154 },
+    { name: "the Drake Passage", south: -60, north: -57, west: -70, east: -60 },
+    { name: "the Atlantic on the equator", south: -5, north: 5, west: -30, east: -20 },
+    { name: "the Mediterranean", south: 33.5, north: 35, west: 17, east: 22 },
+    { name: "the Black Sea", south: 42.5, north: 44, west: 32, east: 37 },
+    { name: "Lake Superior off the Keweenaw peninsula", south: 47.6, north: 48.2, west: -88, east: -86.5 },
+    { name: "Lake Victoria", south: -1.6, north: -0.6, west: 32.4, east: 33.6 },
+    { name: "the Caspian Sea", south: 41, north: 43, west: 49.5, east: 51.5 },
+]) {
+    test(`${fine.name} is water in ${name}`, () => {
+        const mean = boxMean(fine, box);
+        assert.ok(mean >= 0.98, `mean ${mean.toFixed(3)}`);
+    });
+}
+
+// The mean red and green of the relief's source, normal.jpg, over a cell of 4×4 of its texels, which is 8×8 texels of the
 // fine picture and 3×3 of the coarse one: block compression and the smaller width change single texels of rough
 // ground by more than the tolerance. Row and column of the cell in a grid of 256×512.
 const MOUNTAINS = [

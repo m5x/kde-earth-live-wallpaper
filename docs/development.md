@@ -71,7 +71,7 @@ Every change must pass the gate. Its steps:
   six data files (`contents/data/cities.mjs`, `contents/data/default-places.mjs`,
   `contents/data/sky-labels.mjs`, `contents/data/sky-tables.mjs`, `contents/data/moon-series.mjs`,
   `contents/data/iss-model.mjs`), the mesh of the station's model (`contents/textures/iss-model.png`), the
-  day map, the night map, the normal-specular map, the two relief-and-water pictures (`contents/textures/relief-water.ktx`,
+  day map, the night map, the two relief-and-water pictures (`contents/textures/relief-water.ktx`,
   `contents/textures/relief-water-coarse.ktx`), the bundled cloud map, the night-sky textures
   (`contents/textures/star-table.png`, `contents/textures/sky-lines.png`, `contents/textures/milkyway.ktx`), the Moon map
   (`contents/textures/moon-sky.jpg`), the maps of the other bodies (`contents/textures/planets/`:
@@ -269,9 +269,12 @@ are not compared with references, and only the PNGs directly in `build/render/` 
   passes the lights threshold, so the whole night side is lit; `night-sparse.png` (4096×2048), one
   `#FCFCFC` texel at every even x and even y on black, whose average over any 2×2 block or larger is
   exactly 63; `night-quarter.png`, uniform `#3F3F3F`, that average (`test_sparseLights`);
-- normal-specular maps: `flat.png` (normal x and y at 0.5, no ocean); `ocean.png`, the same flat
-  map all ocean; `no-ocean.png` and `all-ocean.png`, the shipped map with its ocean mask (blue channel) cleared
-  and at full;
+- relief and water maps as ordinary pictures, whose blue the shader takes for the water: `flat.png` (normal x and y at 0.5, no
+  water) and `ocean.png`, the same flat map all water. As packed pyramids, from
+  `node tests/render/water-fixtures.mjs <relief-water.ktx> <directory>`: `no-ocean.ktx` and `all-ocean.ktx`, the shipped map with
+  empty and with full alpha blocks and otherwise the same to the bit; and maps made from invented water with the shipped maps' own
+  tools (`tools/water-map.mjs`, `tools/bc1.mjs`): `dry.ktx`, `sea.ktx`, `river.ktx` and `island.ktx` with `island-day.png` for
+  `tests/render/tst_pyramid.qml`, `banks.ktx` for `tests/render/tst_detailtiles.qml`;
 - cloud maps: `clouds-none.png` (no cover), `clouds-full.png` (full cover) and `clouds-patch.png`
   (4096×2048, a white patch over longitude 10.02° to 14.06° east and latitude 2.02° south to 2.02°
   north on black).
@@ -343,7 +346,7 @@ assertions are listed in [renderer.md](renderer.md#render-tests).
 
 `tests/render/tst_pyramid.qml` asserts the Earth's 8192-texel maps in a 3840×3840 window: that the shipped files load
 under the OpenGL RHI, that the shader takes the right levels of a packed pyramid, no seam at the ±180° meridian, at the
-poles and at the levels' borders, no aliasing of city lights at 4K, and a map that changes between a pyramid and an
+poles and at the levels' borders, no aliasing of city lights at 4K, the glint of a river and beside an island smaller than a pixel, and a map that changes between a pyramid and an
 ordinary picture. It chooses the maps with the view's `dayMap` and `nightMap`; a source ending in `.ktx` is a pyramid.
 Its reference cases, `maps-*`, render at 960×540 and 540×960. The assertions are listed in
 [renderer.md](renderer.md#render-tests).
@@ -357,8 +360,8 @@ It saves no reference case. The assertions are listed in [renderer.md](renderer.
 repository: `node tests/render/detail-fixtures.mjs <directory>` writes folders of 36 tiles of 264×264 texels in generated colours,
 encoded with `tools/bc1.mjs`, and base maps to go with them; every run writes the same bytes. The folders are `colours/` (one
 colour a tile), `grey/`, `pattern/`, one colour each for the water rule (`water/`, `land/`, `deep/`, `dark/`, `forest/`, `snow/`,
-`ice/`, `shallow/`, `lake/`, `blueice/`, `brown/`, `redland/`; `half.png` is a normal-specular map
-with an ocean of one half for them), `coast/` (half deep ocean, half forest, with the normal-specular map `coast-mask.png`),
+`ice/`, `white/`, `shallow/`, `lake/`, `blueice/`, `brown/`, `redland/`; `half.png` and `little.png` are relief and water maps with
+one half and with 0.19 of water for them), `coast/` (half deep ocean, half forest, with the relief and water map `coast-mask.png`),
 `incomplete/`, `damaged/` and `sizes/` (one tile smaller than the others); the script's header describes them. The render test
 takes them from `build/render/fixtures/detail/`. Its views are 320×180 and 180×320 pixels with `pixelWidth` and `pixelHeight` of a 4K
 screen, so they choose their window as one does, and a tile of 264 texels is magnified there as a real one is at 4K. A
@@ -480,7 +483,7 @@ option and copy the new grabs from `build/render/` into `tests/render/reference/
 picture did not change on purpose (`git checkout -- tests/render/reference/<file>`), so their bytes
 stay as they were. Look at each new image before committing it: the globe where the case expects it, terminator and twilight where the Sun puts them, city lights
 only on the night side and fading through the transition without faint-terrain speckle, the glint
-only on oceans, the blue rim haze on the lit limb, the glow ring blue over the day side, warm at the
+only on water, the blue rim haze on the lit limb, the glow ring blue over the day side, warm at the
 terminator and dark over the night side, no line at the ±180° meridian (day, night and relief) or
 spot at the pole, the whole globe inside the portrait Whole Earth and Far Out frames, and in the
 `night-sky-*` cases round, coloured stars, none over the Earth's disc, fainter by day, and in deep
@@ -498,7 +501,7 @@ failure). The test loads `build/package/contents/ui/EarthView.qml` with the ship
 bundled cloud map (`cloudMode: "bundled"`, so nothing contacts the live-cloud server), the night sky on
 and the constellations off (the product default), pins the instant
 with `motion: "fixed"`, `timeScale: 0` and `clockStart`, waits until the view is `ready`, the
-normal-specular map and the bundled cloud map are loaded, the night sky is `ready` (its star table
+relief and water map and the bundled cloud map are loaded, the night sky is `ready` (its star table
 loaded), its Milky Way map has settled (`milkyWayImage` not loading and, once loaded, shown) and so has its
 Moon map (`skyBodies` `settled`), and two frames have been rendered, asserts the
 OpenGL RHI and that the grab is neither all black nor uniform, and saves it losslessly as
@@ -553,7 +556,7 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `tests/node/pacing.iss.test.mjs` its two ISS sections ([pacing.md](pacing.md#the-iss-markers-term)) (gate step (f)); `tests/node/bodylook.test.mjs` tests `package/contents/ui/bodylook.mjs` against
   upstream's `planets.js` and `main.swift`.
 - `tools/pacing-test.sh` (gate step (h)) generates its fixtures in `build/pacing/fixtures/` (the
-  grey day map, the black night map and the flat normal-specular map of the render tests;
+  grey day map, the black night map and the flat relief and water map of the render tests;
   `night-swap.png`, `night-swap.ktx`, `day-swap.ktx` (the last two copies of the shipped maps), each loaded by one row of the
   texture-load redraw test only; `day-pause.ktx` and `night-pause.ktx`, copies of the shipped maps loaded only by the test that
   pauses during a map's load; `milkyway-pause.ktx`, a copy of the
@@ -859,7 +862,7 @@ tests:
   RHI, Mesa llvmpipe, checked with `glxinfo`). `tests/clouds/cloud-fixtures.mjs` writes its cloud maps into `build/clouds/fixtures/`:
   `map1.jpg` and `map2.jpg`, two maps of 1024×512 in the server's form, which are packed; `whole.jpg` (2048×1024) and `large.jpg`
   (8192×4096), progressive and so shown whole; `truncated.jpg`; and `garbage.jpg`, no JPEG. Decoded, `whole.jpg` is above Qt Quick's 2 MiB cache of
-  unreferenced pictures, as the real maps are, so a released one is gone. The script adds the grey day map, the black night map and the flat normal-specular
+  unreferenced pictures, as the real maps are, so a released one is gone. The script adds the grey day map, the black night map and the flat relief and water
   map, starts the loopback server `tests/clouds/server.mjs` on 127.0.0.1 with a
   port the system picks, writes its address to `build/clouds/server.mjs` for the test to import, and
   stops the server on every exit path. The server refuses to serve on anything but 127.0.0.1. It
@@ -1478,8 +1481,7 @@ before compression, for the shipped pyramid and for a map stored in sRGB; the ta
 nix develop --command node tools/night-lights-model.mjs [linear.png] [pyramid.ktx]
 ```
 
-The relief and ocean map `normal-specular.png`, the two relief-and-water pictures `relief-water.ktx` and
-`relief-water-coarse.ktx` and the bundled cloud map `clouds.jpg` are produced from Earth Now's texture files at a pinned
+The two relief-and-water pictures `relief-water.ktx` and `relief-water-coarse.ktx` and the bundled cloud map `clouds.jpg` are produced from Earth Now's texture files at a pinned
 commit, the two pictures also from the [exact water map](#the-exact-water-map), by:
 
 ```sh
@@ -1490,14 +1492,6 @@ This script needs network access too (git comes from the host). It downloads int
 `.scratch/textures/`, verifies the sources' SHA-256 values and writes the outputs; it sends no request to NASA. Running it
 again must give byte-identical files. Commit the outputs, never the downloads. A new file in the texture
 directory needs its row in `CREDITS.md`, or gate step (b) fails.
-
-Between combining the channels and writing `normal-specular.png` the script runs `tools/ocean-mask.mjs`, which corrects
-the ocean mask in listed regions (ice, dry lake beds, island groups) and at listed small islands from the shipped
-`day.ktx` and prints the number of texels changed at each ([renderer.md](renderer.md#textures) gives the rule and the
-places). So the order matters: after `tools/build-earth-maps.sh` has rebuilt `day.ktx`, run `tools/build-textures.sh`
-again. `tests/node/oceanmask.test.mjs` checks the shipped mask at ice shelves, other ice, dry lake beds and islands and in
-the water beside them, in seas and lakes, and the correction on small synthetic maps, and fails when `normal-specular.png`
-is not corrected from the shipped `day.ktx`.
 
 The relief-and-water pictures come from `tools/water-map.mjs`, which the script runs with the red and green of `normal.jpg`
 and the committed `tools/water/water-2004.png`:
@@ -1520,11 +1514,12 @@ memory. Running it again gives the same bytes:
 
 Another version of ImageMagick may decode the JPEG of the relief differently by a rounding step, which changes the bytes. The
 two files are kept in plain git, where every new version adds about 4 MB for good: commit them once, in their final form.
-`tests/node/watermap.test.mjs` checks the shipped pictures as a shader reads them, at open waters, on dry lake beds and ice, and
-their relief at three mountains, and the tools on small invented maps.
+`tests/node/watermap.test.mjs` checks the shipped pictures as a shader reads them, on seas, lakes and rivers, on ice shelves and
+other ice, dry lake beds, marsh and islands and on the water beside them, and their relief at three mountains, and the tools on
+small invented maps.
 
-**The order of the runs.** After `tools/build-earth-maps.sh` has rebuilt `day.ktx`, run `tools/build-textures.sh`, for the
-ocean mask. After [the detail pack](#the-detail-pack)'s day tiles have changed, write their SHA-256 values into
+**The order of the runs.** `tools/build-textures.sh` does not read `day.ktx`, so it does not follow
+`tools/build-earth-maps.sh`. After [the detail pack](#the-detail-pack)'s day tiles have changed, write their SHA-256 values into
 `tools/water/sources.sha256`, then run `tools/build-water-map.sh`, then `tools/build-textures.sh`.
 
 The maps of the Moon and the planets come from Solar System Scope's textures (CC BY 4.0) by:
@@ -1589,21 +1584,9 @@ Three Python scripts in `tools/water/` then make the map; what they share is in 
    1/60°.
 3. `target.py` corrects them by the picture. Ground that is bright in the picture is not water. What is blue in the picture is
    water where the mask has water close by. South of 60° S, where the mask counts the ice shelves as water, the picture alone
-   decides: blue is water north of 79° S, in patches of at least 10 km². In ten listed places the colour of the picture removes
-   the dry ground that is left, with the tests "any" and "dry" of [the ocean mask](renderer.md#textures):
-
-| Place | Latitude | Longitude | Land |
-|---|---|---|---|
-| Aral Sea | 43.3° N to 46.9° N | 58° E to 62° E | dry |
-| Lake Chad, northern pool | 13.55° N to 14.4° N | 13° E to 14.2° E | any |
-| Lake Chad, between the pools | 13.2° N to 13.5° N | 13° E to 13.88° E | any |
-| Rann of Kutch | 23.85° N to 24.8° N | 68.2° E to 71.5° E | dry |
-| Little Rann of Kutch | 23.15° N to 23.72° N | 70° E to 71.7° E | dry |
-| Salt lakes of Australia | 33.5° S to 20° S | 115.5° E to 141° E | dry |
-| Lake MacLeod | 24.9° S to 23.5° S | 113.4° E to 114.2° E | dry |
-| Southern Thule | 59.65° S to 59.35° S | 27.5° W to 26.9° W | any |
-| Visokoi Island | 56.8° S to 56.6° S | 27.4° W to 27° W | any |
-| Zavodovski Island | 56.4° S to 56.2° S | 27.7° W to 27.4° W | any |
+   decides: blue is water north of 79° S, in patches of at least 10 km². In the ten places listed in
+   [renderer.md](renderer.md#the-water-map) the colour of the picture removes the dry ground that is left. A new correction is a row
+   in the `PLACES` of this script.
 
 The salt ponds beside the Yellow River's delta, Lake Chad's open southern pool, Bahía Anegada's bay and the wetlands of
 Bangladesh are water.

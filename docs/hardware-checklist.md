@@ -323,7 +323,7 @@ of 2025-03-14) show what to expect.
    fine-tuning does not apply to it.", and the Place and Motion sections show their notes; selecting
    another view brings the sliders back and hides the notes.
 6. **GPU memory per screen** with the Moon map (scenario 10c): about 2.86 MB more than Whole Earth
-   (the Moon map and the ring sampler's dummy texture), at most 82.2 MB per screen with the clouds,
+   (the Moon map and the ring sampler's dummy texture), at most 83.6 MB per screen with the clouds,
    the Milky Way map and the constellations, also after a switch from a view whose night-sky Moon
    was drawn, within the 125 MB budget.
 7. **The lunar eclipse:** view the grabs `earth-moon-lunar-eclipse-*-4k.png` and
@@ -791,17 +791,17 @@ The ISS views redraw many times a second, day and night. How much power that tak
 
 [renderer.md](renderer.md#textures) counts the station's model with its layer, 23.2 MB per screen in ISS Chase and
 9.3 MB in Above the ISS, and measures with traces under llvmpipe that these are all the model adds. An ISS view shows the packed
-8192×4096 cloud map and holds at most 139.7 MB per screen (Above the ISS 125.8 MB), within the 155 MB budget. Left to real hardware: what the drivers
+8192×4096 cloud map and holds at most 141.1 MB per screen (Above the ISS 127.2 MB), within the 155 MB budget. Left to real hardware: what the drivers
 allocate for the layer and its 4 samples.
 
 1. Run the scenarios 14h and 14i of [measurement.md](measurement.md#iss-scenarios), whose table lists what each holds, and
    compare the `… GPU memory` rows. Expected: 14i above 14h by about 54.5 MiB per screen, so 109.0 MiB for the process with
    both screens, and by 2.73 MiB per screen more when the Moon has come into the picture only during 14i.
-2. The Earth Live share by that table is 132.9 MiB per screen in 14i, against the budget of 147.8 MiB (155 MB). The rows
+2. The Earth Live share by that table is 134.2 MiB per screen in 14i, against the budget of 147.8 MiB (155 MB). The rows
    show more, because they count the window's buffers and Plasma's own items: subtract the row of scenario 1 (plain
    colour) to compare. Record a share well above the budget, and any difference far from step 1's.
 3. **Optional, the cloud swap's peak:** when a new live cloud map replaces the last one (at most every three hours), both
-   are held for one frame, 185.2 MB per screen at most, 30.2 MB above the budget, which counts what a view holds steadily
+   are held for one frame, 186.6 MB per screen at most, 31.6 MB above the budget, which counts what a view holds steadily
    ([decisions.md](decisions.md#8kultra-detail)). The once-a-second loops for the GPU
    memory in [measurement.md](measurement.md#sun-scenarios) show it only by luck; expected is that the memory after the
    swap is that before it.
@@ -990,31 +990,35 @@ whose `package/contents/textures/` holds `day.jpg`) and take screenshots of the 
    −88°, longitude −178°, about midnight UTC) and in July in Whole Earth at zoom 4 over Hawaii (latitude 20°, longitude −157°,
    about 22:30 UTC) the glint lies on the sea and ends at the ice front and at the islands' coasts, which show as land.
    In June in Whole Earth at zoom 4 near the Aral Sea (latitude 48°, longitude 65°, about 9:00 UTC) it lies on the green eastern
-   basin and the dark western one, and not on the pale dry bed around them.
+   basin and the dark western one, and not on the pale dry bed around them. In Close-up and in Whole Earth at zoom 5 with the Sun
+   high, big rivers and their brown mouths (the Amazon, the Río de la Plata, the Yangtze, the Congo) and dark green lakes (Great Slave
+   Lake) shine like the sea, as one surface with soft banks, without holes, blocks or a dark rim.
 
 ## 37. 8K maps: GPU memory
 
-[renderer.md](renderer.md#textures) counts each of the two maps as 25165824 bytes (24.0 MiB) of BC1 per screen. On an
+[renderer.md](renderer.md#textures) counts the day and the night map as 25165824 bytes (24.0 MiB) of BC1 each per screen, the
+relief and water map as 12582912 bytes (12.0 MiB) of BC3. On an
 AMD GPU (the `… GPU memory MiB (AMD)` row) and on an Nvidia GPU (`… GPU memory (NVIDIA)`), as described in
 [measurement.md](measurement.md#run-a-scenario), under the OpenGL and the Vulkan RHI (the environment switch of
 [section 9](#9-the-milky-way-map)):
 
 1. Whole Earth with the night sky off and live clouds (scenario 2b) against the plain-colour wallpaper (scenario 1), each
-   after a restart of plasmashell: about 73.1 MB (69.7 MiB) per screen for the maps and the clouds, next to the window's
+   after a restart of plasmashell: about 74.4 MB (71.0 MiB) per screen for the maps and the clouds, next to the window's
    own buffers.
 2. Close-up and Horizon with live clouds, `DetailTiles` false and `FineClouds` true as in the set-ups there: about 33.9 MB (32.3 MiB) per screen more, the packed 8192×4096 cloud map in place of the
    packed 4096×2048 one.
-3. **A driver that unpacks BC1** would hold each map as 8192×6144 pixels of 4 bytes, 201.3 MB (192 MiB), so the
-   process would hold about 350 MB per screen more than step 1 says. Record any figure near that.
+3. **A driver that unpacks BC1 and BC3** would hold the day and the night map as 8192×6144 pixels of 4 bytes, 201.3 MB (192 MiB)
+   each, and the relief and water map as 4096×3072, 50.3 MB (48 MiB), so the process would hold about 390 MB per screen more than
+   step 1 says. Record any figure near that.
 4. **The cloud swap:** in Close-up wait for a new live map (at most every three hours) while the once-a-second loops for the
    GPU memory in [measurement.md](measurement.md#sun-scenarios) run: for one redraw interval at most 45.4 MB per screen more, after it the same
    as before.
-5. **Away and back:** set `Body` to `mars`, wait a minute, set it to `earth`: the memory falls by about 28 MB per screen with
+5. **Away and back:** set `Body` to `mars`, wait a minute, set it to `earth`: the memory falls by about 30 MB per screen with
    Mars and returns to step 1's figure with the Earth, never above it.
 
 ## 38. 8K maps: stalls while a map uploads
 
-Each map is a single upload of 25 MB. The first frame with the globe also compiles its shader, unless the driver or Qt has the
+The day and the night map are a single upload of 25 MB each, the relief and water map one of 13 MB. The first frame with the globe also compiles its shader, unless the driver or Qt has the
 compiled one on disk ([renderer.md](renderer.md#shader-variants)). How long a real driver holds up the picture for either is
 not known.
 
@@ -1023,7 +1027,7 @@ The restarts below are with **Show the ISS** off, so that they send CelesTrak no
 1. Restart plasmashell with a view of the Earth: record whether the desktop, the panel or the pointer stands still when the
    globe appears, and for how long.
 2. With an animated widget on the desktop, or a video playing in a window beside it, change `Body` from the Earth to Mars and back
-   a few times: the return to the Earth uploads both maps. Expected: one dark frame at each switch and no visible stop of the
+   a few times: the return to the Earth uploads all three maps. Expected: one dark frame at each switch and no visible stop of the
    animation.
 3. The same with both 4K screens showing the wallpaper, where both views upload.
 4. **The first start after an update of the wallpaper**, on AMD and on Nvidia: record how long the desktop, the panel and the
@@ -1063,11 +1067,11 @@ in [section 36](#36-8k-maps-the-look-on-the-4k-screens).
    tiles than without them, the same colours and the same brightness, and no line, grid or step on the ground.
 2. **By night,** the same views over Europe, India and the eastern United States: the lights of towns and roads are finer,
    not brighter or darker as a whole, and do not look square.
-3. **Coasts and water:** the Sun's glint stays on the water and off the land, also at lakes, rivers and shallow seas, and no
-   dark or bright fringe runs along the coasts. Brown river mouths, such as the Río de la Plata and the Amazon's, glint
-   too. Known exceptions: a green-brown band between their brown and the blue water and a strip along their coast stay
-   dark, dark green lakes, such as Great Slave Lake, glint in part, and a few small brown shores glint, the largest in Lake
-   Chad's marsh and in the Yellow River's delta. Over deep ocean, with the Sun above it (the open Pacific around local
+3. **Coasts and water:** the Sun's glint lies on the sea, on lakes and on rivers, also on the brown mouths of the Río de la Plata,
+   the Amazon and the Yangtze and on dark green lakes such as Great Slave Lake, and off dry land, salt and ice. It is the same as
+   without the tiles, so its banks are softer than the picture's. Known exceptions: narrow rivers shine paler and wider than the
+   picture draws them, lakes below 50 km² and small rivers stay dark, and water of 2004 that has dried up, such as the green
+   eastern basin of the Aral Sea, shines. Over deep ocean, with the Sun above it (the open Pacific around local
    noon), the glint is one smooth bright spot without holes or hard edges, the same with the tiles as without them. Under
    the tiles the relief is weaker, because the maps show the terrain themselves. Does it look right?
 4. **The window's edge:** in Close-up at 65° N on the landscape screen the window covers about a third of the ground that
@@ -1083,7 +1087,7 @@ in [section 36](#36-8k-maps-the-look-on-the-4k-screens).
 
 ## 41. Detail tiles: GPU memory
 
-[renderer.md](renderer.md#textures) counts 36214400 bytes (36.2 MB, 34.5 MiB) per screen for a window, and at most 152.8 MB
+[renderer.md](renderer.md#textures) counts 36214400 bytes (36.2 MB, 34.5 MiB) per screen for a window, and at most 154.2 MB
 per screen in close views with everything switched on, against the budget of 155 MB. On an AMD GPU (the
 `… GPU memory MiB (AMD)` row) and on an Nvidia GPU (`… GPU memory (NVIDIA)`), under the OpenGL and the Vulkan RHI (the
 environment switch of [section 9](#9-the-milky-way-map)):
@@ -1189,11 +1193,11 @@ Switch it on, or choose an ISS view, only where a step says so, and keep the 2 h
       line, and no visible change from crisp to soft clouds along it, also while the globe turns in an orbit.
    4. Whole Earth, Far Out and Earth & Moon look the same with the switch on and off.
 2. **Graphics memory,** on an AMD GPU (the `… GPU memory MiB (AMD)` row) and on an Nvidia GPU (`… GPU memory (NVIDIA)`): scenarios 16a to 16c.
-   1. Steady, per screen, for the maps and the clouds: 73.1 MB (69.7 MiB) with the switch off, 107.0 MB (102.1 MiB) with it on, in Side View as in Close-up. The
+   1. Steady, per screen, for the maps and the clouds: 74.4 MB (71.0 MiB) with the switch off, 108.4 MB (103.3 MiB) with it on, in Side View as in Close-up. The
       difference is 33.9 MB (32.3 MiB) per screen, 64.7 MiB for the process with both screens ([renderer.md](renderer.md#textures)). Whole Earth has the figure of the switch off.
    2. While a new map arrives (scenario 16d, with the once-a-second loops for the GPU memory of [measurement.md](measurement.md#sun-scenarios)): for one redraw
-      interval at most 45.4 MB (43.3 MiB) per screen more with the larger map and 11.5 MB (11.0 MiB) with the smaller one. With everything a view can hold that is up to 162.0 MB in Side
-      View and Close-up, 198.2 MB with detail tiles and 185.2 MB in ISS Chase; [decisions.md](decisions.md#8kultra-detail) accepts these peaks above the budgets of
+      interval at most 45.4 MB (43.3 MiB) per screen more with the larger map and 11.5 MB (11.0 MiB) with the smaller one. With everything a view can hold that is up to 163.4 MB in Side
+      View and Close-up, 199.6 MB with detail tiles and 186.6 MB in ISS Chase; [decisions.md](decisions.md#8kultra-detail) accepts these peaks above the budgets of
       125 and 155 MB.
    3. After it the memory returns to the steady figure. Memory that stays higher over later redraws means that the driver keeps freed textures: record it.
 3. **Stalls:** scenario 16d, Close-up in an orbit at 0.4 °/s while a new larger map arrives, on one and then on both screens. The

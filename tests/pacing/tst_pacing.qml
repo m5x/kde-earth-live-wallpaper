@@ -460,7 +460,7 @@ Item {
 
         function test_timeAfterPause() {
             // A place on the equator at local solar noon at the March equinox, on the uniform
-            // grey fixture day map without city lights or ocean (lit and dark classes as in
+            // grey fixture day map without city lights or water (lit and dark classes as in
             // the render tests); 2 s of real time are 12 h. The clock stands still while a picture is
             // read, because a frame can take hours of that time on a loaded host.
             const place = { lat: 0, lon: 20 };

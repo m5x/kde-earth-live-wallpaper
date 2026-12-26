@@ -1465,27 +1465,30 @@ It is run by hand, never by the gate. `tools/earth-map-sources.json` pins each f
 | `imagerecords/144000/144898/BlackMarble_2016_3km.jpg` | 13500×6750 | 8106233 | `230aac448ae68c358be433dd518888cccb3a85ccf66f7b44326441c324ad6725` |
 
 The script downloads a file only when it is not in the git-ignored cache `.scratch/earth-maps/`, and checks both
-hashes and sizes on every run before it builds anything. ImageMagick resizes them to 8192×4096 with Lanczos in linear
-light; the day map goes back to sRGB, the night map stays linear (`day-8k.png` and `night-8k-linear.png` in the cache).
+hashes and sizes on every run before it builds anything. `tools/day-picture.mjs` then takes the day map's
+[pale stripe](#the-ground-pictures-stripe) out. ImageMagick resizes both to 8192×4096 with Lanczos in linear light; the day
+map goes back to sRGB, the night map stays linear (`day-8k.png` and `night-8k-linear.png` in the cache).
 `tools/bc1.mjs` then packs each map with its levels 1 to 9 into one 8192×6144 picture
 ([renderer.md](renderer.md#textures)) and encodes it as BC1; the KTX 1.1 writer is the one of `tools/sky/milkyway.mjs`.
 A run takes about 25 s on the development host. Running it again gives the same bytes:
 
 | Output | SHA-256 |
 |---|---|
-| `day.ktx` | `0771532cbc8f0013bc2bde5f34f48632342433f15b6839422be28b46b74c9e6f` |
+| `day.ktx` | `6192c8f237beeb0dfacb6a5b6ed5f171173292eff48d4b4c6a321d68bc089d4e` |
 | `night-linear.ktx` | `db2980da1a0bd26283da02f57a27972a37a2ec26319d7a23e8bd43c3561938e1` |
 
 Another version of ImageMagick may resize differently by a rounding step, which changes the bytes. The two files are
-kept in plain git, where every new version adds about 14 MB for good: commit a rebuilt map once, in its final form.
+kept in plain git for good. A new version of `day.ktx` first adds 12.4 MB to a repository; when git packs it, only what differs
+from the version before stays: about 5 kB for a local correction like the stripe's, up to 11.5 MB when the whole map differs.
+Commit a rebuilt map once, in its final form.
 
 `tools/bc1.mjs` is the encoder for colour maps: `encodeBc1(px, w, h)` takes RGB bytes and gives BC1 blocks, for each
 4×4 block the endpoints along the principal axis of its colours and three least-squares refinements, in four-colour
 mode only; `pyramidLayout(w, last)` gives the rectangles of a packed pyramid and `packPyramid(px, w, last, srgb)` builds
 one, with levels averaged in linear light (`srgb`: the bytes are sRGB). `bc3Ktx` writes the file of a picture with an alpha
 channel. `tests/node/bc1.test.mjs` tests them, and
-`tests/node/earthmaps.test.mjs` checks the shipped files: header, size, known places by day and by night, and every
-level against the one above.
+`tests/node/earthmaps.test.mjs` checks the shipped files: header, size, known places by day and by night, the colour of the sea
+beside 180° at 85.3° N and at 89.95° N (`tests/node/ground-places.mjs`), and every level against the one above.
 
 `tools/night-lights-model.mjs` prints, per level, the light that passes the city-lights threshold for the night map
 before compression, for the shipped pyramid and for a map stored in sRGB; the table in
@@ -1525,8 +1528,8 @@ memory. Running it again gives the same bytes:
 
 | Output | Bytes | SHA-256 |
 |---|---|---|
-| `relief-water.ktx` | 12582980 | `d2bb92e70023f4f4e858b89cd5caf0e6a14babedeadd0c1198455feacb82bbc3` |
-| `relief-water-coarse.ktx` | 1769540 | `6969594bdcb392835d2acbbd1883735d396b2a12151dabd11a5de19c083542df` |
+| `relief-water.ktx` | 12582980 | `9257c08311c0cc96a32e7f80ff62c139c761fe1d8a746297b87ee3f71067a8cd` |
+| `relief-water-coarse.ktx` | 1769540 | `5faee02af7e5e2ffc28b57fb2be826c47ff9ef1be5e9ee15fb859bae95e5d550` |
 
 Another version of ImageMagick may decode the JPEG of the relief differently by a rounding step, which changes the bytes. The
 two files are kept in plain git, where every new version adds about 4 MB for good: commit them once, in their final form.
@@ -1535,8 +1538,8 @@ other ice, dry lake beds, marsh and islands and on the water beside them (`tests
 small invented maps.
 
 **The order of the runs.** `tools/build-textures.sh` does not read `day.ktx`, so it does not follow
-`tools/build-earth-maps.sh`. The exact map is corrected by the day tiles of [the detail pack](#the-detail-pack), and the pack's
-night tiles hold the water of the exact map. After the day tiles have changed:
+`tools/build-earth-maps.sh`; a change of `tools/day-picture.mjs` changes both `day.ktx` and the day tiles. The exact map is
+corrected by the day tiles of [the detail pack](#the-detail-pack), and the pack's night tiles hold the water of the exact map. After the day tiles have changed:
 
 1. Build the pack for them, `nix build .#detail-pack`, and write their SHA-256 values into `tools/water/sources.sha256`.
 2. Run `tools/build-water-map.sh`.
@@ -1577,6 +1580,30 @@ included. To regenerate after changing a pin or a derivation, run it and commit 
 with their `CREDITS.md` rows; the downloads stay in `.scratch/`. Each output needs its `CREDITS.md` row with the creator, the licence and the modification, and
 a CC BY 4.0 source its credit line in the README and on the settings page's About section.
 
+### The ground picture's stripe
+
+NASA's day picture has a pale grey stripe in the dark sea beside 180° from 83.6° N to the Pole, a fault of the picture and not
+ice: up to about 2 km wide on the ground west of 180°, in the row at the Pole from about 50° E on, with alternating
+pale and dark rows at its west edge and a narrow soft edge east of 180°. `tools/day-picture.mjs` decodes the verified file and gives those texels the colour of the sea beside them; the shipped day map and the day tiles of
+[the detail pack](#the-detail-pack) are both made from its result. For each of the first 384 rows:
+
+1. The sea on each side is the median, per channel, of 32 texels beyond 2.2 km from 180° (at least 16 texels).
+2. The stripe on a side ends at the last texel within that distance that is more than 8 of 255 brighter than this sea in a channel.
+3. For its soft edge 8 texels, or a tenth of its length if that is more, are added.
+4. The texels between get the colours of a straight line from the sea west of them to the sea east of them, across 180°.
+
+It writes 24301 texels, 23523 of them with another value, and prints their number and box. No land lies in these rows near 180°.
+Every row south of 83.6° N keeps its bytes, and so do Wrangel Island, Chukotka, Fiji and Antarctica.
+`tests/node/daypicture.test.mjs` tests the rule on an invented picture.
+
+What else is uneven in NASA's two pictures stays as it is:
+
+- the day picture's west and east edges do not quite meet at 180°, as if about three columns were missing, at all latitudes: the step
+  there is 2.4 of 255 in the mean, that between two neighbouring columns 0.8;
+- its last two rows at the South Pole are a little darker than the ice beside them, 237 and 230 beside 241 of 255;
+- the night picture's first column, 180° to 179.97° W, is darker than its neighbours on land from 65.35° N to 71.45° N (Wrangel
+  Island and Chukotka), in the mean 18, 20, 46 beside 24, 25, 54.
+
 ### The exact water map
 
 `tools/water/water-2004.png` holds the water of the whole Earth in 21600×10800 grey values, each the share of 1/60° that is
@@ -1614,24 +1641,24 @@ Three Python scripts in `tools/water/` then make the map; what they share is in 
    water where the mask has water close by. South of 60° S, where the mask counts the ice shelves as water, the picture alone
    decides: blue is water north of 79° S, in patches of at least 10 km². In the ten places listed in
    [renderer.md](renderer.md#the-water-map) the colour of the picture removes the dry ground that is left. A new correction is a row
-   in the `PLACES` of this script. Last, it closes the gaps at 180°: in every row the texels that are not all water and end at
-   the last column become water when the texel before them and the row's first column, their neighbour across 180°, are all water and they are at
-   most `SEAM_KM`, 2 km, wide on the ground. It prints how many texels in how many rows it has closed.
+   in the `PLACES` of this script. Last, it closes the mask's gaps at 180°, missing texels in the sea, nearly all of them from 56° S to
+   60° S: in every row the texels that are not all water and end at the last column become water when the texel before them and
+   the row's first column, their neighbour across 180°, are all water and they are at most `SEAM_KM`, 2 km, wide on the ground. It prints how many texels in how many rows it has closed.
 
 The salt ponds beside the Yellow River's delta, Lake Chad's open southern pool, Bahía Anegada's bay and the wetlands of
 Bangladesh are water.
 
 The script says whether the new map equals the committed one, or how many texels differ, and then replaces it. Running it
-again gives the same bytes: 2344479 bytes, SHA-256 `b96dbef5888b23e701172f1330f09b729308db71aff98d87a37722908ae3d180`.
+again gives the same bytes: 2344396 bytes, SHA-256 `5dc6620e534af7a927bdd66c65a54b4241884a98c23fd1d4c9ee7cc99348a41d`.
 
 On the development host the download of the 32 pieces takes about 23 minutes, with some pieces requested twice or three times,
 and the rest of a run takes about 3 minutes. The largest amount of memory is held while the waters are labelled:
 
 | Step | Time | Memory |
 |---|---|---|
-| `mod.py` | 70 to 90 s | 6.1 GB |
-| `rivers_keep.py` | 34 to 56 s | 18.9 GB |
-| `target.py` | 20 to 34 s | 4.4 GB |
+| `mod.py` | 63 to 90 s | 6.1 GB |
+| `rivers_keep.py` | 24 to 56 s | 18.9 GB |
+| `target.py` | 18 to 34 s | 4.4 GB |
 
 So run it alone, and not beside a gate. The committed map is 2.3 MB, and every new version adds as much to git for good.
 
@@ -2811,7 +2838,9 @@ io.github.m5x.earthlive.detail/
 
 The columns 0 to 5 count eastward from 180° W, the rows 0 to 2 southward from 90° N, 60° each. A day tile
 holds 3600×3600 of NASA's pixels and a gutter of 4 (3608 a side), a night tile 2250×2250 and a gutter of 3
-(2256 a side). NASA's pixels are cut out, never resampled; the night map is converted to linear light first.
+(2256 a side). NASA's pixels are cut out, never resampled. Before that the day map's
+[pale stripe](#the-ground-pictures-stripe) beside 180° north of 83.6° N gets the colour of the sea, and the night map is
+converted to linear light.
 
 A day tile is BC1. A night tile is BC3: its colour blocks are BC1's and hold the city lights, its alpha holds
 the water of [the exact water map](#the-exact-water-map). `fitWater` of `tools/water-map.mjs` fits the exact
@@ -2837,17 +2866,17 @@ stops there, while a published pack stays usable. The water comes from the commi
 whose SHA-256 is pinned in the script and checked first ([the order of the runs](#textures)). `--no-archive` writes the folder
 only. The script runs:
 
-- `tools/detail-tiles.mjs`, which cuts the tiles, encodes the colours with `tools/bc1.mjs` and fits and encodes
-  the water with `tools/water-map.mjs`;
+- `tools/detail-tiles.mjs`, which decodes the day map with `tools/day-picture.mjs`, cuts the tiles, encodes the
+  colours with `tools/bc1.mjs` and fits and encodes the water with `tools/water-map.mjs`;
 - `tools/detail-pack.sh`, which assembles the folder, the archive and its `.sha256` from a folder of tiles.
 
-A run takes 157 to 179 s on the development host, 20 to 23 s of it for the day tiles, 62 to 73 s for the night
+A run takes 157 to 179 s on the development host, 19 to 23 s of it for the day tiles, 62 to 73 s for the night
 tiles and the rest mostly for `xz`. It needs up to 2.9 GB of memory, for decoding the day map. Every run gives the same bytes:
 
 | Output | Bytes | SHA-256 |
 |---|---|---|
-| All 36 tiles, in the order day, night, row, column | 208773072 | `4d5644416b0ea390c3e61cdebac956febd65f9448697b786812c4922bb3a0c67` |
-| `io.github.m5x.earthlive.detail-1.0.tar.xz` | 38088912 | `e548847aa455862944755bc8a860ca6dfb881e72e78f067b012ea4e19c08c01b` |
+| All 36 tiles, in the order day, night, row, column | 208773072 | `a9aee5a3c91161770761e266a28e60830013f6a5179a8c6fd22c7783e511b143` |
+| `io.github.m5x.earthlive.detail-1.0.tar.xz` | 38082736 | `44c2f9feb1401487368bca058f5c0bc3e7e99490d29626f69d61ceafca35f2db` |
 
 The archive has sorted entries, owner 0, the modes 0755 and 0644 and the time 0. It is compressed with
 `xz -T1`: with several threads `xz` writes other bytes, so the hash would depend on the number of CPUs.
@@ -2879,11 +2908,13 @@ nix develop --command bash -c 'tools/build.sh && tools/check-detail-pack.sh .scr
 It checks the `.sha256`, the archive's contents and metadata, and with `tools/check-detail-tiles.mjs` every
 tile's name, header, format, side and size against the layout above; a pack whose night tiles are BC1, without the
 water, is refused. For the real pack, that is without the sizes of generated tiles as arguments, it also compares the
-SHA-256 of the tiles and of the archive with the two values of the table above, which it holds, and runs
-`tests/pack/water.test.mjs`: the water of the night tiles, read as a shader reads it, at the places and in the boxes where
+SHA-256 of the tiles and of the archive with the two values of the table above, which it holds, and runs two tests.
+`tests/pack/ground.test.mjs` compares the ground beside 180° at 85.3° N and at 89.95° N with the sea across 180°, in the neighbouring
+tile and in the gutter, and with the sea to the west (`tests/node/ground-places.mjs`).
+`tests/pack/water.test.mjs` checks the water of the night tiles, read as a shader reads it, at the places and in the boxes where
 `tests/node/watermap.test.mjs` checks the shipped picture (both take them from `tests/node/water-places.mjs`), and on both
-sides of ±180° and of inner edges from both tiles. That test takes the folder of the tiles from
-`EARTHLIVE_DETAIL_TILES` and is not in the gate, which has no real pack. `kpackagetool6` then installs the
+sides of ±180° and of inner edges from both tiles. Both tests take the folder of the tiles from
+`EARTHLIVE_DETAIL_TILES` and are not in the gate, which has no real pack. `kpackagetool6` then installs the
 wallpaper and the pack, and after each step `tests/pack/tst_detailpack.qml` looks for the pack with
 `StandardPaths.locate` and reads the folder with the package's `DetailFolder.qml`: the pack is found after the
 installation, after an upgrade and after a removal and new installation of the wallpaper, and after an upgrade

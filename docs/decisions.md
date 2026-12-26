@@ -426,7 +426,8 @@ The decisions of the 8K/Ultra detail milestone. Upstream is Earth Now.
   Back in a view up to zoom 1 the swap from the 8K map to the same at half its size has 129.3 MB, 4.3 MB above 125 MB, and one to a
   newer 4K map the first row's 129.5 MB.
 - **Sources:** NASA's originals, pinned by SHA-256: for the day *Blue Marble: Next Generation*, October 2004, of
-  21600×10800 pixels, for the night *Black Marble 2016* of 13500×6750 pixels, both resized in linear light.
+  21600×10800 pixels, for the night *Black Marble 2016* of 13500×6750 pixels, both resized in linear light. A faulty pale
+  stripe of the day picture beside 180° in the Arctic gets the colour of the sea, for the 8K map and the tiles alike.
 - **Night lights:** the threshold stays 0.12 to 0.45. The 8K map keeps small lights that a 4K map averages below it, so
   the lights are brighter, as in upstream's "High".
 - **Bundled clouds:** the bundled cloud map stays 2048×1024. Upstream's 8K file is an enlarged copy of the same map.

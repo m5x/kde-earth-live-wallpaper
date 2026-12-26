@@ -77,7 +77,8 @@ export const PLACES = [
     { name: "the sea off North Greenland", lat: 83.4, lon: -48, least: 0.9 },
     { name: "the river water off the Lena delta", lat: 72.9, lon: 130, least: 0.9 },
     { name: "the sea beside Niue", lat: -19.6, lon: -169.3, least: 0.9 },
-    // Just west of 180°, where the picture has a pale stripe in the Arctic, and land that reaches 180°.
+    // Just west of 180°: sea in the Arctic, where NASA's picture has a pale stripe that tools/day-picture.mjs takes out, and
+    // land that reaches 180°.
     { name: "the Arctic Ocean at 85.3° N beside 180°", lat: 85.3, lon: 179.95, least: 0.9 },
     { name: "the Arctic Ocean at 86° N beside 180°", lat: 86, lon: 179.95, least: 0.9 },
     { name: "the North Pole beside 180°", lat: 89.95, lon: 179.95, least: 0.9 },

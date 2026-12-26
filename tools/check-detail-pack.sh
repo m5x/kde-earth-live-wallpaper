@@ -10,8 +10,9 @@
 # Usage: tools/check-detail-pack.sh <archive> [<day side> <night side>]
 #   <day side> <night side>  texels a side of the tiles, for a pack of generated tiles. Without them the archive
 #                            is the real pack: its tiles have 3608 and 2256 texels a side, the tiles and the
-#                            archive have the SHA-256 values below, and tests/pack/water.test.mjs finds water and
-#                            land where they are
+#                            archive have the SHA-256 values below, tests/pack/ground.test.mjs finds the colour of
+#                            the sea beside 180° in the Arctic, and tests/pack/water.test.mjs finds water and land
+#                            where they are
 #
 # Run it in the dev shell, after tools/build.sh: it reads build/package. The gate runs it on a small pack
 # (tools/detail-pack-test.sh). kpackagetool6 works in a scratch HOME/XDG tree under
@@ -35,8 +36,8 @@ pack_id=io.github.m5x.earthlive.detail
 file=${archive##*/}
 
 # The real pack's SHA-256: all 36 tiles in the order of tileNames() in tools/detail-tiles.mjs, and the archive.
-tiles_sha256=4d5644416b0ea390c3e61cdebac956febd65f9448697b786812c4922bb3a0c67
-archive_sha256=e548847aa455862944755bc8a860ca6dfb881e72e78f067b012ea4e19c08c01b
+tiles_sha256=a9aee5a3c91161770761e266a28e60830013f6a5179a8c6fd22c7783e511b143
+archive_sha256=44c2f9feb1401487368bca058f5c0bc3e7e99490d29626f69d61ceafca35f2db
 
 fail() {
     echo "check-detail-pack: FAIL: $*" >&2
@@ -76,7 +77,9 @@ if [ "$real" -eq 1 ]; then
     names=$(node --input-type=module -e 'import { tileNames } from "./tools/detail-tiles.mjs"; console.log(tileNames().join("\n"));')
     same_hash "all tiles" "$(cd "$unpacked/contents/tiles-1" && xargs cat <<<"$names" | sha256sum | cut -d' ' -f1)" "$tiles_sha256"
     same_hash "$file" "$(sha256sum <"$archive" | cut -d' ' -f1)" "$archive_sha256"
-    EARTHLIVE_DETAIL_TILES="$unpacked/contents/tiles-1" node --test tests/pack/water.test.mjs || fail "wrong water in the night tiles"
+    export EARTHLIVE_DETAIL_TILES="$unpacked/contents/tiles-1"
+    node --test tests/pack/ground.test.mjs || fail "a stripe beside 180° in the day tiles"
+    node --test tests/pack/water.test.mjs || fail "wrong water in the night tiles"
 fi
 echo "check-detail-pack: the archive holds the metadata and the tiles"
 

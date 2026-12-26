@@ -9,12 +9,13 @@
 #
 # Each source is downloaded once into the git-ignored cache .scratch/earth-maps/ and verified against
 # its SHA-256 value and its pixel size, pinned in tools/earth-map-sources.json, on every run, before
-# anything is built. Both maps are resized to 8192x4096 in linear light, packed with their mip levels
-# into one 8192x6144 picture and encoded as BC1 by tools/bc1.mjs: the day map as sRGB BC1, the night
-# map in linear light. The outputs are byte-identical on every run; only they are committed, never the
-# downloads. The uncompressed 8192x4096 maps stay in the cache (day-8k.png, night-8k-linear.png) for
-# tools/night-lights-model.mjs. The resize needs about 5 GB of memory. See docs/renderer.md "Textures",
-# docs/development.md "Textures" and CREDITS.md.
+# anything is built. tools/day-picture.mjs decodes the day map and gives its pale stripe beside 180°,
+# north of 83.6° N, the colour of the sea. Both maps are then resized to 8192x4096 in linear light,
+# packed with their mip levels into one 8192x6144 picture and encoded as BC1 by tools/bc1.mjs: the day
+# map as sRGB BC1, the night map in linear light. The outputs are byte-identical on every run; only they
+# are committed, never the downloads. The uncompressed 8192x4096 maps stay in the cache (day-8k.png,
+# night-8k-linear.png) for tools/night-lights-model.mjs. The resize needs about 5 GB of memory. See
+# docs/renderer.md "Textures", docs/development.md "Textures" and CREDITS.md.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -45,9 +46,11 @@ mkdir -p "$tmp"
 png=(-depth 8 -strip -define png:exclude-chunks=date,time -define png:compression-level=1)
 limits=(-limit memory 12GiB -limit map 16GiB)
 
-# Day map: back to sRGB.
-magick "${limits[@]}" "$day_source" -colorspace RGB -filter Lanczos -resize '8192x4096!' -colorspace sRGB \
+# Day map: without the picture's pale stripe beside 180°, then back to sRGB.
+node tools/day-picture.mjs "$day_source" "$tmp/day.rgb"
+magick "${limits[@]}" -size 21600x10800 -depth 8 "rgb:$tmp/day.rgb" -colorspace RGB -filter Lanczos -resize '8192x4096!' -colorspace sRGB \
     "${png[@]}" "PNG24:$cache/day-8k.png"
+rm "$tmp/day.rgb"
 # Night map: stays in linear light, as the shader reads it.
 magick "${limits[@]}" "$night_source" -colorspace RGB -filter Lanczos -resize '8192x4096!' \
     "${png[@]}" "PNG24:$cache/night-8k-linear.png"

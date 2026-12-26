@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The tiles of the detail pack: NASA's full-resolution day and night maps of the Earth cut into 6 columns ×
-// 3 rows of 60° × 60°. NASA's pixels are cut out, never resampled; the night map is converted to linear light
-// first. Column 0 begins at 180° W and the columns count eastward, row 0 begins at 90° N and the rows count
+// 3 rows of 60° × 60°. NASA's pixels are cut out, never resampled; before that the day map's pale stripe
+// beside 180° gets the colour of the sea (day-picture.mjs) and the night map is converted to linear light.
+// Column 0 begins at 180° W and the columns count eastward, row 0 begins at 90° N and the rows count
 // southward; north is on top. A gutter around each tile holds the neighbouring tiles' pixels; it wraps at
 // ±180° and repeats the edge row at the poles. package/contents/ui/detail.mjs reads the tiles under the same
 // names and with the same gutters (docs/renderer.md "The detail window").
@@ -21,19 +22,26 @@ import { join } from "node:path";
 import {
     GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, GL_RGB, bc3Ktx, encodeBc1,
 } from "./bc1.mjs";
+import { decodeDayPicture } from "./day-picture.mjs";
 import { ktx1 } from "./sky/milkyway.mjs";
 import { EXACT_HEIGHT, EXACT_WIDTH, encodeAlpha, fitWater, readExactWater } from "./water-map.mjs";
 
 export const COLUMNS = 6;
 export const ROWS = 3;
 
+/** Decodes NASA's sRGB picture of the night into a file of raw RGB texels in linear light. */
+function decodeNightPicture(picture, out) {
+    execFileSync("magick", ["-limit", "memory", "8GiB", "-limit", "map", "16GiB", picture,
+        "-colorspace", "RGB", "-depth", "8", "rgb:" + out], { stdio: "inherit" });
+}
+
 /**
- * The two maps: the gutter in texels, the KTX internal format, and ImageMagick's options that turn NASA's
- * sRGB picture into the values stored. The tiles in BC3 hold the water in alpha.
+ * The two maps: the gutter in texels, the KTX internal format, and the function that decodes NASA's picture into
+ * a file of the values stored. The tiles in BC3 hold the water in alpha.
  */
 export const MAPS = {
-    day: { gutter: 4, format: GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, convert: [] },
-    night: { gutter: 3, format: GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, convert: ["-colorspace", "RGB"] },
+    day: { gutter: 4, format: GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, decode: decodeDayPicture },
+    night: { gutter: 3, format: GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, decode: decodeNightPicture },
 };
 
 const holdsWater = (map) => MAPS[map].format === GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
@@ -109,12 +117,11 @@ function readRows(file, width, { first, end }) {
 
 /** Writes the tiles of one map. The source is decoded once, into a file, and read row of tiles by row of tiles. */
 function writeTiles(map, source, sourcesDir, tilesDir) {
-    const { gutter, convert } = MAPS[map], { width, height } = source, core = width / COLUMNS;
+    const { gutter, decode } = MAPS[map], { width, height } = source, core = width / COLUMNS;
     if (height / ROWS !== core || !Number.isInteger(core) || (core + 2 * gutter) % 4 !== 0)
         throw new Error(`${source.name}: ${width}x${height} does not divide into tiles`);
     const decoded = join(tilesDir, map + ".rgb");
-    execFileSync("magick", ["-limit", "memory", "8GiB", "-limit", "map", "16GiB", join(sourcesDir, source.name),
-        ...convert, "-depth", "8", "rgb:" + decoded], { stdio: "inherit" });
+    decode(join(sourcesDir, source.name), decoded);
     const water = holdsWater(map) ? waterBytes(width) : undefined;
     const file = openSync(decoded, "r");
     try {

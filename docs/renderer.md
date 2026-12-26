@@ -2034,7 +2034,7 @@ the cloud mode `bundled`, and in `live` while no live map is held ([clouds.md](c
 
 | File | Bytes | Pixels | Channels | Source |
 |---|---|---|---|---|
-| `day.ktx` | 25165892 | 8192×6144: the packed pyramid of an 8192×4096 map | RGB, BC1 (sRGB) | NASA's *Blue Marble: Next Generation*, October 2004, 21600×10800, resized in linear light (Lanczos) |
+| `day.ktx` | 25165892 | 8192×6144: the packed pyramid of an 8192×4096 map | RGB, BC1 (sRGB) | NASA's *Blue Marble: Next Generation*, October 2004, 21600×10800, its pale stripe beside 180° north of 83.6° N given the colour of the sea ([development.md](development.md#the-ground-pictures-stripe)), resized in linear light (Lanczos) |
 | `night-linear.ktx` | 25165892 | 8192×6144: the packed pyramid of an 8192×4096 map | RGB, BC1 (linear light) | NASA's *Black Marble 2016*, 13500×6750, converted to linear light and resized in it (Lanczos) |
 | `relief-water.ktx` | 12582980 | 4096×3072: the packed pyramid of a 4096×2048 map | R = normal x, G = normal y, B = their mean (no data), alpha = water, BC3 (linear) | relief: Earth Now's `normal.jpg` (red, green), read bilinearly; water: the exact water map `tools/water/water-2004.png`, 21600×10800, fitted ([development.md](development.md#the-exact-water-map)) |
 | `relief-water-coarse.ktx` | 1769540 | 1536×1152: the packed pyramid of a 1536×768 map | as `relief-water.ktx` | as `relief-water.ktx`, the relief averaged by area |
@@ -2089,9 +2089,8 @@ October 2004 that the day map and the tiles show.
 Earth, so rivers wherever NASA's mask holds them. Ground that is bright in the picture is not water, and what is blue in the
 picture is water where the mask has water close by. South of 60° S, where the
 mask calls the ice shelves water, the picture alone decides: blue is water north of 79° S, in patches of at least 10 km².
-A strip of at most 2 km beside 180° with water on both sides is water, because both sources have gaps in the sea there: the
-picture has a pale stripe just west of 180° from 83.6° N to the Pole, up to 0.9 km wide, which would pass for ice, and the mask lacks
-texels, most of them between 56° and 60° S. The gaps are at most 1.2 km wide in the exact map; the narrowest land that ends
+A strip of at most 2 km beside 180° with water on both sides is water, because the mask lacks texels in the sea there, nearly all of
+them between 56° and 60° S. The gaps are one texel of the exact map wide, at most 1.2 km; the narrowest land that ends
 at 180° with water across it, on Fiji, is 5.3 km wide.
 In ten places the colour of the picture takes the dry ground out that is left. In "any" ground is land that is not water by its
 colour; in "dry" its red must be at least its green too, so green water stays:
@@ -2131,9 +2130,6 @@ shipped picture at such places and at the water beside them.
 - **A texel of `relief-water.ktx` is 0.088° wide,** 9.8 km at the equator, so narrow rivers and small islands keep only their share of
   it where no tile is drawn.
   Niue, 18 km across, keeps a quarter of the glint, all of it along its shore.
-- **The ground picture's pale stripe** just west of 180°, from 83.6° N to the Pole, still takes a part of the reflection away there,
-  though the map holds water: bright ground does not reflect ([the detail window](#the-detail-window)). In the Sun's reflection on
-  the Arctic Ocean it shows as a faint light line along 180° with fine dark dashes in it, with tiles more of them than without.
 
 The maps of [the bodies shown instead of the Earth](#other-bodies) are in
 `package/contents/textures/planets/`, with upstream's file names; each is loaded only while its body

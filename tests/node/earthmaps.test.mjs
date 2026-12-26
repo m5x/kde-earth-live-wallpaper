@@ -8,14 +8,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { pyramidLayout } from "../../tools/bc1.mjs";
+import { GROUND, assertSameSea, colourAt, decode, encode } from "./ground-places.mjs";
 import { bc1Texel, readKtxHeader } from "./sky-files.mjs";
 
 const GL_COMPRESSED_RGB_S3TC_DXT1_EXT = 0x83f0, GL_COMPRESSED_SRGB_S3TC_DXT1_EXT = 0x8c4c, GL_RGB = 0x1907;
 const WIDTH = 8192, HEIGHT = 6144;
 const { rects } = pyramidLayout(WIDTH, 9);
-
-const decode = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-const encode = (l) => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
 
 // Places as the 2×2 texels of level 0 from (x, y) on, and their mean in the 8192×4096 map before
 // compression (.scratch/earth-maps/day-8k.png and night-8k-linear.png, averaged in linear light). nl of
@@ -32,6 +30,8 @@ const maps = [
             { name: "open Pacific on the equator", x: 682, y: 2048, mean: [6, 13, 39] },
             { name: "Greenland's ice", x: 3184, y: 408, mean: [250, 254, 255] },
         ],
+        // Beside 180° in the Arctic, where NASA's picture has a pale stripe.
+        ground: GROUND,
         levelError: [2.57, 2.79, 3.30, 4.97, 5.22, 6.47, 9.50, 10.93, 15.79],
     },
     {
@@ -77,6 +77,13 @@ for (const map of maps) {
             const shipped = mean2x2(place.x, place.y);
             for (let c = 0; c < 3; c++)
                 assert.ok(Math.abs(shipped[c] - place.mean[c]) <= map.tolerance, `channel ${c}: shipped ${shipped}, expected ${place.mean}`);
+        });
+    }
+
+    for (const { name, lat, lon, sea } of map.ground ?? []) {
+        test(`${map.file} has one colour of sea at ${name}`, () => {
+            const at = (east) => colourAt((x, y) => bc1Texel(blocks, WIDTH, x, y), WIDTH, WIDTH / 2, (east + 180) / 360, (90 - lat) / 180);
+            assertSameSea(at(lon), at(sea));
         });
     }
 

@@ -9,7 +9,7 @@ that the picture shows as water. The picture decides:
 - south of 60° S the picture alone decides, because the mask counts the ice shelves as water: blue is water
   north of 79° S, in patches of at least 10 km²;
 - in the listed PLACES the colour of the picture removes the ground that the first rule leaves;
-- last, a strip of at most SEAM_KM beside 180° with water on both sides is water.
+- last, a gap of the mask beside 180°, a strip of at most SEAM_KM with water on both sides, is water.
 
 Input:  <intermediate>/water-kept.npy of rivers_keep.py, and the detail pack's day tiles in <sources>/day-tiles/.
 Output: the file named on the command line, the exact map: 21600×10800 grey values of 8 bits, each the share of
@@ -34,10 +34,10 @@ SOUTH_END = -79            # degrees; south of it there is no water
 SOUTH_KM2 = 10             # single blue texels on ice are shade
 SOUTH_WATER = .4           # the share from which a texel belongs to a patch
 
-# The sources end at 180° and have gaps in the sea just west of it: the picture a pale stripe north of 83.6° N, which
-# the brightness takes for ice, the mask missing texels, most of them from 56° to 60° S. A strip of a row there of at
-# most this width on the ground, in km, with water on both sides is water. The gaps are up to 1.2 km wide; the
-# narrowest land that ends at 180° with water across it, on Fiji, is 5.3 km.
+# The mask ends at 180° and has gaps in the sea just west of it: missing texels, nearly all of them from 56° to 60° S. A
+# strip of a row there of at most this width on the ground, in km, with water on both sides is water. The gaps are one
+# texel of the exact map wide, at most 1.2 km; the narrowest land that ends at 180° with water across it, on Fiji, is
+# 5.3 km.
 SEAM_KM = 2
 
 # Places where the source is wrong or the picture shows dry ground: name, south, north, west, east in degrees,

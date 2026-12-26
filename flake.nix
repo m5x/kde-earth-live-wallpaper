@@ -261,6 +261,7 @@
             fileset = lib.fileset.unions [
               ./tools/bc1.mjs
               ./tools/build-detail-pack.sh
+              ./tools/day-picture.mjs
               ./tools/detail-pack.sh
               ./tools/detail-pack/metadata.json
               ./tools/detail-tiles.mjs

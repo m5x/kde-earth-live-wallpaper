@@ -17,8 +17,8 @@ files=plasma/wallpapers/io.github.m5x.earthlive/contents/
 
 # The pictures show both screens, each 1280x720, B to the right of A. No window manager enlarges the panel's window, so it
 # is drawn only about 145 px long, from the left or the top; its place and thickness are right. The line is white, the
-# panel light, and the sky behind both black with stars, which fill at most 0.4 % of a row of the strip read here; a
-# row of the line's text fills 12 % or more.
+# panel light, and the sky behind both black with stars, which fill at most 0.4 % of a row of the strip the line is
+# read in; a row of the line's text fills 12 % or more.
 
 # spans <picture> <width>x<height>+<x>+<y> rows|columns <least percent>: the first run of rows or columns of that part
 # with at least so many percent of bright pixels, as "<first> <last>" in the picture's coordinates, or nothing.
@@ -61,12 +61,14 @@ check_line_without_panel() { # <picture>
         { echo "the line on B is not 32 px from the left and 28 px above the bottom"; return 1; }
 }
 
+# The panel is read left of the line's text, which begins 32 px from the left: a row of its letters can be as bright as
+# the panel. The strip begins right of the panel's rounded corner.
 check_bottom_panel() { # <picture>
     local first last panel
     check_line_without_panel "$1" || return 1
     read -r first last <<<"$(line_rows "$1" 0)"
     [ -n "$first" ] || { echo "no info line on screen A"; return 1; }
-    read -r panel _ <<<"$(spans "$1" 100x200+20+520 rows 50)"
+    read -r panel _ <<<"$(spans "$1" 20x200+12+520 rows 50)"
     [ -n "$panel" ] || { echo "no panel at the bottom of screen A"; return 1; }
     echo "the line on A: rows $first to $last; the panel from row $panel"
     ((last < panel)) || { echo "the line on A is not above the panel"; return 1; }

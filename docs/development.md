@@ -2969,7 +2969,9 @@ plasmashell with two screens, `A` and `B`, and the lock screen's greeter (`kscre
 
 plasmashell makes the panel itself: its default one, at the bottom and floating, on its first screen. Without a window
 manager the panel's window is drawn only about 145 px long; its place and thickness are right. The check finds the line
-and the panel by their bright rows and columns (`spans` in `tools/plasma-host-test.sh`) and prints where they are.
+and the panel by their bright rows and columns (`spans` in `tools/plasma-host-test.sh`) and prints where they are. For
+the panel at the bottom it reads only columns to the left of the line's text, because a row of letters can be as bright
+as the panel.
 
 Messages of the hosts about services that are not there (KWin, the portal, the global shortcuts, KIO) are ignored. The
 counter writes its first line after a minute, so the check takes a little more than that; a host whose wallpaper does not
@@ -3034,6 +3036,11 @@ pacing script's log checks still pass with it. QtTest stops printing a test file
 its 2000th (`qmltestrunner -maxwarnings`), which these lines reach within a few test functions; to
 keep the rest of a file's log, put a scratch `qmltestrunner` wrapper that adds `-maxwarnings 0`
 ahead of the real one on `PATH` inside `nix develop`.
+
+The runner's time zone is UTC, to which no city belongs, so a [Plasma host](#plasma-hosts) shows the
+[default place](place.md) Prague Castle there, and another place on a computer whose time zone has a city. `TZ=UTC`
+before the command of step (m) gives the runner's info line. The pacing, settings and detail pack scripts set
+`TZ=UTC` themselves.
 
 Heavier load comes from a second gate running unconstrained beside the constrained one: copy the tree without `build/` and `.scratch/` into the scratch directory (for
 example `git archive HEAD | tar -x -C .scratch/<name>/load`) and run

@@ -754,7 +754,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   gate environment) alone decides the info line's date and number formats, and preloads KI18n's QML
   library (below).
 - `tests/node/measure.test.mjs` runs `tools/measure.sh` against fixture `/proc` and `/sys` trees
-  in `build/scratch/measure-test/` with stub `nvidia-smi` and `journalctl` commands (gate step (f)).
+  in `build/scratch/measure-test/` with stub `nvidia-smi` and `journalctl` commands (gate step (f)). It covers the process names of wrapped programs
+  (NixOS) and the schedule of the samples too.
 
 `EarthView` has inputs for tests, which the wallpaper leaves at their defaults unless noted:
 
@@ -1419,7 +1420,8 @@ in the lock-screen greeter, so the names translate on the lock screen too. This 
 handling in one run. The test's catalog is a build product in `build/settings/`; the repository holds
 no catalog.
 
-Measuring the cost on real hardware is described in [measurement.md](measurement.md).
+Measuring the cost on real hardware is described in [measurement.md](measurement.md). Part of it has run on one Nvidia card under
+OpenGL ES; AMD, Intel and two screens are open.
 
 ## Renderer
 
@@ -2995,7 +2997,8 @@ that class: a changed interface fails the build, and a shim that plasmashell doe
 "plasmashell did not show two desktops".
 
 What the hosts do not show, and what stays with the [checks on real hardware](hardware-checklist.md): a Wayland session,
-KWin, a real lock that a password opens, real graphics drivers, and the default settings with their live data.
+KWin, a real lock that a password opens, real graphics drivers, and the default settings with their live data. That page holds the outcomes of
+one Nvidia card under OpenGL ES; AMD, Intel and two screens are open.
 
 ## Continuous integration
 

@@ -7,7 +7,8 @@
 #   --delay S  wait S seconds before measuring (time to lock the screen, turn the
 #              screens off or maximize a window).
 #
-# Samples once per second. Every source that a machine lacks prints "n/a":
+# Samples once per second, timed from the start of the run, so that a run of N seconds lasts
+# about N seconds however long a sample takes. Every source that a machine lacks prints "n/a":
 # - CPU % and PSS of plasmashell and kscreenlocker_greet: /proc/<pid>/stat (utime +
 #   stime) and /proc/<pid>/smaps_rollup; 100 % is one core;
 # - AMD GPU busy % and power: /sys/class/drm/card<N>/device/gpu_busy_percent and
@@ -60,18 +61,22 @@ now_ns() {
     date +%s%N
 }
 
-# PID of the newest process of the current user whose comm is $1, or nothing. The kernel
-# keeps at most 15 characters of the name in comm (TASK_COMM_LEN, proc(5)), so
-# kscreenlocker_greet appears as kscreenlocker_g; the name is compared truncated alike.
+# PID of the newest process of the current user that runs the program $1, or nothing; the
+# newest is the one with the highest PID. The kernel keeps at most 15 characters of a
+# program's name in comm (TASK_COMM_LEN, proc(5)), so kscreenlocker_greet appears as
+# kscreenlocker_g; nixpkgs wraps programs as .<name>-wrapped, so on NixOS the two are
+# .plasmashell-wr and .kscreenlocker_. Only shell built-ins read /proc here, because a
+# program started for each process would take longer than the second between two samples.
 find_pid() {
-    local name=${1:0:15} uid dir comm found=""
-    uid=$(id -u)
+    local name=${1:0:15} wrapped=".$1-wrapped" dir pid comm found=""
+    wrapped=${wrapped:0:15}
     for dir in "$PROC"/[0-9]*; do
-        [ -f "$dir/comm" ] || continue
-        comm=$(cat "$dir/comm" 2>/dev/null || true)
-        [ "$comm" = "$name" ] || continue
-        [ "$(stat -c %u "$dir" 2>/dev/null || true)" = "$uid" ] || continue
-        found=${dir##*/}
+        # A process can end before its comm is read.
+        { IFS= read -r comm <"$dir/comm"; } 2>/dev/null || continue
+        [ "$comm" = "$name" ] || [ "$comm" = "$wrapped" ] || continue
+        [ -O "$dir" ] || continue
+        pid=${dir##*/}
+        if [ "$pid" -gt "${found:-0}" ]; then found=$pid; fi
     done
     echo "$found"
 }
@@ -151,9 +156,19 @@ declare -A first_ticks first_ns last_ticks last_ns samples pids
 declare -A busy_sum busy_n power_sum power_n
 nv_busy_sum=() nv_busy_n=() nv_power_sum=() nv_power_n=()
 
+# Waits until $1 seconds after start_ns, at most 1 s, so that a clock set back during the
+# run cannot stop it. Integers only: bash writes and reads fractions with the locale's
+# decimal separator.
+wait_until() {
+    local ms=$(($1 * 1000 - ($(now_ns) - start_ns) / 1000000))
+    if [ "$ms" -gt 1000 ]; then ms=1000; fi
+    if [ "$ms" -gt 0 ]; then sleep "$((ms / 1000)).$(printf '%03d' "$((ms % 1000))")"; fi
+}
+
 start_epoch=$(date +%s)
+start_ns=$(now_ns)
 for ((i = 0; i <= seconds; i++)); do
-    [ "$i" -gt 0 ] && sleep 1
+    if [ "$i" -gt 0 ]; then wait_until "$i"; fi
     for name in "${names[@]}"; do
         pid=$(find_pid "$name")
         [ -n "$pid" ] || continue

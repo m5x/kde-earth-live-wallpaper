@@ -5,18 +5,23 @@ plasmashell (and of the lock screen's process while the session is locked), GPU 
 GPU memory where the driver exposes them, and the frames each wallpaper instance actually draws. One
 command, `tools/measure.sh`, measures one scenario and prints one Markdown table.
 
-**What is verified and what is not.** `tools/measure.sh` has been run on the development host (no
-GPU, no Plasma session) only for its syntax, its `n/a` paths and its parsing of fixture files in the
-documented formats and of the frame-time lines of a plasmashell there without a GPU (`tests/node/measure.test.mjs`). None of its real sources (a running plasmashell
-or kscreenlocker_greet, AMD sysfs, `nvidia-smi`, DRM fdinfo, the `earthlive-pacing` journal lines)
-has been exercised on real hardware, and the desktop-scripting, lock-screen configuration, locking
-and DPMS commands below are untested.
+**What is verified and what is not.** One machine with a real GPU has been through a part of this page. Its results carry the
+label **GTX 1080, OpenGL ES**: a GeForce GTX 1080 with driver 580.196.07 under OpenGL ES 3.2, in a virtual machine with NixOS,
+Plasma and KWin 6.8.4 on Wayland, Qt 6.12.0, one 3840×2160 screen at 100 %, rotated for portrait.
+
+- **Exercised there:** the rows for plasmashell's CPU time and memory, the Nvidia rows, the rows from the journal, the desktop script, the
+  lock screen's configuration, locking the session, and `kscreen-doctor --dpms`. Scenarios 1 and 15a to 15k have results, 5 to 7
+  have one for the desktop's frame counter; the [checklist](hardware-checklist.md) holds what was seen beside the scenarios.
+- **Open:** AMD's sysfs files and DRM fdinfo, Intel, two screens, and every scenario without a result. Where a figure for two
+  screens is given, it is computed.
+- **Checked with fixtures only** (`tests/node/measure.test.mjs`): the script's search for the two processes by their plain and wrapped names, its
+  `n/a` paths, and the parsing of AMD's files.
 
 The settings page, the info line, the "maximum quality" setting and the translations have their own
 list of items to confirm on real hardware, with steps: [hardware-checklist.md](hardware-checklist.md).
 The night sky's by-eye checks are listed there too: the two night-sky switches on both settings pages
 (sections 1 and 2), the sky names in each host's language (section 5), the Milky Way map loading on
-AMD and Nvidia under OpenGL and Vulkan and its GPU memory once loaded
+AMD and Nvidia, under Vulkan only where Plasma's desktop draws with it, and its GPU memory once loaded
 ([section 9](hardware-checklist.md#9-the-milky-way-map)), the star image at 100 % and 200 % scale
 ([section 10](hardware-checklist.md#10-star-image)) and the constellation labels
 ([section 11](hardware-checklist.md#11-constellation-labels)). The scenarios that price the night sky
@@ -60,8 +65,8 @@ systemctl --user restart plasma-plasmashell
 version. The lock screen needs no restart: KWin runs kscreenlocker's `KSldApp` (kwin
 `src/wayland_server.cpp`), which starts a new `kscreenlocker_greet` process at every lock (kscreenlocker
 `ksldapp.cpp`), and that process loads the configured wallpaper package when it starts
-(`greeter/greeterapp.cpp`, `UnlockApp`: `PackageLoader::loadPackage("Plasma/Wallpaper")`). That it
-finds the user-installed package is to be confirmed on real hardware.
+(`greeter/greeterapp.cpp`, `UnlockApp`: `PackageLoader::loadPackage("Plasma/Wallpaper")`). It finds the
+wallpaper and the detail pack installed for the user (seen with GTX 1080, OpenGL ES).
 
 ## Configure the desktop
 
@@ -175,9 +180,24 @@ switched off, as the desktop script does; with it on, its marker raises the rate
 ([below](#iss-scenarios)). While the view is dark the night sky's stars shorten the interval
 ([below](#night-sky-scenarios)). [pacing.md](pacing.md#frame-counter) explains the fields. `app=plasmashell` lines
 come from the desktop, `app=kscreenlocker_greet` lines from the lock screen. The greeter's standard error is forwarded
-to its parent, KWin (kscreenlocker `ksldapp.cpp`: `QProcess::ForwardedErrorChannel`), so its lines should reach the
-user journal with KWin's output; that they do is to be confirmed on real hardware. If no line appears within two
-minutes, the table's frames-per-minute rows are `n/a`.
+to its parent, KWin (kscreenlocker `ksldapp.cpp`: `QProcess::ForwardedErrorChannel`), so its lines reach the
+user journal with KWin's output. If no line appears within two minutes, the table's frames-per-minute rows are `n/a`.
+
+**On the lock screen `updates_pm` is the wallpaper's rate, and `fpm` is not.** The greeter's window draws every update of the
+wallpaper twice and two to three frames a second of its own (GTX 1080, OpenGL ES):
+
+| Lock screen | `updates_pm` | `fpm` |
+|---|---|---|
+| Whole Earth with the space station and the info line | 14 to 17 | 147 to 196 |
+| Close-up with the detail tiles | 21 | 203 |
+| ISS Chase | 641 | 1400 to 1430 |
+
+The rows `frames per minute` and `frames counted` come from `fpm`. So for the lock screen compare the `updates_pm` of its journal lines
+with an expected rate:
+
+```sh
+journalctl --user -o cat --since "-10min" | grep app=kscreenlocker_greet
+```
 
 ## Check the default place
 
@@ -204,20 +224,24 @@ tools/measure.sh [--delay S] <scenario-label> <seconds> > <scenario-label>.md
 Run each scenario on an otherwise idle desktop (no other application drawing, no downloads, the
 mouse untouched) for 300 seconds, five periods of the frame counter. `--delay` waits before
 measuring, to lock the session, turn the screens off or arrange windows. Samples are taken once per
-second; the sampling itself (reading `/proc` and `/sys`, starting `nvidia-smi`) costs the same in
-every scenario, so the baseline absorbs it.
+second, timed from the start of the run, so a run of 300 seconds lasts about 300 seconds also where a
+sample itself takes time; the scenarios that time an orbit count on that. The sampling (reading `/proc` and `/sys`,
+starting `nvidia-smi`) costs the same in every scenario, so the baseline absorbs it.
 
-| # | Scenario | Set-up | Command |
-|---|---|---|---|
-| 1 | Baseline: plain colour on both screens | desktop script "plain-colour baseline" | `tools/measure.sh baseline 300 > baseline.md` |
-| 2a | Earth Live, `orbit`, both screens visible | desktop script with `Motion` `orbit` | `tools/measure.sh orbit 300 > orbit.md` |
-| 2b | Earth Live, `fixed`, both screens visible | desktop script with `Motion` `fixed` | `tools/measure.sh fixed 300 > fixed.md` |
-| 2c | Earth Live, `sun`, both screens visible | desktop script with `Motion` `sun` | `tools/measure.sh sun 300 > sun.md` |
-| 3 | Both screens covered by maximized windows | Earth Live `orbit`; maximize a window on each screen during the delay | `tools/measure.sh --delay 20 covered-both 300 > covered-both.md` |
-| 4 | One screen covered, the other visible | Earth Live `orbit`; maximize a window on one screen during the delay | `tools/measure.sh --delay 20 covered-one 300 > covered-one.md` |
-| 5 | Locked, plain lock-screen wallpaper | desktop Earth Live `orbit`; lock screen plain colour | `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-plain 300 > locked-plain.md` |
-| 6 | Locked, Earth Live on the lock screen | desktop Earth Live `orbit`; lock screen Earth Live `orbit` with the counter | `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-earthlive 300 > locked-earthlive.md` |
-| 7 | Screens off | desktop Earth Live `orbit` | `(sleep 5; kscreen-doctor --dpms off) & tools/measure.sh --delay 15 screens-off 300 > screens-off.md` |
+Before the first run switch the automatic lock and the screen's power saving off
+([hardware-checklist.md](hardware-checklist.md#the-test-session)): in a locked session the desktop draws nothing.
+
+| # | Scenario | Set-up | Command | Result |
+|---|---|---|---|---|
+| 1 | Baseline: plain colour on both screens | desktop script "plain-colour baseline" | `tools/measure.sh baseline 300 > baseline.md` | GTX 1080, OpenGL ES: GPU memory 149 MiB, at another time 117 ([reading it on Nvidia](#gpu-memory-on-nvidia)); GPU busy 0.0 %; 9.4 to 9.8 W; CPU 0.00 % |
+| 2a | Earth Live, `orbit`, both screens visible | desktop script with `Motion` `orbit` | `tools/measure.sh orbit 300 > orbit.md` | |
+| 2b | Earth Live, `fixed`, both screens visible | desktop script with `Motion` `fixed` | `tools/measure.sh fixed 300 > fixed.md` | |
+| 2c | Earth Live, `sun`, both screens visible | desktop script with `Motion` `sun` | `tools/measure.sh sun 300 > sun.md` | |
+| 3 | Both screens covered by maximized windows | Earth Live `orbit`; maximize a window on each screen during the delay | `tools/measure.sh --delay 20 covered-both 300 > covered-both.md` | |
+| 4 | One screen covered, the other visible | Earth Live `orbit`; maximize a window on one screen during the delay | `tools/measure.sh --delay 20 covered-one 300 > covered-one.md` | |
+| 5 | Locked, plain lock-screen wallpaper | desktop Earth Live `orbit`; lock screen plain colour | `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-plain 300 > locked-plain.md` | GTX 1080, OpenGL ES: the desktop's window draws no frame while the session is locked, as in 6 |
+| 6 | Locked, Earth Live on the lock screen | desktop Earth Live `orbit`; lock screen Earth Live `orbit` with the counter | `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-earthlive 300 > locked-earthlive.md` | GTX 1080, OpenGL ES: with the desktop in `fixed` in the dark default view instead of an orbit, its line reads `fpm=0.0`, `updates_pm` 18 to 19, `paused=false`; the lock screen has GPU memory of its own, 348 MiB in Whole Earth with the space station, beside plasmashell's 210 to 212 |
+| 7 | Screens off | desktop Earth Live `orbit` | `(sleep 5; kscreen-doctor --dpms off) & tools/measure.sh --delay 15 screens-off 300 > screens-off.md` | GTX 1080, OpenGL ES: the desktop's line as in 6 |
 
 `orbit` is the motion that draws most often, so it shows best whether covering, locking or turning
 the screens off leaves any cost; scenarios 3 to 7 can be repeated with `fixed`. In scenario 7 any
@@ -335,7 +359,7 @@ screens):
 | # | Scenario | Set-up | Command | Expected |
 |---|---|---|---|---|
 | 11a | GPU memory with a 4096×2048 body map | `Body` `mars` in Whole Earth; then `saturn`; against 2b (the Earth) | `tools/measure.sh body-mars 300 > body-mars.md`, `tools/measure.sh body-saturn 300 > body-saturn.md` | per screen 44.8 MB (Mars, with Qt's dummy texture in the ring sampler) and 44.8 MB (Saturn, with the ring strip and the dummy texture kept from Mars) against the Earth's 74.4 MB with the packed 4096×2048 live map ([renderer.md](renderer.md#textures)): the `… GPU memory` rows fall by about 30 MB per screen (no cloud map is held and no live-cloud request is made); 2.84 fpm (Mars) and 3.29 fpm (Saturn) |
-| 11b | The switch's peak | 2b (the Earth, Whole Earth); during the run set `Body` `saturn`, wait 60 s, set `Body` `earth`, and sample the GPU memory once per second meanwhile (below) | `tools/measure.sh body-switch 180 > body-switch.md` | the GPU memory never above the Earth's set (the larger of the two sets, never their sum): 74.4 MB per screen, also once a body without rings such as 11a's Mars has been shown since plasmashell started, whose dummy texture of 0.07 MB is kept ([renderer.md](renderer.md#textures)); one dark frame at each switch and no burst of flight frames |
+| 11b | The switch's peak | 2b (the Earth, Whole Earth); during the run set `Body` `saturn`, wait 60 s, set `Body` `earth`, and sample the GPU memory once per second meanwhile (below) | `tools/measure.sh body-switch 180 > body-switch.md` | the GPU memory never above the Earth's set (the larger of the two sets, never their sum; on Nvidia freed textures stay counted for a time: [reading it on Nvidia](#gpu-memory-on-nvidia)): 74.4 MB per screen, also once a body without rings such as 11a's Mars has been shown since plasmashell started, whose dummy texture of 0.07 MB is kept ([renderer.md](renderer.md#textures)); one dark frame at each switch and no burst of flight frames |
 | 11c | Saturn in Close-up | `Body` `saturn`, `View` `closeUp`; against 2b with `View` `closeUp` (the Earth) | `tools/measure.sh body-saturn-closeup 300 > body-saturn-closeup.md` | 19.66 fpm against the Earth's 17.46 fpm in the same view; Saturn's item covers the whole 3840×2160 screen (8.29 Mpx per redraw against the Earth's 5.86 Mpx) and 6.71 Mpx of the 2160×3840 screen (5.11 Mpx), with one map tap per pixel; the GPU busy and power rows against the Earth's Close-up price it |
 | 11d | Jupiter's band animation in Whole Globe | `Body` `jupiter`, `View` `wholeEarth`, `BandAnimation` true (`d.writeConfig("BandAnimation", true);`); then the same with `BandAnimation` false | `tools/measure.sh body-jupiter-bands 300 > body-jupiter-bands.md`, `tools/measure.sh body-jupiter 300 > body-jupiter.md` | 61.2 fpm with the bands on against 7.1 fpm off, on both 4K screens ([pacing.md](pacing.md#band-term)); with the bands on each redraw reads the map twice per pixel over Jupiter's 1.92 Mpx; the GPU busy and power rows of the two runs price the animation |
 | 11e | Jupiter's band animation in Close-up | as 11d with `View` `closeUp` | `tools/measure.sh body-jupiter-bands-closeup 300 > body-jupiter-bands-closeup.md`, `tools/measure.sh body-jupiter-closeup 300 > body-jupiter-closeup.md` | 365.5 fpm on against 42.2 fpm off, on both 4K screens; 5.86 Mpx (3840×2160) and 5.11 Mpx (2160×3840) per redraw with two map taps per pixel; the busiest band case |
@@ -353,7 +377,7 @@ prices NASA's live image ([sun-image.md](sun-image.md)). The expected rates are 
 |---|---|---|---|---|
 | 12a | The Sun in Whole Earth | `Body` `sun`, `View` `wholeEarth`; against 2b (the Earth) | `tools/measure.sh sun-whole 300 > sun-whole.md` | the frame counter shows 13.39 fpm on each 4K screen (2.92 for the Earth); each redraw shades the whole screen (8.29 Mpx, blended) with two noise lookups per disc pixel and two noise lookups, an `atan` and two `exp` per corona pixel; the GPU busy and power rows against 2b price it; the `… GPU memory` rows fall to the night-sky-off minimum (no map, a 0.07 MB placeholder texture per screen, 0.13 MB with the bodies' placeholder kept once a body without rings such as 11a's Mars has been shown since plasmashell started, [renderer.md](renderer.md#textures)); no live-cloud request |
 | 12b | The Sun in Close-up | as 12a with `View` `closeUp` | `tools/measure.sh sun-closeup 300 > sun-closeup.md` | 80.03 fpm on each 4K screen, 8.29 Mpx per redraw; the busiest still-camera Sun case |
-| 12c | The Sun on the lock screen | desktop as 2b; the lock screen with `Body` `sun` (its own configuration, [Configure the lock screen](#configure-the-lock-screen)), the live image on there (its default) | `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-sun 300 > locked-sun.md` | the lock screen shows the procedural Sun; its process's frame counter 13.39 fpm in Whole Earth; no request leaves the machine (the greeter refuses it) |
+| 12c | The Sun on the lock screen | desktop as 2b; the lock screen with `Body` `sun` (its own configuration, [Configure the lock screen](#configure-the-lock-screen)), the live image on there (its default) | `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-sun 300 > locked-sun.md` | the lock screen shows the procedural Sun; its process's frame counter 13.39 updates a minute (`updates_pm`; [`fpm` is higher there](#check-the-frame-counter)) in Whole Earth; no request leaves the machine (the greeter refuses it) |
 | 12d | The Sun with the live image | as 12a with `SunLiveImage` true (`d.writeConfig("SunLiveImage", true);`, the default) and `SunCheckInterval` 30; in a second terminal `sudo tcpdump -n -i any host sdo.gsfc.nasa.gov` from before the switch to the Sun to the end of the run | `tools/measure.sh sun-live 2100 > sun-live.md` (35 minutes, across one check) | NASA's picture replaces the drawn disc within seconds of the switch; the frame counter falls to about 1 per `maxIntervalMs` (the Sun stands still) plus one redraw per new picture; the `… GPU memory` rows hold the picture's 8.39 MB per screen in addition to 12a's placeholder textures, which stay ([renderer.md](renderer.md#textures)); tcpdump shows one TLS connection to port 443 at the switch (the unconditional GET, about 200 KB from the server) and one more at the process's offset in the next 30-minute window (a few kilobytes for a 304, about 200 KB when SDO published a new picture); nothing between |
 
 `tools/measure.sh` reads the GPU memory once, at the end of the run, so scenario 11b samples it
@@ -361,10 +385,10 @@ during the switches with the same sources, once per second:
 
 ```sh
 while sleep 1; do date +%T; nvidia-smi -q -d PIDS | grep -A4 plasmashell | grep "Used GPU Memory"; done
-while sleep 1; do date +%T; grep -h "drm-memory-vram" /proc/$(pidof plasmashell)/fdinfo/* | sort -u; done
+while sleep 1; do date +%T; grep -h "drm-memory-vram" /proc/$(pgrep -nx 'plasmashell|\.plasmashell-wr')/fdinfo/* | sort -u; done
 ```
 
-(the first line for NVIDIA, the second for AMD). A peak shorter than the second between two samples
+(the first line for NVIDIA, the second for AMD; `.plasmashell-wr` is plasmashell's name on [NixOS](#the-table)). A peak shorter than the second between two samples
 can be missed; repeat the switch a few times.
 
 Reading scenario 12d's tcpdump: every check opens a new TLS connection, because the server's
@@ -441,7 +465,7 @@ with the traffic log.
 | 13b | Whole Earth at night, auroras off | as 13a with `Auroras` false, plasmashell restarted | `tools/measure.sh aurora-whole-off 2100 > aurora-whole-off.md` | `frames per minute` 2.92 / 2.92, as printed above; the GPU busy and power rows of 13a against 13b price the term in Whole Earth |
 | 13c | Horizon at night under the northern oval, auroras on | as 13a with `View` `horizon` at Tromsø (`PlaceLatitude` 69.65, `PlaceLongitude` 18.96) while it is dark there (the first command with `LAT=69.65`, longitudes 15 and 30); when it shows no dark longitude at that latitude (around midsummer), the highest latitude at which it shows `dark` above 0.01, at a longitude where it does | `tools/measure.sh aurora-horizon 2100 > aurora-horizon.md` | `frames per minute` 55.95 / 55.95 as in 13d; `frames counted` that of 13d plus one per new forecast in the traffic log; [renderer.md](renderer.md#auroras) gives 0.800 (3840×2160) and 0.928 (2160×3840) fetches per item pixel at Tromsø with a strong forecast and 0.897 and 0.928 with a weak one. Horizon is the still view with the most redraws, so its GPU busy and power rows price the term best |
 | 13d | Horizon at night, auroras off | as 13c with `Auroras` false | `tools/measure.sh aurora-horizon-off 2100 > aurora-horizon-off.md` | `frames per minute` 55.95 / 55.95, as printed above; the GPU busy and power rows of 13c against 13d price the term in Horizon |
-| 13e | GPU memory with the auroras | the `… GPU memory` rows of 13a against 13b; then the same place with `NightSky` true, auroras on and off, each after a restart of plasmashell | `tools/measure.sh aurora-memory-sky 300 > aurora-memory-sky.md`, `tools/measure.sh aurora-memory-sky-off 300 > aurora-memory-sky-off.md` | per screen, from [renderer.md](renderer.md#textures): the grid picture is 311296 bytes (0.30 MiB); without a grid the aurora sampler holds the Earth's 128×128 placeholder, which is held in both runs. Each pair, 13a against 13b and the pair with the night sky on, differs by the grid alone, 0.30 MiB per screen (renderer.md's totals with the bundled map and the night sky off: 74.2 MB without a grid, 74.5 MB with it), and no difference shows the 64.00 MiB of Qt Quick's 4096×4096 texture atlas. From the commit of a new forecast to the view's next redraw (at most 20.5 s in Whole Earth) the old grid is still held: 622592 bytes (0.59 MiB) per screen. The process's row holds both screens, so each difference is twice the figure per screen. [hardware-checklist.md section 21](hardware-checklist.md#21-auroras-gpu-memory-and-qt-quicks-texture-atlas) interprets the result |
+| 13e | GPU memory with the auroras | the `… GPU memory` rows of 13a against 13b; then the same place with `NightSky` true, auroras on and off, each after a restart of plasmashell | `tools/measure.sh aurora-memory-sky 300 > aurora-memory-sky.md`, `tools/measure.sh aurora-memory-sky-off 300 > aurora-memory-sky-off.md` | per screen, from [renderer.md](renderer.md#textures): the grid picture is 311296 bytes (0.30 MiB); without a grid the aurora sampler holds the Earth's 128×128 placeholder, which is held in both runs. Each pair, 13a against 13b and the pair with the night sky on, differs by the grid alone, 0.30 MiB per screen, less than `nvidia-smi` can show ([reading it on Nvidia](#gpu-memory-on-nvidia)) (renderer.md's totals with the bundled map and the night sky off: 74.2 MB without a grid, 74.5 MB with it), and no difference shows the 64.00 MiB of Qt Quick's 4096×4096 texture atlas. From the commit of a new forecast to the view's next redraw (at most 20.5 s in Whole Earth) the old grid is still held: 622592 bytes (0.59 MiB) per screen. The process's row holds both screens, so each difference is twice the figure per screen. [hardware-checklist.md section 21](hardware-checklist.md#21-auroras-gpu-memory-and-qt-quicks-texture-atlas) interprets the result |
 
 The lock screen's own `Auroras` entry and a dark place, for
 [hardware-checklist.md section 23](hardware-checklist.md#23-auroras-on-the-lock-screen) (see
@@ -482,8 +506,7 @@ so nearly every check downloads one. Count the bursts per 30-minute window align
 restart of plasmashell too, [aurora-data.md](aurora-data.md#no-disk-cache)), then one per window, at
 the same minute of each window (the process's offset, [aurora-data.md](aurora-data.md#windows-and-offset)),
 and nothing in between; 48 a day ([aurora-data.md](aurora-data.md#requests-and-bytes-per-day)). The
-frame counter shows one more frame in the minute of each new forecast. Like the other procedures in
-this document, these commands are untested on real hardware.
+frame counter shows one more frame in the minute of each new forecast.
 
 ### ISS scenarios
 
@@ -625,6 +648,7 @@ table: the driver counts the window's own buffers and Plasma's items too. render
 141.1 MB, also counts what this set-up does not hold: an aurora grid (0.31 MB) and the placeholder textures of the Sun and of another
 body (0.13 MB). When a new live cloud map replaces the last one, every three hours, both are held for one redraw interval,
 11.53 MB per screen more in 14h and 45.44 MB in 14i; `tools/measure.sh` reads the memory once, at the end of the run, and practically never meets it.
+On Nvidia the driver's own ways come on top: [reading it on Nvidia](#gpu-memory-on-nvidia).
 
 The lock screen's own entries, for [hardware-checklist.md section 31](hardware-checklist.md#31-iss-the-lock-screen)
 (see [Configure the lock screen](#configure-the-lock-screen)); the runs in ISS Chase have `View=issChase`. The lock screen
@@ -664,9 +688,7 @@ answer ([iss-data.md](iss-data.md#when-a-request-is-due)): usually 2 a day, at m
 ([hardware-checklist.md section 32](hardware-checklist.md#32-iss-the-one-real-request-to-celestrak)).
 
 Before other scenarios, run the script above once more with `view = "wholeEarth"` and `iss = false`: their figures are for
-the station off, and the [base script](#configure-the-desktop) does not write `View`. Like the other procedures in this
-document, these scripts and commands are untested on real hardware. Run on the development host were the `node` commands
-and, on a copy of the file, the ones of "Few requests" without the two `systemctl`.
+the station off, and the [base script](#configure-the-desktop) does not write `View`.
 
 ### Detail scenarios
 
@@ -748,6 +770,8 @@ systemctl --user set-environment QSG_RHI_PROFILE=1 QT_LOGGING_RULES=qt.scenegrap
 systemctl --user restart plasma-plasmashell
 ```
 
+The restarted plasmashell has the variables and writes the lines (seen with GTX 1080, OpenGL ES, which gives no GPU time: below).
+
 Switch it off again after the last of these runs, because it writes several lines for each frame:
 
 ```sh
@@ -759,8 +783,10 @@ systemctl --user restart plasma-plasmashell
   that of the rows `frames counted`. A Qt Quick program started from Plasma meanwhile inherits the variables and adds its windows: start none.
 - **Missing lines:** the journal may drop some when a run writes many (a line "Suppressed … messages"). The mean stays valid, the number of frames is
   then too small, and the largest value may be missing.
-- **No GPU time:** it needs the desktop's OpenGL 3.3 or Vulkan. With OpenGL ES the row is `n/a`: use Vulkan
-  ([hardware-checklist.md section 9](hardware-checklist.md#9-the-milky-way-map) switches it on).
+- **No GPU time:** it needs desktop OpenGL 3.3 or Vulkan. With OpenGL ES the row `GPU frame time ms` is `n/a`. Nvidia's driver 580.196.07 gives plasmashell, and
+  every Qt program on Wayland, OpenGL ES 3.2, also when desktop OpenGL is asked for, and Vulkan is no way out there, because Plasma's desktop stays black
+  ([hardware-checklist.md section 9](hardware-checklist.md#the-vulkan-switch)). Read instead: `longest frame ms`; the frame counter against the expected rate,
+  which an orbit stays clearly below when its frames take longer than the redraw interval; and the GPU busy row.
 - **What is allowed:** in 15i and 15j a frame may take the redraw interval of that orbit, 35.8 ms ([pacing.md](pacing.md#redraw-interval)), with
   **60 frames per second during motion** on or off. In Horizon the cap applies, 33.3 ms, or 16.7 ms with that switch on. Two screens on one GPU share it, so the means
   of both desktop windows are added.
@@ -773,17 +799,17 @@ appears; if it does not, look for a line with `DetailTiles:` in the journal.
 
 | # | Scenario | Set-up | Command | Expected (landscape / portrait) | Result |
 |---|---|---|---|---|---|
-| 15a | Close-up, 8K maps alone | the script as printed | `tools/measure.sh detail-closeup-off 300 > detail-closeup-off.md` | `frames per minute` 17.46 / 17.46 ([pacing.md](pacing.md#redraw-interval)) | |
-| 15b | Close-up with the detail pack | as 15a with `tiles = true` | `tools/measure.sh detail-closeup 300 > detail-closeup.md` | `frames per minute` as 15a: a window that stays adds no redraw ([pacing.md](pacing.md#the-detail-window)). The GPU busy and power rows against 15a price the tiles in the shader; no figure for them is known | |
-| 15c | Horizon, 8K maps alone | as 15a with `view = "horizon"` | `tools/measure.sh detail-horizon-off 300 > detail-horizon-off.md` | `frames per minute` 55.95 / 55.95 | |
-| 15d | Horizon with the detail pack | as 15c with `tiles = true` | `tools/measure.sh detail-horizon 300 > detail-horizon.md` | `frames per minute` as 15c. Horizon is the still view with the most redraws, so its GPU busy and power rows against 15c price the tiles best | |
-| 15e | An orbit in Close-up with the detail pack | as 15b with `motion = "orbit"` | `tools/measure.sh detail-orbit 900 > detail-orbit.md` (15 minutes, one orbit) | `frames per minute` at most 1676.05 / 1676.05, by day and by night; every update's own duration keeps the real rate below it ([pacing.md](pacing.md#scheduling)). The orbit shows 6 windows, one every 2.5 minutes, and reads 24 files, 139.2 MB, mostly from the system's file cache; the one more redraw per window, and the one more for the first window, do not show in the rate ([pacing.md](pacing.md#the-detail-window)). The CPU row against the same run with `tiles = false` prices the loading | |
-| 15f | GPU memory | the `… GPU memory` rows of 15b against 15a and of 15d against 15c | none of its own | 35.6 MB (33.9 MiB) more per screen with the tiles, so 67.9 MiB for the process with both screens: the tiles' 46.4 MB less the 10.8 MB by which the small relief picture is smaller than the fine one ([renderer.md](renderer.md#textures)); 15e holds one window too, never two | |
-| 15g | Close-up by day, 8K maps alone | as 15a with the first line of the command above; the timing lines on; plasmashell restarted | `tools/measure.sh --delay 120 detail-day-off 300 > detail-day-off.md` | `frames per minute` 17.46 / 17.46. `GPU frame time ms` of the two desktop windows: about 87 frames each in 5 minutes; no figure for the time is known | |
-| 15h | Close-up by day with the detail pack | as 15g with `tiles = true` | `tools/measure.sh --delay 120 detail-day 300 > detail-day.md` | `frames per minute` as 15g. The GPU memory rows against 15g as in 15f. The frame time against 15g is what the tiles and their water cost, at the clock of a GPU that is mostly idle | |
-| 15i | An orbit in Close-up by day, 8K maps alone | as 15g with the second line of the command and `motion = "orbit"`; plasmashell restarted in the same line as the run, because the orbit starts with it | `systemctl --user restart plasma-plasmashell; tools/measure.sh --delay 120 detail-day-orbit-off 180 > detail-day-orbit-off.md` | `frames per minute` at most 1676.05 / 1676.05. The means of `GPU frame time ms` of the two desktop windows together below 35.8 ms | |
-| 15j | The same with the detail pack | as 15i with `tiles = true` and the command's second line printed anew | `systemctl --user restart plasma-plasmashell; tools/measure.sh --delay 120 detail-day-orbit 180 > detail-day-orbit.md` | as 15i: also with the tiles below 35.8 ms together. The difference from 15i prices the tiles and their water. `longest frame ms` includes one or two new windows | |
-| 15k | Close-up with the detail pack and everything switched on | below | `tools/measure.sh detail-everything 60 > detail-everything.md` | GPU memory 153.3 MB (146.2 MiB) per screen, 292.4 MiB for the process with both screens, above the row of scenario 1 | |
+| 15a | Close-up, 8K maps alone | the script as printed | `tools/measure.sh detail-closeup-off 300 > detail-closeup-off.md` | `frames per minute` 17.46 / 17.46 ([pacing.md](pacing.md#redraw-interval)) | GTX 1080, OpenGL ES: `frames per minute` 17.50; GPU memory 223 MiB, 74 above plain colour (191 in a session with one [window buffer](#gpu-memory-on-nvidia) less); GPU busy 1.2 %; 9.93 W; CPU 0.12 %; PSS 407 MiB |
+| 15b | Close-up with the detail pack | as 15a with `tiles = true` | `tools/measure.sh detail-closeup 300 > detail-closeup.md` | `frames per minute` as 15a: a window that stays adds no redraw ([pacing.md](pacing.md#the-detail-window)). The GPU busy and power rows against 15a price the tiles in the shader; no figure for them is known | GTX 1080, OpenGL ES: `frames per minute` 17.50; GPU memory 239 MiB |
+| 15c | Horizon, 8K maps alone | as 15a with `view = "horizon"` | `tools/measure.sh detail-horizon-off 300 > detail-horizon-off.md` | `frames per minute` 55.95 / 55.95 | GTX 1080, OpenGL ES: `frames per minute` 56.00; GPU memory 191 MiB |
+| 15d | Horizon with the detail pack | as 15c with `tiles = true` | `tools/measure.sh detail-horizon 300 > detail-horizon.md` | `frames per minute` as 15c. Horizon is the still view with the most redraws, so its GPU busy and power rows against 15c price the tiles best | GTX 1080, OpenGL ES: `frames per minute` 56.00; GPU memory 239 MiB |
+| 15e | An orbit in Close-up with the detail pack | as 15b with `motion = "orbit"` | `tools/measure.sh detail-orbit 900 > detail-orbit.md` (15 minutes, one orbit) | `frames per minute` at most 1676.05 / 1676.05, by day and by night; every update's own duration keeps the real rate below it ([pacing.md](pacing.md#scheduling)). The orbit shows 6 windows, one every 2.5 minutes, and reads 24 files, 139.2 MB, mostly from the system's file cache; the one more redraw per window, and the one more for the first window, do not show in the rate ([pacing.md](pacing.md#the-detail-window)). The CPU row against the same run with `tiles = false` prices the loading | GTX 1080, OpenGL ES: `frames per minute` 1631.5; CPU 5.57 %; GPU busy 22.0 %; 19.24 W; GPU memory 239 MiB in every one of 1020 samples over six windows |
+| 15f | GPU memory | the `… GPU memory` rows of 15b against 15a and of 15d against 15c | none of its own | 35.6 MB (33.9 MiB) more per screen with the tiles, so 67.9 MiB for the process with both screens: the tiles' 46.4 MB less the 10.8 MB by which the small relief picture is smaller than the fine one ([renderer.md](renderer.md#textures)); 15e holds one window too, never two | GTX 1080, OpenGL ES: with a restart before each run 48 MiB more (191 and 239); within one session 56 to 60 MiB more (191 and 251), because the driver keeps the fine relief picture's 12 MiB while the tiles show ([reading it on Nvidia](#gpu-memory-on-nvidia)) |
+| 15g | Close-up by day, 8K maps alone | as 15a with the first line of the command above; the timing lines on; plasmashell restarted | `tools/measure.sh --delay 120 detail-day-off 300 > detail-day-off.md` | `frames per minute` 17.46 / 17.46. `GPU frame time ms` of the two desktop windows: about 87 frames each in 5 minutes; no figure for the time is known | GTX 1080, OpenGL ES: `frames per minute` 17.33; GPU busy 1.1 %; 11.96 W; GPU memory 191 MiB |
+| 15h | Close-up by day with the detail pack | as 15g with `tiles = true` | `tools/measure.sh --delay 120 detail-day 300 > detail-day.md` | `frames per minute` as 15g. The GPU memory rows against 15g as in 15f. The frame time against 15g is what the tiles and their water cost, at the clock of a GPU that is mostly idle | GTX 1080, OpenGL ES: `frames per minute` 17.33; GPU busy 1.6 %; 11.93 W; GPU memory 271 MiB, a window buffer included ([reading it on Nvidia](#gpu-memory-on-nvidia)) |
+| 15i | An orbit in Close-up by day, 8K maps alone | as 15g with the second line of the command and `motion = "orbit"`; plasmashell restarted in the same line as the run, because the orbit starts with it | `systemctl --user restart plasma-plasmashell; tools/measure.sh --delay 120 detail-day-orbit-off 180 > detail-day-orbit-off.md` | `frames per minute` at most 1676.05 / 1676.05. The means of `GPU frame time ms` of the two desktop windows together below 35.8 ms | GTX 1080, OpenGL ES: `frames per minute` 1633.5; `longest frame ms` 4; GPU busy 23.0 %; 18.58 W; CPU 5.75 %; GPU memory 223 MiB |
+| 15j | The same with the detail pack | as 15i with `tiles = true` and the command's second line printed anew | `systemctl --user restart plasma-plasmashell; tools/measure.sh --delay 120 detail-day-orbit 180 > detail-day-orbit.md` | as 15i: also with the tiles below 35.8 ms together. The difference from 15i prices the tiles and their water. `longest frame ms` includes one or two new windows | GTX 1080, OpenGL ES: `frames per minute` 1631.8; `longest frame ms` 13; GPU busy 23.6 %; 18.87 W; CPU 5.95 %; GPU memory 239 MiB |
+| 15k | Close-up with the detail pack and everything switched on | below | `tools/measure.sh detail-everything 60 > detail-everything.md` | GPU memory 153.3 MB (146.2 MiB) per screen, 292.4 MiB for the process with both screens, above the row of scenario 1 | GTX 1080, OpenGL ES: GPU memory 337 MiB, 188 above plain colour (149), and 175 above it in a session in which everything was switched on one by one; nothing is unpacked ([reading it on Nvidia](#gpu-memory-on-nvidia)); `frames per minute` 22; GPU busy 1.7 %; 10.1 W; PSS 695 MiB |
 
 **15k, everything a close view can hold.** Two places are needed, because the Moon's map is loaded once the Moon has been in the picture and
 the Milky Way's once the view has been dark; both then stay. This prints them for this moment:
@@ -844,9 +870,6 @@ for kv in Body=earth View=closeUp FineTuned=false Motion=fixed NightSky=false Cl
 done
 ```
 
-Like the other procedures in this document, these scripts and commands are untested on real hardware; the `node` commands
-were run on the development host.
-
 ### Cloud scenarios
 
 These scenarios price the live cloud map of 8192×4096 texels, which views above zoom 1 show, against the one of 4096×2048, which they
@@ -895,6 +918,7 @@ which a new map is shown counts one redraw more.
 
 **Few requests.** Every start of plasmashell downloads the map again, because nothing is kept on disk ([clouds.md](clouds.md#no-disk-cache)). So restart it only where the table says so. Before 16a,
 16b and 16c write the set-up, restart plasmashell (`systemctl --user restart plasma-plasmashell`), so that no memory of the run before is counted, and wait two minutes, until the live map is shown.
+How the GPU memory rows of 16a to 16d are to be read on Nvidia: [GPU memory on Nvidia](#gpu-memory-on-nvidia).
 
 | # | Scenario | Set-up | Command | Expected (landscape / portrait) | Result |
 |---|---|---|---|---|---|
@@ -903,7 +927,7 @@ which a new map is shown counts one redraw more.
 | 16c | Side View, the switch on | as 16b with `landscape = "sideView"`, `portrait = "sideView"`; plasmashell restarted | `tools/measure.sh clouds-sideview 300 > clouds-sideview.md` | `frames per minute` 5.89 / 5.89. GPU memory as 16b | |
 | 16d | Close-up in an orbit, across a check | as 16b with `motion = "orbit"`, with no restart; the traffic log below and the once-a-second loop for the GPU memory of the [Sun scenarios](#sun-scenarios) running; started 5 minutes before the check, whose time the log of an earlier window tells | `tools/measure.sh clouds-orbit 900 > clouds-orbit.md` (15 minutes, one orbit) | `frames per minute` at most 1676.05 / 1676.05; every update's own duration keeps the real rate below it ([pacing.md](pacing.md#scheduling)). One burst in the traffic log, of about 5 MB when the map is new. For one redraw interval, 36 ms, at most 45.4 MB (43.3 MiB) per screen more GPU memory, which a loop with one sample a second rarely meets, then 16b's figure again. The motion is judged in [hardware-checklist.md section 46](hardware-checklist.md#46-sharper-live-clouds) | |
 | 16e | Two screens, one far and one near | as 16b with `landscape = "wholeEarth"`; plasmashell restarted; the traffic log below from before the restart for at least two windows (more than 6 hours) | `tools/measure.sh clouds-two-screens 300 > clouds-two-screens.md` | `frames per minute` 2.92 / 17.46. One download per window for both screens, of the larger map, about 5 MB. At the start the smaller map may be requested too, because the screen in Whole Earth can start first; its transfer is then cut short or, if it was quicker, complete. Two bursts at two different minutes of a window mean one QML engine per screen. GPU memory of the landscape screen's clouds 11.4 MB, the larger map at half its size, or 11.5 MB | |
-| 16f | The lock screen in Close-up | desktop as 16a with `Clouds` `bundled` (`d.writeConfig("Clouds", "bundled");`), so that any connection to the server would come from the greeter; the lock screen as written below; the traffic log running | `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-clouds 300 > locked-clouds.md` | the built-in clouds; the greeter's `frames per minute` 18 / 18 with the info line on, 17.46 / 17.46 without it; no burst in the traffic log | |
+| 16f | The lock screen in Close-up | desktop as 16a with `Clouds` `bundled` (`d.writeConfig("Clouds", "bundled");`), so that any connection to the server would come from the greeter; the lock screen as written below; the traffic log running | `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-clouds 300 > locked-clouds.md` | the built-in clouds; the greeter's `updates_pm` 18 / 18 with the info line on, 17.46 / 17.46 without it ([its `fpm` is higher](#check-the-frame-counter)); no burst in the traffic log | |
 
 Before a scenario of another section that does not write `View`, run this script with `landscape = "wholeEarth"`, `portrait = "wholeEarth"` and `fine = true`.
 
@@ -935,8 +959,6 @@ One check is one burst of packets to `…:443`: the TCP and the TLS handshake (a
 (after a restart of plasmashell too), then one per window, at the same offset into each (drawn once per process for each of the two maps), and nothing between
 ([clouds.md](clouds.md#live-cloud-fetch-policy)). A server that ignores the condition starts to send the map at every check, and the wallpaper ends that transfer early.
 
-Like the other procedures in this document, these scripts and commands are untested on real hardware; the `node` command was run on the development host.
-
 ## The table
 
 | Row | Meaning | Source |
@@ -944,17 +966,65 @@ Like the other procedures in this document, these scripts and commands are untes
 | `plasmashell CPU %`, `kscreenlocker_greet CPU %` | CPU time used during the run divided by its length; 100 % is one core | `utime + stime` from `/proc/<pid>/stat` at the first and last sample, in clock ticks (`getconf CLK_TCK`, 100 when unavailable) |
 | `… PSS MiB` | proportional set size at the end of the run: private memory plus a share of shared memory | `Pss:` in `/proc/<pid>/smaps_rollup` |
 | `… GPU memory MiB (AMD)` | video memory of the process | DRM fdinfo, `/proc/<pid>/fdinfo/*`: `drm-memory-vram` (or `drm-resident-vram`), summed once per `drm-client-id` (kernel documentation "DRM client usage stats") |
-| `… GPU memory (NVIDIA)` | GPU memory of the process as the NVIDIA driver lists it | `Used GPU Memory` of the process in `nvidia-smi -q -d PIDS` |
+| `… GPU memory (NVIDIA)` | GPU memory of the process as the NVIDIA driver lists it, in whole MiB; it does not follow the textures exactly ([reading it on Nvidia](#gpu-memory-on-nvidia)) | `Used GPU Memory` of the process in `nvidia-smi -q -d PIDS` |
 | `AMD GPU busy % (cardN)` | mean GPU load | `/sys/class/drm/cardN/device/gpu_busy_percent` (amdgpu) |
 | `AMD GPU power W (cardN)` | mean power of the GPU | `/sys/class/drm/cardN/device/hwmon/hwmon*/power1_average`, else `power1_input`, in microwatts (amdgpu hwmon) |
 | `NVIDIA GPU busy % (gpu N)`, `NVIDIA GPU power W (gpu N)` | mean GPU load and power per GPU | `nvidia-smi --query-gpu=utilization.gpu,power.draw --format=csv,noheader,nounits` |
-| `frames per minute (app=… screen=…)` | mean of the frame counter's `fpm` per process and screen | `earthlive-pacing` lines in `journalctl --user` between the run's start and end |
+| `frames per minute (app=… screen=…)` | mean of the frame counter's `fpm` per process and screen; for the lock screen not the wallpaper's rate ([its counter](#check-the-frame-counter)) | `earthlive-pacing` lines in `journalctl --user` between the run's start and end |
 | `frames counted (app=… screen=…)` | frames the instance drew in the counted minutes | sum of the `fpm` values of the `earthlive-pacing` lines between the run's start and end (one line per minute) |
-| `GPU frame time ms (window …)` | the GPU's own time of a frame, mean and largest value, per window; only with the variables of the [detail scenarios](#detail-scenarios), "Frame times" | Qt's lines `last retrieved GPU frame time was …` in the same journal, which `QSG_RHI_PROFILE=1` adds to those of the next row |
+| `GPU frame time ms (window …)` | the GPU's own time of a frame, mean and largest value, per window; only with the variables of the [detail scenarios](#detail-scenarios), "Frame times", and never under OpenGL ES | Qt's lines `last retrieved GPU frame time was …` in the same journal, which `QSG_RHI_PROFILE=1` adds to those of the next row |
 | `longest frame ms (window …)` | the longest time the window's render thread was busy with one frame: uploads and the compiling of shaders show here, and the wait for the display is in it | Qt's lines `frame rendered in …` in the same journal, with `QT_LOGGING_RULES=qt.scenegraph.time.renderloop=true` |
 
-A process is found by its name (`/proc/<pid>/comm`, which the kernel truncates to 15 characters, so
-the lock screen appears as `kscreenlocker_g`; proc(5)) among the current user's processes. A source
+A process is found by its name among the current user's processes; of several with one name the one with the highest PID counts. The name is that
+of `/proc/<pid>/comm`, which the kernel cuts to 15 characters (proc(5)). On NixOS the programs are wrapped and run as `.<name>-wrapped`, so there are two forms:
+
+| Program | Name | Name on NixOS |
+|---|---|---|
+| the desktop, `plasmashell` | `plasmashell` | `.plasmashell-wr` |
+| the lock screen, `kscreenlocker_greet` | `kscreenlocker_g` | `.kscreenlocker_` |
+
+A source
 that a machine lacks prints `n/a` with the reason in the source column; the script never fails for
 a missing source. Plasma runs one wallpaper instance per screen in one plasmashell process, so the
 process rows cover both screens, while the frames-per-minute rows are per screen.
+
+## GPU memory on Nvidia
+
+[renderer.md](renderer.md#textures) counts the bytes of the textures. The row `… GPU memory (NVIDIA)` shows what the driver holds for the process, and that
+differs in four ways (seen with GTX 1080, OpenGL ES; AMD and Intel are open):
+
+1. **Whole MiB:** `nvidia-smi` prints no fractions, so a texture such as the auroras' grid (0.30 MiB) cannot be seen.
+2. **Blocks of 2 MiB:** the driver gives each texture whole blocks of 2 MiB. Measured with one texture per process, above the 4 MiB of an empty window:
+
+   | Texture | Its own size, MiB | In `nvidia-smi`, MiB |
+   |---|---|---|
+   | `day.ktx`, `night-linear.ktx` | 24.0 each | 24 each |
+   | `relief-water.ktx` | 12.0 | 12 |
+   | `relief-water-coarse.ktx` | 1.69 | 4 |
+   | a night tile of the detail pack | 4.85 | 6 |
+   | a day tile of the detail pack | 6.21 | 8 |
+   | eight tiles and `relief-water-coarse.ktx` together | 45.9 | 60 |
+
+   So BC1, sRGB BC1 and BC3 stay compressed, and a window of detail tiles costs 46 to 48 MiB more than the fine relief picture instead of 33.9.
+3. **Freed textures stay counted:** they go after one to two minutes, or not while the process runs. After the detail tiles were switched off in Close-up the row
+   stood at 251 MiB for 70 s, then at 237, and at 195 after 131 s. The change from Close-up with the tiles to Whole Earth gave 209 within 3 s. The live
+   clouds' step from Whole Earth to Close-up, 239 to 283 MiB, was still there 3 minutes after the return, and then 271. 40 s with Mars changed
+   nothing. While the tiles show, the fine relief picture's 12 MiB are not given back, so within one session the tiles cost 56 to 60 MiB.
+4. **A window buffer comes and goes:** one buffer of a 3840×2160 window has 31.6 MiB. The plain colour itself read 149 MiB and at another time 117, and Close-up
+   without the tiles 223 and 191: in both cases Close-up is 74 MiB above the plain colour.
+
+How to compare two states there:
+
+- Take both figures in one session of plasmashell, each after the view has stood still for a few minutes, and the plain colour in the same session too.
+- A difference from the expected figure near a multiple of 31.6 MiB is most likely a window buffer and no texture. Measure again before you record it. About 63 MiB
+  too many that stay in every session can also mean that the driver unpacks BC3
+  ([hardware-checklist.md section 41](hardware-checklist.md#41-detail-tiles-gpu-memory), step 5): record them.
+- A few MiB per texture too many are the driver's blocks.
+- A texture that the driver unpacks would show a multiple of its size: 192 MiB instead of 24 for the day map
+  ([hardware-checklist.md section 37](hardware-checklist.md#37-8k-maps-gpu-memory)).
+
+With everything switched on (15k) this adds up to 175 to 188 MiB above the plain colour instead of 146.2. Nothing is unpacked, and the project owner has accepted the
+figure: the wallpaper stays as it is.
+
+Under Vulkan `nvidia-smi` counts the blocks of the Vulkan allocator instead of the textures: 60 MiB for `day.ktx` alone and 177 for the eight tiles with the small relief picture. The
+budget cannot be read there.

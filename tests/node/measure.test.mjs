@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync, symlinkSync, chmodSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync, symlinkSync, chmodSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -20,7 +20,7 @@ const scratch = path.join(repo, "build/scratch/measure-test");
 // A bin directory with only the tools the script needs (no nvidia-smi, no journalctl).
 function toolDir(dir) {
     mkdirSync(dir, { recursive: true });
-    for (const tool of ["bash", "awk", "cat", "date", "stat", "id", "getconf", "sleep", "sort", "basename", "dirname"]) {
+    for (const tool of ["bash", "awk", "cat", "date", "getconf", "sleep", "sort", "basename", "dirname"]) {
         const found = spawnSync("bash", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
         if (found)
             symlinkSync(found, path.join(dir, tool));
@@ -186,6 +186,88 @@ test("frame times: lines cut off or without a number are skipped", async () => {
     assert.match(rows["longest frame ms (window 0x55555728f000)"].source, /largest of 1 frames$/);
 });
 
+test("frame times: a frame of 0 ms is a frame", async () => {
+    const rows = await frameRows("frame-times-zero", [
+        loop + "[window 0x5a][render thread 0x7fffd0005dd0] syncAndRender: frame rendered in 0ms, sync=0, render=0, swap=0",
+        loop + "[window 0x5a][render thread 0x7fffd0005dd0] syncAndRender: last retrieved GPU frame time was 0.0000 ms",
+        loop + "[window 0x5a][render thread 0x7fffd0005dd0] syncAndRender: frame rendered in 0ms, sync=0, render=0, swap=0",
+    ]);
+    assert.deepEqual(valuesOf(rows), {
+        "frames per minute": "n/a",
+        "GPU frame time ms (window 0x5a)": "mean 0.00, largest 0.00",
+        "longest frame ms (window 0x5a)": "0",
+    });
+    assert.match(rows["longest frame ms (window 0x5a)"].source, /largest of 2 frames$/);
+});
+
+// A process of a fixture /proc with 2000 ticks of CPU time and the given proportional set size.
+function writeProcess(proc, pid, comm, pssKib) {
+    write(path.join(proc, `${pid}/comm`), comm + "\n");
+    write(path.join(proc, `${pid}/stat`), statLine(pid, comm, 1500, 500));
+    write(path.join(proc, `${pid}/smaps_rollup`), `Rss: 1 kB\nPss: ${pssKib} kB\n`);
+}
+
+test("the wrapped programs of nixpkgs are found by the kernel's name of them", async () => {
+    const root = path.join(scratch, "wrapped");
+    rmSync(root, { recursive: true, force: true });
+    const proc = path.join(root, "proc"), stubs = path.join(root, "stubs");
+    const tools = toolDir(path.join(root, "bin"));
+    // .plasmashell-wrapped and .kscreenlocker_greet-wrapped, cut to 15 characters.
+    writeProcess(proc, 4242, ".plasmashell-wr", 204800);
+    writeProcess(proc, 5151, ".kscreenlocker_", 51200);
+    writeProcess(proc, 6000, ".plasmashell-xx", 1024);
+    write(path.join(stubs, "nvidia-smi"), `#!${path.join(tools, "bash")}
+[ "$*" = "-q -d PIDS" ] || exit 1
+for p in "4242 149" "5151 348"; do
+    printf '        Process ID                        : %s\\n            Used GPU Memory               : %s MiB\\n' $p
+done
+`, 0o755);
+    const r = await run(["wrapped", "1"], { TOOLS: tools, PATH: `${stubs}:${tools}`, PROC: proc, SYS: root });
+    assert.equal(r.code, 0, r.stderr);
+    const rows = table(r.stdout);
+    for (const [name, pid, pss, gpu] of [["plasmashell", 4242, "200.0", "149 MiB"], ["kscreenlocker_greet", 5151, "50.0", "348 MiB"]]) {
+        assert.deepEqual(rows[`${name} CPU %`], { value: "0.00", source: `/proc/${pid}/stat, 1 s` });
+        assert.equal(rows[`${name} PSS MiB`].value, pss);
+        assert.equal(rows[`${name} GPU memory (NVIDIA)`].value, gpu);
+    }
+});
+
+test("the newest of several processes has the highest PID as a number", async () => {
+    const root = path.join(scratch, "newest");
+    rmSync(root, { recursive: true, force: true });
+    const proc = path.join(root, "proc");
+    const tools = toolDir(path.join(root, "bin"));
+    writeProcess(proc, 9999, "plasmashell", 1024);
+    writeProcess(proc, 10000, "plasmashell", 2048);
+    mkdirSync(path.join(proc, "10001")); // ended after the directory was listed: no comm
+    const r = await run(["newest", "1"], { TOOLS: tools, PATH: tools, PROC: proc, SYS: root });
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stderr, "");
+    const rows = table(r.stdout);
+    assert.match(rows["plasmashell CPU %"].source, /^\/proc\/10000\/stat/);
+    assert.equal(rows["plasmashell PSS MiB"].value, "2.0");
+});
+
+test("the samples are timed from the start of the run: a slow nvidia-smi shortens the waits", async () => {
+    const root = path.join(scratch, "schedule");
+    rmSync(root, { recursive: true, force: true });
+    const stubs = path.join(root, "stubs"), waits = path.join(root, "waits");
+    mkdirSync(path.join(root, "proc"), { recursive: true });
+    const tools = toolDir(path.join(root, "bin"));
+    const bash = path.join(tools, "bash"), sleep = path.join(tools, "sleep");
+    write(waits, "");
+    write(path.join(stubs, "nvidia-smi"), `#!${bash}\n'${sleep}' 0.5\necho '12, 45.50'\n`, 0o755);
+    write(path.join(stubs, "sleep"), `#!${bash}\necho "$1" >>'${waits}'\nexec '${sleep}' "$1"\n`, 0o755);
+    const r = await run(["schedule", "3"], { TOOLS: tools, PATH: `${stubs}:${tools}`, PROC: path.join(root, "proc"), SYS: root });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(table(r.stdout)["NVIDIA GPU busy % (gpu 0)"].source, /mean of 4$/);
+    // Each sample takes at least 0.5 s, so at most 0.5 s are left until the next one is due. A busy host leaves less
+    // or nothing, so neither the number of waits nor the length of the run is checked.
+    const recorded = readFileSync(waits, "utf8").split("\n").filter(Boolean).map(Number);
+    for (const wait of recorded)
+        assert.ok(wait > 0 && wait <= 0.51, `waits ${recorded.join(", ")}`);
+});
+
 test("usage errors exit 2", async () => {
     const root = path.join(scratch, "usage");
     rmSync(root, { recursive: true, force: true });
@@ -272,10 +354,11 @@ EOF
     assert.equal(r.code, 0, r.stderr);
     const rows = table(r.stdout);
 
-    // 100 ticks over the measured span of at least 3 s (three 1-second sleeps).
+    // 100 ticks over the run of 3 s. The measured span differs from it by the moments at which the first and the last
+    // sample read the process; the bounds are wide because this checks the parsing, not the timing.
     const cpu = Number(rows["plasmashell CPU %"].value);
-    const maxCpu = 100 / clockTicks() / 3 * 100;
-    assert.ok(cpu > maxCpu * 0.6 && cpu <= maxCpu + 1e-9, `plasmashell CPU ${cpu}, at most ${maxCpu}`);
+    const nominal = 100 / clockTicks() / 3 * 100;
+    assert.ok(cpu > nominal * 0.6 && cpu < nominal * 1.4, `plasmashell CPU ${cpu}, about ${nominal}`);
     assert.match(rows["plasmashell CPU %"].source, /^\/proc\/4242\/stat, 3 s$/);
     assert.equal(rows["plasmashell PSS MiB"].value, "200.0");
     assert.equal(rows["plasmashell GPU memory MiB (AMD)"].value, "60.0");

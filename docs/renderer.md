@@ -1668,8 +1668,8 @@ call, each with 4 texel fetches, drawn only for a new pose. Memory: [Textures](#
   drawn in the table's order.
 - The table is read in the vertex stage, which needs vertex texture fetch, as the star field does
   ([Shader variants](#shader-variants)).
-- Checked on Mesa llvmpipe with OpenGL only; the depth buffer and the samples on AMD and Nvidia, with OpenGL and Vulkan,
-  are to be confirmed on real hardware
+- The depth buffer and the samples are checked on Mesa llvmpipe with OpenGL, and on one Nvidia card (GTX 1080) with OpenGL ES and, in a window
+  of its own, with Vulkan. AMD is open
   ([hardware-checklist.md section 26](hardware-checklist.md#26-iss-the-stations-mesh-on-amd-and-nvidia)).
 
 ## Other bodies
@@ -2208,8 +2208,8 @@ A compressed texture is uploaded in its own format, BC1 with 8 bytes per 4×4 bl
 (qtdeclarative `src/quick/scenegraph/compressedtexture/qsgcompressedtexture.cpp`); its size equals the KTX header's
 `imageSize`. Measured with apitrace traces on llvmpipe at 3840×2160, 2160×3840, 1920×1080 and 1080×1920: the day and
 the night map are each one `glCompressedTexImage2D` of 8192×6144 pixels and 25165824 bytes, the relief and water map one of
-4096×3072 pixels and 12582912 bytes. What a real driver allocates for them
-is to be measured with
+4096×3072 pixels and 12582912 bytes. One Nvidia driver allocates the same, 24 MiB for each of the two and 12 MiB
+([measurement.md](measurement.md#gpu-memory-on-nvidia)); what others allocate is to be measured with
 [hardware-checklist.md section 37](hardware-checklist.md#37-8k-maps-gpu-memory).
 
 A [detail window](#the-detail-window) adds, while it is shown, eight compressed textures of one level:
@@ -2428,7 +2428,8 @@ Earth's, whose totals are given above
 (at most 117604820 bytes, 117.6 MB, above zoom 1 with the packed 8192×4096 live map, the Milky Way and
 Moon maps, the constellations and the Earth's, the bodies' and the Sun's dummy textures held); the
 night-sky items and the held dummy textures stay loaded across the switch and count in both. When the GPU
-memory is actually released is to be confirmed on real hardware ([measurement.md](measurement.md)).
+memory is actually released depends on the driver: one Nvidia driver gives it back after one to two minutes, or not while
+plasmashell runs ([measurement.md](measurement.md#gpu-memory-on-nvidia)); AMD and Intel are open.
 In main memory, Qt Quick's pixmap cache keeps the decoded body map as a 32-bit image while it is shown
 (4096 × 2048 × 4 = 33554432 bytes, 32 MiB, or 8 MiB for a 2048×1024 map).
 
@@ -2454,8 +2455,8 @@ budget by 4.5 MB. The ISS views have a table of their own below. In Side View th
 159.4 MB (159408640 bytes), without the Milky Way map 158.1 MB (158076092 bytes). A map that cannot be packed takes 0.7 MB less than the packed 8192×4096 one, in the swaps too. Traced on
 llvmpipe in both orientations, in Whole Earth, Side View, Close-up, Horizon and the ISS views: the frame
 of the swap uploads the new map, and the next frame deletes the old one, so a peak lasts one redraw interval, and in a view paused
-right after the swap until the resume. When the GPU memory is actually released is
-to be confirmed on real hardware.
+right after the swap until the resume. When the driver releases the GPU memory is another
+matter ([measurement.md](measurement.md#gpu-memory-on-nvidia)).
 
 The [auroras](#auroras) add, while a grid is committed, its picture; without a grid the aurora
 sampler holds the Earth's dummy texture (above), shared with the cloud sampler in the cloud mode

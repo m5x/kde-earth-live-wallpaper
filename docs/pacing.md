@@ -1294,10 +1294,10 @@ aborted ([clouds.md](clouds.md#pause-and-resume)).
 
 | Signal (QML expression) | Reason | Source | Desktop (plasmashell) | Lock screen (kscreenlocker_greet) |
 |---|---|---|---|---|
-| The scheduler item's effective `visible` (false when the view or an ancestor is invisible) | `item-hidden` | Qt `Item::visible` | Used; the pause is confirmed by the headless tests; whether plasmashell ever hides the wallpaper item is to be confirmed on real hardware | Used; to be confirmed on real hardware |
-| `Window.window === null` | `no-window` | Qt `Window` attached type: `window` | Used; whether the item is ever outside a window while it exists is to be confirmed on real hardware | Used; to be confirmed on real hardware |
+| The scheduler item's effective `visible` (false when the view or an ancestor is invisible) | `item-hidden` | Qt `Item::visible` | Used; the pause is confirmed by the headless tests; whether plasmashell ever hides the wallpaper item has not been examined on real hardware | Used; not examined on real hardware |
+| `Window.window === null` | `no-window` | Qt `Window` attached type: `window` | Used; whether the item is ever outside a window while it exists has not been examined on real hardware | Used; not examined on real hardware |
 | `Window.visibility === Window.Hidden` | `window-hidden` | Qt `Window` attached type: "If the item is not shown in any window, the value will be Hidden" | Used; the pause is confirmed by the headless tests (xcb). plasma-workspace `shell/desktopview.cpp` `DesktopView::setScreenToFollow` hides and re-shows the layer-shell window when it moves to another output | Used. kscreenlocker `greeter/greeterapp.cpp` shows one `QQuickView` per screen and does not hide it while locked |
-| `Window.visibility === Window.Minimized` | `window-minimized` | `QWindow::Visibility` | Used; a layer-shell desktop window is not minimized in normal use, to be confirmed on real hardware | Used; to be confirmed on real hardware |
+| `Window.visibility === Window.Minimized` | `window-minimized` | `QWindow::Visibility` | Used; a layer-shell desktop window is not minimized in normal use; not examined on real hardware | Used; not examined on real hardware |
 | `Application.state === Qt.ApplicationSuspended` | `app-suspended` | `Qt::ApplicationState` | Used, but never raised: Qt's `wayland` and `xcb` platform plugins lack `QPlatformIntegration::ApplicationState` (`QWaylandIntegration::hasCapability`, `QXcbIntegration::hasCapability` in qtbase), so `QGuiApplicationPrivate::processFocusWindowEvent` reports only Active and Inactive | Same |
 | `Application.state === Qt.ApplicationHidden` | `app-hidden` | same | Used, never raised (same reason) | Same |
 | `pauseRequested` | `requested` | this component | Used | Used |
@@ -1315,7 +1315,8 @@ Not used:
 - The greeter's `org.kde.kscreenlocker` `LockscreenState` singleton is provided by the greeter
   process (kscreenlocker `greeter/greeterapp.cpp`), not by plasmashell, so the same package cannot
   rely on it on the desktop.
-- Screen off (DPMS), session locked and desktop covered have no QML signal on either host.
+- Screen off (DPMS), session locked and desktop covered have no QML signal on either host. With the session locked,
+  and with the screen off, the desktop's frame counter says `paused=false` (GTX 1080, OpenGL ES, [measurement.md](measurement.md)).
 
 Detection of maximized or fullscreen windows (task-manager models, window lists) is not built, nor a
 heuristic that pauses when frames stop being swapped; the latter is an option once measurements on
@@ -1330,14 +1331,16 @@ callbacks. QtWayland waits for a callback for at most 100 ms (`mFrameCallbackTim
 and the threaded render loop stops rendering it (`QSGThreadedRenderLoop::exposureChanged` →
 `handleObscurity`). The scheduler's timer is not tied to exposure: it keeps firing at the computed
 interval and runs the update's JavaScript (a few property writes and bindings) without a frame
-being drawn. Nothing in pure QML reports this state, so its remaining cost is what the measurement
-on real hardware ([measurement.md](measurement.md)) quantifies. Whether KWin withholds frame
-callbacks from the desktop's layer-shell surfaces while locked, covered or with the screens off is to
-be confirmed on real hardware.
+being drawn. Nothing in pure QML reports this state.
+
+KWin 6.8.4 does withhold the callbacks while the session is locked and while the screen is off (GTX 1080, OpenGL ES,
+[measurement.md](measurement.md)): the desktop's window swaps no frame, `fpm=0.0`, and the scheduler goes on, with
+`updates_pm` 18 to 19 in the dark default view and `paused=false`. Whether it does so for a desktop covered by a maximized window has not
+been examined, and the remaining cost of the updates without frames has not been measured
+([measurement.md](measurement.md#run-a-scenario), scenarios 3 to 7).
 
 When Earth Live is also the lock-screen wallpaper, locking starts a second set of instances in the
-greeter process (one per screen) while the desktop instances keep their own schedulers; to be
-confirmed on real hardware.
+greeter process (one per screen), which run their own schedulers beside those of the desktop's instances.
 
 ## Timers in the package
 
@@ -1396,7 +1399,9 @@ earthlive-pacing app=<Application.name> screen=<Screen.name> fpm=<frames per min
 from the lock screen (`kscreenlocker_greet`, `QCoreApplication::setApplicationName` in kscreenlocker
 `greeter/main.cpp`), which can show an instance on the same screen name. The window counts frames,
 so two instances in one window would count the same frames; each screen has its own window on both
-hosts. The rates are the counts over the period's length by the system clock, taken as at least `debugLogPeriodMs`, so a
+hosts. On the lock screen `fpm` is not the wallpaper's rate: the greeter's window draws every update twice and two to three
+frames a second of its own, so compare `updates_pm` there
+([measurement.md](measurement.md#check-the-frame-counter)). The rates are the counts over the period's length by the system clock, taken as at least `debugLogPeriodMs`, so a
 clock set back within the period does not inflate them; one set forwards makes that one line too low.
 The counter keeps logging while paused (the measurement needs the zero). With the counter
 off there is no connection to `frameSwapped`, no log timer and no per-period counting.

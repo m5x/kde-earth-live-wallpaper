@@ -132,7 +132,8 @@ renderer produces them byte for byte
 ## Requirements
 
 - KDE Plasma 6.8 or later in a Wayland session. Earth Live is built for that target; it is tested
-  headless and not confirmed on a real Plasma desktop, and other setups are untested.
+  headless and in part on one Plasma 6.8.4 desktop with an Nvidia card. AMD, Intel and two screens are
+  not confirmed on a real desktop, and other setups are untested.
 - The QML modules the wallpaper imports. A Plasma desktop already has all of them, because Plasma's own
   QML imports the same modules (checked in the Plasma 6.8 sources):
 
@@ -400,8 +401,9 @@ NASA's live image shown the Sun stands still and is drawn once per new picture a
 the maximum interval ([docs/pacing.md](docs/pacing.md#the-sun)). When the wallpaper's window is
 hidden, the redraw timer stops entirely. When the desktop is covered, locked or the screens are off,
 no Qt Quick signal says so: a Wayland compositor stops the frame callbacks of a surface it does not
-show, Qt then renders nothing, and the timer still wakes at the computed interval (that KWin does
-this for the desktop is to be confirmed on real hardware).
+show, Qt then renders nothing, and the timer still wakes at the computed interval. KWin 6.8.4 does
+this for the desktop while the session is locked and while the screen is off; a desktop covered by a
+window has not been examined ([docs/pacing.md](docs/pacing.md#compositor-baseline)).
 
 The rates for every view, motion and screen size are computed in
 [docs/pacing.md](docs/pacing.md#redraw-interval). The headless tests count the frames actually drawn
@@ -411,10 +413,10 @@ line adds at most one redraw per minute: 2 instead of 1.461 per minute at 1920×
 default view without the station in view, computed and confirmed by a headless measurement
 ([docs/pacing.md](docs/pacing.md#info-line)).
 
-**Nothing has been measured on real hardware:** no CPU, GPU, memory, power or battery figure
-exists for Earth Live. The procedure for measuring it on a Plasma desktop is in
-[docs/measurement.md](docs/measurement.md), and the items still to confirm there are in
-[docs/hardware-checklist.md](docs/hardware-checklist.md).
+**Measured on one real graphics card only:** CPU, GPU, memory and power figures for an Nvidia GTX 1080
+with one 4K screen are in [docs/measurement.md](docs/measurement.md), with the procedure for measuring
+on your own Plasma desktop. AMD, Intel, two screens and battery life are open. The items to confirm on real
+hardware, with the outcomes so far, are in [docs/hardware-checklist.md](docs/hardware-checklist.md).
 
 ## Network and privacy
 

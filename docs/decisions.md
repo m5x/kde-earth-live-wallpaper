@@ -252,8 +252,8 @@ The decisions of the night-sky milestone. Upstream is Earth Now.
   (upstream's `dark > 0.01`). This choice is to be confirmed by measurement on real hardware. The
   Moon also enters the rule while it is in frame by day ([Planets and Moon](#planets-and-moon)).
 - **Milky Way:** one BC1-compressed 4096×2048 map in a KTX 1.1 file, loaded when the view first gets
-  dark and kept once loaded. The GPU memory budgets are 125 MB and 155 MB per screen. Loading on
-  AMD and Nvidia is to be verified on real hardware.
+  dark and kept once loaded. The GPU memory budgets are 125 MB and 155 MB per screen. It loads on
+  one Nvidia card (GTX 1080) under OpenGL ES; AMD is to be verified on real hardware.
 - **Star positions:** stars stand at their true directions (at infinity), precessed to the date.
   Proper motion is applied when the data is derived: the shipped positions are at the epoch J2030.0
   in the J2000.0 equinox.

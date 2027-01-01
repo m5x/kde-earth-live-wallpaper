@@ -130,6 +130,7 @@ attaches the files by hand.
    NASA's full-resolution day and night maps of the Earth for close views of the Earth Live wallpaper, and
    the water in the same detail: the Sun's reflection gets sharp banks, and narrow rivers shine too.
    Optional: about 38 MB to download, 209 MB on disk.
+   Needs Earth Live 1.0.0 or later.
 
    Download both files into one directory, then check and install the pack:
 

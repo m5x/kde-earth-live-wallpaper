@@ -565,7 +565,7 @@ The credits (Earth Now by Henning Sobota, NASA's day and night imagery, the wate
 land-water mask MOD44W of 2004 through NASA's Global Imagery Browse Services (GIBS), three.js textures for the
 relief and the built-in clouds, the night sky's data: the
 Yale Bright Star Catalogue, the NASA/Goddard Milky Way map with Gaia DR2 and d3-celestial, GeoNames,
-the Moon map from Solar System Scope under CC BY 4.0, NASA's live image of the Sun: "Sun: Courtesy
+the Moon and planet maps from Solar System Scope under CC BY 4.0, NASA's live image of the Sun: "Sun: Courtesy
 of NASA/SDO and the AIA, EVE, and HMI science teams.", NOAA's aurora forecast: "Aurora forecast:
 NOAA SWPC (NOAA Space Weather Prediction Center), public domain.", and the space station: "ISS orbit: CelesTrak
 (T. S. Kelso). ISS model: NASA, reduced."), the "not affiliated" statement and the

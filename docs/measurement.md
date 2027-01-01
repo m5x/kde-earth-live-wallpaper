@@ -183,14 +183,19 @@ come from the desktop, `app=kscreenlocker_greet` lines from the lock screen. The
 to its parent, KWin (kscreenlocker `ksldapp.cpp`: `QProcess::ForwardedErrorChannel`), so its lines reach the
 user journal with KWin's output. If no line appears within two minutes, the table's frames-per-minute rows are `n/a`.
 
-**On the lock screen `updates_pm` is the wallpaper's rate, and `fpm` is not.** The greeter's window draws every update of the
-wallpaper twice and two to three frames a second of its own (GTX 1080, OpenGL ES):
+**Compare from the second line after a start or a change.** The minute of the counter goes on over a change of the
+view or a setting, so the line of the change mixes both rates, and the first line after a start holds the updates that bring
+the maps, the clouds and the station in ([pacing.md](pacing.md#what-a-line-holds)).
 
-| Lock screen | `updates_pm` | `fpm` |
-|---|---|---|
-| Whole Earth with the space station and the info line | 14 to 17 | 147 to 196 |
-| Close-up with the detail tiles | 21 | 203 |
-| ISS Chase | 641 | 1400 to 1430 |
+**On the lock screen `updates_pm` is the wallpaper's rate, and `fpm` is not.** The greeter's window draws every update of the
+wallpaper twice and about two frames a second of its own: `fpm` is about `2 · updates_pm + 120`, and about
+`2 · updates_pm + 160` in the first line, in which the lock screen appears ([pacing.md](pacing.md#what-a-line-holds)):
+
+| Lock screen | `updates_pm` | `fpm` by the formula, steady / first line | Seen (GTX 1080, OpenGL ES) |
+|---|---|---|---|
+| Whole Earth with the space station and the info line, the marker in view | at most 15, 3 to 6 more in the first line | up to 150 / up to 202 | 14 to 17, `fpm` 147 to 196 |
+| Close-up with the detail tiles | 21 | 162 / 202 | 21, `fpm` 203 |
+| ISS Chase | 641 | 1402 / 1442 | 641, `fpm` 1400 to 1430 |
 
 The rows `frames per minute` and `frames counted` come from `fpm`. So for the lock screen compare the `updates_pm` of its journal lines
 with an expected rate:
@@ -602,9 +607,10 @@ nix develop --command node --input-type=module -e 'import { issViewIntervalMs } 
 
 It prints 610 to 656 / 1060 to 1102 for ISS Chase and 422 to 431 / 422 to 431 for Above the ISS. In these views the
 window draws more frames than the scheduler makes updates: every new pose of the station's model costs one frame more,
-at most every 2700 ms in ISS Chase and every 4700 ms in Above the ISS, so about 22 and 13 a minute
-([pacing.md](pacing.md#the-iss-views)). While the station crosses the edge of the Earth's shadow, for 20 s, the poses
-follow its light, at most 50 of them. The `frames per minute` row counts the frames; the updates are in the journal
+at most every 2700 ms in ISS Chase and every 4700 ms in Above the ISS, so 21 to 23 and 12 or 13 a minute
+([pacing.md](pacing.md#the-iss-views)). While the station crosses the edge of the Earth's shadow, for about 20 s, the poses
+follow its light: the minute that holds the crossing has 56 to 60 poses in all in ISS Chase and 45 to 52 in Above the
+ISS, about 37 frames more than the others and not one update more. The `frames per minute` row counts the frames; the updates are in the journal
 lines as `updates_pm`:
 
 ```sh
@@ -612,8 +618,12 @@ journalctl --user -o cat --since "-10min" | grep earthlive-pacing
 ```
 
 The timer waits whole milliseconds, rounded up, and every update adds its own duration to the wait
-([pacing.md](pacing.md#scheduling)), so the measured rates can be a few per cent lower. The screen scale does not
-change these rates: they follow device pixels.
+([pacing.md](pacing.md#scheduling)), so a journal line shows a few per cent less than the command prints: the most
+that a steady view makes is 606 to 652 / 1053 to 1091 updates a minute in ISS Chase and 420 to 429 in Above the ISS, by the
+place in the orbit, and with an update that takes 5.5 ms, the longest seen, 574 to 615 / 960 to 992 and 404 to 412. A line
+above that holds the end of another view:
+compare from the second line after a change ([Check the frame counter](#check-the-frame-counter)). The screen scale
+does not change these rates: they follow device pixels.
 
 Run 14a to 14g in this order without a restart of plasmashell, with the traffic log below from before 14a. The
 default lengths are 600 s, ten periods of the frame counter.
@@ -624,11 +634,11 @@ default lengths are 600 s, ten periods of the frame counter.
 | 14b | Whole Earth by day, ISS on | as 14a with `iss = true`; start when the marker has just come into view | `tools/measure.sh iss-day-on 600 > iss-day-on.md` | changes from minute to minute: 2.92 while the marker is hidden, at most about 14 while it is shown ([settings.md](settings.md#costs-at-a-glance)); 3.1 to 11.0 in the mean of the run, 9.2 over whole appearances of about an hour, as the command above prints. The CPU, GPU busy and power rows against 14a price the station in the default view |
 | 14c | Whole Earth by night, ISS off | the script with `iss = false`, `nightSky = true` at a dark place (`dark` above 0.01 in the same command) | `tools/measure.sh iss-night-off 600 > iss-night-off.md` | 18.60 / 18.71 ([pacing.md](pacing.md#rates-with-the-sky)) |
 | 14d | Whole Earth by night, ISS on | as 14c with `iss = true` | `tools/measure.sh iss-night-on 600 > iss-night-on.md` | 18.60 / 18.71 as 14c, the marker shown or hidden: the stars redraw the view more often than the marker needs ([pacing.md](pacing.md#rates-with-the-marker)) |
-| 14e | ISS Chase, landscape screen | the script with `view = "issChase"`, `iss = true`, `nightSky = true`, `screens = "landscape"` | `tools/measure.sh iss-chase-landscape 600 > iss-chase-landscape.md` | 638 updates a minute in the mean of a day (610 to 656) and about 22 frames for new poses: about 660 on the landscape screen, no line for the other ([pacing.md](pacing.md#the-iss-views)) |
-| 14f | ISS Chase, portrait screen | as 14e (`iss = true`) with `screens = "portrait"` | `tools/measure.sh iss-chase-portrait 600 > iss-chase-portrait.md` | 1085 updates a minute (1060 to 1102) and about 22 frames for new poses: about 1107 on the portrait screen |
-| 14g | Above the ISS, both screens | as 14e (`iss = true`) with `view = "issAbove"`, `screens = "both"` | `tools/measure.sh iss-above 600 > iss-above.md` | 427 / 427 updates a minute (422 to 431) and about 13 frames for new poses: about 440 / 440 |
+| 14e | ISS Chase, landscape screen | the script with `view = "issChase"`, `iss = true`, `nightSky = true`, `screens = "landscape"` | `tools/measure.sh iss-chase-landscape 600 > iss-chase-landscape.md` | 574 to 652 updates a minute (638 in the mean of a day by the rule) and 21 to 23 frames for new poses: 595 to 675 on the landscape screen, no line for the other ([pacing.md](pacing.md#the-iss-views)) |
+| 14f | ISS Chase, portrait screen | as 14e (`iss = true`) with `screens = "portrait"` | `tools/measure.sh iss-chase-portrait 600 > iss-chase-portrait.md` | 960 to 1091 updates a minute (1085 in the mean of a day by the rule) and 21 to 23 frames for new poses: 981 to 1114 on the portrait screen |
+| 14g | Above the ISS, both screens | as 14e (`iss = true`) with `view = "issAbove"`, `screens = "both"` | `tools/measure.sh iss-above 600 > iss-above.md` | 404 to 429 updates a minute on both (427 in the mean of a day by the rule) and 12 or 13 frames for new poses: 416 to 442 / 416 to 442 |
 | 14h | The reference for memory and power: Whole Earth in `orbit`, ISS off, with everything else that is held | the script with `iss = false`, `motion = "orbit"`, `nightSky = true`, `skyLabels = true`, `clouds = "live"`; then restart plasmashell (no request to CelesTrak: the station is off) and wait 20 minutes, one full orbit and the live map | `tools/measure.sh iss-memory-reference 900 > iss-memory-reference.md` (one orbit) | 280.48 by day and near 1800 over the dark side; 972.53 / 972.71 over an orbit that is dark for 45.6 % of its way (8f), more in winter and less in summer. GPU memory: below |
-| 14i | ISS Chase on both screens, otherwise as 14h | in the same plasmashell the script as in 14h with `view = "issChase"`, `iss = true` (a request only when one is due: the orbit is read from its file); wait a minute, and until the larger cloud map has arrived and is shown (the clouds get finer; it is requested at once) | `tools/measure.sh iss-memory 900 > iss-memory.md` | about 660 / 1107, as 14e and 14f. GPU memory: below. The GPU busy and power rows against 14h price the view; no figure for the power is known |
+| 14i | ISS Chase on both screens, otherwise as 14h | in the same plasmashell the script as in 14h with `view = "issChase"`, `iss = true` (a request only when one is due: the orbit is read from its file); wait a minute, and until the larger cloud map has arrived and is shown (the clouds get finer; it is requested at once) | `tools/measure.sh iss-memory 900 > iss-memory.md` | 595 to 675 / 981 to 1114, as 14e and 14f. GPU memory: below. The GPU busy and power rows against 14h price the view; no figure for the power is known |
 
 **GPU memory in 14h and 14i.** [renderer.md](renderer.md#textures) counts per screen, in MB of 10⁶ bytes;
 `tools/measure.sh` prints MiB of 2²⁰ bytes, for the process and so for both screens together:

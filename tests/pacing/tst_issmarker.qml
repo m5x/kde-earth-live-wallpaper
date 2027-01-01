@@ -10,6 +10,9 @@
 //   than without the station where it is in view, and the globe's in Horizon landscape, where it never is.
 //   Without the station the same window has the globe's intervals. A machine too busy to run the GUI thread
 //   in time makes the updates late and fewer, so no lowest count is compared;
+// - the start of a lock screen, with the info line's minute ticks, the bundled clouds and the package's maps: until the
+//   globe and the marker are shown at most one update for each of seven causes, then only those of the timer; an orbit that
+//   arrives after the globe costs one update and one frame;
 // - Earth & Moon: the interval is the marker's over the view's own;
 // - two device pixels per logical pixel: twice the step;
 // - the station off: the globe's rule and no evaluation;
@@ -104,8 +107,8 @@ Item {
         }
 
         // An EarthView over the place, motion "fixed", the station on, the clock standing still, at the
-        // simulated size: { view, scheduler, window }. Waits until the globe is shown.
-        function create(res, props) {
+        // simulated size: { view, scheduler, window }.
+        function make(res, props) {
             compare(GraphicsInfo.api, GraphicsInfo.OpenGL, "scene graph is not using the OpenGL RHI");
             const component = Qt.createComponent(Qt.resolvedUrl("../../build/package/contents/ui/EarthView.qml"));
             compare(component.status, Component.Ready, "EarthView.qml failed to load: " + component.errorString());
@@ -120,8 +123,14 @@ Item {
             verify(view, "EarthView could not be instantiated");
             const r = { view: view, scheduler: findChild(view, "redrawScheduler"), window: view.Window.window };
             compare(r.window, frameWatch.target, "the view is in the test window");
-            tryVerify(() => view.ready && (view.view !== "earthMoon" || findChild(view, "viewMoon").visible), 30000, "the globe is not shown");
-            if (view.iss)
+            return r;
+        }
+
+        // The view of make() once the globe and the station's layer are shown and nothing is left to be drawn.
+        function create(res, props) {
+            const r = make(res, props);
+            tryVerify(() => r.view.ready && (r.view.view !== "earthMoon" || findChild(r.view, "viewMoon").visible), 30000, "the globe is not shown");
+            if (r.view.iss)
                 tryVerify(() => stationLayer(r) !== null, 5000, "the station's layer");
             drainFrames(r.window);
             return r;
@@ -258,6 +267,54 @@ Item {
             }
             if (shorter[false] !== undefined)
                 verify(shorter[true] > data.more * shorter[false], "with the station " + shorter[true] + ", without " + shorter[false]);
+        }
+
+        // --- The start ----------------------------------------------------------------------------
+
+        // The start of a lock screen with the package's own maps: the inputs of the info line, the bundled clouds.
+        function startProps(more) {
+            const map = name => Qt.resolvedUrl("../../build/package/contents/textures/" + name).toString();
+            return Object.assign({ minuteTicks: true, cloudMode: "bundled", dayMap: map("day.ktx"), nightMap: map("night-linear.ktx"),
+                normalSpecularMap: map("relief-water.ktx") }, more);
+        }
+
+        // In real time with the marker in view. An update that comes before the timer armed by the one before it can have
+        // fired was posted. Until the globe and the station are shown there is at most one for each cause; after that there
+        // is none, and every update is the timer's. A busy machine only makes the updates later.
+        function test_start() {
+            const causes = ["the scheduler's first", "the inputs set while the view is built", "day map", "night map", "relief", "clouds", "orbit"];
+            let last = Date.now();
+            const r = make(landscape4k, startProps({ timeScale: 1 })), seen = [];
+            const posted = () => seen.filter(u => u.gapMs < 0.9 * u.waitMs).length;
+            r.scheduler.frameRequested.connect(() => {
+                const real = Date.now();
+                // Before this update arms the timer: the wait of the one before.
+                seen.push({ gapMs: real - last, waitMs: r.scheduler.timerIntervalMs });
+                last = real;
+            });
+            const first = r.scheduler.updateCount;
+            tryVerify(() => r.view.ready && stationLayer(r) !== null && findChild(r.view, "issMarker").visible, 30000, "the globe and the marker");
+            // A request of the same turn of the event loop is served by now.
+            wait(0);
+            const shown = seen.length, start = first + posted();
+            tryVerify(() => seen.length >= shown + 2, 60000, "two updates of the timer");
+            console.log("iss start: " + start + " updates until the globe and the marker are shown, then after "
+                + seen.slice(shown).map(u => u.gapMs + " ms (armed " + u.waitMs + ")").join(", "));
+            compare(first, 1, "updates while the view is built");
+            verify(start <= causes.length, start + " updates for " + causes.length + " causes: " + causes.join(", "));
+            compare(first + posted(), start, "updates posted after the start");
+            compare(r.scheduler.updateCount, first + seen.length, "every update requests one frame");
+        }
+
+        // The same start without an orbit, the clock standing still, so that no timer is due: the orbit that arrives once
+        // the globe is shown costs one update and one frame.
+        function test_startOrbitLater() {
+            const r = make(landscape4k, startProps({ issElementsOverride: ({ n: 1 }) }));
+            tryVerify(() => r.view.ready, 30000, "the globe is not shown");
+            wait(300);
+            compare(stationLayer(r), null, "no station yet");
+            checkOne(r, "the orbit arrives", () => { r.view.issElementsOverride = elements; });
+            verify(stationLayer(r) !== null && findChild(r.view, "issMarker").visible, "the marker is shown");
         }
 
         function test_earthMoon_data() {

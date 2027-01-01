@@ -6,6 +6,8 @@
 // - the rates in real time at a simulated 3840×2160 and 2160×3840, over the updates the rule makes in 10 s,
 //   however long they take: every update arms the timer with the rule's interval, they come at most 5 %
 //   faster than it, and the frames are at least updates − 2 and at most updates + new poses + 2;
+// - the frame counter over a change from ISS Chase to Above the ISS within its period: that line holds the frames of both
+//   views, the next one at most the updates a steady Above the ISS can make and a frame more for each new pose;
 // - when the ground's speed is evaluated: on entering, for a new size, a new orbit and after a minute of
 //   clock time, and not between; "Maximum quality", the night sky, the Moon and a solar eclipse change
 //   nothing;
@@ -334,6 +336,47 @@ Item {
             verify(measured * start / 1000 - 1 <= 0.05, measured + " updates a second");
             verify(drawn >= 1, "the model's poses are renewed");
             verify(frames <= seen + drawn + 2 && frames >= seen - 2, frames + " frames for " + seen + " updates and " + drawn + " new poses");
+        }
+
+        // The counter's period goes on over a change of the view: the line that spans it holds the frames of both
+        // views, and the line after it those of the new one alone. The switch comes within a period, once ISS Chase
+        // has drawn five frames in it. No line is compared with a rate from below: a busy machine makes fewer updates.
+        function test_counterAcrossViews() {
+            const periodMs = 4000, r = created({ timeScale: 1, debugLogPeriodMs: periodMs });
+            const logTimer = Array.from(r.scheduler.resources).find(o => o.repeat === true && o.interval === periodMs);
+            verify(logTimer, "the counter's timer");
+            const now = () => ({ real: Date.now(), frames: framesSeen, updates: r.scheduler.updateCount, poses: model(r).poseCount });
+            const lines = [];
+            let from = now();
+            // Runs after the scheduler's own handler, which has written the line.
+            const onLine = () => {
+                const to = now(), ms = Math.max(periodMs, to.real - from.real);
+                lines.push({ ms: ms, counted: r.scheduler.framesPerMinute * ms / 60000, frames: to.frames - from.frames, updates: to.updates - from.updates,
+                    poses: to.poses - from.poses });
+                from = to;
+            };
+            record(r);
+            r.view.debugFrameCounter = true;
+            from = now();
+            logTimer.triggered.connect(onLine);
+            tryVerify(() => framesSeen - from.frames >= 5, 30000, "ISS Chase draws");
+            const chase = framesSeen - from.frames, mixed = lines.length;
+            r.view.view = "issAbove";
+            tryVerify(() => lines.length >= mixed + 2, 30000, "two more lines");
+            logTimer.triggered.disconnect(onLine);
+            r.view.debugFrameCounter = false;
+            compare(r.view.shownIssView, "issAbove");
+            const both = lines[mixed], above = lines[mixed + 1], waitMs = Math.ceil(ruleMs("issAbove", orbit, r.scheduler.timeMs, landscape, 1));
+            const text = line => line.updates + " updates, " + line.frames + " frames, " + line.poses + " new poses in " + line.ms + " ms";
+            console.log("iss counter: the line of the change " + text(both) + ", " + chase + " of the frames before it; the next line " + text(above)
+                + ", at most one update every " + waitMs + " ms");
+            // A frame's signal reaches the counter here and the scheduler's one after the other, so a line can come between.
+            for (const line of [both, above])
+                verify(Math.abs(line.counted - line.frames) <= 1.1, "the line counts " + line.counted + " frames, seen " + line.frames);
+            verify(both.frames > chase, "the frames of both views");
+            // An update's lateness shortens the next wait, by at most half an interval.
+            verify(above.updates <= Math.floor(above.ms / waitMs + 0.5) + 1, "updates: " + text(above));
+            verify(above.frames <= above.updates + above.poses + 2, "frames: " + text(above));
         }
 
         // The ground's speed is evaluated on entering, for a new size and a new orbit, and not between.

@@ -710,7 +710,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   ([pacing.md](pacing.md#the-iss-markers-term)): the interval of every update as the station enters Whole
   Earth, Close-up and Horizon at both 4K orientations against the rule at its instant, no more of them than the rule
   stepped through the same window makes,
-  Earth & Moon, two device pixels per logical pixel, no station, one update per change, the pause, Mars
+  the updates of a start with the package's own maps and the bundled clouds and of an orbit that arrives later, Earth & Moon,
+  two device pixels per logical pixel, no station, one update per change, the pause, Mars
   and the Sun. Its elements come through `issElementsOverride`, its `issUrl` is the refused port
   `http://127.0.0.1:9/…`, and every counted or zero-frame window starts after `drainFrames`. A case that
   expects one update and one frame waits for both, however long they take, before the quiet window in which no
@@ -726,7 +727,8 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   (`MESA_SHADER_CACHE_DISABLE`), without which only the first round would compile them. Qt's own cache of program
   binaries needs no switch: with it the windows compile again all the same. A change of `shaders/earth.frag` that fails
   the test has made the first picture of the Earth slower ([renderer.md](renderer.md#shader-variants)).
-- `tests/pacing/tst_iss.qml` tests the two ISS views ([pacing.md](pacing.md#tests)): their rates at real time over the updates of 10 s, when
+- `tests/pacing/tst_iss.qml` tests the two ISS views ([pacing.md](pacing.md#tests)): their rates at real time over the updates of 10 s, the frame
+  counter's line over a change of view, when
   the ground's speed is evaluated, the cuts, the ignored entries, the pause, what is drawn, 60 changes of view, the
   cloud map, the live and the fallback orbit, other bodies. Its elements come through `issElementsOverride` or, under a
   prefix of the case's own, from the loopback server (`build/pacing/server.mjs`), which can leave a request unanswered

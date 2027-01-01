@@ -161,7 +161,7 @@ settings of the power management.
    |---|---|---|---|---|
    | off | off | by day or by night | 3 | 2.9 on average |
    | off | on | dark | 19 | 18.6 (3840×2160), 18.7 (2160×3840) on average |
-   | on | off | the station's marker in view | changes from minute to minute, at most about 14 | the same |
+   | on | off | the station's marker in view | changes from minute to minute, at most 15 | the same, at most about 14 |
    | on | off | the marker out of view | 3 | 2.9 on average |
 
    With the line on, every minute starts with a redraw, so the count is the rate rounded up
@@ -169,7 +169,8 @@ settings of the power management.
    rates](pacing.md#rates-with-the-marker)). The first row needs the night sky off also by day: with it on, the Moon in
    view by day raises the rate to between 13.69 and 20.15, 18.20 in portrait
    ([pacing.md](pacing.md#the-moons-day-term)). A minute in which a new aurora forecast or a new live cloud map arrives
-   can count one redraw more for each. The rows with **Show the ISS** on need the station's orbit, which is stored after
+   can count one redraw more for each. Compare from the second line after a change
+   ([measurement.md](measurement.md#check-the-frame-counter)). The rows with **Show the ISS** on need the station's orbit, which is stored after
    [section 1](#1-the-page-in-desktop-and-wallpaper); switch the station off again afterwards.
 
 ## 4. The info line on the lock screen
@@ -837,21 +838,25 @@ headless over 10 s ([pacing.md](pacing.md#the-iss-views)). Left to real hardware
 the scenarios 14e, 14f and 14g of [measurement.md](measurement.md#iss-scenarios) and read the journal lines
 (`journalctl --user -o cat | grep earthlive-pacing`), which carry the updates (`updates_pm`) and the frames (`fpm`):
 
-1. Expected updates and frames a minute; the frames are the updates plus one for every new pose of the station's
-   model, about 22 a minute in ISS Chase and 13 in Above the ISS:
+1. Expected updates and frames a minute of a steady view. The timer waits whole milliseconds and every update adds its own
+   duration to the wait ([pacing.md](pacing.md#the-iss-views)), so a line shows a few per cent less than the rule's rate. The
+   frames are the updates plus one for every new pose of the station's model, 21 to 23 a minute in ISS Chase and 12 or 13
+   in Above the ISS:
 
-   | View | Screen | `updates_pm` | `fpm` |
-   |---|---|---|---|
-   | ISS Chase | 3840×2160 | 638 in the mean of a day, 610 to 656 | about 660 |
-   | ISS Chase | 2160×3840 | 1085, 1060 to 1102 | about 1107 |
-   | Above the ISS | both | 427, 422 to 431 | about 440 |
+   | View | Screen | The rule's rate | `updates_pm` | `fpm` |
+   |---|---|---|---|---|
+   | ISS Chase | 3840×2160 | 638 in the mean of a day, 610 to 656 | 574 to 652 | 595 to 675 |
+   | ISS Chase | 2160×3840 | 1085, 1060 to 1102 | 960 to 1091 | 981 to 1114 |
+   | Above the ISS | both | 427, 422 to 431 | 404 to 429 | 416 to 442 |
 
-   A few per cent less is in order: the timer waits whole milliseconds, and every update adds its own duration to the
-   wait ([pacing.md](pacing.md#scheduling)). A minute in which the station enters or leaves the
-   Earth's shadow has up to 50 frames more.
+   Compare from the second line after a change of view: the counter's minute goes on over the change, so the line of the
+   change mixes the rates of both views ([pacing.md](pacing.md#what-a-line-holds)). A minute in which the station enters or
+   leaves the Earth's shadow has about 37 frames more, and no update more.
 
    Seen, GTX 1080, OpenGL ES: ISS Chase in landscape `updates_pm` 630 to 634 and `fpm` 656 to 666, at an interval of 92.1 ms. Above the ISS `fpm` 470, at an interval of
-   141.1 ms: about 30 more than the table says, for a reason that has not been examined.
+   141.1 ms: more than a steady Above the ISS draws, and what a line holds that began with about 10 s of ISS Chase, the
+   view before it. A minute with the shadow's edge can show as many frames, but with the orbit and the Sun of that run the
+   interval at the edge is 140.0 to 140.3 ms. The updates were not recorded, so the line gives no steady rate.
 2. `fpm` near twice `updates_pm` would mean that the model's layer is drawn anew with every update: record it.
 3. Switch **60 frames per second during motion** on in ISS Chase. Expected: `updates_pm` as before.
 4. Look at the picture: the ground glides without jumps, the station stands still in the frame.
@@ -946,14 +951,19 @@ station's 3D model is drawn in `kscreenlocker_greet`, and that no request leaves
    minutes hold a first attempt that is due, and the repeated ones 1, 2 and 4 minutes after one another.
 4. Expected with the file: Whole Earth with the path from the first picture on, and the marker with its label where the
    station is in view; the info line names the next visible pass when one starts within 3 days. The greeter's `updates_pm` changes from
-   minute to minute (its `fpm` is higher, [measurement.md](measurement.md#check-the-frame-counter)): 3 on each 4K screen by day or with the night sky off while the marker is hidden (2.92 and the info
-   line's minute tick), at most about 14 while it is shown; the command under "Expected rates, Whole Earth" in the [ISS
+   minute to minute: 3 on each 4K screen by day or with the night sky off while the marker is hidden (2.92 and the info
+   line's minute tick), at most 15 while it is shown (the marker's steps, at most about 14, and the minute tick), and 3 to 6
+   more in the first line, which holds the updates that bring the maps, the clouds and the station in. Its `fpm` is about
+   `2 · updates_pm + 120`, in the first line about `2 · updates_pm + 160`
+   ([measurement.md](measurement.md#check-the-frame-counter)). The command under "Expected rates, Whole Earth" in the [ISS
    scenarios](measurement.md#iss-scenarios) prints the rates without the info line for the place.
 
-   Seen, GTX 1080, OpenGL ES: marker, label and path from the stored orbit, and the info line. `updates_pm` 14 to 17, a little more than expected, for a reason that has not been
-   examined; `fpm` 147 to 196. GPU memory of the greeter 348 MiB, beside 210 to 212 for plasmashell.
+   Seen, GTX 1080, OpenGL ES: marker, label and path from the stored orbit, and the info line. `updates_pm` 14 to 17 and
+   `fpm` 147 to 196: by the formula 147 frames belong to 14 updates in a steady line, and 196 to 17 in the first line of a
+   start. GPU memory of the greeter 348 MiB, beside 210 to 212 for plasmashell.
 5. Repeat with `View` `issChase`. Expected: the station with the ground moving below it, on its live orbit, so without
-   "ISS: not the live position" in the info line; `updates_pm` as in [section 27](#27-iss-the-views-frame-counters).
+   "ISS: not the live position" in the info line; `updates_pm` as in [section 27](#27-iss-the-views-frame-counters), `fpm` by
+   the formula of item 4.
 
    Seen, GTX 1080, OpenGL ES: the station's model, without "ISS: not the live position"; `updates_pm` 641, `fpm` 1400 to 1430, GPU busy 23 %; GPU memory of the greeter with the
    night sky on 374 MiB.

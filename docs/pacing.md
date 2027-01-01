@@ -909,6 +909,12 @@ means of the day, counted by stepping the rule through it, in `orbit` the mean o
 By night the stars redraw a still view more often than the marker needs, so there it adds nothing. The
 place decides how much of the day is dark, and with it the mean.
 
+**With the info line on** the [minute tick](#info-line) comes beside the marker's steps. Whole Earth in `fixed` with the
+night sky off, both rules stepped through the same day (report lines `iss info line …`), makes at most 14 updates in a
+minute of the clock and at most 15 in any 60 s, on both 4K screens, and 3 in a minute of the clock in which the marker
+stays hidden. The frame counter's minute begins at any second, so one of its lines can hold 15, and the
+[first line of a start](#what-a-line-holds) a few more.
+
 Measured by `tests/pacing/tst_issmarker.qml` (`fixed`, the night sky off, the clock sped up, from 30
 simulated seconds before the station enters; the development host), updates made / the rule's / without the station, and as
 redraws in a real minute:
@@ -964,15 +970,32 @@ and the updates of 10 s followed at real time from 2026-12-23 05:08 UTC (`tests/
 | Above the ISS | 2160×3840 | 7.04 to 7.19 | 4.92 | 7.12 | 427 | – | – |
 | Above the ISS | 1920×1080 | 3.51 to 3.59 | 2.01 | 3.56 | 213 | – | – |
 
-The timer's whole milliseconds, rounded up, and each update's [own duration](#scheduling) keep the real rate below the
-rule's, by 0.8 to 2.4 % in these measurements. The views redraw all the time; for comparison, Whole Earth in `orbit`
-redraws at most 280 times a minute by day and at most 1800 times by night.
+The views redraw all the time; for comparison, Whole Earth in `orbit` redraws at most 280 times a minute by day and at
+most 1800 times by night.
+
+**What a steady view makes.** The timer waits whole milliseconds, rounded up, so a view that stays as it is makes at most
+`60000 / ceil(interval)` updates a minute, and each update's [own duration](#scheduling) takes a few more away: the real
+rate was 0.8 to 2.4 % below the rule's in the measurements above. Updates a minute over the same day (report lines
+`iss steady …`), the last column with 5.5 ms for each update, the longest seen on real hardware (the wait against the
+updates of a minute):
+
+| View | Screen | By the rule | At most | With 5.5 ms an update |
+|---|---|---|---|---|
+| ISS Chase | 3840×2160 | 610 to 656 | 606 to 652 | 574 to 615 |
+| ISS Chase | 2160×3840 | 1060 to 1102 | 1053 to 1091 | 960 to 992 |
+| Above the ISS | both | 422 to 431 | 420 to 429 | 404 to 412 |
+
+More updates in a minute than "at most" mean that the minute was not one of this view alone
+([What a line holds](#what-a-line-holds)).
 
 **The model's own frames.** The [station's model](renderer.md#the-space-stations-model) lies in a layer, and a
 change inside a layer costs the window a second frame. Its arrays and light are therefore drawn anew only every
 2700 ms (ISS Chase) or 4700 ms (Above the ISS) of clock time, or when the Sun's share has changed by more than
 0.02, always inside an update: 111 updates made 113 frames in ISS Chase in landscape, 185 made 187 in portrait
-and 73 made 75 in Above the ISS. Both counts on real hardware are checked in
+and 73 made 75 in Above the ISS. A minute has 21 to 23 new poses in ISS Chase and 12 or 13 in Above the ISS, and so many
+frames more than updates. Entering or leaving the Earth's shadow, the station takes 19 to 22 s to cross its soft edge,
+and the poses follow its light: a minute that holds the whole edge has 56 to 60 and 45 to 52 of them, about 37 more than
+the minutes beside it, without one update more (report lines `iss poses …`). Both counts on real hardware are checked in
 [hardware-checklist.md section 27](hardware-checklist.md#27-iss-the-views-frame-counters).
 
 **Entering, leaving, ignored entries, pause:** as in Earth & Moon. A cut is one update, and entering from another
@@ -1399,12 +1422,38 @@ earthlive-pacing app=<Application.name> screen=<Screen.name> fpm=<frames per min
 from the lock screen (`kscreenlocker_greet`, `QCoreApplication::setApplicationName` in kscreenlocker
 `greeter/main.cpp`), which can show an instance on the same screen name. The window counts frames,
 so two instances in one window would count the same frames; each screen has its own window on both
-hosts. On the lock screen `fpm` is not the wallpaper's rate: the greeter's window draws every update twice and two to three
-frames a second of its own, so compare `updates_pm` there
-([measurement.md](measurement.md#check-the-frame-counter)). The rates are the counts over the period's length by the system clock, taken as at least `debugLogPeriodMs`, so a
+hosts. The rates are the counts over the period's length by the system clock, taken as at least `debugLogPeriodMs`, so a
 clock set back within the period does not inflate them; one set forwards makes that one line too low.
 The counter keeps logging while paused (the measurement needs the zero). With the counter
 off there is no connection to `frameSwapped`, no log timer and no per-period counting.
+
+### What a line holds
+
+A line is one rate only if nothing changed within its period, so **read from the second line after a start or a change**.
+
+- **A change of the view or a setting** does not start the period again; only switching the counter on does. The line of
+  the change mixes the two rates by their shares of the minute, while its `interval_ms` is that of the end. With 12.4 s of
+  ISS Chase at 610 updates a minute and the rest in Above the ISS at 412 a line says 453, at the interval of Above the
+  ISS; headless, such a switch gave 464, and the line after it 420.
+- **The first line of a start** also holds the updates that bring the picture in, at most one for each of these causes:
+  the scheduler's first; the inputs set while the view is being built (their change handlers post one together); the
+  station's orbit; the day map; the night map; the relief and water map; the clouds. Requests in one turn of the event loop
+  are one update, so 4 to 7 were seen headless, all before the globe is shown or with it. Such a line has 3 to 6 updates
+  more than the next ones. An orbit that arrives after the globe costs its one update then.
+- **With the info line** the updates begin anew at every [minute of the clock](#info-line), and the counter's minute begins
+  at any second of it, so a line can hold one update more than the fullest minute of the clock.
+
+**On the lock screen `fpm` is not the wallpaper's rate.** It is about `2 · updates_pm + 120`:
+
+- Plasma draws the wallpaper through its `WallpaperFader` (plasma-workspace `lookandfeel/components/WallpaperFader.qml`),
+  whose `ShaderEffectSource` is live, and a change inside such a source costs the window a second frame for every update.
+- The rest, about two frames a second, is the greeter's own. In the first line, in which the lock screen appears, it is
+  about 160 instead of 120.
+
+With hundreds of updates a minute some of these frames fall together: headless, `orbit` in Whole Earth made 451 updates and
+999 to 1007 frames. So compare `updates_pm` there ([measurement.md](measurement.md#check-the-frame-counter)).
+
+### The counter's signal
 
 `frameSwapped` is emitted on the scene graph's render thread (`QQuickWindow::frameSwapped`); QML
 receives it on the GUI thread because `QQmlData::signalEmitted` (qtdeclarative
@@ -1538,9 +1587,13 @@ with the update's frame, and the second, requested at least 50 ms after the paus
   `sun`; the interval at one and two device pixels per logical pixel, sped-up, reversed and frozen clocks
   and at both clamps; the search for a hidden marker in every eighth of the base interval; the rule
   stepped through passes in Whole Earth, Close-up, Horizon in portrait and Earth & Moon; the table of a day
-  (its report lines `iss day …`), each mean, highest rate and speed within its bound; input checks and no
+  (its report lines `iss day …`), each mean, highest rate and speed within its bound; the updates with the info line's
+  minute tick over a day, in a minute of the clock and in any 60 s; the intervals of five minutes within 10 ms of those a
+  lock screen on real hardware logged, and the 11 to 13 updates of any 60 s within them; input checks and no
   clock read. Of the [ISS views](#the-iss-views) it tests the ground's speed against points projected in the test
-  and against a grid of 41 × 41, the day's table, that the stars are slower at every minute, the interval's
+  and against a grid of 41 × 41, the day's table, that the stars are slower at every minute, the updates a steady view
+  makes, the new poses in any 60 s with and without an edge of the Earth's shadow (the pose rule's constants are kept in
+  the test, because Node cannot load `IssModel.qml`; `tst_issmodel.qml` checks the product against the same numbers), the interval's
   clamps and time scale, an orbit that has ended, and the same checks.
 - `tests/pacing/tst_issmarker.qml`: the same term in the scheduler, with the setup of
   `tst_pacing.qml`, a real element set through `issElementsOverride` and the closed port of
@@ -1550,7 +1603,10 @@ with the update's frame, and the second, requested at least 50 ms after the paus
   one evaluation per update. That the marker makes the redraws clearly more frequent is checked on the intervals: the
   globe's, summed over the updates' instants, is 1.4 to 1.6 times the updates' own. When no update is late that is the
   ratio of the updates with and without the station (2.0 in Whole Earth, 1.7 in Close-up, 2.6 in Horizon in portrait),
-  and a late machine changes the count but not the intervals. Earth & Moon with the marker
+  and a late machine changes the count but not the intervals. The start of a lock screen with the minute ticks, the bundled
+  clouds and the package's maps, at real time: until the globe and the marker are shown at most seven updates, one for each
+  [cause](#what-a-line-holds), and after that only the timer's; an orbit that arrives after the globe costs one update and
+  one frame. An update counts as posted when it comes before the timer armed by the one before it can have fired. Earth & Moon with the marker
   shown and hidden; `issPixelScale` 2 doubles the step; `iss` off, `issWanted` alone and unusable elements
   give the globe's interval exactly, without an evaluation; new elements, `issPath` and `iss` cost one
   update and one frame each; paused with the marker in view nothing happens for 2 s nor for changed inputs,
@@ -1587,6 +1643,9 @@ with the update's frame, and the second, requested at least 50 ms after the paus
     3840×2160 and 2160×3840 and Above the ISS at 3840×2160: every update has the interval `issViewIntervalMs` of the
     instant at which the speed was evaluated and arms the timer with at most that and at least half of it, the updates
     are at most 5 % faster than the rule, the frames at least updates − 2 and at most updates + poses + 2.
+  - **Frame counter:** a change from ISS Chase to Above the ISS within a period of 4 s: the line of the change counts every
+    frame since the line before it, those of ISS Chase too; the next one has at most the updates `60000 / ceil(interval)`
+    allows and one, half an interval of lateness granted, and at most updates + poses + 2 frames.
   - **Evaluation:** `issViewTermCount` rises on entering, for a new size and a new orbit and by the first update a
     minute of the clock after the last, at 40 times real time, and never between; `maxFps` 60, the night sky by night, the
     Moon by day and the solar eclipse of 2026-08-12 leave the interval as it is, and no other term is evaluated.

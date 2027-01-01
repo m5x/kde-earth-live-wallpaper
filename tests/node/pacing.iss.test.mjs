@@ -12,12 +12,17 @@
 // - the redraws of a day for the views on both screens: the report lines "iss day ..." are the table of
 //   docs/pacing.md "The ISS marker's term";
 // - input checks and no clock read.
+// - with the info line's minute tick: the updates of a day in Whole Earth in a minute of the clock and in any 60 s, the
+//   report lines "iss info line ..."; the intervals and the updates of five minutes as a lock screen on real hardware
+//   logged them.
 // The ISS views' term (the section of the ISS views):
 // - the ground's speed against points projected here with the camera's own basis, and against a grid of
 //   41 × 41 points;
 // - a day of both views on three screens: the report lines "iss view ..." are the table of
 //   docs/pacing.md "The ISS views"; the stars are slower than the ground at every instant, and the speed
 //   hardly changes until it is evaluated again;
+// - the updates a minute that a steady view can make with a timer of whole milliseconds, the report lines
+//   "iss steady ...", and the new poses of the station's model in a minute, the report lines "iss poses ...";
 // - the interval: one device pixel, the time scale, the clamps, a frozen clock, an orbit that ends;
 // - input checks and no clock read.
 //
@@ -348,6 +353,74 @@ for (const view of ["wholeEarth", "closeUp", "horizon", "earthMoon"]) {
     }
 }
 
+// --- With the info line ---------------------------------------------------------------------------------
+
+/** The instants of the updates in Whole Earth, "fixed", the night sky off, from `from` to `to`, as armNext arms them with minuteTicks. */
+function updatesWithMinuteTicks(w, h, from, to) {
+    const cameraAt = cameraOf("wholeEarth", "fixed", w, h), v = VIEWS.wholeEarth, times = [], shown = [];
+    const base = pacing.redrawIntervalMs({ motion: "fixed", speed: SPEED, zoom: v.zoom, pitch: v.pitch, pixelWidth: w, pixelHeight: h, maxFps: MAX_FPS, maxIntervalMs: MAX_INTERVAL_MS });
+    for (let t = from; t < to;) {
+        times.push(t);
+        shown.push(shownAt(cameraAt, t, w, h));
+        const regular = pacing.issMarkerIntervalMs(args(cameraAt, t, w, h, { baseMs: base })), minute = Math.ceil(pacing.msToNextMinute(t)) + 1;
+        t += minute < regular ? minute : Math.ceil(regular);
+    }
+    return { times: times, shown: shown };
+}
+
+/** The least and the most of the instants (ascending) in any 60 s that lie between the first and the last of them: [least, most]. */
+function rangeInAnyMinute(times) {
+    const last = times[times.length - 1];
+    let least = Infinity, most = 0;
+    // The count is largest from an instant on, and least from just after one.
+    for (let i = 0, j = 0; times[i] + 60000 <= last; ++i) {
+        while (times[j] < times[i] + 60000)
+            ++j;
+        most = Math.max(most, j - i);
+        if (times[i] + 60000 < last)
+            least = Math.min(least, j - i - (times[j] === times[i] + 60000 ? 0 : 1));
+    }
+    return [least, most];
+}
+
+for (const [screen, w, h] of [LANDSCAPE, PORTRAIT]) {
+    test("iss info line " + screen, () => {
+        const { times, shown } = updatesWithMinuteTicks(w, h, DAY_START, DAY_START + DAY);
+        const minutes = new Map();
+        times.forEach((t, i) => {
+            const key = pacing.minuteFloor(t), m = minutes.get(key) || { n: 0, shown: false };
+            m.n += 1;
+            m.shown = m.shown || shown[i];
+            minutes.set(key, m);
+        });
+        const all = [...minutes.values()], hidden = all.filter((m) => !m.shown), inView = all.filter((m) => m.shown);
+        const most = Math.max(...inView.map((m) => m.n)), [, anyMinute] = rangeInAnyMinute(times);
+        console.log(`iss info line ${screen}: at most ${most} updates in a minute of the clock and ${anyMinute} in any 60 s; `
+            + `${[...new Set(hidden.map((m) => m.n))].join(", ")} in a minute of the clock in which the marker stays hidden`);
+        assert.equal(all.length, DAY / 60000, "every minute of the clock has an update");
+        assert.ok(hidden.length > 100 && inView.length > 100);
+        assert.ok(hidden.every((m) => m.n === 3), "hidden");
+        assert.ok(most <= 14, "in a minute of the clock: " + most);
+        assert.ok(anyMinute <= 15, "in any 60 s: " + anyMinute);
+    });
+}
+
+test("five minutes of the marker with the info line: the intervals and the updates a lock screen logged", (t) => {
+    const [, w, h] = LANDSCAPE, cameraAt = cameraOf("wholeEarth", "fixed", w, h), start = Date.UTC(2027, 0, 1, 17, 31, 40);
+    const logged = [5506.5, 5315.9, 5131.4, 4983.8, 4856.8];
+    const intervals = logged.map((_, i) => pacing.issMarkerIntervalMs(args(cameraAt, start + i * 60000, w, h)));
+    intervals.forEach((ms, i) => assert.ok(Math.abs(ms - logged[i]) <= 10, `minute ${i}: ${ms}, logged ${logged[i]}`));
+    // Whatever the phase of the updates at the beginning.
+    let least = Infinity, most = 0;
+    for (let phase = 0; phase < 6000; phase += 100) {
+        const range = rangeInAnyMinute(updatesWithMinuteTicks(w, h, start - 60000 + phase, start + 4 * 60000).times.filter((at) => at >= start - 6000));
+        least = Math.min(least, range[0]);
+        most = Math.max(most, range[1]);
+    }
+    t.diagnostic(`intervals ${intervals.map((ms) => ms.toFixed(1)).join(", ")} ms; ${least} to ${most} updates in any 60 s`);
+    assert.ok(least >= 11 && most <= 13, `${least} to ${most}`);
+});
+
 // --- Inputs and clock -----------------------------------------------------------------------------------
 
 test("input checks of the marker's term", () => {
@@ -490,6 +563,107 @@ for (const view of ISS_VIEW_IDS) {
             assert.ok(change <= worst, "change " + change);
         });
     }
+}
+
+/**
+ * The longest duration of an update seen on real hardware in an ISS view, ms: a minute's updates against the timer's wait
+ * (docs/pacing.md "The ISS views").
+ */
+const UPDATE_MS = 5.5;
+
+/** Bounds of the report below, rounded outwards: the least and the most updates a minute of a steady view, and the least with UPDATE_MS. */
+const STEADY_BOUNDS = {
+    "issChase landscape": [606, 652.2, 574.1],
+    "issChase portrait": [1052.6, 1091, 960],
+    "issAbove landscape": [419.5, 428.6, 404],
+    "issAbove portrait": [419.5, 428.6, 404],
+};
+
+for (const view of ISS_VIEW_IDS) {
+    for (const [screen, w, h] of [LANDSCAPE, PORTRAIT]) {
+        test(`iss steady ${view} ${screen}`, () => {
+            let least = Infinity, most = 0, slow = Infinity, fast = 0;
+            for (let at = DAY_START; at < DAY_START + DAY; at += VIEW_RULE.renewMs) {
+                const wait = Math.ceil(pacing.issViewIntervalMs(viewArgs(view, at, w, h, viewLimits)));
+                least = Math.min(least, 60000 / wait);
+                most = Math.max(most, 60000 / wait);
+                slow = Math.min(slow, 60000 / (wait + UPDATE_MS));
+                fast = Math.max(fast, 60000 / (wait + UPDATE_MS));
+            }
+            console.log(`iss steady ${view} ${screen}: at most ${least.toFixed(1)} to ${most.toFixed(1)} updates a minute, `
+                + `${slow.toFixed(1)} to ${fast.toFixed(1)} with ${UPDATE_MS} ms for the update itself`);
+            const [low, high, lowest] = STEADY_BOUNDS[view + " " + screen];
+            assert.ok(least >= low && most <= high, `${least} to ${most}`);
+            assert.ok(slow >= lowest, "with the update's duration " + slow);
+        });
+    }
+}
+
+/**
+ * The model's pose rule. Its constants are those of IssModel.qml (poseStepMs, poseLitStep), which Node cannot load;
+ * tests/pacing/tst_issmodel.qml checks the product against the same numbers.
+ */
+const POSE_STEP_MS = { issChase: 2700, issAbove: 4700 }, POSE_LIT_STEP = 0.02;
+
+/**
+ * The new poses in any 60 s of an orbit and two minutes from the instant `from`, with updateMs for each update's own
+ * duration: { usual: [least, most] } in the Sun or in the shadow throughout, { edge: [least, most] } with a whole soft edge
+ * of the shadow inside. As in the product the interval is evaluated once a minute.
+ */
+function posesInAnyMinute(view, from, updateMs) {
+    const [, w, h] = LANDSCAPE, end = from + 95 * 60000, lits = [], poses = [], times = [];
+    let held = null, renewed = -Infinity, wait = 0;
+    for (let t = from; t < end; t += wait + updateMs) {
+        const lit = Iss.sunlit(Iss.placeShown(ORBIT, t), Iss.sunDirection(t));
+        const due = held === null || t - held.t >= POSE_STEP_MS[view] || Math.abs(lit - held.lit) > POSE_LIT_STEP;
+        if (due)
+            held = { t: t, lit: lit };
+        if (t - renewed >= VIEW_RULE.renewMs) {
+            renewed = t;
+            wait = Math.ceil(pacing.issViewIntervalMs(viewArgs(view, t, w, h, viewLimits)));
+        }
+        times.push(t);
+        lits.push(lit);
+        poses.push(due ? 1 : 0);
+    }
+    const r = { usual: [Infinity, 0], edge: [Infinity, 0] }, partly = (i) => (lits[i] > 0 && lits[i] < 1 ? 1 : 0);
+    let sum = 0, soft = 0;
+    for (let i = 0, j = 0; times[i] + 60000 <= times[times.length - 1]; ++i) {
+        for (; times[j] < times[i] + 60000; ++j) {
+            sum += poses[j];
+            soft += partly(j);
+        }
+        const range = soft === 0 ? r.usual : lits[i] + lits[j - 1] === 1 && !partly(i) ? r.edge : null;
+        if (range !== null) {
+            range[0] = Math.min(range[0], sum);
+            range[1] = Math.max(range[1], sum);
+        }
+        sum -= poses[i];
+        soft -= partly(i);
+    }
+    return r;
+}
+
+/** Bounds of the report below: the least and the most poses in any 60 s, usually and with a whole edge of the shadow inside. */
+const POSE_BOUNDS = { issChase: { usual: [21, 23], edge: [56, 60] }, issAbove: { usual: [12, 13], edge: [45, 52] } };
+
+for (const view of ISS_VIEW_IDS) {
+    test(`iss poses ${view}`, () => {
+        const all = { usual: [Infinity, 0], edge: [Infinity, 0] };
+        // The soft edge lasts 19 to 22 s, by how steeply the orbit meets it: two days, ten days apart.
+        for (const from of [DAY_START, Date.UTC(2027, 0, 1)]) {
+            for (const updateMs of [0, UPDATE_MS]) {
+                const r = posesInAnyMinute(view, from, updateMs);
+                for (const key of ["usual", "edge"])
+                    all[key] = [Math.min(all[key][0], r[key][0]), Math.max(all[key][1], r[key][1])];
+            }
+        }
+        console.log(`iss poses ${view}: ${all.usual.join(" to ")} in any 60 s, ${all.edge.join(" to ")} with an edge of the Earth's shadow inside`);
+        for (const key of ["usual", "edge"]) {
+            const [low, high] = POSE_BOUNDS[view][key];
+            assert.ok(all[key][0] >= low && all[key][1] <= high, `${key}: ${all[key]}`);
+        }
+    });
 }
 
 test("an ISS view's interval: one device pixel, the time scale and the clamps", () => {

@@ -891,7 +891,8 @@ The ISS views redraw many times a second, day and night. How much power that tak
 [renderer.md](renderer.md#textures) counts the station's model with its layer, 23.2 MB per screen in ISS Chase and
 9.3 MB in Above the ISS, and measures with traces under llvmpipe that these are all the model adds. An ISS view shows the packed
 8192×4096 cloud map and holds at most 141.1 MB per screen (Above the ISS 127.2 MB), within the 155 MB budget. Left to real hardware: what the drivers
-allocate for the layer and its 4 samples.
+allocate for the layer and its 4 samples, and that AMD's drivers allocate no scratch memory for the station's path
+([renderer.md](renderer.md#shader-variants), Scratch memory).
 
 1. Run the scenarios 14h and 14i of [measurement.md](measurement.md#iss-scenarios), whose table lists what each holds, and
    compare the `… GPU memory` rows. Expected: 14i above 14h by about 54.5 MiB per screen, so 109.0 MiB for the process with
@@ -911,6 +912,19 @@ allocate for the layer and its 4 samples.
    appears one redraw after the view, once the tiles are released; without it at once. Expected: no stall and no error, and the memory of
    that screen a few seconds later is that of step 1. Record any spike that
    the once-a-second loop shows.
+6. **On AMD, the path's scratch memory:** write the set-up of step 1's scenarios with `view = "wholeEarth"` and `iss = false`
+   and restart plasmashell; such a buffer stays until plasmashell ends, so the path must not have been drawn in it
+   before. A minute later list plasmashell's buffers of 32 MiB and more. It needs root and a mounted debugfs:
+
+   ```sh
+   sudo sh -c 'cat /sys/kernel/debug/dri/*/amdgpu_gem_info' | awk '/^pid/ { shown = /plasmashell/ } shown && $3 == "byte" && $2 >= 33554432' | sort -u
+   ```
+
+   The second column is the size in bytes (the format of kernel 6.18). Then write the set-up with `iss = true`, which shows the path, and a
+   minute after the path has come list them again. Expected: no buffer more than in the first list, in particular none of
+   52428800 bytes, the size such a buffer has on a Radeon RX Vega 64; other cards have another number of waves and so
+   another size. Do it under OpenGL and under Vulkan ([the Vulkan switch](#the-vulkan-switch)), and write the set-up with
+   `iss = false` at the end.
 
 ## 31. ISS: the lock screen
 

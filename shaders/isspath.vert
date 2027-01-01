@@ -8,10 +8,13 @@
 // Mesh: a GridMesh of resolution (N, 1). qt_MultiTexCoord0.x runs along the path (0 = the drawn start,
 // 1 = its end), y = 0 and 1 are the ribbon's two sides. The mesh's positions are not used.
 //
-// Path: 32 points (iss.mjs pathPoints: Earth-fixed, Earth radii, evenly spaced in time), 96 numbers in
-// the six matrices p0 to p5, 16 each in the row order of Qt.matrix4x4. The first and the last point lie
-// beyond the drawn ends. Between two points the curve is the Catmull-Rom spline through them and their
-// neighbours, put back on the radius interpolated between the two.
+// Path: 32 points (iss.mjs pathPoints: Earth-fixed, Earth radii, evenly spaced in time) in the eight
+// matrices p0 to p7 (iss.mjs pathMatrices): each column holds a point's x, y and z and its distance from
+// the Earth's centre. The first and the last point lie beyond the drawn ends. Between two points the curve
+// is the Catmull-Rom spline through them and their neighbours, put back on the radius interpolated between
+// the two. Every point has a weight, 0 away from the vertex's place, so the curve is a sum of matrices times
+// weights: a writable array read with a computed index would take scratch memory on AMD cards
+// (docs/renderer.md "Shader variants").
 //
 // Position: the point's image in device pixels, moved by half the ribbon's width across the image of
 // the path, as homogeneous coordinates with the depth as w. The rasteriser then clips a cell with one
@@ -40,6 +43,8 @@ layout(std140, binding = 0) uniform buf {
     mat4 p3;
     mat4 p4;
     mat4 p5;
+    mat4 p6;
+    mat4 p7;
     vec3 camPos;          // camera position, Earth radii
     vec3 camForward;      // unit view direction
     vec3 camRight;        // unit screen right
@@ -52,46 +57,29 @@ layout(std140, binding = 0) uniform buf {
     vec3 lineColour;      // the line's colour at brightness 1
 };
 
-const float DRAWN = 29.0;       // the drawn parts between the points
-const float TANGENT = 0.0015;   // half of the step along the path that gives its image's direction
+const float DRAWN = 29.0;   // the drawn parts between the points
 
-// The six matrices as one array. Choosing among them for each number with ?: makes the program so large
-// that a software renderer needs seconds to compile it.
-mat4 points[6];
-
-// Number i of the 96: matrix i / 16, its row and column in Qt's order.
-float number(int i)
+// Adds a matrix's four points, the first of them number first, times their weights at the place x (point i
+// stands at i): to q the spline's point and the radius, to dq the change of both with x.
+void add(mat4 points, float first, float x, inout vec4 q, inout vec4 dq)
 {
-    int m = i / 16;
-    int k = i - m * 16;
-    int row = k / 4;
-    return points[m][k - row * 4][row];
+    vec4 v = x - first - vec4(0.0, 1.0, 2.0, 3.0);
+    vec4 u = abs(v);
+    vec4 side = sign(v);
+    // 1 for the points less than one step away. Exactly one step is not near: at a point itself its
+    // neighbours have no part in the radius.
+    vec4 near = 1.0 - step(1.0, u);
+    vec4 rest = max(2.0 - u, 0.0);
+    vec4 spline = mix(0.5 * (1.0 - u) * rest * rest, 1.0 + u * u * (1.5 * u - 2.5), near);
+    vec4 splineSlope = side * mix(rest * (1.5 * u - 2.0), u * (4.5 * u - 5.0), near);
+    q += vec4((points * spline).xyz, (points * (near * (1.0 - u))).w);
+    dq += vec4((points * splineSlope).xyz, -(points * (near * side)).w);
 }
 
-vec3 point(int i)
+// The image of a vector from the camera: its place in the item in device px times the depth, and the
+// depth. It is linear, so it also takes a change of the vector to the change of the image.
+vec3 image(vec3 v)
 {
-    return vec3(number(i * 3), number(i * 3 + 1), number(i * 3 + 2));
-}
-
-// The point of the path at s (0 to 1, beyond them the ends).
-vec3 curve(float s)
-{
-    float x = clamp(s, 0.0, 1.0) * DRAWN + 1.0;
-    float i = min(floor(x), DRAWN);
-    float t = x - i;
-    int k = int(i);
-    vec3 a = point(k - 1);
-    vec3 b = point(k);
-    vec3 c = point(k + 1);
-    vec3 d = point(k + 2);
-    vec3 q = b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)));
-    return normalize(q) * mix(length(b), length(c), t);
-}
-
-// The image of a point: its place in the item in device px times the depth, and the depth.
-vec3 image(vec3 w)
-{
-    vec3 v = w - camPos;
     float depth = dot(v, camForward);
     vec2 plane = vec2(dot(v, camRight), dot(v, camUp));
     return vec3((plane - planeMap.xy * depth) / planeMap.zw * pixelSize, depth);
@@ -99,24 +87,32 @@ vec3 image(vec3 w)
 
 void main()
 {
-    points[0] = p0;
-    points[1] = p1;
-    points[2] = p2;
-    points[3] = p3;
-    points[4] = p4;
-    points[5] = p5;
-
     float s = qt_MultiTexCoord0.x;
-    vec3 w = curve(s);
-    vec3 p = image(w);
-    vec3 a = image(curve(s - TANGENT));
-    vec3 b = image(curve(s + TANGENT));
+    float x = clamp(s, 0.0, 1.0) * DRAWN + 1.0;
+    vec4 q = vec4(0.0);
+    vec4 dq = vec4(0.0);
+    add(p0, 0.0, x, q, dq);
+    add(p1, 4.0, x, q, dq);
+    add(p2, 8.0, x, q, dq);
+    add(p3, 12.0, x, q, dq);
+    add(p4, 16.0, x, q, dq);
+    add(p5, 20.0, x, q, dq);
+    add(p6, 24.0, x, q, dq);
+    add(p7, 28.0, x, q, dq);
 
-    // The direction of the path's image, b / b.z − a / a.z times both depths: it keeps its sense where
-    // the path crosses the camera's plane.
-    vec2 along = b.xy * a.z - a.xy * b.z;
+    // The path's point, the spline's put back on the radius, and its change with x.
+    float shrink = inversesqrt(dot(q.xyz, q.xyz));
+    vec3 up = q.xyz * shrink;
+    vec3 w = up * q.w;
+    vec3 dw = up * dq.w + (dq.xyz - up * dot(up, dq.xyz)) * shrink * q.w;
+    vec3 p = image(w - camPos);
+    vec3 dp = image(dw);
+
+    // The direction of the path's image: the change of p.xy / p.z times the depth squared. It keeps its
+    // sense where the path crosses the camera's plane.
+    vec2 along = dp.xy * p.z - p.xy * dp.z;
     float l = length(along);
-    vec2 across = l > 1e-12 ? vec2(-along.y, along.x) / l : vec2(0.0, 1.0);
+    vec2 across = l > 1e-11 ? vec2(-along.y, along.x) / l : vec2(0.0, 1.0);
 
     // Half the line's width plus one pixel for its filtered edge.
     float side = (qt_MultiTexCoord0.y * 2.0 - 1.0) * (halfWidth + 1.0);

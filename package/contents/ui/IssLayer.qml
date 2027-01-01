@@ -53,10 +53,7 @@ Item {
 
         const points = usable && issLayer.pathOn ? Iss.pathPoints(issLayer.orbit, issLayer.timeMs) : null;
         if (points !== null) {
-            const matrices = [];
-            for (let i = 0; i < points.length; i += 16)
-                matrices.push(Qt.matrix4x4(points.slice(i, i + 16)));
-            priv.points = matrices;
+            priv.points = Iss.pathMatrices(points).map(m => Qt.matrix4x4(m));
             // The Sun's direction is not used by the path.
             priv.frame = Camera.shaderUniforms({
                 params: issLayer.cameraParams,
@@ -98,8 +95,8 @@ Item {
         property real labelY: 0
         property var takenBoxes: []
         property bool pathShown: false
-        // The path's points in six matrices, and the camera's uniforms for the whole item.
-        property var points: [Qt.matrix4x4(), Qt.matrix4x4(), Qt.matrix4x4(), Qt.matrix4x4(), Qt.matrix4x4(), Qt.matrix4x4()]
+        // The path's points in eight matrices, and the camera's uniforms for the whole item.
+        property var points: [Qt.matrix4x4(), Qt.matrix4x4(), Qt.matrix4x4(), Qt.matrix4x4(), Qt.matrix4x4(), Qt.matrix4x4(), Qt.matrix4x4(), Qt.matrix4x4()]
         property var frame: ({
                 camPos: { x: 0, y: 0, z: 0 },
                 camForward: { x: 0, y: 0, z: 0 },
@@ -134,6 +131,8 @@ Item {
         property matrix4x4 p3: priv.points[3]
         property matrix4x4 p4: priv.points[4]
         property matrix4x4 p5: priv.points[5]
+        property matrix4x4 p6: priv.points[6]
+        property matrix4x4 p7: priv.points[7]
         property vector3d camPos: issLayer.vector3(priv.frame.camPos)
         property vector3d camForward: issLayer.vector3(priv.frame.camForward)
         property vector3d camRight: issLayer.vector3(priv.frame.camRight)

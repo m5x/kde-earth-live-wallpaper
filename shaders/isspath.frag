@@ -29,6 +29,8 @@ layout(std140, binding = 0) uniform buf {
     mat4 p3;
     mat4 p4;
     mat4 p5;
+    mat4 p6;
+    mat4 p7;
     vec3 camPos;          // camera position, Earth radii
     vec3 camForward;      // unit view direction
     vec3 camRight;        // unit screen right

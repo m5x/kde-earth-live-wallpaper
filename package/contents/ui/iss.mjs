@@ -215,6 +215,27 @@ export function pathPoints(orbit, time) {
 }
 
 /**
+ * The points of pathPoints() for the path's shader (shaders/isspath.vert): PATH_POINTS / 4 arrays of 16
+ * numbers in the row order of Qt.matrix4x4. Column c of matrix m is point 4 · m + c: x, y, z and, in the
+ * fourth row, its distance from the Earth's centre.
+ */
+export function pathMatrices(points) {
+    const out = [];
+    for (let first = 0; first < points.length; first += 12) {
+        const m = [];
+        for (let c = 0; c < 4; ++c) {
+            const x = points[first + 3 * c], y = points[first + 3 * c + 1], z = points[first + 3 * c + 2];
+            m[c] = x;
+            m[4 + c] = y;
+            m[8 + c] = z;
+            m[12 + c] = Math.hypot(x, y, z);
+        }
+        out.push(m);
+    }
+    return out;
+}
+
+/**
  * Where the label of labelWidth × labelHeight stands beside the marker { x, y } in a frame of
  * width × height, all in the same pixels, scale of them to a logical pixel: { x, y, flipped }, its
  * top-left corner. It starts LABEL_GAP_PX right of the marker's centre; where it would come nearer than

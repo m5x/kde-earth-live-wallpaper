@@ -78,7 +78,8 @@ Every change must pass the gate. Its steps:
   `moon.jpg`, `mercury.jpg`, `venus.jpg`, `mars.jpg`, `jupiter.jpg`, `saturn.jpg`, `uranus.jpg`,
   `neptune.jpg` and `saturn-ring.png`) and one `.qsb` per shader source.
 - **(e) Render:** `tools/render-test.sh`, the headless render tests described below.
-- **(f) Node tests:** `node --test` over `tests/node/**/*.test.mjs`.
+- **(f) Node tests:** `node --test` over `tests/node/**/*.test.mjs`. `tests/node/shaders.test.mjs` reads the built
+  shaders ([qsb targets](#qsb-targets)).
 - **(g) QML tests:** `qmltestrunner -input tests/qml` with `QT_QPA_PLATFORM=offscreen` and KI18n's
   QML library preloaded ([Settings page](#settings-page)). These tests are non-visual, so the
   offscreen platform suffices. A failing test and a test file that does not load (for example a
@@ -118,11 +119,11 @@ with other work running on it, the gate measured 729 s; the render step (e) take
 steps (h), (i) and (m) 199 s, 508 s and 75 s.
 
 A single step runs alone with its own command in the dev shell (for (b) to (d), the commands in the
-list above); every step but (c), (f) and (g) needs `build/package` from `tools/build.sh` first:
+list above); every step but (c) and (g) needs `build/package` from `tools/build.sh` first:
 
 ```sh
 nix develop --command bash -c 'tools/build.sh && tools/render-test.sh'      # (e)
-nix develop --command node --test 'tests/node/**/*.test.mjs'                # (f)
+nix develop --command bash -c "tools/build.sh && node --test 'tests/node/**/*.test.mjs'"   # (f)
 nix develop --command bash -c 'LD_PRELOAD="$EARTHLIVE_KI18N_QML_LIBRARY" QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1 qmltestrunner -input tests/qml'   # (g)
 nix develop --command bash -c 'tools/build.sh && tools/pacing-test.sh'      # (h), every pacing file
 nix develop --command bash -c 'tools/build.sh && tools/pacing-test.sh tests/pacing/tst_flight.qml'
@@ -207,6 +208,11 @@ The globe shader samples with `textureLod`, which the GLSL 120 variant expresses
 
 HLSL and MSL are not generated because Plasma runs on Linux only. Vertex shaders are also compiled
 with `-b` so they work with Qt Quick batching.
+
+`tests/node/shaders.test.mjs` (gate step (f)) reads the SPIR-V of every built shader with `qsb -x`, of a vertex shader
+in its standard and its batchable form, and fails where one reads or writes an array or matrix of its own, global or
+local, with a computed index: AMD's drivers hold scratch memory for it
+([renderer.md](renderer.md#shader-variants), Scratch memory).
 
 `.qsb` files are build products: they are git-ignored and never committed.
 
@@ -2056,7 +2062,7 @@ measurement: run `tests/node/astronomy.horizons.test.mjs`, set its bounds from t
 The gate runs all astronomy tests (steps (f) and (g)). To run them on their own in the dev shell:
 
 ```sh
-node --test 'tests/node/**/*.test.mjs'
+tools/build.sh && node --test 'tests/node/**/*.test.mjs'
 QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1 qmltestrunner -input tests/qml
 ```
 
@@ -2580,6 +2586,8 @@ raan, ecc, argp, ma, n }`, angles in degrees, `n` in revolutions a day:
 - `markerAt(orbit, time, camera, width, height, pixelScale)`: the marker's centre `{ x, y, shown }` in a
   frame of `width` × `height` pixels with `pixelScale` of them to a logical pixel; `pathPoints(orbit,
   time)`: the path's 32 points as 96 numbers, `null` when the orbit has no position at one of them;
+  `pathMatrices(points)`: the same points as eight row-major 4×4 arrays for `shaders/isspath.vert`, in each column a
+  point's x, y and z and its distance from the Earth's centre;
   `labelPlace(marker, labelWidth, labelHeight, width, height, scale)`: the label's top-left corner and side
   `{ x, y, flipped }`. `MARKER_PX`, `LABEL_GAP_PX` (logical pixels), `PATH_BACK_MIN`, `PATH_AHEAD_MIN`
   and `PATH_POINTS` are their constants.
@@ -2671,8 +2679,8 @@ largest terms of the nutation).
   velocities, the shadow, the globe in front of the station, the marker's place and when it is shown (half
   a marker over each edge, behind the globe, behind the camera), the label's side and its place at the top
   and bottom edge, the path's curve within 9.5 km of the propagation at 420 places from 40 instants of a
-  day, both cameras over a day on both screens, the fallback orbit over 20 years, the age limit, the choice of the
-  orbit an ISS view flies.
+  day, the path's matrices and the curve and slope its shader makes of them, both cameras over a day on both screens,
+  the fallback orbit over 20 years, the age limit, the choice of the orbit an ISS view flies.
 - `tests/node/isspasses.test.mjs`: the reference passes (ends within 10 s, highest elevation within 1°); the
   first pass against a plain scan of every 5 s all over the Earth, in three seasons, for the station's orbit
   and for the lowest, highest and most eccentric orbits `parseCsv` accepts; a pass in progress, the end of

@@ -1566,13 +1566,16 @@ pixel ratio.
 (420, 1), 842 vertices in one draw call.
 
 - **Points:** `iss.mjs` `pathPoints` gives 32 points in the Earth-fixed frame, 140/29 minutes apart, the
-  first and the last one step beyond the drawn ends; they reach the shader as six `matrix4x4` uniforms.
-  The vertex stage copies the six into an array and indexes it for each number. Choosing among the uniforms with
-  `?:` for each of the 36 numbers a vertex reads makes a program that llvmpipe takes seconds to compile (Cost).
-  Between the points runs a Catmull-Rom curve, put back on the interpolated distance from the Earth's centre. It
-  stays within 3.5 km of the propagated orbit (`tests/node/iss.test.mjs`; at most 9.5 km is required). The
-  mesh draws it as 420 straight pieces of 20 s, about 150 km. The path is the way over the turning globe,
-  as the ground sees it, so it does not close.
+  first and the last one step beyond the drawn ends. `pathMatrices` packs them into the eight `matrix4x4` uniforms
+  `p0` to `p7`: each column holds a point's x, y and z and its distance from the Earth's centre.
+- **Curve:** between the points runs a Catmull-Rom curve, put back on the interpolated distance from the Earth's
+  centre. The vertex stage gives every point its weight at the vertex's place, 0 for all but the nearest four, and adds
+  up the eight matrices times the weights. The same pass with the weights' derivatives gives the curve's direction. So
+  nothing is read with a computed index ([Shader variants](#shader-variants), Scratch memory). Choosing the numbers a vertex
+  needs among the uniforms with `?:` would make a program that llvmpipe takes seconds to compile. The curve stays
+  within 3.5 km of the propagated orbit (`tests/node/iss.test.mjs`; at most 9.5 km is required). The mesh draws it as
+  420 straight pieces of 20 s, about 150 km. The path is the way over the turning globe, as the ground sees it, so it
+  does not close.
 - **Line:** half width 0.6 logical pixels, box-filtered, colour (1, 0.85, 0.55), added to the picture, with
   upstream's brightness: 0.12 rising to 0.37 behind the station, 0.75 falling to 0.225 ahead. Both ends fade
   over 3 % of the path.
@@ -1590,11 +1593,10 @@ update of the layer takes 0.2 ms in Whole Earth and in Earth & Moon, with the ma
 (Qt's JavaScript engine, mean of 200 in one run of `tests/pacing/tst_issmarker.qml`, on the 16-CPU development
 host at a load average of 4).
 
-The first frame that draws the path also compiles its shader. On llvmpipe, at 960×540, showing the path costs 0.16
-to 0.19 s of CPU time, that compilation and the redrawn globe included; the start of the view with the globe and the
-marker costs 0.90 to 0.96 s (`tests/pacing/tst_isspathcost.qml`, ten runs on the 16-CPU development host, six of them at
-the same time on two CPUs beside 6 busy loops). With the choice by `?:` the path
-costs 3.1 s: the frame is held that long, and on a loaded host many times longer.
+The first frame that draws the path also compiles its shader. On llvmpipe, at 960×540, showing the path costs 0.17 to
+0.25 s of CPU time, that compilation and the redrawn globe included; the start of the view with the globe and the
+marker costs 0.81 to 1.09 s (`tests/pacing/tst_isspathcost.qml`, 20 runs one after another on the 16-CPU development
+host at a load average of 5 to 10).
 
 ## The space station's model
 
@@ -1962,6 +1964,14 @@ start. Decoding BC1 and BC3 on the CPU while sampling is llvmpipe's alone. This 
 the first frame takes there is measured by hand
 ([hardware-checklist.md section 38](hardware-checklist.md#38-8k-maps-stalls-while-a-map-uploads)).
 
+**Scratch memory.** No shader of the package writes a local or global array or matrix and reads it with a computed index.
+Such a variable cannot stay in registers. AMD's drivers, radeonsi for OpenGL and RADV for Vulkan, put it into scratch
+memory, sized for all the waves the card can run at once: 384 to 400 bytes a vertex are 50 MiB on a Radeon RX Vega 64,
+for each window, and the driver keeps them until the process ends. Uniforms may be indexed, and a matrix
+times a vector of weights chooses among its columns without an index. `tests/node/shaders.test.mjs` checks the SPIR-V of every built
+shader, from which the GLSL variants are made; what a card holds is checked by hand
+([hardware-checklist.md section 30](hardware-checklist.md#30-iss-gpu-memory-of-the-views)).
+
 `shaders/body.frag`, next to it, is the body shader: it draws [the Moon of the night
 sky](#the-moon-and-the-planets), [the Earth & Moon view's Moon](#the-earth--moon-views-moon) and
 [another body shown instead of the Earth](#other-bodies) (the disc, its map, its light, the Earth in
@@ -1981,8 +1991,6 @@ for vertex shaders), and so are the constellation figures' `shaders/skylines.ver
 `shaders/skylines.frag`, and the [space station's path](#the-space-stations-marker-label-and-path)
 `shaders/isspath.vert`, with `shaders/isspath.frag`; `shaders/issmarker.frag` draws the station's marker
 with the default vertex stage. The path's stages and the marker read no texture and have no variants.
-The path's vertex stage indexes a local array with computed indices, which GLSL 100 es does not require of an
-implementation (its specification's Appendix A, section 5).
 [The space station's model](#the-space-stations-model) has the vertex shader `shaders/issmodel.vert` and
 `shaders/issmodel.frag`, without variants of their own; both use `centroid` interpolation, which GLSL 100 es does
 not have, so `tools/build.sh` compiles them to GLSL 300 es too. An OpenGL ES 2.0 context cannot run them.

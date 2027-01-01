@@ -3,8 +3,8 @@
 // - the point under the station against JPL Horizons, and the station's place over the map;
 // - velocities against the change of the positions, and the local frame;
 // - the Earth's shadow and the globe in front of the station;
-// - the marker's place and when it is shown, the path's curve against the propagation, the label's side
-//   and its place inside the frame;
+// - the marker's place and when it is shown, the path's curve against the propagation and as its
+//   shader computes it, the label's side and its place inside the frame;
 // - the cameras of ISS Chase and Above the ISS over a day on both screens: the station at one place
 //   of the picture, never behind the globe, in ISS Chase the horizon above it;
 // - the fallback orbit over 20 years, the age limit of element sets, and which orbit an ISS view flies.
@@ -31,6 +31,8 @@ const MAX_SUB_POINT_KM = 5;
 const MAX_VELOCITY_DIFFERENCE = 5e-6;
 /** Largest distance of the drawn path from the propagated one, km. */
 const MAX_PATH_KM = 9.5;
+/** Largest difference of the path's slope from its curve's central difference, relative (measured, rounded outwards). */
+const MAX_SLOPE_DIFFERENCE = 1e-9;
 /** The fallback orbit's height over 20 years, km (measured, rounded outwards). */
 const FALLBACK_HEIGHT_KM = [412, 440];
 
@@ -231,26 +233,80 @@ test("a decayed orbit has no marker and no path", () => {
     assert.equal(Iss.pathPoints(orbit, late), null);
 });
 
+/**
+ * The path's curve at s (0 to 1): Catmull-Rom through four points p (iss.mjs pathPoints), put back on the
+ * radius between the middle two.
+ */
+function pathCurve(p, s) {
+    const x = s * (Iss.PATH_POINTS - 3) + 1, i = Math.min(Math.floor(x), Iss.PATH_POINTS - 3), u = x - i;
+    const [a, b, c, d] = [i - 1, i, i + 1, i + 2].map((k) => vec(p[3 * k], p[3 * k + 1], p[3 * k + 2]));
+    const f = (k) => b[k] + 0.5 * u * (c[k] - a[k] + u * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k] + u * (3 * (b[k] - c[k]) + d[k] - a[k])));
+    return scale(unit(vec(f("x"), f("y"), f("z"))), len(b) * (1 - u) + len(c) * u);
+}
+
+/**
+ * The same curve and its change with x = s · (PATH_POINTS − 3) + 1, { at, slope }, as shaders/isspath.vert
+ * computes them: the matrices of iss.mjs pathMatrices times the weights of their columns.
+ */
+function weightedCurve(matrices, s) {
+    const x = s * (Iss.PATH_POINTS - 3) + 1, q = [0, 0, 0, 0], dq = [0, 0, 0, 0];
+    matrices.forEach((m, n) => {
+        for (let c = 0; c < 4; ++c) {
+            const v = x - (4 * n + c), u = Math.abs(v), near = u < 1, rest = Math.max(2 - u, 0);
+            const w = near ? 1 + u * u * (1.5 * u - 2.5) : 0.5 * (1 - u) * rest * rest;
+            const dw = Math.sign(v) * (near ? u * (4.5 * u - 5) : rest * (1.5 * u - 2));
+            for (let row = 0; row < 3; ++row) {
+                q[row] += m[4 * row + c] * w;
+                dq[row] += m[4 * row + c] * dw;
+            }
+            q[3] += near ? m[12 + c] * (1 - u) : 0;
+            dq[3] -= near ? m[12 + c] * Math.sign(v) : 0;
+        }
+    });
+    const p = vec(q[0], q[1], q[2]), dp = vec(dq[0], dq[1], dq[2]), up = unit(p);
+    return { at: scale(up, q[3]), slope: add(scale(up, dq[3]), scale(sub(dp, scale(up, dot(up, dp))), q[3] / len(p))) };
+}
+
 test("the path's curve follows the propagation from 45 minutes back to 95 minutes ahead", (t) => {
-    // shaders/isspath.vert: Catmull-Rom through four points, put back on the radius between the middle two.
-    const curve = (p, s) => {
-        const x = s * (Iss.PATH_POINTS - 3) + 1, i = Math.min(Math.floor(x), Iss.PATH_POINTS - 3), u = x - i;
-        const [a, b, c, d] = [i - 1, i, i + 1, i + 2].map((k) => vec(p[3 * k], p[3 * k + 1], p[3 * k + 2]));
-        const f = (k) => b[k] + 0.5 * u * (c[k] - a[k] + u * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k] + u * (3 * (b[k] - c[k]) + d[k] - a[k])));
-        return scale(unit(vec(f("x"), f("y"), f("z"))), len(b) * (1 - u) + len(c) * u);
-    };
     let worst = 0;
     for (let k = 0; k < 40; ++k) {
         const start = DAY_START + k * DAY / 40, points = Iss.pathPoints(ORBIT, start);
         assert.equal(points.length, 96);
         for (let i = 0; i < 420; ++i) {
             const s = i / 419, at = start + (-45 + s * 140) * 60000;
-            worst = Math.max(worst, len(sub(curve(points, s), Iss.stationShown(ORBIT, at).pos)) * RADIUS_KM);
+            worst = Math.max(worst, len(sub(pathCurve(points, s), Iss.stationShown(ORBIT, at).pos)) * RADIUS_KM);
         }
     }
     t.diagnostic(`largest distance from the propagated path ${worst.toFixed(2)} km`);
     assert.ok(worst <= MAX_PATH_KM, worst + " km");
     assert.deepEqual(Iss.pathPoints(ORBIT, new Date(DAY_START)), Iss.pathPoints(ORBIT, DAY_START));
+});
+
+test("the path's matrices hold the points and their radii, and their weighted sum is the path's curve", (t) => {
+    const parts = Iss.PATH_POINTS - 3, pieces = 420, step = 1e-5;
+    let worst = 0, worstSlope = 0;
+    for (let k = 0; k < 10; ++k) {
+        const points = Iss.pathPoints(ORBIT, DAY_START + k * DAY / 10), matrices = Iss.pathMatrices(points);
+        assert.deepEqual(matrices.map((m) => m.length), new Array(8).fill(16));
+        for (let i = 0; i < Iss.PATH_POINTS; ++i) {
+            const [x, y, z] = points.slice(3 * i, 3 * i + 3), m = matrices[Math.floor(i / 4)], c = i % 4;
+            assert.deepEqual([m[c], m[4 + c], m[8 + c], m[12 + c]], [x, y, z, Math.hypot(x, y, z)], "point " + i);
+        }
+        // The places of the mesh's vertices, both ends among them, and the points.
+        for (let i = 0; i <= pieces; ++i)
+            worst = Math.max(worst, len(sub(weightedCurve(matrices, i / pieces).at, pathCurve(points, i / pieces))));
+        for (let i = 0; i <= parts; ++i)
+            worst = Math.max(worst, len(sub(weightedCurve(matrices, i / parts).at, pathCurve(points, i / parts))));
+        // Without the two ends: they are points, where the radius has a corner. No other vertex is one.
+        for (let i = 1; i < pieces; ++i) {
+            const s = i / pieces, ahead = pathCurve(points, s + step / parts), behind = pathCurve(points, s - step / parts);
+            const difference = scale(sub(ahead, behind), 1 / (2 * step)), slope = weightedCurve(matrices, s).slope;
+            worstSlope = Math.max(worstSlope, len(sub(slope, difference)) / len(difference));
+        }
+    }
+    t.diagnostic(`largest difference of the curve ${worst.toExponential(1)} Earth radii, of its slope ${worstSlope.toExponential(1)} of it`);
+    assert.ok(worst <= 1e-9, worst + " Earth radii");
+    assert.ok(worstSlope <= MAX_SLOPE_DIFFERENCE, worstSlope + " of the slope");
 });
 
 test("the label stands right of the marker, left of it near the right edge, and inside vertically", () => {

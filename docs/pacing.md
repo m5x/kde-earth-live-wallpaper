@@ -1363,8 +1363,9 @@ being drawn. Nothing in pure QML reports this state.
 KWin 6.8.4 does withhold the callbacks while the session is locked and while the screen is off (GTX 1080, OpenGL ES,
 [measurement.md](measurement.md)): the desktop's window swaps no frame, `fpm=0.0`, and the scheduler goes on, with
 `updates_pm` 18 to 19 in the dark default view and `paused=false`. On an AMD card (RX Vega 64, OpenGL) the desktop's lines in a locked session read `fpm` 0 to 4 at 2 to 3 updates. Whether it does so for a desktop covered by a maximized window has not
-been examined, and the remaining cost of the updates without frames has not been measured
-([measurement.md](measurement.md#run-a-scenario), scenarios 3 to 7).
+been examined. In a locked session with the desktop in an orbit plasmashell takes 1.22 % of one core (RX Vega 64, OpenGL,
+[measurement.md](measurement.md#run-a-scenario), scenario 6). The remaining cost with a covered desktop and with the screen off
+has not been measured (scenarios 3, 4 and 7).
 
 When Earth Live is also the lock-screen wallpaper, locking starts a second set of instances in the
 greeter process (one per screen), which run their own schedulers beside those of the desktop's instances.

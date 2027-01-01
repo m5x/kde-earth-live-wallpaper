@@ -1010,7 +1010,8 @@ station's 3D model is drawn in `kscreenlocker_greet`, and that no request leaves
    start. GPU memory of the greeter 348 MiB, beside 210 to 212 for plasmashell.
 
    Seen, RX Vega 64, OpenGL: marker, label and path from the stored orbit, and the info line. Five minutes with the loop's set-up, in order: `updates_pm` 15, 11, 13, 12 and 12, `fpm` 191,
-   141, 145, 146 and 142. The first line is that of the start, and both it and the others are as described above.
+   141, 145, 146 and 142. The first line is that of the start, and both it and the others are as described above. The greeter's GPU memory on this card, with an orbit instead of this
+   set-up, is in [scenario 6](measurement.md#run-a-scenario).
 5. Repeat with `View` `issChase`. Expected: the station with the ground moving below it, on its live orbit, so without
    "ISS: not the live position" in the info line; `updates_pm` as in [section 27](#27-iss-the-views-frame-counters), `fpm` by
    the formula of item 4.
@@ -1684,7 +1685,8 @@ desktop does. That it does can be seen only on a real session.
 
    Seen, RX Vega 64, OpenGL: the lock screen shows the tiles, with no connection of `kscreenlocker` in the `ss` loop; `updates_pm` 21 and `fpm` 205.
 4. The same with `DetailTiles` false on the lock screen (`locked-detail-off`). Expected: the 8K maps, and 33.9 MiB per screen
-   less in the GPU memory row of the lock screen's process.
+   less in the GPU memory row of the lock screen's process. On AMD the lock screen's memory rows, here and in item 5, need a
+   [run as root](measurement.md#the-table).
 5. **The greeter's own memory:** with 15b on the desktop, lock the session. Expected: the lock screen's process holds
    maps and tiles of its own while the desktop's process keeps its own, so both rows show them; after unlocking, the
    lock screen's are gone.

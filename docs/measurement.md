@@ -18,11 +18,10 @@ What they show:
   locking the session. Scenarios 1, 6 and 15a to 15k have results.
 - **On the GTX 1080 alone:** the Nvidia rows, `kscreen-doctor --dpms`, and scenarios 5 and 7, which have a result for the desktop's frame counter.
 - **On the RX Vega 64 alone:** the AMD rows, that is `gpu_busy_percent`, `power1_input` (this card has no `power1_average`) and `drm-memory-vram` of DRM fdinfo; the row
-  `GPU frame time ms`, under both graphics APIs; and the length of a run on NixOS: 300 s take 300 s.
-- **Open:** Intel, two screens, the lock screen's CPU and memory rows on AMD, and every scenario without a result. Where a figure for two screens is given, it is
+  `GPU frame time ms`, under both graphics APIs; the length of a run on NixOS: 300 s take 300 s; the lock screen's CPU row, and in a [run as root](#the-table) its PSS and
+  GPU memory rows; telling the lock screen's program from its helpers on NixOS; and the reason in the rows that the system refuses.
+- **Open:** Intel, two screens, and every scenario without a result. Where a figure for two screens is given, it is
   computed.
-- **Without a real lock screen only:** telling the lock screen's program from its helpers on NixOS, and the reason in the rows that the system refuses ([the table](#the-table)).
-  Fixtures (`tests/node/measure.test.mjs`) check both, and the script finds the lock screen's program where `tools/plasma-host.sh` starts it.
 
 The [checklist](hardware-checklist.md) holds what was seen beside the scenarios.
 
@@ -257,7 +256,7 @@ Before the first run switch the automatic lock and the screen's power saving off
 | 3 | Both screens covered by maximized windows | Earth Live `orbit`; maximize a window on each screen during the delay | `tools/measure.sh --delay 20 covered-both 300 > covered-both.md` | |
 | 4 | One screen covered, the other visible | Earth Live `orbit`; maximize a window on one screen during the delay | `tools/measure.sh --delay 20 covered-one 300 > covered-one.md` | |
 | 5 | Locked, plain lock-screen wallpaper | desktop Earth Live `orbit`; lock screen plain colour | `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-plain 300 > locked-plain.md` | GTX 1080, OpenGL ES: the desktop's window draws no frame while the session is locked, as in 6 |
-| 6 | Locked, Earth Live on the lock screen | desktop Earth Live `orbit`; lock screen Earth Live `orbit` with the counter | `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-earthlive 300 > locked-earthlive.md` | GTX 1080, OpenGL ES: with the desktop in `fixed` in the dark default view instead of an orbit, its line reads `fpm=0.0`, `updates_pm` 18 to 19, `paused=false`; the lock screen has GPU memory of its own, 348 MiB in Whole Earth with the space station, beside plasmashell's 210 to 212. RX Vega 64, OpenGL: the run took 315 s with its 15 s of delay; `frames per minute` 683 for the lock screen and 23.7 for the desktop; no figure for the lock screen's CPU and memory |
+| 6 | Locked, Earth Live on the lock screen | desktop Earth Live `orbit`; lock screen Earth Live `orbit` with the counter | `(sleep 5; loginctl lock-session) & tools/measure.sh --delay 15 locked-earthlive 300 > locked-earthlive.md` | GTX 1080, OpenGL ES: with the desktop in `fixed` in the dark default view instead of an orbit, its line reads `fpm=0.0`, `updates_pm` 18 to 19, `paused=false`; the lock screen has GPU memory of its own, 348 MiB in Whole Earth with the space station, beside plasmashell's 210 to 212. RX Vega 64, OpenGL, both in Whole Earth in an orbit with the built-in clouds and the night sky off: the run took 315 s with its 15 s of delay; the lock screen: `frames per minute` 679.90, CPU 3.03 %, and in a [run as root](#the-table) PSS 176.1 MiB and GPU memory 390.7 MiB; plasmashell: `frames per minute` 49.10, whose first line can hold frames from before the lock, CPU 1.22 %, PSS 300.7 MiB, GPU memory 222.6 MiB; GPU busy 5.1 %; 7.28 W |
 | 7 | Screens off | desktop Earth Live `orbit` | `(sleep 5; kscreen-doctor --dpms off) & tools/measure.sh --delay 15 screens-off 300 > screens-off.md` | GTX 1080, OpenGL ES: the desktop's line as in 6 |
 
 `orbit` is the motion that draws most often, so it shows best whether covering, locking or turning
@@ -1019,8 +1018,8 @@ The script reads both rows once, at the end of a run, so a short second run as r
 sudo -v; (sleep 5; loginctl lock-session) & sudo tools/measure.sh --delay 15 locked-memory 1 > locked-memory.md
 ```
 
-The rows from the journal are `n/a` in this run, because root's journal is not the user's. That root can read the two files follows from the kernel's permissions; the run itself has
-not been tried.
+The rows from the journal are `n/a` in this run, because root's journal is not the user's. Root reads both memory rows (seen with RX Vega 64,
+OpenGL; the figures are in [scenario 6](#run-a-scenario)).
 
 A source
 that a machine lacks prints `n/a` with the reason in the source column; the script never fails for

@@ -985,8 +985,8 @@ updates of a minute):
 | ISS Chase | 2160×3840 | 1060 to 1102 | 1053 to 1091 | 960 to 992 |
 | Above the ISS | both | 422 to 431 | 420 to 429 | 404 to 412 |
 
-More updates in a minute than "at most" mean that the minute was not one of this view alone
-([What a line holds](#what-a-line-holds)).
+More updates in a line than "at most" mean that it is the first one after a start or a change, with the updates that bring
+the view in, or that a setting was changed within it ([What a line holds](#what-a-line-holds)).
 
 **The model's own frames.** The [station's model](renderer.md#the-space-stations-model) lies in a layer, and a
 change inside a layer costs the window a second frame. Its arrays and light are therefore drawn anew only every
@@ -1397,7 +1397,7 @@ otherwise waits for D-Bus time-zone change signals and clock-skew notifications 
 | Redraw `Timer` (`repeat: false`) | the redraw interval, `1000 / maxFps` … `maxIntervalMs` | re-armed by every update; stopped while paused or boosting | it fires only when the picture has moved one device pixel (or the maximum interval has passed) |
 | Redraw `Timer`, info-line minute boundary | at most until the next minute boundary of the clock, ≤ 60 000 ms real (at `timeScale` 1) | only while the info line is shown (`minuteTicks`) and the view is not paused; armed with the shorter of this and the redraw interval | it fires when the line's text changes, at most once per minute more often than the redraw interval alone; an early firing, by at most 5 % of the wait (50 to 1000 ms), re-arms without an update |
 | Boost `FrameAnimation` | every animation tick (vsync) | only while a `boost(durationMs > 0)` or a camera flight lasts and the view is not paused | bounded by the transition's duration or the flight's settle instant |
-| Debug log `Timer` (`repeat: true`) | `debugLogPeriodMs`, default 60000 ms | only while `debugFrameCounter` is true | off by default; one log line per period |
+| Debug log `Timer` (`repeat: true`) | `debugLogPeriodMs`, default 60000 ms | only while `debugFrameCounter` is true; started again by the update that shows another view, body, place or motion ([What a line holds](#what-a-line-holds)) | off by default; at most one log line per period |
 | `CloudLayer` check `Timer` (`repeat: false`) | the time until the hub's next live-cloud deadline for the view's map, converted to real time (`/ timeScale`): up to one 3-hour window, or a backoff of 1 to 60 minutes | only while the view is in `live` mode, not paused and has a future deadline; not with a frozen clock (`timeScale` 0) | it fires when a check is due ([clouds.md](clouds.md)); a firing that finds nothing due only re-arms |
 | `CloudLayer` request `Timer` (`repeat: false`) | 120 s (real time) | only while a live-cloud request is in flight whose limit the hub has given to this view, which is not paused | the time limit of that one request; stopped when the file has arrived; another view that is not paused takes it over |
 | `SunImageLayer` check `Timer` (`repeat: false`) | the time until the agent's next deadline for the Sun's live image, converted to real time (`/ timeScale`): up to one check interval (30, 60 or 180 minutes), or a backoff of 1 to 60 minutes | only while the Sun is shown with the live image on, the view is not paused and a deadline lies ahead; not with a frozen clock | it fires when a check is due ([sun-image.md](sun-image.md)); a firing that finds nothing due only re-arms |
@@ -1412,7 +1412,8 @@ otherwise waits for D-Bus time-zone change signals and clock-skew notifications 
 
 With `debugFrameCounter` true, a `Connections` on the window's `frameSwapped` counts the frames the
 window actually swapped and the scheduler counts its updates; every `debugLogPeriodMs` one line is
-written with `console.info` and the counts restart:
+written with `console.info` and the counts restart. A change of the view or the body starts the period again
+([What a line holds](#what-a-line-holds)):
 
 ```text
 earthlive-pacing app=<Application.name> screen=<Screen.name> fpm=<frames per minute> updates_pm=<updates per minute> interval_ms=<current interval> paused=<true|false> reasons=<comma-separated reasons or ->
@@ -1429,12 +1430,22 @@ off there is no connection to `frameSwapped`, no log timer and no per-period cou
 
 ### What a line holds
 
-A line is one rate only if nothing changed within its period, so **read from the second line after a start or a change**.
+Every line belongs to one view of one body. For a steady rate **read from the second line after a start or a change**: the
+first one can hold a few updates more, or two settings.
 
-- **A change of the view or a setting** does not start the period again; only switching the counter on does. The line of
-  the change mixes the two rates by their shares of the minute, while its `interval_ms` is that of the end. With 12.4 s of
-  ISS Chase at 610 updates a minute and the rest in Above the ISS at 412 a line says 453, at the interval of Above the
-  ISS; headless, such a switch gave 464, and the line after it 420.
+- **A change of what the camera shows** starts the period again, with the update that shows it: another view or body, and
+  another place, motion, sun offset or camera entry. During a camera flight every update does so, and the period
+  begins with the one that lands. So no line holds two views or a flight; the first line comes a full period after the
+  change or the landing at the earliest, and a view shown for less than a period gives no line. What was counted in the
+  discarded period is in no line. In a view that places its own camera (Earth & Moon, the ISS views) a change of the
+  place, the motion or a camera entry shows nothing new and leaves the period alone, and while an ISS view waits for its
+  orbit the period of the picture before it goes on.
+- **The first line after such a change** can hold a few updates more than the next ones: those that bring in what the new
+  view or body loads, such as its maps, the live cloud map, the detail tiles or the station's orbit. One frame that was
+  requested before the change can also be counted after it.
+- **Any other setting** (the night sky, the info line, the frame-rate limit, the orbit speed, the auroras, the station, the
+  clouds) leaves the period alone. The line of the change mixes the rates before and after it by their shares of
+  the minute, while its `interval_ms` is that of the end.
 - **The first line of a start** also holds the updates that bring the picture in, at most one for each of these causes:
   the scheduler's first; the inputs set while the view is being built (their change handlers post one together); the
   station's orbit; the day map; the night map; the relief and water map; the clouds. Requests in one turn of the event loop
@@ -1643,9 +1654,12 @@ with the update's frame, and the second, requested at least 50 ms after the paus
     3840×2160 and 2160×3840 and Above the ISS at 3840×2160: every update has the interval `issViewIntervalMs` of the
     instant at which the speed was evaluated and arms the timer with at most that and at least half of it, the updates
     are at most 5 % faster than the rule, the frames at least updates − 2 and at most updates + poses + 2.
-  - **Frame counter:** a change from ISS Chase to Above the ISS within a period of 4 s: the line of the change counts every
-    frame since the line before it, those of ISS Chase too; the next one has at most the updates `60000 / ceil(interval)`
-    allows and one, half an interval of lateness granted, and at most updates + poses + 2 frames.
+  - **Frame counter:** a change from ISS Chase to Above the ISS within a period of 4 s: the next line comes a full period
+    (less the 5 % by which Qt may fire early) after the update that shows Above the ISS and counts the frames since then,
+    none of ISS Chase. It and the line after it have at most the updates `60000 / ceil(interval)` allows and one, half an
+    interval of lateness granted, and at most updates + poses + 2 frames. A change from Whole Earth to ISS Chase whose
+    orbit takes 1.5 s to arrive: a line with Whole Earth's frames is written meanwhile, and the first line of ISS Chase
+    comes a full period after the update that shows it.
   - **Evaluation:** `issViewTermCount` rises on entering, for a new size and a new orbit and by the first update a
     minute of the clock after the last, at 40 times real time, and never between; `maxFps` 60, the night sky by night, the
     Moon by day and the solar eclipse of 2026-08-12 leave the interval as it is, and no other term is evaluated.
@@ -1780,7 +1794,12 @@ with the update's frame, and the second, requested at least 50 ms after the paus
   of its path for an instant between the update before it and its own, so a late update is no jump); no flight at start-up or on resume; an `orbitSpeed` change makes no flight and a size change
   one frame. The zero frames in 1000 ms after the resume are counted only once every frame requested
   so far, the resume's own frame among them, has been swapped (`drainFrames`), logged as
-  `flight: resume drained <n> frames in <ms> ms`.
+  `flight: resume drained <n> frames in <ms> ms`. The [frame counter](#what-a-line-holds) with a period of 1900 ms: no line
+  during the flight from Whole Earth to Close-up, also with a second change under way or the counter switched on during it,
+  and the first line a full period after the landing with that update alone and at most two frames; a cut to the Sun, also
+  during a flight, a target too near for a flight, a change while paused and a pause during a flight start the period again
+  with the update that shows them, and no earlier frame is counted; a change of `maxFps` does not; after a restart
+  switching the counter off stops the log timer, and switching it on counts anew.
 - `tests/pacing/tst_wallpaperview.qml` ([camera.md](camera.md#tests), [place.md](place.md#tests)):
   the configured view with plain JavaScript objects as configuration, among them the `Body` entry
   (another body over its first place without a flight, `earthMoon` acting as `wholeEarth` with

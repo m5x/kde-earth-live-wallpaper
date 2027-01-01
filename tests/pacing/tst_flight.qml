@@ -10,10 +10,13 @@
 // - the shortest way across the antimeridian; retargeting mid-flight without a jump;
 // - no flight at start-up and none on resume (the zero-frame window after the resume starts
 //   once drainFrames has seen every frame requested so far swapped); motion, orbit speed and
-//   size changes.
+//   size changes;
+// - the debug frame counter: a flight, a cut, a target too near for a flight and a resume after a change or a
+//   cancelled flight start its period again, so no line holds a flight or two views; another setting does not.
 import QtQuick
 import QtQuick.Window
 import QtTest
+import "../../build/package/contents/ui/camera.mjs" as Camera
 import "../../build/package/contents/ui/pacing.mjs" as Pacing
 import "../../build/package/contents/ui/flight.mjs" as Flight
 
@@ -180,6 +183,61 @@ Item {
             return { updates: updates, frames: frames, durationMs: expectedMs };
         }
 
+        // --- Frame counter helpers ------------------------------------------------------
+
+        // A period shorter than the flights here. Qt times a timer below 2 s precisely.
+        readonly property int counterPeriodMs: 1900
+
+        // A settled view whose counter has just been switched on, and what it did: one entry of updates per
+        // scheduler update and one of lines per line written, each with the real time and the frames swapped
+        // so far; a line also with its rate and the number of updates so far.
+        function createCounting(props, on) {
+            const r = create(Object.assign({ debugLogPeriodMs: counterPeriodMs, sunLiveImage: false }, props));
+            waitShown(r);
+            settle(200);
+            r.logTimer = Array.from(r.scheduler.resources).find(o => o.repeat === true && o.interval === counterPeriodMs);
+            verify(r.logTimer, "the counter's timer");
+            r.updates = [];
+            r.lines = [];
+            r.scheduler.frameRequested.connect(() => r.updates.push({ at: Date.now(), frames: frameSpy.count, flying: r.scheduler.flying }));
+            // Runs after the scheduler's own handler, which has written the line.
+            r.logTimer.triggered.connect(() => r.lines.push({ at: Date.now(), frames: frameSpy.count, updates: r.updates.length,
+                fpm: r.scheduler.framesPerMinute, flying: r.scheduler.flying }));
+            frameSpy.clear();
+            r.view.debugFrameCounter = on;
+            r.onAt = Date.now();
+            return r;
+        }
+
+        // Has the view drawn at least five frames within the period in progress, and nothing left to draw.
+        function drawFive(r) {
+            const frames = () => frameSpy.count - (r.lines.length > 0 ? r.lines[r.lines.length - 1].frames : 0);
+            for (let i = 0; i < 1000 && frames() < 5; ++i) {
+                r.view.boost(0);
+                drainFrames(r.view.Window.window);
+            }
+            verify(frames() >= 5, "the old view draws");
+        }
+
+        // The frames a line counted, when its period began at the real time from.
+        function counted(line, from) {
+            return line.fpm * Math.max(counterPeriodMs, line.at - from) / 60000;
+        }
+
+        // Checks the first line after the update with the index at, which started the period again: it comes a full
+        // period after that update and counts the frames swapped since then and no others.
+        function checkRestartedAt(r, at, label) {
+            tryVerify(() => r.lines.some(l => l.updates > at), counterPeriodMs + 30000, label + ": a line");
+            const start = r.updates[at], line = r.lines.find(l => l.updates > at);
+            const frames = line.frames - start.frames, seen = counted(line, start.at);
+            console.log("flight counter " + label + ": the line " + (line.at - start.at) + " ms after the restart counts " + seen.toFixed(1)
+                + " frames, " + frames + " swapped since and " + start.frames + " before, " + (line.updates - at) + " updates");
+            verify(line.at - start.at >= 0.95 * counterPeriodMs, label + ": a full period, not " + (line.at - start.at) + " ms");
+            // A swap reaches the counter and the spy one after the other, so a line can come between.
+            verify(Math.abs(seen - frames) <= 1.1, label + ": " + seen + " frames counted, " + frames + " since the restart");
+            return { line: line, frames: frames, updates: line.updates - at };
+        }
+
         // --- Flights --------------------------------------------------------------------
 
         function test_antipodalPlaceChange() {
@@ -328,6 +386,131 @@ Item {
             r.view.pixelHeight = 2000;
             compare(countFrames(300), 1, "a size change renders one frame");
             verify(!r.view.flying);
+        }
+
+        // --- The debug frame counter ------------------------------------------------------
+
+        function test_counterOverFlight_data() {
+            return [
+                { tag: "one flight", on: true },
+                { tag: "a second change during the flight", on: true, second: true },
+                { tag: "switched on during the flight", on: false }
+            ];
+        }
+
+        // Every update of a flight starts the counter's period again: no line is written before the landing, and the
+        // first one comes a full period after it, with the landing update alone. The frame of the last animation tick
+        // may swap after the landing too. Xvfb draws the flight's frames faster than the refresh rate it reports, by
+        // which Qt Quick advances its timers during an animation; they are ahead of the clock at the landing, and the
+        // line then comes up to a period later still.
+        function test_counterOverFlight(data) {
+            const r = createCounting({ lat: 50, lon: 14 }, data.on);
+            if (data.on)
+                drawFive(r);
+            const from = r.updates.length;
+            const preset = Camera.viewPreset("closeUp");
+            for (const key of Object.keys(preset))
+                r.view[key] = preset[key];
+            tryVerify(() => r.view.flying, 30000, "the change of view flies");
+            verify(r.view.flightDurationMs > 1.5 * counterPeriodMs, "longer than the period: " + r.view.flightDurationMs);
+            if (data.second || !data.on) {
+                tryVerify(() => r.updates.length > from + 5, 30000, "the flight is under way");
+                verify(r.view.flying);
+                if (data.second)
+                    r.view.lon = -100;
+                else
+                    r.view.debugFrameCounter = true;
+            }
+            tryVerify(() => !r.view.flying, 60000, "the flight lands");
+            const landing = r.updates.length - 1;
+            verify(r.updates[landing - 1].flying && !r.updates[landing].flying, "the landing update");
+            compare(r.lines.filter(l => l.updates > from && l.updates <= landing).length, 0, "lines during the flight");
+            const first = checkRestartedAt(r, landing, data.tag);
+            compare(first.updates, 1, "the landing update alone");
+            verify(first.frames <= 2, first.frames + " frames");
+            r.view.debugFrameCounter = false;
+        }
+
+        function test_counterRestarts_data() {
+            return [
+                { tag: "a cut to another body", change: r => { r.view.body = "sun"; } },
+                { tag: "a cut with other entries in the same turn", change: r => { r.view.lon = -100; r.view.body = "sun"; r.view.zoom = 1.5; } },
+                { tag: "a cut during a flight", fly: true, change: r => { r.view.body = "sun"; } },
+                { tag: "a target too near for a flight", change: r => { r.view.lon = 14.01; } },
+                { tag: "a change while paused", change: r => {
+                    r.view.pauseRequested = true;
+                    r.view.lon = -100;
+                    wait(50); // the posted update does nothing while paused
+                    r.view.pauseRequested = false;
+                } },
+                { tag: "a pause during a flight", fly: true, change: r => {
+                    r.view.pauseRequested = true;
+                    wait(50);
+                    r.view.pauseRequested = false;
+                } }
+            ];
+        }
+
+        // The other changes of what is on the screen: the update that shows the change starts the period again, and
+        // no frame from before it is in a line.
+        function test_counterRestarts(data) {
+            const r = createCounting({ lat: 50, lon: 14 }, true);
+            drawFive(r);
+            if (data.fly) {
+                r.view.lon = 100;
+                tryVerify(() => r.view.flying, 30000, "the place change flies");
+                wait(300);
+                verify(r.view.flying);
+            }
+            const from = r.updates.length;
+            data.change(r);
+            tryVerify(() => r.updates.length > from, 30000, "the update that shows the change");
+            verify(!r.updates[from].flying && !r.view.flying, "no flight after the change");
+            verify(r.updates[from].frames >= 5, "frames before the change");
+            checkRestartedAt(r, from, data.tag);
+            r.view.debugFrameCounter = false;
+        }
+
+        // A setting that moves no camera leaves the period alone: its line holds the frames from before the change too.
+        function test_counterKeptOverOtherSetting() {
+            const r = createCounting({ lat: 50, lon: 14 }, true);
+            drawFive(r);
+            const from = r.updates.length, lines = r.lines.length, start = lines > 0 ? r.lines[lines - 1] : { at: r.onAt, frames: 0 };
+            r.view.maxFps = 20;
+            tryVerify(() => r.updates.length > from, 30000, "the update of the setting");
+            tryVerify(() => r.lines.length > lines, counterPeriodMs + 30000, "the period's line");
+            const line = r.lines[lines], frames = line.frames - start.frames, seen = counted(line, start.at);
+            console.log("flight counter another setting: the line " + (line.at - start.at) + " ms after the period's start counts " + seen.toFixed(1)
+                + " frames of " + frames);
+            verify(frames >= 5 && Math.abs(seen - frames) <= 1.1, seen + " frames counted, " + frames + " since the period's start");
+            r.view.debugFrameCounter = false;
+        }
+
+        // Starting the log timer again keeps its binding to the switch.
+        function test_counterOffAfterRestart() {
+            const r = createCounting({ lat: 50, lon: 14 }, true);
+            drawFive(r);
+            const from = r.updates.length;
+            r.view.lon = 14.01;
+            tryVerify(() => r.updates.length > from, 30000, "the update that shows the change");
+            verify(r.scheduler.counterRunning, "the counter goes on");
+            r.view.debugFrameCounter = false;
+            verify(!r.scheduler.counterRunning, "switched off");
+            const lines = r.lines.length;
+            // A change without the counter does not start it.
+            r.view.lon = 14;
+            wait(counterPeriodMs + 500);
+            verify(!r.scheduler.counterRunning, "still off");
+            compare(r.lines.length, lines, "a line while off");
+            drainFrames(r.view.Window.window);
+            const on = { at: Date.now(), frames: frameSpy.count };
+            r.view.debugFrameCounter = true;
+            verify(r.scheduler.counterRunning, "on again");
+            tryVerify(() => r.lines.length > lines, counterPeriodMs + 30000, "a line");
+            const line = r.lines[lines], frames = line.frames - on.frames;
+            verify(line.at - on.at >= 0.95 * counterPeriodMs, "a full period");
+            verify(Math.abs(counted(line, on.at) - frames) <= 1.1, "counts anew");
+            r.view.debugFrameCounter = false;
         }
     }
 }

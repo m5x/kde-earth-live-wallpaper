@@ -396,8 +396,9 @@ of 2025-03-14) show what to expect.
 
 1. **The cut,** on both 4K screens with the frame counter on and **Show the ISS** switched off: select **Earth &
    Moon** in the settings page and apply, then Whole Earth again. Expected: the picture changes at once, with no
-   camera flight in either direction; the Moon appears a moment after the Earth, once its map has loaded; the frame
-   counter shows no burst of frames (scenario 10d of [measurement.md](measurement.md#earth--moon-scenarios)).
+   camera flight in either direction (watch the picture: the frame counter never counts a flight); the Moon appears a
+   moment after the Earth, once its map has loaded; the first journal line after each change, when the view has been
+   shown for a minute, has at most two frames more than the view's rate (scenario 10d of [measurement.md](measurement.md#earth--moon-scenarios)).
 2. **Landscape and portrait:** on the landscape screen the Earth and the Moon side by side, on the
    portrait screen fitted to the width; both bodies wholly in frame with a margin, north up on both
    (the Earth's north pole towards the top of the screen, no rolled picture).
@@ -849,14 +850,13 @@ the scenarios 14e, 14f and 14g of [measurement.md](measurement.md#iss-scenarios)
    | ISS Chase | 2160×3840 | 1085, 1060 to 1102 | 960 to 1091 | 981 to 1114 |
    | Above the ISS | both | 427, 422 to 431 | 404 to 429 | 416 to 442 |
 
-   Compare from the second line after a change of view: the counter's minute goes on over the change, so the line of the
-   change mixes the rates of both views ([pacing.md](pacing.md#what-a-line-holds)). A minute in which the station enters or
+   Every line belongs to one view, because the counter's minute starts again with a change of view; compare from the second
+   line after it, since the first can hold a few updates more, which bring the view in
+   ([pacing.md](pacing.md#what-a-line-holds)). A minute in which the station enters or
    leaves the Earth's shadow has about 37 frames more, and no update more.
 
-   Seen, GTX 1080, OpenGL ES: ISS Chase in landscape `updates_pm` 630 to 634 and `fpm` 656 to 666, at an interval of 92.1 ms. Above the ISS `fpm` 470, at an interval of
-   141.1 ms: more than a steady Above the ISS draws, and what a line holds that began with about 10 s of ISS Chase, the
-   view before it. A minute with the shadow's edge can show as many frames, but with the orbit and the Sun of that run the
-   interval at the edge is 140.0 to 140.3 ms. The updates were not recorded, so the line gives no steady rate.
+   Seen, GTX 1080, OpenGL ES: ISS Chase in landscape `updates_pm` 630 to 634 and `fpm` 656 to 666, at an interval of 92.1 ms.
+   Above the ISS has no steady reading on this card: record `updates_pm` and `fpm` from the second line on.
 2. `fpm` near twice `updates_pm` would mean that the model's layer is drawn anew with every update: record it.
 3. Switch **60 frames per second during motion** on in ISS Chase. Expected: `updates_pm` as before.
 4. Look at the picture: the ground glides without jumps, the station stands still in the frame.

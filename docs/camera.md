@@ -444,7 +444,8 @@ The redraw interval is in [pacing.md](pacing.md#the-iss-views), the cloud map in
   moving target.
 - `tests/pacing/tst_flight.qml` (headless): the antipodal and the longest flight (duration, updates in
   the band, exact target, normal pacing, zero frames after settling), the shortest way, retargeting
-  without a jump (the cameras of the second flight against its path), no flight at start-up or on resume, and motion, orbit-speed and size changes.
+  without a jump (the cameras of the second flight against its path), no flight at start-up or on resume, motion, orbit-speed and size changes,
+  and the frame counter's period, which a flight, a cut and a resume with a changed view start again ([pacing.md](pacing.md#what-a-line-holds)).
 - `tests/pacing/tst_wallpaperview.qml` (headless): chosen and default place, hostile configuration
   values (finite `cameraParams` and shader inputs, the view keeps rendering and updating, switching to
   them flies to finite values), fine-tuning and reset, Side View on the left, hostile values

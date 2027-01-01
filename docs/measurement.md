@@ -183,9 +183,12 @@ come from the desktop, `app=kscreenlocker_greet` lines from the lock screen. The
 to its parent, KWin (kscreenlocker `ksldapp.cpp`: `QProcess::ForwardedErrorChannel`), so its lines reach the
 user journal with KWin's output. If no line appears within two minutes, the table's frames-per-minute rows are `n/a`.
 
-**Compare from the second line after a start or a change.** The minute of the counter goes on over a change of the
-view or a setting, so the line of the change mixes both rates, and the first line after a start holds the updates that bring
-the maps, the clouds and the station in ([pacing.md](pacing.md#what-a-line-holds)).
+**Compare from the second line after a start or a change.** A change of the view, the body, the place or the motion starts
+the counter's minute again once the picture shows it, after a camera flight with its landing. So every line belongs to
+one view, the first one comes at least a minute after the change, and a view shown for less than a minute gives no line.
+That first line, like the first one after a start, can hold a few updates more, which bring the maps, the clouds and the
+station in. A change of any other setting does not start the minute again: the line of that change mixes both rates
+([pacing.md](pacing.md#what-a-line-holds)).
 
 **On the lock screen `updates_pm` is the wallpaper's rate, and `fpm` is not.** The greeter's window draws every update of the
 wallpaper twice and about two frames a second of its own: `fpm` is about `2 · updates_pm + 120`, and about
@@ -349,7 +352,7 @@ nix develop --command node --input-type=module -e 'import { earthMoonParams } fr
 | 10a | Earth & Moon, night sky off | `View` `earthMoon`, `NightSky` false, `Clouds` `live` | `tools/measure.sh earth-moon 300 > earth-moon.md` | as printed: 1.22 to 1.39 / 1.00 ([pacing.md](pacing.md#the-earth--moon-view)) |
 | 10b | Earth & Moon, night sky on | as 10a with `NightSky` true | `tools/measure.sh earth-moon-sky 300 > earth-moon-sky.md` | as printed: as 10a while the camera is over the day side, 7.93 to 9.61 / 4.56 to 5.42 while it is over the night side |
 | 10c | GPU memory with the Moon map | 10a and 10b, then 2b in Whole Earth with the night sky off | the `… GPU memory` rows of 10a, 10b and 2b | 10a against 2b: the Moon map and the view's Moon's dummy texture, 2.86 MB per screen; totals per screen with the packed 4096×2048 live map 77.3 MB (10a) and up to 82.9 MB with the Milky Way map (10b, 83.5 MB with the constellations, 83.6 MB after a switch from a view whose night-sky Moon was drawn), against the 125 MB budget ([renderer.md](renderer.md#textures)) |
-| 10d | The cut | 2b (Whole Earth), then switch `View` to `earthMoon` and back with the desktop script during the run | `tools/measure.sh earth-moon-cut 120 > earth-moon-cut.md` | no burst of flight frames: the frame counter's period with the switch shows at most two frames more than 2b's (the switch and the Moon map's load) |
+| 10d | The cut | 2b (Whole Earth); during the run switch `View` to `earthMoon` with the desktop script, wait more than two minutes and switch back. Each view gives a line only once it has been shown for a whole minute | `tools/measure.sh earth-moon-cut 360 > earth-moon-cut.md` | the picture changes at once in both directions, without a camera flight (watch it: the frame counter never counts a flight); in the journal lines the first one after each switch shows at most two frames more than the view's rate (the switch and, for Earth & Moon, the Moon map's load) |
 
 ### Other-body scenarios
 
@@ -364,7 +367,7 @@ screens):
 | # | Scenario | Set-up | Command | Expected |
 |---|---|---|---|---|
 | 11a | GPU memory with a 4096×2048 body map | `Body` `mars` in Whole Earth; then `saturn`; against 2b (the Earth) | `tools/measure.sh body-mars 300 > body-mars.md`, `tools/measure.sh body-saturn 300 > body-saturn.md` | per screen 44.8 MB (Mars, with Qt's dummy texture in the ring sampler) and 44.8 MB (Saturn, with the ring strip and the dummy texture kept from Mars) against the Earth's 74.4 MB with the packed 4096×2048 live map ([renderer.md](renderer.md#textures)): the `… GPU memory` rows fall by about 30 MB per screen (no cloud map is held and no live-cloud request is made); 2.84 fpm (Mars) and 3.29 fpm (Saturn) |
-| 11b | The switch's peak | 2b (the Earth, Whole Earth); during the run set `Body` `saturn`, wait 60 s, set `Body` `earth`, and sample the GPU memory once per second meanwhile (below) | `tools/measure.sh body-switch 180 > body-switch.md` | the GPU memory never above the Earth's set (the larger of the two sets, never their sum; on Nvidia freed textures stay counted for a time: [reading it on Nvidia](#gpu-memory-on-nvidia)): 74.4 MB per screen, also once a body without rings such as 11a's Mars has been shown since plasmashell started, whose dummy texture of 0.07 MB is kept ([renderer.md](renderer.md#textures)); one dark frame at each switch and no burst of flight frames |
+| 11b | The switch's peak | 2b (the Earth, Whole Earth); during the run set `Body` `saturn`, wait 60 s, set `Body` `earth`, and sample the GPU memory once per second meanwhile (below) | `tools/measure.sh body-switch 180 > body-switch.md` | the GPU memory never above the Earth's set (the larger of the two sets, never their sum; on Nvidia freed textures stay counted for a time: [reading it on Nvidia](#gpu-memory-on-nvidia)): 74.4 MB per screen, also once a body without rings such as 11a's Mars has been shown since plasmashell started, whose dummy texture of 0.07 MB is kept ([renderer.md](renderer.md#textures)); one dark frame at each switch and no camera flight |
 | 11c | Saturn in Close-up | `Body` `saturn`, `View` `closeUp`; against 2b with `View` `closeUp` (the Earth) | `tools/measure.sh body-saturn-closeup 300 > body-saturn-closeup.md` | 19.66 fpm against the Earth's 17.46 fpm in the same view; Saturn's item covers the whole 3840×2160 screen (8.29 Mpx per redraw against the Earth's 5.86 Mpx) and 6.71 Mpx of the 2160×3840 screen (5.11 Mpx), with one map tap per pixel; the GPU busy and power rows against the Earth's Close-up price it |
 | 11d | Jupiter's band animation in Whole Globe | `Body` `jupiter`, `View` `wholeEarth`, `BandAnimation` true (`d.writeConfig("BandAnimation", true);`); then the same with `BandAnimation` false | `tools/measure.sh body-jupiter-bands 300 > body-jupiter-bands.md`, `tools/measure.sh body-jupiter 300 > body-jupiter.md` | 61.2 fpm with the bands on against 7.1 fpm off, on both 4K screens ([pacing.md](pacing.md#band-term)); with the bands on each redraw reads the map twice per pixel over Jupiter's 1.92 Mpx; the GPU busy and power rows of the two runs price the animation |
 | 11e | Jupiter's band animation in Close-up | as 11d with `View` `closeUp` | `tools/measure.sh body-jupiter-bands-closeup 300 > body-jupiter-bands-closeup.md`, `tools/measure.sh body-jupiter-closeup 300 > body-jupiter-closeup.md` | 365.5 fpm on against 42.2 fpm off, on both 4K screens; 5.86 Mpx (3840×2160) and 5.11 Mpx (2160×3840) per redraw with two map taps per pixel; the busiest band case |
@@ -621,8 +624,8 @@ The timer waits whole milliseconds, rounded up, and every update adds its own du
 ([pacing.md](pacing.md#scheduling)), so a journal line shows a few per cent less than the command prints: the most
 that a steady view makes is 606 to 652 / 1053 to 1091 updates a minute in ISS Chase and 420 to 429 in Above the ISS, by the
 place in the orbit, and with an update that takes 5.5 ms, the longest seen, 574 to 615 / 960 to 992 and 404 to 412. A line
-above that holds the end of another view:
-compare from the second line after a change ([Check the frame counter](#check-the-frame-counter)). The screen scale
+above that is the first one after a start or a change, with the updates that bring the view in, or one in which a setting
+was changed: compare from the second line ([Check the frame counter](#check-the-frame-counter)). The screen scale
 does not change these rates: they follow device pixels.
 
 Run 14a to 14g in this order without a restart of plasmashell, with the traffic log below from before 14a. The
@@ -981,7 +984,7 @@ One check is one burst of packets to `…:443`: the TCP and the TLS handshake (a
 | `AMD GPU power W (cardN)` | mean power of the GPU | `/sys/class/drm/cardN/device/hwmon/hwmon*/power1_average`, else `power1_input`, in microwatts (amdgpu hwmon) |
 | `NVIDIA GPU busy % (gpu N)`, `NVIDIA GPU power W (gpu N)` | mean GPU load and power per GPU | `nvidia-smi --query-gpu=utilization.gpu,power.draw --format=csv,noheader,nounits` |
 | `frames per minute (app=… screen=…)` | mean of the frame counter's `fpm` per process and screen; for the lock screen not the wallpaper's rate ([its counter](#check-the-frame-counter)) | `earthlive-pacing` lines in `journalctl --user` between the run's start and end |
-| `frames counted (app=… screen=…)` | frames the instance drew in the counted minutes | sum of the `fpm` values of the `earthlive-pacing` lines between the run's start and end (one line per minute) |
+| `frames counted (app=… screen=…)` | frames the instance drew in the counted minutes; what it drew in a minute that a change of view or body cut short, and during a camera flight, is left out | sum of the `fpm` values of the `earthlive-pacing` lines between the run's start and end (one line per minute) |
 | `GPU frame time ms (window …)` | the GPU's own time of a frame, mean and largest value, per window; only with the variables of the [detail scenarios](#detail-scenarios), "Frame times", and never under OpenGL ES | Qt's lines `last retrieved GPU frame time was …` in the same journal, which `QSG_RHI_PROFILE=1` adds to those of the next row |
 | `longest frame ms (window …)` | the longest time the window's render thread was busy with one frame: uploads and the compiling of shaders show here, and the wait for the display is in it | Qt's lines `frame rendered in …` in the same journal, with `QT_LOGGING_RULES=qt.scenegraph.time.renderloop=true` |
 

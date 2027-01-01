@@ -148,7 +148,9 @@ Item {
     property var issOrbit: null
     property real issPixelScale: 1
 
-    // Debug frame counter: off by default and then without any cost.
+    // Debug frame counter: off by default and then without any cost. Every line holds one view of one body: the
+    // update that shows a change of the camera's target or a cut starts the period again, and so does every
+    // update of a flight (restartPeriod). Other settings do not.
     property bool debugFrameCounter: false
     property int debugLogPeriodMs: 60000
 
@@ -577,6 +579,13 @@ Item {
         root.frameRequested();
         priv.lastUpdateReal = realNow;
         priv.updateCount += 1;
+        // Before this update is counted, so that it is the new period's first. During a flight the change stays
+        // pending, so that the period starts with the landing update.
+        if (priv.viewChangePending) {
+            if (root.debugFrameCounter)
+                root.restartPeriod();
+            priv.viewChangePending = priv.flying;
+        }
         if (root.debugFrameCounter)
             priv.updatesInPeriod += 1;
         priv.intervalMs = root.computeInterval(safe);
@@ -685,8 +694,18 @@ Item {
     function requestFlight() {
         if (root.ownCamera)
             return;
-        if (priv.started && !root.paused)
-            priv.flightPending = true;
+        if (priv.started) {
+            priv.viewChangePending = true;
+            if (!root.paused)
+                priv.flightPending = true;
+        }
+        root.boost(0);
+    }
+
+    // Called by every change that the next update shows as a cut (see update()).
+    function requestCut() {
+        priv.cutPending = true;
+        priv.viewChangePending = true;
         root.boost(0);
     }
 
@@ -760,15 +779,13 @@ Item {
     onEarthMoonChanged: {
         if (!priv.started)
             return;
-        priv.cutPending = true;
-        root.boost(0);
+        root.requestCut();
     }
     // Entering, leaving and changing between the ISS views: a cut in the same way.
     onIssViewChanged: {
         if (!priv.started)
             return;
-        priv.cutPending = true;
-        root.boost(0);
+        root.requestCut();
     }
     // A change of the body: the orbit starts again from the place, and the next update is a cut
     // (see update()), which wins over the flights the place, the zoom (its fit) and the motion
@@ -777,8 +794,7 @@ Item {
         if (!priv.started)
             return;
         root.resetOrbit();
-        priv.cutPending = true;
-        root.boost(0);
+        root.requestCut();
     }
     onEffectiveMotionChanged: if (priv.started) { if (root.effectiveMotion === "orbit") root.resetOrbit(); root.requestFlight(); }
     onPlaceLatChanged: if (priv.started) { root.resetOrbit(); root.requestFlight(); }
@@ -874,7 +890,10 @@ Item {
         property bool cutPending: false
         property bool earthMoonActive: false
         property string shownIssView: ""
-        // Debug frame counter.
+        // Debug frame counter. viewChangePending: a change of the camera's target or a cut was requested and no
+        // update has shown its end yet. It stays set while paused, during a flight (also one that a pause
+        // cancels) and while an ISS view waits for an orbit; the updates that find it set start the period again.
+        property bool viewChangePending: false
         property int framesInPeriod: 0
         property int updatesInPeriod: 0
         property real periodStartReal: 0
@@ -922,6 +941,13 @@ Item {
         priv.framesInPeriod = 0;
         priv.updatesInPeriod = 0;
         priv.periodStartReal = root.systemNow();
+    }
+
+    // Discards the period in progress and starts a full one, so that no line holds two views or a flight. The
+    // timer starts again with the counts, because logPeriod() takes the elapsed time as at least its period.
+    function restartPeriod() {
+        root.resetCounter();
+        logTimer.restart();
     }
 
     function logPeriod() {

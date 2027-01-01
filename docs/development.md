@@ -641,7 +641,7 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
 - `tests/pacing/tst_flight.qml` flies an `EarthView` with a frozen clock and counts the flight's
   scheduler updates and frames ([camera.md](camera.md#tests)), replays a second flight's cameras over the times of its
   updates, and counts the zero frames after a
-  resume from a drain; `tests/pacing/tst_wallpaperview.qml`
+  resume from a drain and the lines of the frame counter over flights, cuts and pauses; `tests/pacing/tst_wallpaperview.qml`
   loads `WallpaperView.qml` with plain JavaScript objects as configuration (chosen and default place,
   hostile values, fine-tuning). Both run in the same `tools/pacing-test.sh` run, each on its own display.
 - `tests/pacing/tst_clockstep.qml` tests a system clock that is set back or forwards while the timer waits for a minute, a

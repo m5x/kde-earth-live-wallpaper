@@ -121,7 +121,7 @@ renderer produces them byte for byte
 - **Adaptive frame rate with pause:** a new frame only when the picture has moved by one pixel, at
   most 30 frames per second (60 with the "maximum quality" switch), and nothing drawn while the
   wallpaper is hidden ([Efficiency](#efficiency)).
-- **An optional info line** at the bottom left: your place, the date and time, where the Sun is
+- **An optional info line** at the bottom left, clear of Plasma's panels: your place, the date and time, where the Sun is
   overhead, when the ISS can next be seen from your place (while the ISS is switched on), and a notice during a solar or
   lunar eclipse; for the Moon or a planet, its name, the date
   and time, where the Sun is overhead on it and its distance from the Earth (seen from the Earth while it

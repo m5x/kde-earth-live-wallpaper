@@ -111,13 +111,29 @@ folder, as on NixOS, is replaced by an update of the flake input and a rebuild; 
 ## 3. The info line on the desktop
 
 1. Switch **Show the info line** on and apply.
-2. Expected: bottom left, 32 px from the left and 28 px from the bottom edge (logical pixels), the
-   line `<place>  ·  <date and time>  ·  Sun overhead at …` in the formats of **System Settings → Region & Language**,
+2. Expected with Plasma's default panel (bottom, floating): bottom left above the panel, 32 px from the left edge of the
+   screen and 28 px above the gap over the panel (logical pixels), the line
+   `<place>  ·  <date and time>  ·  Sun overhead at …` in the formats of **System Settings → Region & Language**,
    followed by "Live clouds" while a live map is shown and, only with **Show the ISS** on ([section
    1](#1-the-page-in-desktop-and-wallpaper) leaves it off), by the next visible pass ([section
    33](#33-iss-a-visible-pass)); the time changes exactly when the clock's minute changes; on the portrait screen the
    line stays inside the screen and wraps upwards if it is wider than the screen.
-3. The redraws a minute: switch the frame counter on ([measurement.md](measurement.md#check-the-frame-counter)), choose
+3. The line's place, each time at once and without a restart of Plasma (panel settings: right-click on the panel, **Show
+   Panel Configuration**):
+
+   | Change | Expected place of the line |
+   |---|---|
+   | The panel made thicker | moves up with it, 28 px above its gap |
+   | The panel's floating switched off | moves down with it, 28 px above the panel |
+   | The panel moved to the left edge | 32 px to the right of the gap beside the panel, 28 px above the bottom edge of the screen |
+   | The panel moved to the top or the right edge | 32 px from the left and 28 px above the bottom edge of the screen |
+   | The panel moved to another screen | there above the panel; on the screen it left, 28 px above the bottom edge |
+   | Visibility "Dodge windows", with a maximised window and without | above the panel's place, also while the panel is hidden |
+   | Visibility "Auto hide" | 28 px above the bottom edge; the panel covers the line while it is shown |
+   | The panel removed | 32 px from the left and 28 px above the bottom edge |
+   | The screen rotated or its resolution changed | clear of the panel on the new screen |
+
+4. The redraws a minute: switch the frame counter on ([measurement.md](measurement.md#check-the-frame-counter)), choose
    Whole Earth and Stay above your place, and set the switches of each row. Expected `updates_pm` on a 3840×2160 and a
    2160×3840 screen at 100 %:
 
@@ -147,7 +163,8 @@ folder, as on NixOS, is replaced by an update of the flake input and a rebuild; 
    ```
 
 2. Lock with `loginctl lock-session`.
-3. Expected: the line appears as on the desktop, without "Live clouds" and without a visible pass of the space
+3. Expected: the line appears as on a desktop without panels, 32 px from the left and 28 px above the bottom edge of the
+   screen, without "Live clouds" and without a visible pass of the space
    station: the greeter blocks network access, so the built-in clouds are shown with `Clouds` set to `live`, and the
    script switches the station off. It changes on the minute. With the station on in the lock screen's settings and a
    stored orbit the line can name the next pass ([section 31](#31-iss-the-lock-screen)).

@@ -87,7 +87,13 @@
                   kde.breeze-icons
                 ]
               }
-              export QT_PLUGIN_PATH=${kde.plasma5support}/lib/qt-6/plugins
+              export QT_PLUGIN_PATH=${
+                lib.makeSearchPath "lib/qt-6/plugins" [
+                  kde.plasma5support
+                  # The panel (org.kde.panel): plasmashell gives its first screen its default one.
+                  kde.plasma-desktop
+                ]
+              }
               EOF
             '';
           };

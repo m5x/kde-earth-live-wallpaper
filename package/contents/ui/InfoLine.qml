@@ -7,7 +7,8 @@
 // Earth's umbra touches the Moon, from its first to its last contact (shadow.mjs, evaluated for the
 // shown minute in every view; infoline.mjs composes it). Laid
 // out as Earth Now's HUD (#hud in web/index.html): bottom left, 32 px from the left and 28 px
-// from the bottom, 13 px medium weight, white at 55 % opacity, line height 1.5; a translucent
+// from the bottom of the area its loader gives it (WallpaperView infoLineArea: the screen less Plasma's
+// panels), 13 px medium weight, white at 55 % opacity, line height 1.5; a translucent
 // dark outline keeps it readable over clouds, and on a narrow (portrait) screen it wraps upwards
 // instead of being clipped. Dates and numbers follow the given locale (the system locale), texts
 // go through the package's translation domain. The text changes only when minuteMs (written by

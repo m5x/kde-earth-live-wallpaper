@@ -1147,6 +1147,12 @@ time to the minute without a timer or clock read of its own: `WallpaperView` set
   so a longer remainder means that the system clock was set back, and waiting for it would stop the picture for the
   length of the step.
 
+The line's place is a binding too. `main.qml` passes the area that Plasma's panels leave free
+(`ContainmentItem.availableScreenRect`) to `WallpaperView.freeArea`, and Plasma signals every change of a panel or the
+screen; switching a panel's floating on or off is signalled only for `availableScreenRegion`, so the binding reads that
+too. A change moves the line with one frame of the scene graph and no update of the scheduler: no timer, no clock
+read, no search for a pass, also while the view is paused.
+
 After the [system clock is set](#scheduling), back or forwards, the line shows the new time with the next update, which
 comes when the wait under way ends. If the new clock passes a minute within that wait, the line changes with that update
 too. From then on the line changes on the minutes of the new clock. A step back that leaves a remainder within the
@@ -1788,6 +1794,12 @@ with the update's frame, and the second, requested at least 50 ms after the paus
     fires. Its `infoline-fpm-diag` log line shows how long that first frame took to be swapped and
     lists every update since the clock was set with its real time, the timer interval armed before it
     and the real time since the previous update.
+  - **Place:** for a wallpaper of 1280×720 and the area left by a panel at the bottom, the left, both, the right and the
+    top, or an area that is unset, empty, the whole wallpaper, larger than it or outside it: the line's left edge, its distance to
+    the bottom and its width, while the globe keeps filling the wallpaper. One live line follows a sequence of such areas,
+    is switched off and on, and follows a turned screen; in portrait a text wider than the free area wraps upwards inside
+    it. With a standing clock a changed area makes no update, no search and one frame, also while paused; the same area
+    again makes none.
   - **Screenshots:** the line over the Close-up view in a 1280×720 and a 720×1280 window
     (`build/screenshots/wallpaper-infoline-landscape.png`, `…-portrait.png`), 32 px from the left
     and 28 px above the bottom; narrower than the text, it wraps upwards and keeps its margins. The same

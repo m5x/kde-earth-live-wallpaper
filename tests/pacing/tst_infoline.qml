@@ -11,6 +11,10 @@
 // - the next visible pass of the ISS: its text, the note of an ISS view on the fallback orbit, and the
 //   search for it: one for each reason, inside updates that are made anyway, none while paused or off;
 // - the number of minutes until the pass and its unit on one visual line at every screen width;
+// - the line's place in the area that Plasma's panels leave free (WallpaperView freeArea, which main.qml reads from
+//   Plasma and these tests set themselves): for panels at each edge and for areas that are unset, empty, larger
+//   than the wallpaper or outside it, following every change, wrapped on a portrait screen, and without an update
+//   of the scheduler;
 // - screenshots of the wallpaper with the line (landscape and portrait), also with a pass of the ISS, in
 //   build/screenshots/, each waited for by its frame.
 // The ISS cases take their elements from tests/node/fixtures/iss-reference.mjs through
@@ -184,8 +188,9 @@ Item {
 
         // What change() costs with the clock standing still: the updates, frames and searches. Waits for the
         // first update and the first frame, however long they take, then for more in a quiet window. With
-        // nothing expected there is only the quiet window.
-        function costOf(r, change, expectUpdate) {
+        // expectFrame, a frame without an update, it waits for the frame only. With nothing expected there is
+        // only the quiet window.
+        function costOf(r, change, expectUpdate, expectFrame) {
             drainFrames(r.view.Window.window);
             settle(100);
             const updates = r.scheduler.updateCount, searches = r.view.issPassSearchCount;
@@ -193,6 +198,8 @@ Item {
             change();
             if (expectUpdate)
                 tryVerify(() => r.scheduler.updateCount > updates && frameSpy.count > 0, 30000, "no update or no frame");
+            else if (expectFrame)
+                tryVerify(() => frameSpy.count > 0, 30000, "no frame");
             wait(400);
             return { updates: r.scheduler.updateCount - updates, frames: frameSpy.count, searches: r.view.issPassSearchCount - searches };
         }
@@ -724,6 +731,110 @@ Item {
             configure(r, { InfoLine: true, Iss: false, View: data.tag });
             tryVerify(() => r.view.issPass === null, 5000);
             compare(issText(r), "", "the live position without the ISS switch: neither text");
+        }
+
+        // --- The line's place ---------------------------------------------------------------
+
+        // The wallpaper at w × h with the line on, its clock standing at `instant`.
+        function createPlaced(w, h, entries) {
+            const r = create(config(Object.assign({ InfoLine: true }, entries)));
+            r.wallpaper.width = w;
+            r.wallpaper.height = h;
+            setClock(r, instant, 0);
+            tryVerify(() => findChild(r.wallpaper, "infoLineText").text !== "", 5000, "the line has no text");
+            return r;
+        }
+
+        // Where the line is: its left edge, its distance to the wallpaper's bottom and its width. The globe
+        // fills the wallpaper, also under the panels.
+        function comparePlace(r, left, bottom, width, what) {
+            const label = findChild(r.wallpaper, "infoLineText");
+            verify(label, "infoLineText not found");
+            const topLeft = label.mapToItem(r.wallpaper, 0, 0);
+            compare(JSON.stringify([topLeft.x, r.wallpaper.height - topLeft.y - label.height, label.width]),
+                JSON.stringify([left, bottom, width]), what + ": left, distance to the bottom, width");
+            const globe = r.view.mapToItem(r.wallpaper, 0, 0);
+            compare(JSON.stringify([globe.x, globe.y, r.view.width, r.view.height]),
+                JSON.stringify([0, 0, r.wallpaper.width, r.wallpaper.height]), what + ": the globe fills the wallpaper");
+        }
+
+        function test_placeInFreeArea_data() {
+            return [
+                { tag: "unset", left: 32, bottom: 28, width: 1216 },
+                { tag: "empty", area: Qt.rect(0, 0, 0, 0), left: 32, bottom: 28, width: 1216 },
+                { tag: "whole", area: Qt.rect(0, 0, 1280, 720), left: 32, bottom: 28, width: 1216 },
+                { tag: "bottom panel", area: Qt.rect(0, 0, 1280, 658), left: 32, bottom: 90, width: 1216 },
+                { tag: "left panel", area: Qt.rect(106, 0, 1174, 720), left: 138, bottom: 28, width: 1110 },
+                { tag: "bottom and left", area: Qt.rect(106, 0, 1174, 658), left: 138, bottom: 90, width: 1110 },
+                { tag: "right panel", area: Qt.rect(0, 0, 1200, 720), left: 32, bottom: 28, width: 1136 },
+                { tag: "top panel", area: Qt.rect(0, 62, 1280, 658), left: 32, bottom: 28, width: 1216 },
+                { tag: "larger than the wallpaper", area: Qt.rect(0, 0, 2560, 658), left: 32, bottom: 90, width: 1216 },
+                { tag: "outside the wallpaper", area: Qt.rect(2000, 0, 500, 720), left: 32, bottom: 28, width: 1216 }
+            ];
+        }
+
+        function test_placeInFreeArea(data) {
+            const r = createPlaced(1280, 720);
+            if (data.area !== undefined)
+                r.wallpaper.freeArea = data.area;
+            comparePlace(r, data.left, data.bottom, data.width, data.tag);
+        }
+
+        function test_placeFollowsFreeArea() {
+            const r = createPlaced(1280, 720);
+            const line = findChild(r.wallpaper, "infoLine");
+            const bottomPanel = Qt.rect(0, 0, 1280, 658);
+            r.wallpaper.freeArea = bottomPanel;
+            comparePlace(r, 32, 90, 1216, "a bottom panel added");
+            r.wallpaper.freeArea = Qt.rect(106, 0, 1174, 720);
+            comparePlace(r, 138, 28, 1110, "moved to the left");
+            r.wallpaper.freeArea = Qt.rect(106, 0, 1174, 658);
+            comparePlace(r, 138, 90, 1110, "both");
+            r.wallpaper.freeArea = Qt.rect(0, 0, 1280, 720);
+            comparePlace(r, 32, 28, 1216, "both removed");
+            r.wallpaper.freeArea = bottomPanel;
+            compare(findChild(r.wallpaper, "infoLine"), line, "the same line has moved");
+            configure(r, { InfoLine: false });
+            tryCompare(r.loader, "item", null);
+            configure(r, { InfoLine: true });
+            tryVerify(() => r.loader.item !== null, 5000, "the line is not back");
+            comparePlace(r, 32, 90, 1216, "switched on with a bottom panel");
+            const again = findChild(r.wallpaper, "infoLine");
+            r.wallpaper.width = 720;
+            r.wallpaper.height = 1280;
+            r.wallpaper.freeArea = Qt.rect(0, 0, 720, 1218);
+            comparePlace(r, 32, 90, 656, "the screen turned");
+            compare(findChild(r.wallpaper, "infoLine"), again, "the same line has moved");
+            compare(findChild(r.wallpaper, "earthView"), r.view, "the same globe");
+        }
+
+        function test_placeWrapsInPortrait() {
+            const r = createPlaced(720, 1280, { PlaceName: "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch, Anglesey" });
+            r.wallpaper.freeArea = Qt.rect(106, 0, 614, 1218);
+            comparePlace(r, 138, 90, 550, "a bottom and a left panel");
+            const label = findChild(r.wallpaper, "infoLineText");
+            verify(label.lineCount > 1, "the line wraps");
+            verify(label.contentWidth <= label.width + 0.5, "no line wider than its place: " + label.contentWidth);
+            verify(label.height >= label.contentHeight, "the whole text lies above the margin");
+            const wrappedTop = label.mapToItem(r.wallpaper, 0, 0).y;
+            verify(wrappedTop > 0, "inside the free area");
+            configure(r, { InfoLine: true, PlaceName: "Brno" });
+            tryCompare(label, "lineCount", 1);
+            comparePlace(r, 138, 90, 550, "a short text");
+            verify(label.mapToItem(r.wallpaper, 0, 0).y > wrappedTop, "the wrapped line grows upwards");
+        }
+
+        function test_placeMakesNoUpdate() {
+            const r = createIss({}, beforePass);
+            compare(r.view.issPassSearchCount, 1, "the search for the pass has been made");
+            compareCost(costOf(r, () => r.wallpaper.freeArea = Qt.rect(0, 0, 192, 90), false, true), 0, 1, 0, "a changed area");
+            comparePlace(r, 32, 46, 128, "after the change");
+            compareCost(costOf(r, () => r.wallpaper.freeArea = Qt.rect(0, 0, 192, 90), false), 0, 0, 0, "the same area again");
+            r.view.pauseRequested = true;
+            verify(!r.scheduler.timerRunning, "no timer runs while paused");
+            compareCost(costOf(r, () => r.wallpaper.freeArea = Qt.rect(20, 0, 172, 108), false, true), 0, 1, 0, "while paused");
+            comparePlace(r, 52, 28, 108, "moved while paused");
+            verify(!r.scheduler.timerRunning, "the timer stays stopped");
         }
 
         // --- Screenshots ----------------------------------------------------------------------

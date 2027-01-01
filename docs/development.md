@@ -95,8 +95,8 @@ Every change must pass the gate. Its steps:
   a reinstallation of the wallpaper and is gone after its removal, that a pack whose night tiles are BC1 is refused, and runs
   the wallpaper with the pack in each of its states ([The detail pack](#the-detail-pack)).
 - **(m) Plasma hosts:** `tools/plasma-host-test.sh` runs the installed package in plasmashell on two screens and in the
-  lock screen's greeter, and fails when it does not run on every screen or a message names one of its files
-  ([Plasma hosts](#plasma-hosts)).
+  lock screen's greeter, and fails when it does not run on every screen, a message names one of its files, or the info
+  line is not clear of plasmashell's panel ([Plasma hosts](#plasma-hosts)).
 
 Step (a) runs first; when it fails, the gate stops, because most other steps read `build/package`.
 Step (g) then runs alone: `tests/qml/tst_places.qml` measures the CPU time of city searches against a per-keystroke
@@ -161,8 +161,8 @@ use the refused port `http://127.0.0.1:9/…`, `tests/clouds/tst_isswallpaper.qm
 `issElementsOverride` in place of a request (`tests/render/tst_iss.qml`, `tests/render/tst_issviews.qml`,
 `tests/pacing/tst_issmarker.qml`, `tests/pacing/tst_iss.qml`, `tst_detailtiles.qml` in both directories).
 The wallpapers of step (m) run in real hosts, which know only the package's settings: `tools/plasma-host.sh` writes
-`Clouds=bundled`, `SunLiveImage=false`, `Auroras=false` and `Iss=false` before the wallpaper is selected, so it sends no
-request to any of the four servers. A package that fails to read its settings falls back to the defaults, which do ask
+`Clouds=bundled`, `SunLiveImage=false`, `Auroras=false` and `Iss=false` (and `InfoLine=true`) before the wallpaper
+is selected, so it sends no request to any of the four servers. A package that fails to read its settings falls back to the defaults, which do ask
 them; for that case the script gives the hosts a proxy at the refused port `http://127.0.0.1:9`.
 
 A detail pack installed on the host changes no test: `earthlive_scratch_env` (`tools/scratch-env.sh`), which every script
@@ -643,7 +643,7 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `EarthView` by the object name `redrawScheduler` and sets its `systemClockOffsetMs`. A failing case can wait for its hang limit of 30 s.
 - `tests/pacing/tst_infoline.qml` tests the info line (content, one change per minute, zero cost when
   off or paused, frames per minute, the ISS's next visible pass, its minutes and their unit on one
-  line, and the search for it) and writes the screenshots
+  line, the search for it, and the line's place in the area that panels leave free) and writes the screenshots
   `build/screenshots/wallpaper-infoline-landscape.png` and `…-portrait.png`, and with a pass
   `wallpaper-infoline-iss-landscape.png` and `…-iss-portrait.png`, each saved after the swap of the frame that draws it
   ([pacing.md](pacing.md#tests)). Its ISS cases create the wallpaper with `Iss: false`
@@ -2949,7 +2949,15 @@ plasmashell with two screens, `A` and `B`, and the lock screen's greeter (`kscre
 - every screen has logged a line of the [frame counter](pacing.md#frame-counter), which shows that the wallpaper
   runs there. A greeter whose wallpaper does not load crashes without a message;
 - no other message in a host's log names a file of the package: no QML error, no failing binding, no warning;
-- neither host ended by itself or had to be killed.
+- neither host ended by itself or had to be killed;
+- in the picture of plasmashell the [info line](settings.md#info-line) is found on both screens and the panel on `A`; the
+  line on `A` lies above the panel, and the line on `B`, which has no panel, 32 px from the left and 28 px above the bottom;
+- in a second picture, after a desktop script has moved the panel of the running plasmashell to the left edge and switched
+  its floating off, the line on `A` is as low as on `B` and begins 32 px to the right of the panel.
+
+plasmashell makes the panel itself: its default one, at the bottom and floating, on its first screen. Without a window
+manager the panel's window is drawn only about 145 px long; its place and thickness are right. The check finds the line
+and the panel by their bright rows and columns (`spans` in `tools/plasma-host-test.sh`) and prints where they are.
 
 Messages of the hosts about services that are not there (KWin, the portal, the global shortcuts, KIO) are ignored. The
 counter writes its first line after a minute, so the check takes a little more than that; a host whose wallpaper does not
@@ -2959,14 +2967,20 @@ run is given up after 240 s.
 nix develop --command bash -c 'tools/build.sh && tools/plasma-host-test.sh'         # the check
 nix develop --command bash -c 'tools/build.sh && tools/plasma-host.sh desktop 30'   # one host, for 30 s
 nix develop --command bash -c 'tools/build.sh && tools/plasma-host.sh lockscreen 30'
+nix develop --command bash -c 'tools/build.sh && tools/plasma-host.sh desktop --then "panels()[0].height = 90" 30'
 ```
 
 Each host writes its log to `build/plasma-host/<host>.log` and, at the end, a picture of its display to
 `build/plasma-host/<host>.png`, with `desktop` or `lockscreen` for `<host>`. The greeter's window does not fill the
 display, because no window manager enlarges it.
 
-`tools/plasma-host.sh` runs the wallpaper with the default settings except for the frame counter, which is on, and the
-four that would ask remote servers (`Clouds=bundled`, `SunLiveImage=false`, `Auroras=false`, `Iss=false`). A proxy that
+`--then <desktop script>` changes the running desktop after that picture: plasmashell evaluates the script (Plasma's
+desktop scripting), and a second picture, `build/plasma-host/desktop-then.png`, is taken 5 s later. With
+`--then-until <command>` pictures are taken until the command succeeds for one, for at most 60 s; bash runs it with the
+picture's path as `$1`. The check uses this because on a loaded computer the change can take longer to be drawn.
+
+`tools/plasma-host.sh` runs the wallpaper with the default settings except for the frame counter and the info line, which are on,
+and the four that would ask remote servers (`Clouds=bundled`, `SunLiveImage=false`, `Auroras=false`, `Iss=false`). A proxy that
 refuses every connection keeps a package offline that does not read them. Further arguments `<Entry>=<value>`, named as in
 `contents/config/main.xml`, set other entries and override these, for example
 `tools/plasma-host.sh desktop 30 Body=moon`. With any such argument the hosts run without that proxy, so a run
@@ -3090,7 +3104,7 @@ when the tag is annotated, otherwise the tag's own line.
 - `build/release-stage/`: the files `tools/release-tarball.sh` packs into the tarball.
 - `build/detail-pack/`: the small detail pack of gate step (l), the generated tiles it is made of, and the logs of the
   wallpaper with it (`wallpaper/`).
-- `build/plasma-host/`: the logs and pictures of the Plasma hosts (`desktop.log`, `desktop.png`, `lockscreen.log`,
+- `build/plasma-host/`: the logs and pictures of the Plasma hosts (`desktop.log`, `desktop.png`, `desktop-then.png`, `lockscreen.log`,
   `lockscreen.png`) and, from gate step (m), the output of the script that ran each (`<host>.run.log`).
 - `build/scratch/`: `HOME` and the XDG directories used by the gate and its steps, the render,
   pacing (one per test file), live-cloud and settings tests, the README pictures, the release tarball check, the detail pack check and the Plasma hosts (`plasma-host-desktop/`, `plasma-host-lockscreen/`), so Qt caches and the `kpackagetool6` test installs stay inside the

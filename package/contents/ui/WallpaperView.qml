@@ -7,7 +7,8 @@
 // view, which place their own cameras, it is a cut. While no place is chosen, DefaultPlace.qml
 // (loaded only then) derives one offline (docs/place.md). The EarthView is created once the
 // place is known, so the first frame shows it and no flight follows start-up. The info line
-// (InfoLine.qml) is loaded above it only while it is switched on. With another body shown instead
+// (InfoLine.qml) is loaded above it only while it is switched on, in the area that Plasma's panels leave free
+// (freeArea); the EarthView fills the whole item, also under the panels. With another body shown instead
 // of the Earth (Body), the camera stands over that body's place (config.mjs bodyPlace: its last place
 // in BodyPlaces, else its first place; the Sun's single place (0, 0)), no default place is resolved,
 // and a change of the body is a cut; the Earth's place stays in its own entries for when the Earth is
@@ -50,6 +51,19 @@ Item {
     // default, for none: nothing is read or written then. main.qml sets it, so only the installed wallpaper
     // stores anything. Set it when the wallpaper is created and do not change it.
     property url issStoreFile
+    // The part of this item that no panel covers, in its coordinates, for the info line; empty, the default,
+    // means unknown (main.qml sets it from Plasma; the lock screen has none).
+    property rect freeArea
+    // Where the info line goes: the free area inside this item, or the whole item when nothing of it is
+    // inside (unknown, or Plasma's screen and this item have different sizes for a moment).
+    readonly property rect infoLineArea: {
+        const left = Math.max(0, root.freeArea.x);
+        const top = Math.max(0, root.freeArea.y);
+        const right = Math.min(root.width, root.freeArea.x + root.freeArea.width);
+        const bottom = Math.min(root.height, root.freeArea.y + root.freeArea.height);
+        return right > left && bottom > top ? Qt.rect(left, top, right - left, bottom - top)
+            : Qt.rect(0, 0, root.width, root.height);
+    }
 
     // The validated settings (config.mjs settingsFromValues).
     readonly property var settings: {
@@ -157,11 +171,14 @@ Item {
         sourceComponent: earthViewComponent
     }
 
-    // The info line (InfoLine.qml), loaded only while it is switched on; above the view.
+    // The info line (InfoLine.qml), loaded only while it is switched on; above the view, clear of the panels.
     Loader {
         id: infoLineLoader
         objectName: "infoLineLoader"
-        anchors.fill: parent
+        x: root.infoLineArea.x
+        y: root.infoLineArea.y
+        width: root.infoLineArea.width
+        height: root.infoLineArea.height
         active: root.settings.infoLine && viewLoader.item !== null
         sourceComponent: infoLineComponent
     }

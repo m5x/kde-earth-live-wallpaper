@@ -304,6 +304,16 @@ lunar eclipse of 2025-03-14 from 05:10 to 08:49 UT; NASA gives 05:09:33 and 08:4
 also when the Moon is not in view. Both appear and disappear on the minute. Dates and numbers follow your
 system's formats. On a narrow screen the line wraps upwards instead of being cut off.
 
+The line starts 32 px from the left and ends 28 px above the bottom of the area that Plasma's panels leave free. Without
+a panel at the left or the bottom, and on the lock screen, that is the edge of the screen. The line moves at once when a
+panel is added, removed, moved or resized and when the screen's size or orientation changes. Which panels count is
+Plasma's own rule for the desktop's icons:
+
+- a floating panel counts with the gap around it, and a panel shorter than its edge counts along the whole edge;
+- a panel with the visibility "Dodge windows" counts also while it is hidden;
+- a panel with the visibility "Auto hide" does not count: the line stays at the edge of the screen, and the panel covers
+  it while it is shown.
+
 While the [space station](#space-station) is on, the line also tells when it can next be seen from your place with
 the naked eye and how high it climbs over the horizon, after "Live clouds", for example
 `ISS visible from Prague: in 5 min, up to 66° high`; for a place without a name it says "from your place". The

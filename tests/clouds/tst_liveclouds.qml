@@ -13,6 +13,8 @@
 // - the bundled map shown before the first live map and while live clouds fail from the
 //   start; a shown live map kept through later failures and unusable files, which are transferred once;
 // - a map that cannot be packed is shown whole, decoded at 4096x2048 at most;
+// - each transferred map that cannot be packed, held whole or unusable, logs one warning with its address, its fate and the
+//   reason, also with two views; a packed map, a 304 and a refused connection log none;
 // - the swap: the shader's cloud map is always a ready image, the old map is released;
 // - several views, one request and one download; a view left during a download, whose picture is kept;
 // - a near and a far view: one completed download, of the 8192x4096 map, in either order; the far view shows it decoded at
@@ -250,6 +252,13 @@ Item {
             wait(50);
             const updates = r.scheduler.updateCount, frames = framesSeen;
             return { updates: () => r.scheduler.updateCount - updates, frames: () => framesSeen - frames };
+        }
+
+        // The case has to log the line about the map that cannot be packed exactly once: ignoreWarning consumes the first and
+        // fails without one, failOnWarning fails on any further one.
+        function expectOneRefusal(url, fate) {
+            ignoreWarning("CloudLayer: the live cloud map " + url + " cannot be packed and is " + fate);
+            failOnWarning(/CloudLayer: the live cloud map/);
         }
 
         function failures(prefix, path) {
@@ -565,14 +574,17 @@ Item {
 
         function test_unusable_data() {
             return [
-                { tag: "no JPEG, first", body: "garbage", first: true }, { tag: "truncated, first", body: "truncated", first: true },
-                { tag: "no JPEG, later", body: "garbage", first: false }, { tag: "truncated, later", body: "truncated", first: false }
+                { tag: "no JPEG, first", body: "garbage", first: true, reason: "not a JPEG file" },
+                { tag: "truncated, first", body: "truncated", first: true, reason: "the JPEG is cut off" },
+                { tag: "no JPEG, later", body: "garbage", first: false, reason: "not a JPEG file" },
+                { tag: "truncated, later", body: "truncated", first: false, reason: "the JPEG is cut off" }
             ];
         }
 
         // An unusable file is transferred once in three windows; what was shown before stays.
         function test_unusable(data) {
             const p = "unusable" + data.body + data.first;
+            expectOneRefusal(liveUrl(p), "not used: " + data.reason);
             if (!data.first)
                 control(p, { etag: "\"a\"" });
             else
@@ -606,6 +618,7 @@ Item {
         // A map that cannot be packed is shown whole, at most as 4096x2048 texels.
         function test_wholeMap(data) {
             const p = "whole" + data.width;
+            expectOneRefusal(liveUrl(p, path8k), "held whole: not a baseline JPEG of 8 bits in one scan");
             control(p, { etag: "\"a\"", body: data.body });
             const r = create(p, t0 + 5 * minute, { view: "closeUp" });
             tryVerify(() => showsVersion(r, "\"a\"", path8k) && r.view.ready, 20000, "the live map is shown");
@@ -781,6 +794,7 @@ Item {
         // A map that cannot be packed: one decoded picture for both views.
         function test_nearAndFarWholeMap() {
             const p = "mixedwhole";
+            expectOneRefusal(liveUrl(p, path8k), "held whole: not a baseline JPEG of 8 bits in one scan");
             control(p, { body: "large" });
             pair.parent = root;
             const near = create(p, t0 + 5 * minute, { view: "closeUp" }, left), far = create(p, t0 + 5 * minute, null, right);

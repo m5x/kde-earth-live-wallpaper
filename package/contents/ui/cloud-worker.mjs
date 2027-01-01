@@ -10,13 +10,15 @@
 //   { seq, url, ifNoneMatch, known }
 //                     GET url, with the header If-None-Match unless ifNoneMatch is "", and no other header of its own.
 //                     known: ETags whose bodies are not wanted. A map that cannot be packed is passed on whole. The
-//                     reply is { seq, status, etag, outcome, width, height }: status is the HTTP status (0 for a
+//                     reply is { seq, status, etag, outcome, width, height, reason }: status is the HTTP status (0 for a
 //                     refused, failed or cut connection), etag the answer's ("" when absent), and outcome
 //                       "unchanged"  a 304, or an answer with a known ETag, whose transfer is cut short
 //                       "packed"     a packed picture of width × height texels waits
 //                       "whole"      the file itself waits, a picture of width × height texels
 //                       "unusable"   a complete answer that is neither
 //                       "failed"     anything else, also a body shorter than its Content-Length
+//                     reason says in a short English text why the file of a "whole" or "unusable" outcome was not packed;
+//                     it is "" with every other outcome.
 //   { take: seq }     hand the waiting picture over: { seq, text }. The worker keeps nothing of it.
 //   { abort: seq }    end the request. It always gets a reply: { …, outcome: "aborted" }, or, when a picture waits already,
 //                     that picture's reply once more.
@@ -34,6 +36,7 @@ let waiting = null; // { reply, text } of the picture not yet handed over
 const PREFIX = "data:image/jpeg;base64,";
 // The longest string Qt passes in a worker's message; a longer one arrives as undefined.
 const MAX_TEXT = 0xffffff;
+const TEXT_TOO_LONG = "the packed picture is longer than a worker's message can carry";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -121,25 +124,30 @@ function mapSize(b) {
 
 // --- The request ------------------------------------------------------------------------------------
 
-// The picture made from the file: { outcome, width, height, text }.
+// The picture made from the file: { outcome, width, height, text, reason }.
 function pictureOf(bytes) {
+    let reason = "";
     try {
         const packed = packCloudMap(bytes);
         if (packed.reason === undefined) {
             const text = textOf(packed.bytes);
             if (text !== "")
-                return { outcome: "packed", width: packed.width, height: packed.height, text: text };
+                return { outcome: "packed", width: packed.width, height: packed.height, text: text, reason: "" };
+            reason = TEXT_TOO_LONG;
+        } else {
+            reason = packed.reason;
         }
     } catch (e) {
         // A fault of the packer is a file it cannot pack.
+        reason = "the packer failed: " + e;
     }
     const size = mapSize(bytes), text = size !== null ? textOf(bytes) : "";
-    return text !== "" ? { outcome: "whole", width: size.width, height: size.height, text: text }
-        : { outcome: "unusable", width: 0, height: 0, text: "" };
+    return text !== "" ? { outcome: "whole", width: size.width, height: size.height, text: text, reason: reason }
+        : { outcome: "unusable", width: 0, height: 0, text: "", reason: reason };
 }
 
 function send(seq, status, etag, outcome) {
-    WorkerScript.sendMessage({ seq: seq, status: status, etag: etag, outcome: outcome, width: 0, height: 0 });
+    WorkerScript.sendMessage({ seq: seq, status: status, etag: etag, outcome: outcome, width: 0, height: 0, reason: "" });
 }
 
 function finish(request) {
@@ -160,7 +168,8 @@ function finish(request) {
         return;
     }
     const picture = pictureOf(bytes);
-    const reply = { seq: request.seq, status: status, etag: etag, outcome: picture.outcome, width: picture.width, height: picture.height };
+    const reply = { seq: request.seq, status: status, etag: etag, outcome: picture.outcome, width: picture.width, height: picture.height,
+        reason: picture.reason };
     if (picture.text !== "")
         waiting = { reply: reply, text: picture.text };
     WorkerScript.sendMessage(reply);

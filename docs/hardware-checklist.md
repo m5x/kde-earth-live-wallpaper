@@ -1760,6 +1760,8 @@ Switch it on, or choose an ISS view, only where a step says so, and keep the 2 h
       View and Close-up, 198.9 MB with detail tiles and 186.6 MB in ISS Chase; [decisions.md](decisions.md#8kultra-detail) accepts these peaks above the budgets of
       125 and 155 MB.
    3. After it the memory returns to the steady figure. Memory that stays higher over later redraws means that the driver keeps freed textures: record it.
+   4. Where the memory does not fit the packed map, look for a map that could not be packed:
+      `journalctl --user -b -o cat | grep 'CloudLayer: the live cloud map'` ([clouds.md](clouds.md#live-map)). Record the line with its reason, or that there is none.
 3. **Stalls:** scenario 16d, Close-up in an orbit at 0.4 °/s while a new larger map arrives, on one and then on both screens. The
    traffic log tells the moment: the scheduled check comes at the same offset into every three-hour window (00:00, 03:00, … 21:00 UTC), so read the time of the
    check in one window and watch the screen three hours later, from the burst of packets until about ten seconds after it. Expected: the clouds change at once and the orbit goes on without a

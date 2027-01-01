@@ -76,6 +76,22 @@ which takes less GPU memory than the packed `8192x4096` one. Everything else is 
 base64 text is longer than the 16777215 characters that a worker's message can carry (12582894 bytes). The worker rejects it, because an `Image`
 that cannot decode a `data:` URL logs the whole URL. A picture that passes and still ends in `Image.Error` is treated as unusable too.
 
+**When a map is not packed,** the journal says why. Each transferred file that the packer refuses, or whose packed picture is too long for a
+worker's message, gives one warning, also when several views share the download:
+
+```
+CloudLayer: the live cloud map <url> cannot be packed and is held whole: <reason>
+CloudLayer: the live cloud map <url> cannot be packed and is not used: <reason>
+```
+
+The first form is a map shown whole, the second an unusable file. The address is the one requested, and the reason is a short English text, for example
+`not a baseline JPEG of 8 bits in one scan`. Nothing is logged for a packed map, a `304`, an answer cut short because its version is known, or a
+failed or aborted request. A server that sends such a map without an `ETag` transfers it again in every window, with one line each time. To find the lines:
+
+```sh
+journalctl --user -b -o cat | grep 'CloudLayer: the live cloud map'
+```
+
 ## Live-cloud fetch policy
 
 All times except the request time limits are on the view's scheduler clock

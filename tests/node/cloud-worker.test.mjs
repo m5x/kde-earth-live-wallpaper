@@ -110,6 +110,13 @@ function replyTo(bytes, fields) {
     return sent[0];
 }
 
+// The reply gives the packer's reason for refusing the bytes.
+function checkReason(reply, bytes, name) {
+    assert.equal(typeof reply.reason, "string", name);
+    assert.notEqual(reply.reason, "", name);
+    assert.equal(reply.reason, packCloudMap(bytes).reason, name);
+}
+
 function convert(args) {
     return new Uint8Array(execFileSync("magick", ["-", ...args, "jpg:-"], { input: MAP, maxBuffer: 1 << 28 }));
 }
@@ -133,7 +140,7 @@ test("a map in the server's form: announced as packed, handed over once as the p
         const map = [MAP, jpeg(greyMap(blocks, W), W, H, FORMS.colour), jpeg(greyMap(waves, 512), 512, 256, FORMS.colour)][n];
         const packed = packCloudMap(map), { seq, x } = get();
         x.answer(200, { ETag: E1 }, map);
-        assert.deepEqual(sent, [{ seq: seq, status: 200, etag: E1, outcome: "packed", width: packed.width, height: packed.height }]);
+        assert.deepEqual(sent, [{ seq: seq, status: 200, etag: E1, outcome: "packed", width: packed.width, height: packed.height, reason: "" }]);
         assert.deepEqual(takeBytes(seq), packed.bytes);
         sent.length = 0;
         post({ take: seq });
@@ -141,7 +148,7 @@ test("a map in the server's form: announced as packed, handed over once as the p
     }
 });
 
-test("files that cannot be packed are passed on as they are", () => {
+test("files that cannot be packed are passed on as they are, with the packer's reason", () => {
     const unmirrored = Buffer.alloc(W * H, 0);
     for (let y = 0; y < H; ++y)
         unmirrored.fill(Math.floor(y / 2), y * W, (y + 1) * W);
@@ -155,6 +162,7 @@ test("files that cannot be packed are passed on as they are", () => {
         const reply = replyTo(bytes);
         assert.equal(reply.outcome, "whole", name);
         assert.deepEqual([reply.width, reply.height], name === "small" ? [64, 32] : [W, H], name);
+        checkReason(reply, bytes, name);
         assert.deepEqual(takeBytes(reply.seq), bytes, name);
     }
 });
@@ -178,7 +186,8 @@ test("what cannot be shown is unusable: cut files, other files, other shapes, fi
     };
     for (const [name, bytes] of Object.entries(files)) {
         const reply = replyTo(bytes);
-        assert.deepEqual(reply, { seq: reply.seq, status: 200, etag: E1, outcome: "unusable", width: 0, height: 0 }, name);
+        assert.deepEqual(reply, { seq: reply.seq, status: 200, etag: E1, outcome: "unusable", width: 0, height: 0, reason: reply.reason }, name);
+        checkReason(reply, bytes, name);
         sent.length = 0;
         post({ take: reply.seq });
         assert.equal(sent.length, 0, name);
@@ -203,14 +212,30 @@ test("the longest text is the longest string Qt passes on", () => {
     }
 });
 
+test("a map whose packed picture is too long for a message is unusable, and the reply says so", () => {
+    // Noise, which JPEG hardly compresses.
+    const noise = (x, row) => {
+        let v = Math.imul(x, 0x9e3779b1) ^ Math.imul(row, 0x85ebca6b);
+        v = Math.imul(v ^ (v >>> 15), 0x2c1b3c6d);
+        v = Math.imul(v ^ (v >>> 12), 0x297a2d39);
+        return (v ^ (v >>> 15)) & 255;
+    };
+    const map = jpeg(greyMap(noise, 8192), 8192, 4096, FORMS.colour), packed = packCloudMap(map);
+    assert.equal(packed.reason, undefined);
+    assert.ok(packed.bytes.length > 12582894, packed.bytes.length + " bytes");
+    const reply = replyTo(map);
+    assert.deepEqual(reply, { seq: reply.seq, status: 200, etag: E1, outcome: "unusable", width: 0, height: 0,
+        reason: "the packed picture is longer than a worker's message can carry" });
+});
+
 test("a 304 is unchanged; other statuses and a cut connection have failed", () => {
     let r = get({ ifNoneMatch: E1, known: [E1] });
     r.x.answer(304, { ETag: E1 }, null);
-    assert.deepEqual(sent, [{ seq: r.seq, status: 304, etag: E1, outcome: "unchanged", width: 0, height: 0 }]);
+    assert.deepEqual(sent, [{ seq: r.seq, status: 304, etag: E1, outcome: "unchanged", width: 0, height: 0, reason: "" }]);
     for (const status of [204, 404, 500, 503]) {
         r = get();
         r.x.answer(status, {}, null);
-        assert.deepEqual(sent, [{ seq: r.seq, status: status, etag: "", outcome: "failed", width: 0, height: 0 }]);
+        assert.deepEqual(sent, [{ seq: r.seq, status: status, etag: "", outcome: "failed", width: 0, height: 0, reason: "" }]);
     }
     r = get();
     r.x.status = 200;
@@ -218,7 +243,7 @@ test("a 304 is unchanged; other statuses and a cut connection have failed", () =
     r.x.go(FakeXMLHttpRequest.LOADING);
     r.x.responseHeaders = {};
     r.x.cut();
-    assert.deepEqual(sent, [{ seq: r.seq, status: 0, etag: "", outcome: "failed", width: 0, height: 0 }]);
+    assert.deepEqual(sent, [{ seq: r.seq, status: 0, etag: "", outcome: "failed", width: 0, height: 0, reason: "" }]);
 });
 
 test("a 200 whose body is shorter than its Content-Length was cut off: it has failed", () => {
@@ -235,7 +260,7 @@ test("a 200 with a known ETag is cut short at LOADING, one with another ETag is 
         const r = get({ ifNoneMatch: E1, known: [E1, E2] });
         r.x.answer(200, { ETag: etag }, MAP);
         assert.equal(r.x.abortedAt, FakeXMLHttpRequest.LOADING);
-        assert.deepEqual(sent, [{ seq: r.seq, status: 200, etag: etag, outcome: "unchanged", width: 0, height: 0 }]);
+        assert.deepEqual(sent, [{ seq: r.seq, status: 200, etag: etag, outcome: "unchanged", width: 0, height: 0, reason: "" }]);
     }
     const r = get({ ifNoneMatch: E1, known: [E1, E2] });
     r.x.answer(200, { ETag: "\"e3\"" }, MAP);
@@ -244,7 +269,7 @@ test("a 200 with a known ETag is cut short at LOADING, one with another ETag is 
 });
 
 test("an abort always gets a reply: before, during and after the transfer, and for a request not known", () => {
-    const aborted = seq => ({ seq: seq, status: 0, etag: "", outcome: "aborted", width: 0, height: 0 });
+    const aborted = seq => ({ seq: seq, status: 0, etag: "", outcome: "aborted", width: 0, height: 0, reason: "" });
     let r = get();
     post({ abort: r.seq });
     assert.equal(r.x.abortedAt, 1);
@@ -267,6 +292,18 @@ test("an abort always gets a reply: before, during and after the transfer, and f
     assert.deepEqual(sent[1], sent[0]);
     assert.equal(sent[1].outcome, "packed");
     assert.deepEqual(takeBytes(r.seq), packCloudMap(MAP).bytes);
+
+    // The same for a whole picture, whose reason is repeated too.
+    const progressive = convert(["-interlace", "JPEG"]);
+    r = get();
+    r.x.answer(200, { ETag: E1 }, progressive);
+    post({ abort: r.seq });
+    assert.equal(sent.length, 2);
+    assert.deepEqual(sent[1], sent[0]);
+    assert.equal(sent[1].outcome, "whole");
+    checkReason(sent[1], progressive, "whole");
+    sent.length = 0;
+    post({ take: r.seq });
     sent.length = 0;
     post({ abort: r.seq });
     post({ abort: 12345 });

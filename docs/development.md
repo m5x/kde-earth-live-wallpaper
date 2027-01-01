@@ -883,7 +883,8 @@ tests:
   policy and the hub with fake views on a simulated clock, including the worst-case requests and
   bytes per day.
 - `tests/node/cloud-worker.test.mjs` tests the worker, `package/contents/ui/cloud-worker.mjs`, with a fake `WorkerScript` and a fake
-  `XMLHttpRequest` that answers in Qt's order of ready states: the request's header, packed and whole pictures byte for byte, unusable files,
+  `XMLHttpRequest` that answers in Qt's order of ready states: the request's header, packed and whole pictures byte for byte, unusable files, the
+  reason in the reply for a file that is not packed,
   `304`, the transfer of a known version cut short at `LOADING` and never at `HEADERS_RECEIVED`, aborts at every stage, and the longest
   text a message can carry. Its maps are generated (`tests/node/cloud-map-fixtures.mjs`).
 - `tools/clouds-test.sh` (gate step (i)) runs `tests/clouds/tst_liveclouds.qml` with
@@ -908,6 +909,8 @@ tests:
   quickly. One case runs the clock fast to exercise the real check timer, and one lets the view orbit. The script fails on a
   failing, erroring or skipped test, on a test file that does not load, and when a HEAD request for a cloud map
   reached the server; the test's `cleanupTestCase` checks that every request of the hub was a GET to 127.0.0.1.
+  The cases with a map that cannot be packed, held whole or unusable, check that the journal line about it ([clouds.md](clouds.md#live-map)) comes exactly once
+  per transferred file, with its address and the reason.
   The views take the fixture globe maps through `dayMap`, `nightMap` and `normalSpecularMap`. The cases tell a live map by
   `CloudLayer.shownPicture` (its ETag, URL and id), because its image's `source` is the picture itself.
   - **Requests:** the condition and the status of every request; a change of the view and a flight; two, three and four views; a near and a

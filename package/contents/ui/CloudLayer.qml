@@ -461,7 +461,14 @@ Item {
         if (message.text !== undefined) {
             root.endJob(job, null);
             Clouds.sharedHub.pictureDone(job.seq, message.text, root.now());
-        } else if (message.outcome !== "packed" && message.outcome !== "whole") {
+            return;
+        }
+        // A map held whole takes other graphics memory than a packed one, and one not used leaves older clouds on screen: the
+        // journal says why, once per transferred file. An abort makes the worker repeat the reply of a picture that waits.
+        if (message.reason !== "" && !job.announced)
+            console.warn("CloudLayer: the live cloud map " + job.message.url + " cannot be packed and is "
+                + (message.outcome === "whole" ? "held whole: " : "not used: ") + message.reason);
+        if (message.outcome !== "packed" && message.outcome !== "whole") {
             root.endJob(job, message);
         } else if (!job.announced) {
             job.announced = true;

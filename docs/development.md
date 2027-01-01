@@ -638,6 +638,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   resume from a drain; `tests/pacing/tst_wallpaperview.qml`
   loads `WallpaperView.qml` with plain JavaScript objects as configuration (chosen and default place,
   hostile values, fine-tuning). Both run in the same `tools/pacing-test.sh` run, each on its own display.
+- `tests/pacing/tst_clockstep.qml` tests a system clock that is set back or forwards while the timer waits for a minute, a
+  boost or a flight runs, or the frame counter counts ([pacing.md](pacing.md#tests)). It finds the scheduler in the
+  `EarthView` by the object name `redrawScheduler` and sets its `systemClockOffsetMs`. A failing case can wait for its hang limit of 30 s.
 - `tests/pacing/tst_infoline.qml` tests the info line (content, one change per minute, zero cost when
   off or paused, frames per minute, the ISS's next visible pass, its minutes and their unit on one
   line, and the search for it) and writes the screenshots
@@ -759,6 +762,9 @@ The redraw scheduler and the motion modes are described in [pacing.md](pacing.md
   `timeScale` (simulated seconds per real second) warps it: the pacing tests simulate minutes in
   seconds, and a render test pins an instant with `motion: "fixed"`, `timeScale: 0` and
   `clockStart`.
+- `systemClockOffsetMs` is an input of the scheduler, not of `EarthView` (`findChild(view, "redrawScheduler")`): milliseconds
+  added to every reading of the system clock. Unlike `clockStart` and `timeScale` it posts no update when it changes, which is how
+  a system clock that is set looks to the scheduler.
 - `pixelWidth`/`pixelHeight` override the size in device pixels used for pacing and for choosing the
   detail window, so a small test window paces and chooses like a large screen.
 - `debugLogPeriodMs` shortens the frame counter's log period.

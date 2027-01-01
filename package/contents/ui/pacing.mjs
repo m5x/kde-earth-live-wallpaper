@@ -224,6 +224,27 @@ export function framesPerMinuteWithMinuteTicks(intervalMs) {
     return Math.ceil(MINUTE_MS / Math.min(positive("intervalMs", intervalMs), MINUTE_MS));
 }
 
+/**
+ * How early a timer armed for a minute boundary may fire, real milliseconds: share of the wait it was
+ * armed with, at least minMs and at most maxMs. Qt rounds a coarse system timer by at most 5 % of its
+ * interval below 20 s and to whole seconds from 20 s. docs/pacing.md "Info line".
+ */
+export const EARLY_FIRING = Object.freeze({ share: 0.05, minMs: 50, maxMs: 1000 });
+
+/**
+ * What a timer armed for a minute boundary does when it fires remainingMs (real ms by the clock; 0 or
+ * less once the boundary is reached) before it: the whole milliseconds to wait again, rounded up plus
+ * 1 ms so that the clock has passed the boundary, or 0 to update at once. It waits again only for a
+ * remainder that an early firing explains (rule, for the armedMs the timer was armed with): a longer
+ * one means that the clock was set back, and waiting for it would stop the picture for that long.
+ */
+export function earlyFiringWaitMs({ remainingMs, armedMs, rule = EARLY_FIRING }) {
+    finite("remainingMs", remainingMs);
+    positive("armedMs", armedMs);
+    const limit = Math.min(rule.maxMs, Math.max(rule.minMs, rule.share * armedMs));
+    return remainingMs > 0 && remainingMs <= limit ? Math.ceil(remainingMs) + 1 : 0;
+}
+
 // --- Motion -------------------------------------------------------------------------
 
 /**

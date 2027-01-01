@@ -180,6 +180,9 @@ every motion mode.
 there is no jump; several changes in one event-loop turn (for example latitude and longitude of one
 configuration change) make one flight to the final target.
 
+**A system clock that is set.** A flight that is under way when the system clock is set back lands on its target with the
+next update ([pacing.md](pacing.md#boost)); a clock set forwards brings the end nearer by the step.
+
 ### Durations
 
 | Flight | Largest offset / threshold | Duration | Frames at 30 fps |

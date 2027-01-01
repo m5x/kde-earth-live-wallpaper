@@ -272,3 +272,37 @@ test("framesPerMinuteWithMinuteTicks equals a simulation of the arming over 10 m
     assert.equal(pacing.framesPerMinuteWithMinuteTicks(90000), 1);
     assert.throws(() => pacing.framesPerMinuteWithMinuteTicks(0), RangeError);
 });
+
+test("earlyFiringWaitMs waits again only for what an early timer leaves, and updates otherwise", () => {
+    const wait = (remainingMs, armedMs) => pacing.earlyFiringWaitMs({ remainingMs, armedMs });
+    for (const reached of [0, -0.5, -1000, -3 * 86400000])
+        assert.equal(wait(reached, 20000), 0, `${reached} ms: the boundary is reached`);
+    // Rounded up, plus 1 ms so that the clock has passed the boundary.
+    assert.equal(wait(0.25, 20000), 2);
+    assert.equal(wait(30, 20000), 31);
+    assert.equal(wait(30.5, 20000), 32);
+    // The limit: 5 % of the wait, at least 50 ms and at most 1000 ms.
+    for (const [armedMs, limit] of [[1, 50], [200, 50], [1000, 50], [1500, 75], [10000, 500], [20000, 1000], [60000, 1000]]) {
+        assert.equal(wait(limit - 0.5, armedMs), limit + 1, `armed ${armedMs} ms, just inside`);
+        assert.equal(wait(limit + 0.5, armedMs), 0, `armed ${armedMs} ms, just above`);
+    }
+    // A clock that was set back.
+    for (const armedMs of [1500, 20000, 60000]) {
+        assert.equal(wait(600000, armedMs), 0);
+        assert.equal(wait(3 * 86400000, armedMs), 0);
+    }
+    for (const bad of [NaN, Infinity, undefined, "30"]) {
+        assert.throws(() => wait(bad, 20000), TypeError);
+        assert.throws(() => wait(30, bad), TypeError);
+    }
+    assert.throws(() => wait(30, 0), RangeError);
+});
+
+test("a timer of 20 s that fires 1 s early waits once more and ends within a few milliseconds", () => {
+    const again = pacing.earlyFiringWaitMs({ remainingMs: 1000, armedMs: 20000 });
+    assert.equal(again, 1001);
+    assert.equal(pacing.earlyFiringWaitMs({ remainingMs: 1000 - again, armedMs: again }), 0, "on time, the update is made");
+    // A wait of this length may itself end 5 % early; what is left is still waited for.
+    const left = 1000 - again * 0.95;
+    assert.equal(pacing.earlyFiringWaitMs({ remainingMs: left, armedMs: again }), Math.ceil(left) + 1);
+});

@@ -84,7 +84,8 @@ The rules are ported from Earth Now's loop (`reference/earth-now/web/index.html`
 `skyMoonMap`, `dayMap`, `nightMap`, `normalSpecularMap`, `bodyMapBase`, `sunImage`, `sunImageDisc`,
 `auroraUrl`, `auroraGridImage`, `auroraCheckOffsetMs`, `auroraRequestTimeoutMs`, `issUrl`,
 `issElementsOverride`, `issCheckOffsetMs`, `issRequestTimeoutMs` and `debugLogPeriodMs` exist
-for tests; the wallpaper leaves them at their defaults. The wallpaper entry point (`main.qml`) hands its
+for tests; the wallpaper leaves them at their defaults. The scheduler has one test input more, `systemClockOffsetMs`
+([Clock](#clock)), which `EarthView` does not pass on. The wallpaper entry point (`main.qml`) hands its
 configuration (`contents/config/main.xml`, group `General`) and the file that keeps the orbit of the ISS to
 `WallpaperView.qml`, which sets the
 body (with `Body`), the view, the camera parameters, the place (for another body its place of
@@ -113,7 +114,9 @@ evaluated), `ownCamera` (the view places its own camera), `shownMotion` (the eff
 `shownOrbitSpeed` (the safe orbit speed, whatever the motion) and `effectiveBody` (its `body` input, unknown →
 `earth`).
 
-`pacing.mjs` exports, besides the globe's functions, the sky section (`SKY_PACING`,
+`pacing.mjs` exports, besides the globe's functions, the minute boundaries of the [info line](#info-line)
+(`MINUTE_MS`, `minuteFloor`, `msToNextMinute`, `framesPerMinuteWithMinuteTicks`, `EARLY_FIRING`,
+`earlyFiringWaitMs`), the sky section (`SKY_PACING`,
 `skyEntersPacing`, `skyDegPerSec`, `skyPxPerRad`, `skyIntervalMs`, `redrawIntervalWithSkyMs`), the
 Moon's day term (`MOON_PACING`, `moonEntersPacing`, `moonIntervalMs` and the optional `moon` argument
 of `redrawIntervalWithSkyMs`), the eclipse section (`ECLIPSE_PACING`, `eclipsePxPerSec`,
@@ -134,16 +137,22 @@ orbit it flies (`null` while there is none). Its `sunGranulation` input, set by
 
 ## Clock
 
-`now() = simStart + (Date.now() − realStart) · timeScale`, in ms since the Unix epoch. The clock
+`now() = simStart + (systemNow() − realStart) · timeScale`, in ms since the Unix epoch. The clock
 starts at `clockStart` (or the real time) when the scheduler starts and whenever `clockStart`
 changes. A `timeScale` change re-bases it (`simStart` becomes the instant the clock shows, `realStart`
 the real one), so the shown time continues without a jump. A start and a re-basing take both instants
 from one read of the system clock, so none of them loses time: with `clockStart` NaN and a `timeScale`
-that has been 1 since the start, `now()` is exactly `Date.now()`. After a time at another scale the
+that has been 1 since the start, `now()` is exactly the system clock. After a time at another scale the
 clock keeps the offset it gained; setting `timeScale` back to 1 does not return it to the system
 clock. After either re-basing the scheduler emits `clockRebased()`; the cloud layer re-evaluates its
 live-cloud schedule on it. `RedrawScheduler.qml` is the only file in the package that reads the clock;
 the cloud layer takes its time from `now()`.
+
+`systemNow()` is the one function that reads the system clock: `Date.now()` plus `systemClockOffsetMs`, a
+test input of the scheduler, 0 by default. Changing it is what a system clock that is set looks like to the scheduler:
+every later reading has moved, and nothing announces it, so no update is posted and no timer re-armed.
+([Tests](#the-tests): `tst_clockstep.qml`. Qt's QML engine locks `Date`, so a test cannot replace `Date.now()`, and a change of
+`clockStart` or `timeScale` posts an update.) What the scheduler does then is in [Scheduling](#scheduling).
 
 ## Motion modes
 
@@ -1014,6 +1023,20 @@ flies. The update therefore shows the orbit it has committed.
 The real instant of an update, at which a flight starts and from which its progress and the next update of a
 [boost](#boost) are counted, is the read of the system clock that gives `t`.
 
+**A system clock that is set.** The timer and the boost's animation run on Qt's monotonic clock; the
+instants compared across a wait are readings of the system clock, which can be set back or forwards at any time.
+Nothing tells the scheduler, and it does not look for it. The rule is that no wait grows by the length of a step:
+
+- The wait under way ends as it was armed, and its end makes an update at the new clock: the picture, the camera and the
+  info line's minute follow it. That wait is at most the regular interval, and with the info line at most the rest of
+  the old minute. The one exception is a step back so small that it looks like a timer that fired early
+  ([Info line](#info-line)).
+- The next wait is computed from that update's instant, so the minute boundaries are those of the new clock.
+- After a step back the timer's lateness comes out negative and counts as 0. After a step forwards it comes out too
+  large and shortens the one following wait, by at most half.
+- A boost and a flight end ([Boost](#boost)).
+- In `orbit` the camera's longitude is a function of the instant, so the camera jumps with the clock.
+
 **Waiting.** An update that finds `issView` set and `issViewOrbit` still `null` ends after `aboutToUpdate`: it
 cancels a flight and a boost, stops the single-shot timer and keeps a pending cut, but writes no output, requests no
 frame and is not counted. The picture before it stays, and before the first update the view is black. The next
@@ -1089,6 +1112,14 @@ thresholds of the camera shown makes no flight and redraws once. Before the sche
 and while paused a target change only redraws (the next update shows the target): no flight at
 start-up or on resume.
 
+The ends of a boost and of a flight are instants of the system clock. When an animation tick, an update or a new
+`boost(durationMs > 0)` finds the system clock before the last update, the clock was
+[set back](#scheduling), and it would reach those ends only after the length of the step. Both are then over: the tick's
+update, or the posted one, lands the flight on its target and re-arms the single-shot timer. A boost or a flight that starts
+after the step has its own end on the new clock. A clock set forwards past the ends ends them early in the usual way, with
+the landing update for a flight; one set forwards by less shortens them by the step. A step back by less than the time since the
+last update is not noticed and lengthens them by its own size, at most a frame's interval on a machine that keeps up.
+
 While a `FrameAnimation` runs in a window that is the only exposed window of its render thread's
 loop, Qt Quick's threaded render loop requests a new frame after every animation tick
 (`QSGThreadedRenderLoop::polishAndSync`, qtdeclarative
@@ -1108,8 +1139,18 @@ time to the minute without a timer or clock read of its own: `WallpaperView` set
   until the clock reaches the next minute boundary (`msToNextMinute(timeMs) / timeScale`, plus 1 ms so
   that the clock has passed it). The lateness compensation shortens only the regular wait. When the
   boost ends, the same rule applies from the last update;
-- when the timer armed for a boundary fires before the clock has reached it (Qt's coarse system timer
-  from 2000 ms may fire early), re-arms for the remainder without an update and without a frame.
+- when the timer armed for a boundary fires before the clock has reached it, because Qt's coarse system timer
+  from 2000 ms may fire early, re-arms for the remainder without an update and without a frame. It does so only for a
+  remainder of at most 5 % of the wait the timer was armed with, at least 50 ms and at most 1000 ms
+  (`pacing.mjs` `EARLY_FIRING`, `earlyFiringWaitMs`), and updates at once for a longer one. Qt rounds such a timer by at
+  most 5 % of its interval below 20 s and to whole seconds from 20 s (qtbase `src/corelib/kernel/qtimerinfo_unix.cpp`),
+  so a longer remainder means that the system clock was set back, and waiting for it would stop the picture for the
+  length of the step.
+
+After the [system clock is set](#scheduling), back or forwards, the line shows the new time with the next update, which
+comes when the wait under way ends. If the new clock passes a minute within that wait, the line changes with that update
+too. From then on the line changes on the minutes of the new clock. A step back that leaves a remainder within the
+limit cannot be told from an early firing and delays the update by its own size.
 
 The update at a boundary is a normal update: the globe and the text change in the same frame. During
 a boost or a flight `minuteMs` follows each update. With a frozen clock (`timeScale` 0) no boundary
@@ -1322,7 +1363,7 @@ otherwise waits for D-Bus time-zone change signals and clock-skew notifications 
 | Object | Interval | Runs | Why it is not polling |
 |---|---|---|---|
 | Redraw `Timer` (`repeat: false`) | the redraw interval, `1000 / maxFps` … `maxIntervalMs` | re-armed by every update; stopped while paused or boosting | it fires only when the picture has moved one device pixel (or the maximum interval has passed) |
-| Redraw `Timer`, info-line minute boundary | at most until the next minute boundary of the clock, ≤ 60 000 ms real (at `timeScale` 1) | only while the info line is shown (`minuteTicks`) and the view is not paused; armed with the shorter of this and the redraw interval | it fires when the line's text changes, at most once per minute more often than the redraw interval alone; an early firing re-arms without an update |
+| Redraw `Timer`, info-line minute boundary | at most until the next minute boundary of the clock, ≤ 60 000 ms real (at `timeScale` 1) | only while the info line is shown (`minuteTicks`) and the view is not paused; armed with the shorter of this and the redraw interval | it fires when the line's text changes, at most once per minute more often than the redraw interval alone; an early firing, by at most 5 % of the wait (50 to 1000 ms), re-arms without an update |
 | Boost `FrameAnimation` | every animation tick (vsync) | only while a `boost(durationMs > 0)` or a camera flight lasts and the view is not paused | bounded by the transition's duration or the flight's settle instant |
 | Debug log `Timer` (`repeat: true`) | `debugLogPeriodMs`, default 60000 ms | only while `debugFrameCounter` is true | off by default; one log line per period |
 | `CloudLayer` check `Timer` (`repeat: false`) | the time until the hub's next live-cloud deadline for the view's map, converted to real time (`/ timeScale`): up to one 3-hour window, or a backoff of 1 to 60 minutes | only while the view is in `live` mode, not paused and has a future deadline; not with a frozen clock (`timeScale` 0) | it fires when a check is due ([clouds.md](clouds.md)); a firing that finds nothing due only re-arms |
@@ -1349,7 +1390,9 @@ earthlive-pacing app=<Application.name> screen=<Screen.name> fpm=<frames per min
 from the lock screen (`kscreenlocker_greet`, `QCoreApplication::setApplicationName` in kscreenlocker
 `greeter/main.cpp`), which can show an instance on the same screen name. The window counts frames,
 so two instances in one window would count the same frames; each screen has its own window on both
-hosts. The counter keeps logging while paused (the measurement needs the zero). With the counter
+hosts. The rates are the counts over the period's length by the system clock, taken as at least `debugLogPeriodMs`, so a
+clock set back within the period does not inflate them; one set forwards makes that one line too low.
+The counter keeps logging while paused (the measurement needs the zero). With the counter
 off there is no connection to `frameSwapped`, no log timer and no per-period counting.
 
 `frameSwapped` is emitted on the scene graph's render thread (`QQuickWindow::frameSwapped`); QML
@@ -1552,7 +1595,22 @@ with the update's frame, and the second, requested at least 50 ms after the paus
 - `tests/node/pacing.test.mjs`: the one-pixel rule for each motion mode at the four sizes above,
   equal pacing of landscape and portrait frames (also at a non-zero pitch), the 30 and 60 fps caps,
   the maximum interval, the pitch factor and zoom clamp, time warp, the wall-clock motion modes,
+  the minute boundaries, when a timer that fires before one waits again and when it updates
+  (`earlyFiringWaitMs`: both sides of its limit for waits of 1 ms to 60 s, a clock set back by minutes and days),
   the pause predicate and input validation. Expected values are derived in the test.
+- `tests/pacing/tst_clockstep.qml`: a [system clock that is set](#scheduling) while an `EarthView` (`fixed`, 3840×2160, 10
+  simulated seconds per real second) runs, by a change of the scheduler's `systemClockOffsetMs` in the event-loop turn
+  after an update. Steps are in real time.
+  - **The wait for a minute:** with the minute ticks on and the timer armed for the boundary, steps back of 1 s, 5 s,
+    1 min, 10 min and 3 days, forwards of 5 s, 10 min and 3 days, and 10 min back and then right again. The updates go on, each at
+    the new clock's instant with its minute; no wait is longer than the regular interval, and the one under way ends with an
+    update. A firing 60 ms before the boundary makes no update before it and one at it. The minute ticks switched off
+    right after a step leave a wait of at most the regular interval.
+  - **Boost and flight:** a 3 s boost, with and without the minute ticks, and a flight of 90° of longitude, set back and
+    forwards by 10 min after three updates: both end within one update, the flight on its target, also with an update posted in
+    the same turn, and the timer goes on. A boost and a flight started right after a step back run to their own ends.
+  - **Frame counter:** the rate logged for a period with a step back of 10 min is that of the frames counted over at
+    least the period's length.
 - `tests/node/pacing.sky.test.mjs`: the sky section. The angular speeds against numerical
   differentiation of `sky.mjs` star directions and `cameraLonAt` camera longitudes (and the `sun`
   bound at every hour of 2000, 2026 and 2050), `skyPxPerRad` against finite differences over a dense

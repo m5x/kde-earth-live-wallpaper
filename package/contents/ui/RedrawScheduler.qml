@@ -86,6 +86,10 @@ Item {
     property real clockStart: NaN
     property real timeScale: 1
 
+    // Test input: milliseconds added to every reading of the system clock. A change is not
+    // announced, as a system clock that is set is not: nothing updates and no timer is re-armed.
+    property real systemClockOffsetMs: 0
+
     // Explicit pause request (wrapper, tests, later code).
     property bool pauseRequested: false
 
@@ -240,16 +244,22 @@ Item {
     // --- Clock ----------------------------------------------------------------------------
 
     // The clock is a pair of instants, simStart and realStart, and the time scale. This file is the
-    // only one of the package that reads the system clock (Date.now()). Wherever an instant of the
-    // clock goes with a real one, both come from one read: two reads can lie a millisecond apart,
-    // and the clock would keep that difference.
+    // only one of the package that reads the system clock, in systemNow() alone. Wherever an instant
+    // of the clock goes with a real one, both come from one read: two reads can lie a millisecond
+    // apart, and the clock would keep that difference.
+
+    // The system clock, ms since the Unix epoch: the "real" instants of this file. It can be set at
+    // any time, back or forwards, while the timer and the animation run on Qt's monotonic clock.
+    function systemNow() {
+        return Date.now() + root.systemClockOffsetMs;
+    }
 
     // The current instant of the scheduler's clock, ms since the Unix epoch.
     function now() {
-        return root.clockAt(Date.now());
+        return root.clockAt(root.systemNow());
     }
 
-    // The instant the clock shows at the real instant realMs (a value of Date.now()).
+    // The instant the clock shows at the real instant realMs (a value of systemNow()).
     function clockAt(realMs) {
         return priv.simStart + (realMs - priv.realStart) * priv.timeScale;
     }
@@ -275,7 +285,7 @@ Item {
     }
 
     function resetClock() {
-        const realNow = Date.now();
+        const realNow = root.systemNow();
         priv.simStart = isFinite(root.clockStart) ? root.clockStart : realNow;
         priv.realStart = realNow;
     }
@@ -523,11 +533,14 @@ Item {
     // of the body) comes first: it cancels any pending or running flight and shows the target directly.
     // aboutToUpdate comes before everything that is read for the picture. An ISS view without an orbit
     // after it waits: a pending cut stays for the update that finds one, and nothing else happens.
+    // A system clock found before the last update (endIfSetBack) ends a boost or a flight of the old
+    // clock first, so that this update lands the flight, or starts a pending one on the new clock.
     function update(lateMs) {
         if (!priv.started || root.paused)
             return;
-        const realNow = Date.now();
+        const realNow = root.systemNow();
         const t = root.clockAt(realNow);
+        root.endIfSetBack(realNow);
         root.aboutToUpdate(t);
         if (root.issView !== "" && root.issViewOrbit === null) {
             root.cancelFlight();
@@ -604,25 +617,42 @@ Item {
     }
 
     // The single-shot timer fired. Armed for a minute boundary that the clock has not reached
-    // yet (Qt arms a coarse system timer from 2000 ms, which may fire early), it re-arms for the
-    // remainder without an update; otherwise it updates.
+    // yet, it re-arms for the remainder without an update when the timer fired early (Qt arms a
+    // coarse system timer from 2000 ms, which may). A longer remainder than that explains
+    // (pacing.mjs earlyFiringWaitMs) means that the system clock was set back: it updates, as in
+    // every other case, and the next wait follows the new clock.
     function timerFired() {
-        const realNow = Date.now();
+        const realNow = root.systemNow();
         const lateMs = realNow - priv.dueReal;
         if (isFinite(priv.minuteDueMs) && root.minuteTicks && priv.timeScale > 0) {
-            const remainingMs = priv.minuteDueMs - root.clockAt(realNow);
-            if (remainingMs > 0) {
-                root.armTimer(Math.ceil(remainingMs / priv.timeScale) + 1);
+            const waitMs = Pacing.earlyFiringWaitMs({
+                remainingMs: (priv.minuteDueMs - root.clockAt(realNow)) / priv.timeScale,
+                armedMs: redrawTimer.interval
+            });
+            if (waitMs > 0) {
+                root.armTimer(waitMs);
                 return;
             }
         }
         root.update(lateMs);
     }
 
+    // Whether the system clock was set back: realNow, just read, is before the last update. The ends of
+    // a boost and of a flight are then instants of the old clock, which the new one reaches only after
+    // the length of the step, so both are over; a flight in progress lands with the next update.
+    function endIfSetBack(realNow) {
+        if (realNow >= priv.lastUpdateReal)
+            return false;
+        priv.boostUntilReal = 0;
+        priv.flightUntilReal = 0;
+        priv.lastUpdateReal = realNow;
+        return true;
+    }
+
     // Whole milliseconds, rounded up so that the rate never exceeds maxFps on average.
     function armTimer(ms) {
         redrawTimer.interval = Math.max(1, Math.ceil(ms));
-        priv.dueReal = Date.now() + redrawTimer.interval;
+        priv.dueReal = root.systemNow() + redrawTimer.interval;
         redrawTimer.restart();
     }
 
@@ -631,7 +661,9 @@ Item {
     // transition ends; afterwards the single-shot timer takes over again.
     function boost(durationMs) {
         if (durationMs > 0 && !root.paused) {
-            priv.boostUntilReal = Math.max(priv.boostUntilReal, Date.now() + durationMs);
+            const realNow = root.systemNow();
+            root.endIfSetBack(realNow);
+            priv.boostUntilReal = Math.max(priv.boostUntilReal, realNow + durationMs);
             redrawTimer.stop();
         }
         Qt.callLater(root.update);
@@ -703,7 +735,7 @@ Item {
         if (!priv.started)
             return;
         // Re-base so that the clock continues from the current instant.
-        const realNow = Date.now();
+        const realNow = root.systemNow();
         priv.simStart = root.clockAt(realNow);
         priv.realStart = realNow;
         priv.timeScale = isFinite(root.timeScale) ? root.timeScale : 1;
@@ -775,7 +807,7 @@ Item {
         if (isFinite(priv.minuteDueMs)) {
             priv.minuteDueMs = NaN;
             if (redrawTimer.running)
-                root.armTimer(priv.intervalMs - (Date.now() - priv.lastUpdateReal));
+                root.armTimer(priv.intervalMs - Math.max(0, root.systemNow() - priv.lastUpdateReal));
         }
     }
     onPixelWidthChanged: root.boost(0)
@@ -862,8 +894,12 @@ Item {
         id: boostAnimation
         running: root.boosting
         onTriggered: {
-            const realNow = Date.now();
-            if (realNow >= Math.max(priv.boostUntilReal, priv.flightUntilReal)) {
+            const realNow = root.systemNow();
+            if (root.endIfSetBack(realNow)) {
+                // The boost is over with the old clock: one update, which lands a flight and re-arms
+                // the timer.
+                root.update();
+            } else if (realNow >= Math.max(priv.boostUntilReal, priv.flightUntilReal)) {
                 // The boost is over. A flight that has not shown its target yet lands with one
                 // update (which re-arms the timer); otherwise the single-shot timer takes over
                 // from the last update.
@@ -885,11 +921,12 @@ Item {
     function resetCounter() {
         priv.framesInPeriod = 0;
         priv.updatesInPeriod = 0;
-        priv.periodStartReal = Date.now();
+        priv.periodStartReal = root.systemNow();
     }
 
     function logPeriod() {
-        const elapsed = Math.max(1, Date.now() - priv.periodStartReal);
+        // At least the timer's period, also when the system clock was set back within it.
+        const elapsed = Math.max(1, root.debugLogPeriodMs, root.systemNow() - priv.periodStartReal);
         priv.framesPerMinute = priv.framesInPeriod * 60000 / elapsed;
         const updatesPerMinute = priv.updatesInPeriod * 60000 / elapsed;
         console.info("earthlive-pacing app=" + Application.name

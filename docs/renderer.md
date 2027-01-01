@@ -1671,7 +1671,7 @@ call, each with 4 texel fetches, drawn only for a new pose. Memory: [Textures](#
 - The table is read in the vertex stage, which needs vertex texture fetch, as the star field does
   ([Shader variants](#shader-variants)).
 - The depth buffer and the samples are checked on Mesa llvmpipe with OpenGL, and on one Nvidia card (GTX 1080) with OpenGL ES and, in a window
-  of its own, with Vulkan. AMD is open
+  of its own, with Vulkan, and on one AMD card (RX Vega 64) with OpenGL and with Vulkan. Intel is open
   ([hardware-checklist.md section 26](hardware-checklist.md#26-iss-the-stations-mesh-on-amd-and-nvidia)).
 
 ## Other bodies
@@ -2217,7 +2217,9 @@ A compressed texture is uploaded in its own format, BC1 with 8 bytes per 4×4 bl
 `imageSize`. Measured with apitrace traces on llvmpipe at 3840×2160, 2160×3840, 1920×1080 and 1080×1920: the day and
 the night map are each one `glCompressedTexImage2D` of 8192×6144 pixels and 25165824 bytes, the relief and water map one of
 4096×3072 pixels and 12582912 bytes. One Nvidia driver allocates the same, 24 MiB for each of the two and 12 MiB
-([measurement.md](measurement.md#gpu-memory-on-nvidia)); what others allocate is to be measured with
+([measurement.md](measurement.md#gpu-memory-on-nvidia)). AMD's radeonsi allocates exactly these three sizes too, for a picture with mip levels 13 % more when its sides are powers of two, for the
+packed 8192×1040 cloud map 56.50 MiB, 30 % more, for a day tile of the detail pack 7.50 and for a night tile 5.06 MiB, and small buffers and textures in blocks of 2 MiB
+([measurement.md](measurement.md#gpu-memory-on-amd)). What Intel's drivers allocate is to be measured with
 [hardware-checklist.md section 37](hardware-checklist.md#37-8k-maps-gpu-memory).
 
 A [detail window](#the-detail-window) adds, while it is shown, eight compressed textures of one level:
@@ -2437,7 +2439,8 @@ Earth's, whose totals are given above
 Moon maps, the constellations and the Earth's, the bodies' and the Sun's dummy textures held); the
 night-sky items and the held dummy textures stay loaded across the switch and count in both. When the GPU
 memory is actually released depends on the driver: one Nvidia driver gives it back after one to two minutes, or not while
-plasmashell runs ([measurement.md](measurement.md#gpu-memory-on-nvidia)); AMD and Intel are open.
+plasmashell runs ([measurement.md](measurement.md#gpu-memory-on-nvidia)). On one AMD card the map of a left body was still allocated a minute after the return to the
+Earth, so the process can hold more than one set there although the wallpaper uses one ([measurement.md](measurement.md#gpu-memory-on-amd)). Intel is open.
 In main memory, Qt Quick's pixmap cache keeps the decoded body map as a 32-bit image while it is shown
 (4096 × 2048 × 4 = 33554432 bytes, 32 MiB, or 8 MiB for a 2048×1024 map).
 
@@ -2606,8 +2609,8 @@ server: the sum of every texture, renderbuffer and mesh above, with this section
 texture that the traced path had freed, is exactly the largest total, with the packed map and with one that cannot be packed.
 The frame of a swap uploads the new map, and the next frame deletes the old. The swap of two 8192×4096 maps is one of the peaks that
 [decisions.md](decisions.md#8kultra-detail) names as the ones that may lie above the budget. A change from one ISS view to the other
-holds both layers for one frame, 148710792 bytes (148.7 MB) with everything held. What real drivers allocate for the model is to be
-measured with [hardware-checklist.md section 30](hardware-checklist.md#30-iss-gpu-memory-of-the-views).
+holds both layers for one frame, 148710792 bytes (148.7 MB) with everything held. For the layer of ISS Chase AMD's radeonsi allocates 12.50 MiB (depth and stencil), 10.38 (the samples' colour) and 2.56
+(the resolved picture). What other drivers allocate is to be measured with [hardware-checklist.md section 30](hardware-checklist.md#30-iss-gpu-memory-of-the-views).
 
 Entering from Close-up or Horizon uploads no cloud map: the view keeps the one it shows. With a detail window, which would take the
 model's total to 176.7 MB, the two are never held together ([The space station's model](#the-space-stations-model)). Measured in both

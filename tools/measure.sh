@@ -11,6 +11,8 @@
 # about N seconds however long a sample takes. Every source that a machine lacks prints "n/a":
 # - CPU % and PSS of plasmashell and kscreenlocker_greet: /proc/<pid>/stat (utime +
 #   stime) and /proc/<pid>/smaps_rollup; 100 % is one core;
+# - the kernel refuses the lock screen's smaps_rollup and fdinfo to its own user: these two rows
+#   then name the reason, and a run as root, which finds the processes of every user, fills them;
 # - AMD GPU busy % and power: /sys/class/drm/card<N>/device/gpu_busy_percent and
 #   .../device/hwmon/hwmon*/power1_average (or power1_input), microwatts;
 # - NVIDIA GPU busy % and power: nvidia-smi --query-gpu=utilization.gpu,power.draw;
@@ -61,20 +63,28 @@ now_ns() {
     date +%s%N
 }
 
-# PID of the newest process of the current user that runs the program $1, or nothing; the
-# newest is the one with the highest PID. The kernel keeps at most 15 characters of a
-# program's name in comm (TASK_COMM_LEN, proc(5)), so kscreenlocker_greet appears as
-# kscreenlocker_g; nixpkgs wraps programs as .<name>-wrapped, so on NixOS the two are
-# .plasmashell-wr and .kscreenlocker_. Only shell built-ins read /proc here, because a
+# PID of the newest process of the current user, or for root of any user, that runs the program
+# $1, or nothing; the newest is the one with the highest PID. The kernel keeps at most 15
+# characters of a program's name in comm (TASK_COMM_LEN, proc(5)), so kscreenlocker_greet appears
+# as kscreenlocker_g; nixpkgs wraps programs as .<name>-wrapped, so on NixOS the two are
+# .plasmashell-wr and .kscreenlocker_. The latter is also the name of the greeter's helpers, two
+# kscreenlocker_worker processes, so a process with a wrapped name counts only when the first word
+# of its command line names the program too. Only shell built-ins read /proc here, because a
 # program started for each process would take longer than the second between two samples.
 find_pid() {
-    local name=${1:0:15} wrapped=".$1-wrapped" dir pid comm found=""
+    local name=${1:0:15} wrapped=".$1-wrapped" dir pid comm program found=""
     wrapped=${wrapped:0:15}
     for dir in "$PROC"/[0-9]*; do
-        # A process can end before its comm is read.
+        # A process can end before its comm or its command line is read.
         { IFS= read -r comm <"$dir/comm"; } 2>/dev/null || continue
         [ "$comm" = "$name" ] || [ "$comm" = "$wrapped" ] || continue
-        [ -O "$dir" ] || continue
+        [ -O "$dir" ] || [ "$EUID" -eq 0 ] || continue
+        if [ "$comm" = "$wrapped" ]; then
+            program=""
+            { IFS= read -r -d '' program <"$dir/cmdline"; } 2>/dev/null || true
+            program=${program##*/}
+            [ "$program" = "$1" ] || [ "$program" = ".$1-wrapped" ] || continue
+        fi
         pid=${dir##*/}
         if [ "$pid" -gt "${found:-0}" ]; then found=$pid; fi
     done
@@ -119,6 +129,15 @@ drm_vram_mib() {
         $1 == "drm-resident-vram:" { resident = mib($2, $3) }
         END { flush(); if (found) printf "%.1f", total; else print "n/a" }
     ' "${files[@]}" 2>/dev/null || echo "$NA"
+}
+
+# Whether the file or directory $1 is there but may not be opened. Only the attempt tells: the mode
+# of smaps_rollup allows everyone to read it, and the kernel refuses when it is opened. The error's
+# text tells a refusal from a process that has ended.
+refused() {
+    local error
+    error=$(LC_ALL=C; { true <"$1"; } 2>&1) && return 1
+    [[ "$error" == *"Permission denied" ]]
 }
 
 # GPU memory of a PID as listed by nvidia-smi -q -d PIDS, or n/a.
@@ -225,6 +244,16 @@ row() {
     printf '| %s | %s | %s |\n' "$1" "$2" "$3"
 }
 
+# Row of the metric $1 with the value $2 that was read from /proc/$3; its source is $4, or the
+# reason when the kernel refused the file.
+proc_row() {
+    if [ "$2" = "$NA" ] && refused "$PROC/$3"; then
+        row "$1" "$NA" "/proc/$3: permission denied, readable as root"
+    else
+        row "$1" "$2" "$4"
+    fi
+}
+
 echo "## $label ($seconds s)"
 echo
 echo "| metric | value | source |"
@@ -243,8 +272,8 @@ for name in "${names[@]}"; do
         else
             row "$name CPU %" "$NA" "/proc/$pid/stat (fewer than two samples)"
         fi
-        row "$name PSS MiB" "$(pss_mib "$pid")" "/proc/$pid/smaps_rollup"
-        row "$name GPU memory MiB (AMD)" "$(drm_vram_mib "$pid")" "/proc/$pid/fdinfo drm-memory-vram"
+        proc_row "$name PSS MiB" "$(pss_mib "$pid")" "$pid/smaps_rollup" "/proc/$pid/smaps_rollup"
+        proc_row "$name GPU memory MiB (AMD)" "$(drm_vram_mib "$pid")" "$pid/fdinfo" "/proc/$pid/fdinfo drm-memory-vram"
         row "$name GPU memory (NVIDIA)" "$(nvidia_mem "$pid")" "nvidia-smi -q -d PIDS"
     else
         row "$name CPU %" "$NA" "no $name process of this user"

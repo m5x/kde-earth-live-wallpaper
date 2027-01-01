@@ -11,10 +11,15 @@ headless (`tools/settings-test.sh`, `tools/pacing-test.sh`,
 and renders with Mesa llvmpipe only, so Plasma's own hosts and real GPUs are left to the items below.
 Each item lists its steps and the expected result; record the outcome next to it, with the GPU, the driver and the graphics API.
 
-One machine has been through the items that carry an outcome, marked **Seen, GTX 1080, OpenGL ES**: a GeForce GTX 1080 with
-driver 580.196.07 under OpenGL ES 3.2, in a virtual machine with NixOS, Plasma and KWin 6.8.4 on Wayland, Qt 6.12.0, one
-3840×2160 screen at 100 %, rotated for portrait. AMD, Intel, two screens and every item without an outcome are open; an outcome
-confirms an item for that machine only.
+Two machines have been through the items that carry an outcome. Both are virtual machines with NixOS, Plasma 6.8.4 with KWin on Wayland,
+Qt 6.12.0 and one 3840×2160 screen at 100 %, rotated for portrait:
+
+- **Seen, GTX 1080, OpenGL ES**: a GeForce GTX 1080 with driver 580.196.07 under OpenGL ES 3.2;
+- **Seen, RX Vega 64, OpenGL** and **Seen, RX Vega 64, Vulkan**: a Radeon RX Vega 64 with kernel 6.18.67 and Mesa 26.3.2, under desktop OpenGL 4.6
+  (radeonsi) and under Vulkan (RADV).
+
+Intel, two screens and every item without an outcome are open. An outcome confirms an item for that machine and graphics API only, and where it names a part of the item,
+for that part only.
 
 Preparation, on a Plasma 6.8 or later Wayland session with the repository checked out:
 
@@ -44,7 +49,7 @@ systemctl --user restart plasma-plasmashell
 stat -c %s ~/.local/share/kpackage/generic/io.github.m5x.earthlive.detail/contents/tiles-1/night-0-0.ktx
 ```
 
-Expected: `check-detail-pack: PASS`, and at the end `5089604` (seen, GTX 1080, OpenGL ES). A night tile without the water has 2544836 bytes. A pack in a system
+Expected: `check-detail-pack: PASS`, and at the end `5089604` (seen on both machines). A night tile without the water has 2544836 bytes. A pack in a system
 folder, as on NixOS, is replaced by an update of the flake input and a rebuild; look at the same file there
 ([section 44](#44-detail-tiles-nixos)).
 
@@ -60,7 +65,8 @@ busctl --user call org.freedesktop.ScreenSaver /ScreenSaver org.kde.screensaver 
 ```
 
 KWin reads the entry only when it starts or after the second command. In **System Settings → Power Management** switch off that an idle
-machine dims or turns off the screen or goes to sleep. Afterwards undo both: the first command with `true` in place of `false`, the second as it is, and the
+machine dims or turns off the screen or goes to sleep. Where you write these settings to `powerdevilrc` yourself while powerdevil runs, it reads them only after
+`systemctl --user restart plasma-powerdevil`. Afterwards undo both: the first command with `true` in place of `false`, the second as it is, and the
 settings of the power management.
 
 ## 1. The page in "Desktop and Wallpaper"
@@ -153,6 +159,9 @@ settings of the power management.
    | The panel removed | 32 px from the left and 28 px above the bottom edge |
    | The screen rotated or its resolution changed | clear of the panel on the new screen |
 
+   Seen, RX Vega 64, OpenGL: above the default panel (bottom, 46 px, floating), beside the panel at the left edge, 28 px above the bottom edge with "Auto hide", and in
+   portrait above the panel. The other rows are open, and so is whether the line follows at once.
+
 4. The redraws a minute: switch the frame counter on ([measurement.md](measurement.md#check-the-frame-counter)), choose
    Whole Earth and Stay above your place, and set the switches of each row. Expected `updates_pm` on a 3840×2160 and a
    2160×3840 screen at 100 %:
@@ -189,6 +198,8 @@ settings of the power management.
    station: the greeter blocks network access, so the built-in clouds are shown with `Clouds` set to `live`, and the
    script switches the station off. It changes on the minute. With the station on in the lock screen's settings and a
    stored orbit the line can name the next pass ([section 31](#31-iss-the-lock-screen)).
+
+   Seen, RX Vega 64, OpenGL: the line 32 px from the left and 28 px above the bottom edge.
 
 ## 5. Translations in each host
 
@@ -259,14 +270,18 @@ tests load it under llvmpipe only.
 
    Seen, GTX 1080, OpenGL ES: the Milky Way shows, with everything else switched on too
    ([measurement.md](measurement.md#detail-scenarios), 15k).
+
+   Seen, RX Vega 64, OpenGL, and RX Vega 64, Vulkan: the Milky Way shows with everything else switched on.
 2. GPU memory after the map has loaded:
    1. Measure the GPU memory rows of `tools/measure.sh` ([measurement.md](measurement.md#the-table))
       with a view in deep night and the night sky on, once the band shows, and the same view with
       `NightSky` false.
    2. Expected: the difference is about 4.0 MiB plus the star table and star meshes (1.36 MiB) per
       screen; a difference near 32 MiB per screen for the map means the driver decompressed BC1 to
-      RGBA8. On Nvidia a window buffer of about the same size can come or go between two runs:
-      read [GPU memory on Nvidia](measurement.md#gpu-memory-on-nvidia) first.
+      RGBA8. A window buffer of about the same size can come or go between two runs:
+      read [GPU memory on Nvidia](measurement.md#gpu-memory-on-nvidia) or [on AMD](measurement.md#gpu-memory-on-amd) first.
+
+   Seen, RX Vega 64, OpenGL: the map's buffer has 4.06 MiB, so BC1 stays compressed. The row's difference between the two runs is open.
 
 ### The Vulkan switch
 
@@ -288,7 +303,10 @@ the panel draws, but the desktop stays black, with Earth Live and with Plasma's 
 determined to have broken vsync throttling". On such a machine nothing can be checked under Vulkan in Plasma's desktop: leave the Vulkan half of an
 item open.
 
-What was seen under Vulkan on this card is the package's `EarthView` in a window of its own, with the same pictures as under OpenGL ES 3.2 at the same instant. The
+On the RX Vega 64 with Mesa 26.3.2 plasmashell runs on RADV and the desktop draws the wallpaper, so the Vulkan half of an item can be done there. Whole Earth, Close-up by day and by night,
+Horizon by night, the Río de la Plata, the Congo and the Paraná without and with the detail tiles, and the view with everything switched on look as under OpenGL.
+
+What was seen under Vulkan on the GTX 1080 is the package's `EarthView` in a window of its own, with the same pictures as under OpenGL ES 3.2 at the same instant. The
 largest difference of a colour value, of 255:
 
 | View | Largest difference |
@@ -299,7 +317,19 @@ largest difference of a colour value, of 255:
 | ISS Chase, at edge pixels | 19 |
 | Earth & Moon | 84 at the Earth's edge and 183 at the Moon's, one row of pixels; it looks the same |
 
-The repository has no tool for this comparison.
+The same on the RX Vega 64, desktop OpenGL against Vulkan:
+
+| View | Largest difference |
+|---|---|
+| The Earth's views, Mars, the Sun | 1 to 2 |
+| Saturn | 5 |
+| Earth & Moon | 36 |
+| The station's model, at edge pixels | 61 and 94, in the mean below 0.004 |
+
+And the RX Vega 64 under desktop OpenGL against the GTX 1080 under OpenGL ES: in the mean 0.003 to 0.37 of 255, for the Sun 0.62. The largest single pixels are 7 in Close-up by day, 21 to 38 in
+the views by night and at the edges of the Sun's reflection, 61 and 94 at the station's edges, and 183 at the Moon's edge in Earth & Moon.
+
+The repository has no tool for these comparisons.
 
 ## 10. Star image
 
@@ -663,7 +693,8 @@ settings. On an AMD GPU (the `… GPU memory MiB (AMD)` row, DRM fdinfo) and on 
 `… GPU memory (NVIDIA)` row, `nvidia-smi`), under the OpenGL RHI and under the Vulkan RHI
 ([the Vulkan switch](#the-vulkan-switch), if the desktop draws with it). `nvidia-smi` shows whole MiB and the driver's own blocks, so
 on Nvidia differences below 2 MiB cannot be read there
-([GPU memory on Nvidia](measurement.md#gpu-memory-on-nvidia)):
+([GPU memory on Nvidia](measurement.md#gpu-memory-on-nvidia)). On AMD the row moves by itself, and the list of the buffers decides
+([GPU memory on AMD](measurement.md#gpu-memory-on-amd)):
 
 1. Run scenario 13e of [measurement.md](measurement.md#aurora-scenarios): 13b and 13a with the night
    sky off, then `aurora-memory-sky-off` and `aurora-memory-sky` with it on, each after a restart of
@@ -832,6 +863,11 @@ no request is sent ([measurement.md](measurement.md#iss-scenarios), "Few request
    Seen, GTX 1080, OpenGL ES: as expected in both views, landscape and portrait, with the network on and a stored orbit, for which no request was sent. Under Vulkan the same
    pictures in [a window of its own](#the-vulkan-switch).
 
+   Seen, RX Vega 64, OpenGL: as expected in both views, landscape and portrait, with the network on and a stored orbit, for which no request was sent.
+
+   Seen, RX Vega 64, Vulkan: both views draw on the desktop, without a shader or QML warning. In [a window of its own](#the-vulkan-switch) the pictures differ from those under OpenGL by
+   more than 2 of 255 at edge pixels of the model only.
+
 ## 27. ISS: the views' frame counters
 
 `tests/node/pacing.iss.test.mjs` computes the ISS views' rates over a day, and `tests/pacing/tst_iss.qml` measures them
@@ -857,6 +893,10 @@ the scenarios 14e, 14f and 14g of [measurement.md](measurement.md#iss-scenarios)
 
    Seen, GTX 1080, OpenGL ES: ISS Chase in landscape `updates_pm` 630 to 634 and `fpm` 656 to 666, at an interval of 92.1 ms.
    Above the ISS has no steady reading on this card: record `updates_pm` and `fpm` from the second line on.
+
+   Seen, RX Vega 64, OpenGL: ISS Chase in landscape `updates_pm` 610 and `fpm` 647, at an interval of 92.2 ms. Above the ISS, with the set-up of the ISS scenarios, `iss = false` and
+   `nightSky = true`: `updates_pm` 409.5 to 413 and `fpm` 425 to 435, at an interval of 140.1 ms. One more line had 412 updates and 462 frames, which fits a minute with the edge of the
+   Earth's shadow.
 2. `fpm` near twice `updates_pm` would mean that the model's layer is drawn anew with every update: record it.
 3. Switch **60 frames per second during motion** on in ISS Chase. Expected: `updates_pm` as before.
 4. Look at the picture: the ground glides without jumps, the station stands still in the frame.
@@ -911,6 +951,10 @@ allocate for the layer and its 4 samples, and that AMD's drivers allocate no scr
    memory in [measurement.md](measurement.md#sun-scenarios) show it only by luck; expected is that the memory after the
    swap is that before it.
 4. Back in Whole Earth, a minute later: the model's share is freed.
+
+   Seen, RX Vega 64, OpenGL: the three buffers of the model's layer in ISS Chase (12.50, 10.38 and 2.56 MiB) were still listed 75 s after the change to Above the ISS and were gone 60 s later.
+   Two that come with Above the ISS (5.00 and 3.88 MiB) were still listed 120 s after that view was left: the driver keeps freed buffers
+   ([GPU memory on AMD](measurement.md#gpu-memory-on-amd)).
 5. **Optional, entering from a close view with two screens,** in the plasmashell of step 1, which holds the orbit:
    both screens in Close-up with live clouds and with the detail pack where it is
    installed; then switch one screen to ISS Chase. Its clouds stay the same, without a moment without them. With the detail pack the station
@@ -930,6 +974,9 @@ allocate for the layer and its 4 samples, and that AMD's drivers allocate no scr
    52428800 bytes, the size such a buffer has on a Radeon RX Vega 64; other cards have another number of waves and so
    another size. Do it under OpenGL and under Vulkan ([the Vulkan switch](#the-vulkan-switch)), and write the set-up with
    `iss = false` at the end.
+
+   Seen, RX Vega 64, OpenGL, and RX Vega 64, Vulkan: no buffer of 50.00 MiB (52428800 bytes) and none of another size that stays, with the path in Whole Earth and in Close-up and in both ISS
+   views, each read 75 s after the change. Under OpenGL a third colour buffer of the window (32.06 MiB) came at the end.
 
 ## 31. ISS: the lock screen
 
@@ -961,12 +1008,17 @@ station's 3D model is drawn in `kscreenlocker_greet`, and that no request leaves
    Seen, GTX 1080, OpenGL ES: marker, label and path from the stored orbit, and the info line. `updates_pm` 14 to 17 and
    `fpm` 147 to 196: by the formula 147 frames belong to 14 updates in a steady line, and 196 to 17 in the first line of a
    start. GPU memory of the greeter 348 MiB, beside 210 to 212 for plasmashell.
+
+   Seen, RX Vega 64, OpenGL: marker, label and path from the stored orbit, and the info line. Five minutes with the loop's set-up, in order: `updates_pm` 15, 11, 13, 12 and 12, `fpm` 191,
+   141, 145, 146 and 142. The first line is that of the start, and both it and the others are as described above.
 5. Repeat with `View` `issChase`. Expected: the station with the ground moving below it, on its live orbit, so without
    "ISS: not the live position" in the info line; `updates_pm` as in [section 27](#27-iss-the-views-frame-counters), `fpm` by
    the formula of item 4.
 
    Seen, GTX 1080, OpenGL ES: the station's model, without "ISS: not the live position"; `updates_pm` 641, `fpm` 1400 to 1430, GPU busy 23 %; GPU memory of the greeter with the
    night sky on 374 MiB.
+
+   Seen, RX Vega 64, OpenGL: the station's model; `updates_pm` 618 to 620, `fpm` 1345 to 1383, GPU busy 13.4 %, 11.80 W.
 6. Move the file away, in its folder: `mv iss.ini iss.ini.away`. The desktop's station is off (step 1), so plasmashell
    writes no new one. Repeat step 3 for both views. Expected: Whole Earth without marker, label and path, the info line
    without a word about the ISS and `updates_pm` 3; in ISS Chase the station and the ground moving below it on the
@@ -976,6 +1028,8 @@ station's 3D model is drawn in `kscreenlocker_greet`, and that no request leaves
 
    Seen, GTX 1080, OpenGL ES: no connection of `kscreenlocker` in the `ss` loop and no warning. The stored orbit was fresh, so this does not show that the greeter refuses a
    request that is due: that stays open.
+
+   Seen, RX Vega 64, OpenGL: no connection of `kscreenlocker` in the `ss` loop, with a fresh orbit too.
 
 ## 32. ISS: the one real request to CelesTrak
 
@@ -1119,6 +1173,8 @@ whose `package/contents/textures/` holds `day.jpg`) and take screenshots of the 
    right?
 
    Seen, GTX 1080, OpenGL ES: the lights look right in Close-up over Europe.
+
+   Seen, RX Vega 64, OpenGL: the lights look right in Whole Earth and in Close-up over East Asia, which was looked at instead of the places above; RX Vega 64, Vulkan: the same.
 5. **No flicker:** in Whole Earth and Far Out with Motion **Orbit** at night the small lights glide without flashing on and
    off.
 6. **The Sun's glint on ice, islands and dry lake beds,** without the detail pack: in December in Horizon near the Ross Ice Shelf (latitude
@@ -1138,6 +1194,9 @@ whose `package/contents/textures/` holds `day.jpg`) and take screenshots of the 
    printed line, the time and a screenshot.
 
    Seen, GTX 1080, OpenGL ES: all 13 places in landscape and portrait as expected, with nothing that is not in the list; the Ob and the Lena with the clock set to 21 June.
+
+   Seen, RX Vega 64, OpenGL: the Río de la Plata, the Congo, Lake Chad and the Paraná as expected: river, mouth and sea one surface, soft banks, lakes as specks. RX Vega 64, Vulkan: the
+   Río de la Plata, the Congo and the Paraná the same. The other places are open.
 8. **The reflection's colour,** in the views of item 7 of the Río de la Plata and Amazon's mouth, on each screen: on the brown water and on the
    blue water beside it. Expected: both look like sunlight on water, cream white on the brown and bluish white on the blue, and one
    changes softly into the other. Over the deep sea the reflection is greyer, and the edge of the shallow sea shows through it.
@@ -1287,6 +1346,10 @@ What does not work meanwhile:
   rotated and its older entries deleted (`sudo journalctl --rotate`, then `sudo journalctl --vacuum-time=1s`). Measure before you set the clock.
 - **The frame counter:** the line of the minute with the step has no reliable rate ([pacing.md](pacing.md#frame-counter)). Read the lines after it.
 
+The wallpaper goes on through such a step. Seen, RX Vega 64, OpenGL, on the desktop in Whole Earth by day with the info line on: with the clock set back 10 minutes every line of the frame
+counter still read 3.0 updates and frames, and the info line showed the new time 40 s after the step. With the clock put right again, so forwards, the info line followed too; one line of the
+counter read 0.3 and the next 4.0.
+
 ## 37. 8K maps: GPU memory
 
 [renderer.md](renderer.md#textures) counts the day and the night map as 25165824 bytes (24.0 MiB) of BC1 each per screen, the
@@ -1298,15 +1361,21 @@ if the desktop draws with it):
 1. Whole Earth with the night sky off and live clouds (scenario 2b) against the plain-colour wallpaper (scenario 1), each
    after a restart of plasmashell: about 74.4 MB (71.0 MiB) per screen for the maps and the clouds, next to the window's
    own buffers.
+
+   Seen, RX Vega 64, OpenGL: 224.7 MiB, after another start 226.7, against 144.6 with the plain colour, so 80 to 82 more.
 2. Close-up and Horizon with live clouds, `DetailTiles` false and `FineClouds` true as in the set-ups there: about 33.9 MB (32.3 MiB) per screen more, the packed 8192×4096 cloud map in place of the
    packed 4096×2048 one.
 
    Seen, GTX 1080, OpenGL ES: 239 MiB in Whole Earth and 283 in Close-up, so 44 more, within a second.
+
+   Seen, RX Vega 64, OpenGL: 268.8 MiB in Close-up and 256.8 in Horizon, each after a restart, so 42 to 44 and 30 to 32 more than in Whole Earth.
 3. **A driver that unpacks BC1 and BC3** would hold the day and the night map as 8192×6144 pixels of 4 bytes, 201.3 MB (192 MiB)
    each, and the relief and water map as 4096×3072, 50.3 MB (48 MiB), so the process would hold about 390 MB per screen more than
    step 1 says. Record any figure near that.
 
    Seen, GTX 1080, OpenGL ES: this driver does not unpack them: `day.ktx` and `night-linear.ktx` take 24 MiB each and `relief-water.ktx` 12.
+
+   Seen, RX Vega 64, OpenGL: this driver does not unpack them either: 24.00 MiB each and 12.00, in the list of the buffers.
 4. **The cloud swap:** in Close-up wait for a new live map (at most every three hours) while the once-a-second loops for the
    GPU memory in [measurement.md](measurement.md#sun-scenarios) run: for one redraw interval at most 45.4 MB per screen more, after it the same
    as before.
@@ -1315,9 +1384,17 @@ if the desktop draws with it):
 
    Seen, GTX 1080, OpenGL ES: three times 40 s with Mars, and the memory did not fall.
 
+   Seen, RX Vega 64, OpenGL: 202.7 MiB after two and after four minutes with Mars, without the Earth's maps in the list of the buffers. A minute after the return to the Earth 282.8, about 60
+   above the Earth's figure, with Mars's map still in the list.
+
 **What more means on Nvidia.** The driver gives each texture whole blocks of 2 MiB, returns the memory of freed textures after one to two minutes or not while
 plasmashell runs, and a buffer of the window's size, 31.6 MiB at 3840×2160, comes and goes. So steps 1, 2 and 5 cannot be confirmed there to the MiB, and a
 difference of that size is no fault of the wallpaper: [GPU memory on Nvidia](measurement.md#gpu-memory-on-nvidia) tells how to compare.
+
+**What more means on AMD.** The row counts the process's video memory and not the textures alone. A picture with mip levels takes more than its size, the packed live cloud maps 16.13 MiB instead of 11.00 and
+56.50 instead of 43.33. Qt's picture cache holds a left body's map for a minute or more, the driver keeps freed buffers for reuse, and a third buffer of the window, 32.06 MiB at 3840×2160, comes
+and goes. So "never above it" in step 5 holds for the textures the wallpaper uses and not for the row, which can stand above step 1's figure for a minute or more. The list of the buffers
+decides: [GPU memory on AMD](measurement.md#gpu-memory-on-amd) has the command and tells how to compare. Under Vulkan the row moves in blocks of 64 and 128 MiB and cannot confirm a step.
 
 ## 38. 8K maps: stalls while a map uploads
 
@@ -1334,6 +1411,8 @@ The restarts below are with **Show the ISS** off, so that they send CelesTrak no
    animation.
 
    Seen, GTX 1080, OpenGL ES: the longest frame of the desktop's window 17 ms from the Earth to Mars, and 36, 32 and 31 ms back to the Earth, of which rendering took 12 to 13.
+
+   Seen, RX Vega 64, OpenGL: the longest frame 26 ms from the Earth to Mars, and 29, 31 and 26 ms back to the Earth, of which rendering took 18 to 21.
 3. The same with both 4K screens showing the wallpaper, where both views upload.
 4. **The first start after an update of the wallpaper**, on AMD and on Nvidia: record how long the desktop, the panel and the
    pointer stand still when the globe appears for the first time. This start compiles the shader if the update changed it. To
@@ -1342,10 +1421,14 @@ The restarts below are with **Show the ISS** off, so that they send CelesTrak no
    `QSG_RHI_BACKEND`, and unset them afterwards.
 
    Seen, GTX 1080, OpenGL ES: in Whole Earth, started twice with these variables, the longest frame was 210 and 190 ms, of which rendering took 183 and 163.
+
+   Seen, RX Vega 64, OpenGL: in Whole Earth, started twice with these variables, the longest frame was 90 and 84 ms, of which rendering took 62 and 56 and the swap 26 and 22.
 5. **The second start:** without these variables restart plasmashell twice and record the same for the second restart. The
    difference from step 4 is the compilation; what remains is the upload.
 
    Seen, GTX 1080, OpenGL ES: the longest frame 40 and 43 ms, of which rendering took 14 and 16 and the swap 24.
+
+   Seen, RX Vega 64, OpenGL: in three starts the longest frame 36, 38 and 34 ms, of which rendering took 23 to 26 and the swap 8 to 11.
 
 ## 39. 8K maps: BC1 and sRGB BC1 on AMD and Nvidia
 
@@ -1378,6 +1461,9 @@ Nvidia GPU, under the OpenGL and the Vulkan RHI ([the Vulkan switch](#the-vulkan
    Seen, GTX 1080, OpenGL ES: items 1 and 4 as expected by day (the Río de la Plata, the Andes, the Himalayas) and by night (Europe). Under Vulkan the same pictures, colours and
    city lights in [a window of its own](#the-vulkan-switch).
 
+   Seen, RX Vega 64, OpenGL: items 1 and 4 as expected by day (the Río de la Plata, the Andes, and Africa in Whole Earth) and by night over East Asia, which was looked at instead of Europe. RX Vega 64,
+   Vulkan: the same pictures as under OpenGL, on the desktop; the largest texture size is 16384 (`maxImageDimension2D`). The Himalayas are open.
+
    What a fault would point to:
 
    | What you see | The texture |
@@ -1404,10 +1490,14 @@ items 3, 4 and 8.
    tiles than without them, the same colours and the same brightness, and no line, grid or step on the ground.
 
    Seen, GTX 1080, OpenGL ES: Close-up over the Andes is sharper with the tiles, in the same colours.
+
+   Seen, RX Vega 64, OpenGL, and RX Vega 64, Vulkan: Close-up over the Andes without and with the tiles, no black ground.
 2. **By night,** the same views over Europe, India and the eastern United States: the lights of towns and roads are finer,
    not brighter or darker as a whole, and do not look square.
 
    Seen, GTX 1080, OpenGL ES: as expected in Close-up; the lights look right in Horizon too.
+
+   Seen, RX Vega 64, OpenGL, and RX Vega 64, Vulkan: Close-up over East Asia, instead of the places above, and Horizon, each without and with the tiles, no black ground.
 3. **Coasts and water,** by day: the places of [section 36](#36-8k-maps-the-look-on-the-4k-screens), item 7, again with the same command and
    the script with `tiles = true`, each compared with `tiles = false`. Expected: river, mouth and sea are one surface of reflected
    light without a rim, blocks or dark gaps, as there, and now with banks as sharp as the ground beside them; narrow rivers are
@@ -1422,6 +1512,9 @@ items 3, 4 and 8.
    Seen, GTX 1080, OpenGL ES: all 13 places in landscape and portrait with sharp banks, the channels of the deltas one by one, narrow rivers thin and bright, no veil on the land and
    no black ground. The ground west of Lake Chad is chequered: these are dune islands, and NASA's own picture shows them so. The thin dark line along
    snowy shores is accepted.
+
+   Seen, RX Vega 64, OpenGL, and RX Vega 64, Vulkan: the Río de la Plata, the Congo and the Paraná with sharp banks, the channels of the delta, bright narrow rivers, no veil on the land and no black
+   ground. The other places are open.
 4. **The window's edge and the ground outside it:** in a close view near a pole the tiles cover only part of the ground: about a third on the
    landscape screen and 60 % on the portrait screen. Outside them the small relief picture draws relief and water on the 8K maps. Run the
    script with `tiles = true` and `shiftY = -0.35` (Close-up's place in the picture), and with
@@ -1473,18 +1566,29 @@ per screen, within the budget of 155 MB by 1.5 MB. On an AMD GPU (the
 
    Seen, GTX 1080, OpenGL ES: 48 MiB more with the tiles, in Close-up and in Horizon (191 and 239); within one session of plasmashell 56 to 60 more. Nothing is unpacked: see the
    Nvidia case in step 5.
+
+   Seen, RX Vega 64, OpenGL: 40.8 MiB more in Close-up (222.6 and 263.4) and 44.7 in Horizon (216.7 and 261.4), each after a restart; within one session 52.2 more (222.6 and 274.8). Nothing is unpacked:
+   see the AMD case in step 5. Under Vulkan 338.6 and 466.6 in Close-up, in the allocator's blocks, so the difference cannot be read.
 2. **When a window is replaced:** scenario 15e with the once-a-second loops for the GPU memory in
    [measurement.md](measurement.md#sun-scenarios) running. Expected: the memory may fall for a moment when a new window
    comes, and never rises above one window's figure.
 
    Seen, GTX 1080, OpenGL ES: 239 MiB in every one of 1020 samples over six windows.
+
+   Seen, RX Vega 64, OpenGL: 262.9 MiB, after a new window 270.4, and once 272.9 for 31 s, so up to 10 MiB above one window's figure. On AMD "never rises above" holds for the tiles in use and not
+   for the row, because the driver keeps freed buffers: the list of the buffers decides ([GPU memory on AMD](measurement.md#gpu-memory-on-amd)). Under Vulkan 466.6 MiB in 972 of 1029 samples and 530.6 in the other 57.
 3. **Leaving the close view:** from 15b set `View` to `wholeEarth`. Expected: 33.9 MiB per screen less within a second, and the same
    more after the return to `closeUp`. Memory that never falls means that the driver keeps freed textures: record it.
 
    Seen, GTX 1080, OpenGL ES: 251 MiB in Close-up, 209 within 3 s in Whole Earth, and 251 again in Close-up.
+
+   Seen, RX Vega 64, OpenGL: 274.8 MiB in Close-up, 276.8 in Whole Earth for the 70 s that were watched, and 274.9 again in Close-up. So on AMD the row does not fall "within a second": the driver keeps the freed
+   buffers until it frees the next one. Nothing is lost, and the list of the buffers decides here too. Under Vulkan the row fell at once, from 466.6 to 338.6.
 4. **Switching off:** `DetailTiles` false in the close view gives the figure of 15a.
 
    Seen, GTX 1080, OpenGL ES: 251 MiB for 70 s, then 237, and 195 after 131 s, against 191 before the tiles.
+
+   Seen, RX Vega 64, OpenGL: 274.8 MiB for 3 s, then 224.6 and 222.7, against 222.6 before the tiles.
 5. **Everything switched on:** scenario 15k of [measurement.md](measurement.md#detail-scenarios), on each GPU. Subtract the row of scenario 1
    (plain colour), which holds the window's buffers and Plasma's own items, and divide by the number of screens. Expected: 146.2 MiB
    (153.3 MB) per screen, 292.4 MiB for both, against the budget of 147.8 MiB (155 MB). Record the figure per GPU and RHI, also when it fits. What more
@@ -1494,6 +1598,10 @@ per screen, within the budget of 155 MB by 1.5 MB. On an AMD GPU (the
      ([GPU memory on Nvidia](measurement.md#gpu-memory-on-nvidia)). With GTX 1080, OpenGL ES a window of tiles costs 46 to 48 MiB more than the fine relief picture instead of 33.9, and everything
      switched on 175 to 188 MiB more than the plain colour instead of 146.2. Nothing is unpacked. The project owner has accepted these figures, and nothing changes in the
      product;
+   - about 53 to 57 MiB, on AMD: with RX Vega 64, OpenGL everything switched on reads 345.3 MiB, 199 to 203 more than the plain colour instead of 146.2. The live cloud map's buffer is 56.50 MiB for a
+     map of 43.33, the eight tiles' buffers are together 6.0 MiB larger than the tiles, and small textures and buffers take blocks of 2 MiB ([GPU memory on
+     AMD](measurement.md#gpu-memory-on-amd)). Nothing is unpacked, which the list of the buffers tells from the next case. The project owner has accepted these figures too, and nothing changes in the
+     product. Under Vulkan the row reads 466.6 MiB against 274.5 with the plain colour, in the allocator's blocks;
    - about 63 MiB: the driver unpacks BC3, the night tiles and the small relief picture, to four bytes a texel. Step 1's difference is then
      about 61 MiB instead of 33.9;
    - about 600 MiB: it unpacks BC1 and BC3, as in step 1.
@@ -1539,14 +1647,25 @@ beside it, on one and then on both 4K screens:
    the longest pause of the main thread was 11 to 21 ms, once 100 ms ([pacing.md](pacing.md#the-detail-window)).
 
    Seen, GTX 1080, OpenGL ES: the longest frame 25 ms at the first window, 8 ms switching off, 23 ms switching on again, and 0 ms while nothing changes.
+
+   Seen, RX Vega 64, OpenGL: 28 ms at the first window (the GPU's own time of that frame 7.72 ms), 7 switching off, 28 switching on again, 1 while nothing changes. RX Vega 64, Vulkan: 22, 6, 26 and 0 ms.
 6. **The time of a frame by day,** on each GPU: scenarios 15g to 15j of [measurement.md](measurement.md#detail-scenarios). Expected in the orbits, 15i and
    15j: the means of `GPU frame time ms` of both desktop windows, added together, stay below 35.8 ms, the redraw interval of that orbit. In Horizon
    the interval is 33.3 ms, with **60 frames per second during motion** 16.7 ms. Record per GPU and RHI, for each window, the
    mean and the largest value without the tiles (15i) and with them (15j), and the GPU's name and driver, also when they are far below. The work that the water
    and the tiles add to each frame by day was accepted on condition of this measurement.
 
-   Seen, GTX 1080, OpenGL ES: the GPU's own time cannot be read under OpenGL ES ([measurement.md](measurement.md#detail-scenarios), "No GPU time"), so this condition is open. What can be
+   Seen, GTX 1080, OpenGL ES: the GPU's own time cannot be read under OpenGL ES ([measurement.md](measurement.md#detail-scenarios), "No GPU time"), so this condition is open there. What can be
    read: without the tiles 1633.5 frames a minute, the longest frame 4 ms and the GPU busy 23.0 %; with them 1631.8, 13 ms and 23.6 %.
+
+   Seen, RX Vega 64 with Mesa 26.3.2, the one window of its screen, in ms:
+
+   | | 15i, mean / largest | 15j, mean / largest | `longest frame ms` in 15j |
+   |---|---|---|---|
+   | OpenGL | 2.19 / 2.22 | 2.51 / 5.17 | 14 |
+   | Vulkan | 2.65 / 2.67 | 2.85 / 3.55 | 13 |
+
+   So the condition is met with one window under both graphics APIs. Two windows together and Horizon are open.
 
 ## 43. Detail tiles: the lock screen
 
@@ -1562,6 +1681,8 @@ desktop does. That it does can be seen only on a real session.
 
    Seen, GTX 1080, OpenGL ES: the lock screen shows the tiles, with no connection of `kscreenlocker` in the `ss` loop and no warning; its process has 387 MiB of GPU memory, `updates_pm` 21 and
    `fpm` 203.
+
+   Seen, RX Vega 64, OpenGL: the lock screen shows the tiles, with no connection of `kscreenlocker` in the `ss` loop; `updates_pm` 21 and `fpm` 205.
 4. The same with `DetailTiles` false on the lock screen (`locked-detail-off`). Expected: the 8K maps, and 33.9 MiB per screen
    less in the GPU memory row of the lock screen's process.
 5. **The greeter's own memory:** with 15b on the desktop, lock the session. Expected: the lock screen's process holds
@@ -1629,6 +1750,8 @@ Switch it on, or choose an ISS view, only where a step says so, and keep the 2 h
 
    Seen, GTX 1080, OpenGL ES: over 0° N 115° E by day no grid, facets or steps in Whole Earth, Side View, Close-up and Horizon. Close-up and Horizon show finer edges with the switch on; the clouds are
    soft with it on and off.
+
+   Seen, RX Vega 64, OpenGL: over 5° N 51° W by day no grid, facets or steps in Whole Earth, Side View, Close-up and Horizon, with the switch on and off. Whether the switch makes a difference that shows is open.
 2. **Graphics memory,** on an AMD GPU (the `… GPU memory MiB (AMD)` row) and on an Nvidia GPU (`… GPU memory (NVIDIA)`): scenarios 16a to 16c.
    1. Steady, per screen, for the maps and the clouds: 74.4 MB (71.0 MiB) with the switch off, 108.4 MB (103.3 MiB) with it on, in Side View as in Close-up. The
       difference is 33.9 MB (32.3 MiB) per screen, 64.7 MiB for the process with both screens ([renderer.md](renderer.md#textures)). Whole Earth has the figure of the switch off.

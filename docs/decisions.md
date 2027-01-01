@@ -71,6 +71,8 @@ in its [`SNAPSHOT.md`](../reference/earth-now/SNAPSHOT.md).
 - Stored in plain git.
 - Budget: at most 125 MB of GPU memory per screen in views up to zoom 1.5, and at most 155 MB per
   screen in close views (zoom above 1.5), for what a view holds steadily. The night sky with the Milky Way map loaded counts toward them. The live cloud maps fit in because they are packed.
+  The budget counts the textures' own bytes. What a driver takes beyond them is accepted for the two cards it was measured on, [Nvidia's GTX 1080](measurement.md#gpu-memory-on-nvidia)
+  and [AMD's RX Vega 64](measurement.md#gpu-memory-on-amd): with everything switched on 175 to 188 and 199 to 203 MiB above the plain colour instead of 146.2.
 - The day map, the night lights and the Milky Way map are BC1-compressed textures, the relief and water map is a BC3-compressed
   one (KTX 1.1 files, uploaded without mipmaps); the other textures are uncompressed.
 - Live cloud maps reach the graphics card whole and packed: the rows within 67.5° of latitude, where the server's map has
@@ -253,7 +255,7 @@ The decisions of the night-sky milestone. Upstream is Earth Now.
   Moon also enters the rule while it is in frame by day ([Planets and Moon](#planets-and-moon)).
 - **Milky Way:** one BC1-compressed 4096×2048 map in a KTX 1.1 file, loaded when the view first gets
   dark and kept once loaded. The GPU memory budgets are 125 MB and 155 MB per screen. It loads on
-  one Nvidia card (GTX 1080) under OpenGL ES; AMD is to be verified on real hardware.
+  one Nvidia card (GTX 1080) under OpenGL ES and on one AMD card (RX Vega 64) under OpenGL and Vulkan.
 - **Star positions:** stars stand at their true directions (at infinity), precessed to the date.
   Proper motion is applied when the data is derived: the shipped positions are at the epoch J2030.0
   in the J2000.0 equinox.

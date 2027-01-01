@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync, symlinkSync, chmodSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, symlinkSync, chmodSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -200,11 +200,13 @@ test("frame times: a frame of 0 ms is a frame", async () => {
     assert.match(rows["longest frame ms (window 0x5a)"].source, /largest of 2 frames$/);
 });
 
-// A process of a fixture /proc with 2000 ticks of CPU time and the given proportional set size.
-function writeProcess(proc, pid, comm, pssKib) {
+// A process of a fixture /proc with 2000 ticks of CPU time, the given proportional set size and the given command line.
+function writeProcess(proc, pid, comm, pssKib, commandLine) {
     write(path.join(proc, `${pid}/comm`), comm + "\n");
     write(path.join(proc, `${pid}/stat`), statLine(pid, comm, 1500, 500));
     write(path.join(proc, `${pid}/smaps_rollup`), `Rss: 1 kB\nPss: ${pssKib} kB\n`);
+    if (commandLine)
+        write(path.join(proc, `${pid}/cmdline`), commandLine.map((word) => word + "\0").join(""));
 }
 
 test("the wrapped programs of nixpkgs are found by the kernel's name of them", async () => {
@@ -213,9 +215,9 @@ test("the wrapped programs of nixpkgs are found by the kernel's name of them", a
     const proc = path.join(root, "proc"), stubs = path.join(root, "stubs");
     const tools = toolDir(path.join(root, "bin"));
     // .plasmashell-wrapped and .kscreenlocker_greet-wrapped, cut to 15 characters.
-    writeProcess(proc, 4242, ".plasmashell-wr", 204800);
-    writeProcess(proc, 5151, ".kscreenlocker_", 51200);
-    writeProcess(proc, 6000, ".plasmashell-xx", 1024);
+    writeProcess(proc, 4242, ".plasmashell-wr", 204800, ["/run/current-system/sw/bin/plasmashell", "--no-respawn"]);
+    writeProcess(proc, 5151, ".kscreenlocker_", 51200, ["kscreenlocker_greet"]);
+    writeProcess(proc, 6000, ".plasmashell-xx", 1024, ["plasmashell"]);
     write(path.join(stubs, "nvidia-smi"), `#!${path.join(tools, "bash")}
 [ "$*" = "-q -d PIDS" ] || exit 1
 for p in "4242 149" "5151 348"; do
@@ -230,6 +232,98 @@ done
         assert.equal(rows[`${name} PSS MiB`].value, pss);
         assert.equal(rows[`${name} GPU memory (NVIDIA)`].value, gpu);
     }
+});
+
+// On NixOS the lock screen's greeter and its workers have the same name for the kernel.
+const wrappedGreeter = ".kscreenlocker_";
+const greeterRows = ["CPU %", "PSS MiB", "GPU memory MiB (AMD)", "GPU memory (NVIDIA)"].map((row) => `kscreenlocker_greet ${row}`);
+
+// Runs the script for the given seconds on a fixture /proc that `build` fills and no other source; `during` runs 1.5 s
+// after its start.
+async function measureProc(name, seconds, build, during) {
+    const root = path.join(scratch, name);
+    rmSync(root, { recursive: true, force: true });
+    const proc = path.join(root, "proc");
+    mkdirSync(proc, { recursive: true });
+    const tools = toolDir(path.join(root, "bin"));
+    build(proc);
+    const pending = run([name, String(seconds)], { TOOLS: tools, PATH: tools, PROC: proc, SYS: root });
+    if (during) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        during(proc);
+    }
+    const r = await pending;
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stderr, "");
+    return table(r.stdout);
+}
+
+test("the lock screen's greeter is told from workers with higher PIDs", async () => {
+    const rows = await measureProc("greeter-below", 3, (proc) => {
+        writeProcess(proc, 5151, wrappedGreeter, 51200, ["kscreenlocker_greet", "--graceTime", "5000"]);
+        write(path.join(proc, "5151/fdinfo/12"), "drm-driver:\tamdgpu\ndrm-client-id:\t7\ndrm-memory-vram:\t51200 KiB\n");
+        for (const pid of [5160, 5161])
+            writeProcess(proc, pid, wrappedGreeter, 1024, ["/nix/store/x-kscreenlocker/libexec/kscreenlocker_worker"]);
+    }, (proc) => write(path.join(proc, "5151/stat"), statLine(5151, wrappedGreeter, 1560, 540)));
+    assert.match(rows["kscreenlocker_greet CPU %"].source, /^\/proc\/5151\/stat, 3 s$/);
+    assert.ok(Number(rows["kscreenlocker_greet CPU %"].value) > 0, rows["kscreenlocker_greet CPU %"].value);
+    assert.deepEqual(rows["kscreenlocker_greet PSS MiB"], { value: "50.0", source: "/proc/5151/smaps_rollup" });
+    assert.deepEqual(rows["kscreenlocker_greet GPU memory MiB (AMD)"], { value: "50.0", source: "/proc/5151/fdinfo drm-memory-vram" });
+});
+
+test("the greeter is found by every form of its command line, and a process without one does not count", async () => {
+    const forms = ["kscreenlocker_greet", ".kscreenlocker_greet-wrapped", "/nix/store/x-kscreenlocker/libexec/kscreenlocker_greet",
+        "/nix/store/x-kscreenlocker/libexec/.kscreenlocker_greet-wrapped"];
+    await Promise.all(forms.map(async (form, i) => {
+        const rows = await measureProc(`greeter-form-${i}`, 1, (proc) => {
+            writeProcess(proc, 5140, wrappedGreeter, 1024, ["kscreenlocker_worker"]);
+            writeProcess(proc, 5151, wrappedGreeter, 51200, [form, "--testing"]);
+            writeProcess(proc, 5160, wrappedGreeter, 1024, []); // a zombie: an empty file
+            writeProcess(proc, 5161, wrappedGreeter, 1024); // ended after its name was read: no file
+        });
+        assert.match(rows["kscreenlocker_greet CPU %"].source, /^\/proc\/5151\/stat/, form);
+        assert.equal(rows["kscreenlocker_greet PSS MiB"].value, "50.0", form);
+    }));
+});
+
+test("workers alone are no lock screen", async () => {
+    const rows = await measureProc("workers-alone", 1, (proc) => {
+        for (const pid of [5160, 5161])
+            writeProcess(proc, pid, wrappedGreeter, 1024, ["kscreenlocker_worker"]);
+    });
+    for (const row of greeterRows)
+        assert.deepEqual(rows[row], { value: "n/a", source: "no kscreenlocker_greet process of this user" });
+});
+
+test("files that the kernel refuses are named with the reason", { skip: process.getuid() === 0 && "root reads every file" }, async () => {
+    const proc = path.join(scratch, "refused/proc");
+    const refused = [[path.join(proc, "5151/smaps_rollup"), 0o644], [path.join(proc, "5151/fdinfo"), 0o755]];
+    try {
+        const rows = await measureProc("refused", 1, (proc) => {
+            writeProcess(proc, 5151, wrappedGreeter, 51200, ["kscreenlocker_greet"]);
+            write(path.join(proc, "5151/fdinfo/12"), "drm-client-id:\t7\ndrm-memory-vram:\t51200 KiB\n");
+            for (const [file] of refused)
+                chmodSync(file, 0o000);
+        });
+        assert.deepEqual(rows["kscreenlocker_greet CPU %"], { value: "0.00", source: "/proc/5151/stat, 1 s" });
+        assert.deepEqual(rows["kscreenlocker_greet PSS MiB"],
+            { value: "n/a", source: "/proc/5151/smaps_rollup: permission denied, readable as root" });
+        assert.deepEqual(rows["kscreenlocker_greet GPU memory MiB (AMD)"],
+            { value: "n/a", source: "/proc/5151/fdinfo: permission denied, readable as root" });
+    } finally {
+        for (const [file, mode] of refused)
+            if (existsSync(file))
+                chmodSync(file, mode); // or the next run cannot delete the tree
+    }
+});
+
+test("files that are gone keep their plain source", async () => {
+    const rows = await measureProc("gone", 1, (proc) => {
+        writeProcess(proc, 5151, wrappedGreeter, 51200, ["kscreenlocker_greet"]);
+        rmSync(path.join(proc, "5151/smaps_rollup"));
+    });
+    assert.deepEqual(rows["kscreenlocker_greet PSS MiB"], { value: "n/a", source: "/proc/5151/smaps_rollup" });
+    assert.deepEqual(rows["kscreenlocker_greet GPU memory MiB (AMD)"], { value: "n/a", source: "/proc/5151/fdinfo drm-memory-vram" });
 });
 
 test("the newest of several processes has the highest PID as a number", async () => {

@@ -132,8 +132,9 @@ renderer produces them byte for byte
 ## Requirements
 
 - KDE Plasma 6.8 or later in a Wayland session. Earth Live is built for that target; it is tested
-  headless and in part on one Plasma 6.8.4 desktop with an Nvidia card. AMD, Intel and two screens are
-  not confirmed on a real desktop, and other setups are untested.
+  headless and in part on two Plasma 6.8.4 desktops, one with an Nvidia card under OpenGL ES and one with
+  an AMD card under OpenGL and Vulkan. Intel and two screens are not confirmed on a real desktop, and
+  other setups are untested.
 - The QML modules the wallpaper imports. A Plasma desktop already has all of them, because Plasma's own
   QML imports the same modules (checked in the Plasma 6.8 sources):
 
@@ -413,10 +414,10 @@ line adds at most one redraw per minute: 2 instead of 1.461 per minute at 1920×
 default view without the station in view, computed and confirmed by a headless measurement
 ([docs/pacing.md](docs/pacing.md#info-line)).
 
-**Measured on one real graphics card only:** CPU, GPU, memory and power figures for an Nvidia GTX 1080
-with one 4K screen are in [docs/measurement.md](docs/measurement.md), with the procedure for measuring
-on your own Plasma desktop. AMD, Intel, two screens and battery life are open. The items to confirm on real
-hardware, with the outcomes so far, are in [docs/hardware-checklist.md](docs/hardware-checklist.md).
+**Measured on two real graphics cards only:** CPU, GPU, memory and power figures for an Nvidia GTX 1080
+and an AMD RX Vega 64, each with one 4K screen, are in [docs/measurement.md](docs/measurement.md),
+with the procedure for measuring on your own Plasma desktop. Intel, two screens and battery life are
+open. The items to confirm on real hardware, with the outcomes so far, are in [docs/hardware-checklist.md](docs/hardware-checklist.md).
 
 ## Network and privacy
 

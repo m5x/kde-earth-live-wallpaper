@@ -1060,6 +1060,9 @@ Nothing tells the scheduler, and it does not look for it. The rule is that no wa
 - A boost and a flight end ([Boost](#boost)).
 - In `orbit` the camera's longitude is a function of the instant, so the camera jumps with the clock.
 
+On a real desktop plasmashell goes on through a step of 10 minutes back and forwards, with the info line on
+([hardware-checklist.md](hardware-checklist.md#another-time-by-the-machines-clock)).
+
 **Waiting.** An update that finds `issView` set and `issViewOrbit` still `null` ends after `aboutToUpdate`: it
 cancels a flight and a boost, stops the single-shot timer and keeps a pending cut, but writes no output, requests no
 frame and is not counted. The picture before it stays, and before the first update the view is black. The next
@@ -1340,6 +1343,7 @@ Not used:
   rely on it on the desktop.
 - Screen off (DPMS), session locked and desktop covered have no QML signal on either host. With the session locked,
   and with the screen off, the desktop's frame counter says `paused=false` (GTX 1080, OpenGL ES, [measurement.md](measurement.md)).
+  On the RX Vega 64 under OpenGL the desktop goes on with its updates in a locked session too ([below](#compositor-baseline)).
 
 Detection of maximized or fullscreen windows (task-manager models, window lists) is not built, nor a
 heuristic that pauses when frames stop being swapped; the latter is an option once measurements on
@@ -1358,7 +1362,7 @@ being drawn. Nothing in pure QML reports this state.
 
 KWin 6.8.4 does withhold the callbacks while the session is locked and while the screen is off (GTX 1080, OpenGL ES,
 [measurement.md](measurement.md)): the desktop's window swaps no frame, `fpm=0.0`, and the scheduler goes on, with
-`updates_pm` 18 to 19 in the dark default view and `paused=false`. Whether it does so for a desktop covered by a maximized window has not
+`updates_pm` 18 to 19 in the dark default view and `paused=false`. On an AMD card (RX Vega 64, OpenGL) the desktop's lines in a locked session read `fpm` 0 to 4 at 2 to 3 updates. Whether it does so for a desktop covered by a maximized window has not
 been examined, and the remaining cost of the updates without frames has not been measured
 ([measurement.md](measurement.md#run-a-scenario), scenarios 3 to 7).
 
